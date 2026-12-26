@@ -37,6 +37,27 @@ struct LineStyle
     float opacity = 1.0f;
     // Lengths of dashes and gaps in turn, as multiples of the width. Empty for a solid line.
     std::vector<float> dashes;
+
+    // What a hand does to a line. Lengths are multiples of the width too, so one number scales a look.
+    float taper = 0.0f;         // the length on which an end that nothing hides becomes thin
+    float tip = 0.0f;           // how wide it is there, as a part of the width
+    float gap = 0.0f;           // left free where a line goes behind another one
+    float extend = 0.0f;        // how far a line goes beyond its end, or stops before it if negative
+    float breakAngle = 180.0f;  // degrees: a sharper turn ends one stroke and starts another
+    float pressure = 0.0f;      // how much the width goes up and down, as a part of it
+    float wobble = 0.0f;        // how far the line strays to either side
+    float wobbleLength = 50.0f;  // from one bulge of the wobble, or of the pressure, to the next
+    float nibAngle = 40.0f;     // degrees from the horizontal, of the long side of a flat nib
+    float nibContrast = 0.0f;   // 0 for a round nib, 1 for one without a thickness
+    int copies = 1;             // how often a line is drawn, each time with another wobble
+    int seed = 0;               // another number gives another wobble
+    bool flatEnds = false;      // cut off square, not round
+    bool buildup = false;       // strokes that are not opaque add up where they overlap
+
+    // Whether lines need more than to be as wide as they are, where they are.
+    bool isByHand() const;
+    // Whether two styles do the same to a line, but for its width, color and dashes.
+    bool hasHandOf(const LineStyle& other) const;
 };
 
 // The parts of a style that someone chose. The rest comes from the style underneath.
@@ -47,6 +68,9 @@ struct StyleEdits
     std::optional<pxr::GfVec3f> color;
     std::optional<float> opacity;
     std::optional<std::vector<float>> dashes;
+    std::optional<float> taper, tip, gap, extend, breakAngle, pressure, wobble, wobbleLength, nibAngle, nibContrast;
+    std::optional<int> copies, seed;
+    std::optional<bool> flatEnds, buildup;
 
     void apply(LineStyle* style) const;
 };
@@ -77,6 +101,7 @@ struct StyleLayer
 {
     pxr::GfVec3f color;
     float opacity;
+    bool buildup;  // each line lies over the ones before it
     std::vector<int> styles;  // in the order they are drawn in
 };
 
@@ -106,6 +131,8 @@ public:
         const LineStyle& s = _styles[size_t(style)];
         return s.show && s.width > 0.0f && s.opacity > 0.0f;
     }
+    // Whether any style that leaves a mark is one by hand.
+    bool hasHand() const;
     // Every style that leaves a mark, from the first layer to the last one drawn.
     std::vector<StyleLayer> layers() const;
 

@@ -9,6 +9,7 @@
 #include <pxr/imaging/hd/sceneIndex.h>
 
 #include <algorithm>
+#include <cmath>
 #include <locale>
 #include <sstream>
 #include <string>
@@ -21,6 +22,9 @@ namespace {
 
 // Pixels. More covers any picture, and still counts in whole numbers.
 constexpr float kWidest = 1e5f;
+// Widths of a line.
+constexpr float kLongest = 1e4f;
+constexpr int kMostCopies = 16;
 
 HdContainerDataSourceHandle ReadContainer(HdRenderIndex const& index, SdfPath const& id, TfToken const& name)
 {
@@ -98,6 +102,28 @@ ulr::StyleEdits HdUlrReadStyle(std::function<VtValue(TfToken const&)> const& get
     if (style.opacity)
         style.opacity = std::clamp(*style.opacity, 0.0f, 1.0f);
     style.dashes = ReadDashes(get(HdUlrLineTokens->dashes));
+
+    // Nothing useful is outside the limits, and some of it would take very long.
+    const auto number = [&](TfToken const& name, float low, float high) {
+        std::optional<float> const value = Read<float>(get(name));
+        return value && std::isfinite(*value) ? std::make_optional(std::clamp(*value, low, high)) : std::nullopt;
+    };
+    style.taper = number(HdUlrLineTokens->taper, 0.0f, kLongest);
+    style.tip = number(HdUlrLineTokens->tip, 0.0f, 1.0f);
+    style.gap = number(HdUlrLineTokens->gap, 0.0f, kLongest);
+    style.extend = number(HdUlrLineTokens->extend, -kLongest, kLongest);
+    style.breakAngle = number(HdUlrLineTokens->breakAngle, 1.0f, 180.0f);
+    style.pressure = number(HdUlrLineTokens->pressure, 0.0f, 1.0f);
+    style.wobble = number(HdUlrLineTokens->wobble, 0.0f, kLongest);
+    style.wobbleLength = number(HdUlrLineTokens->wobbleLength, 1.0f, kLongest);
+    style.nibAngle = number(HdUlrLineTokens->nibAngle, -360.0f, 360.0f);
+    style.nibContrast = number(HdUlrLineTokens->nibContrast, 0.0f, 1.0f);
+    style.copies = Read<int>(get(HdUlrLineTokens->copies));
+    if (style.copies)
+        style.copies = std::clamp(*style.copies, 1, kMostCopies);
+    style.seed = Read<int>(get(HdUlrLineTokens->seed));
+    style.flatEnds = Read<bool>(get(HdUlrLineTokens->flatEnds));
+    style.buildup = Read<bool>(get(HdUlrLineTokens->buildup));
     return style;
 }
 

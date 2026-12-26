@@ -30,7 +30,7 @@ target_link_libraries(style_test PRIVATE usdImagingGL cameraUtil usdGeom usdRend
 set_target_properties(style_test PROPERTIES BUILD_RPATH "${ULR_PXR_ROOT}/lib")
 add_dependencies(style_test hdUlr)
 foreach(case defaults types hidden dashes opacity widths prims inheritance edits instances nested
-        values stage_settings stage_geometry)
+        values stage_settings stage_geometry hand)
     foreach(method rounding clip)
         add_test(NAME style.${case}.${method} COMMAND style_test ${case} ${method})
         ulr_test_env(style.${case}.${method})
@@ -90,6 +90,13 @@ set_target_properties(stroke_test PROPERTIES BUILD_RPATH "${ULR_PXR_ROOT}/lib")
 add_test(NAME strokes COMMAND stroke_test)
 ulr_test_env(strokes)
 
+# Lines drawn by hand, without Hydra.
+add_executable(hand_test hand_test.cpp)
+target_link_libraries(hand_test PRIVATE ulr_core)
+set_target_properties(hand_test PROPERTIES BUILD_RPATH "${ULR_PXR_ROOT}/lib")
+add_test(NAME hand COMMAND hand_test)
+ulr_test_env(hand)
+
 # Curves in place of straight pieces.
 add_executable(smooth_test smooth_test.cpp)
 target_link_libraries(smooth_test PRIVATE ulr_core)
@@ -112,6 +119,11 @@ foreach(scene scenes/cube scenes/bricks scenes/styles corpus/lego_wall corpus/ca
         "${CMAKE_CURRENT_SOURCE_DIR}/${scene}.usda")
     ulr_test_env(svg.picture.${name})
 endforeach()
+
+target_compile_definitions(svg_test PRIVATE ULR_STYLES_DIR="${PROJECT_SOURCE_DIR}/styles")
+add_test(NAME svg.ink COMMAND svg_test ink "${CMAKE_CURRENT_BINARY_DIR}/svg_ink"
+    "${CMAKE_CURRENT_SOURCE_DIR}/scenes/ink.usda")
+ulr_test_env(svg.ink)
 
 # Scenes that are hard to hide lines in, each compared with an exact answer.
 add_executable(corpus_test corpus_test.cpp exact_lines.cpp)

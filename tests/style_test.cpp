@@ -14,6 +14,7 @@
 #include <pxr/usd/usdRender/settings.h>
 
 #include <functional>
+#include <limits>
 #include <map>
 
 namespace {
@@ -243,6 +244,69 @@ void testValues()
     check(isNear(across(viewport.render(), 80, 120, 100), 1.5f), "one that never had a value");
     setWidth(style, 4.0f);
     check(isNear(across(viewport.render(), 80, 120, 100), 4.0f), "one that has a value again");
+}
+
+// What a hand does to lines, from each place that can ask for it.
+void testHand()
+{
+    std::printf("-- by hand\n");
+    const UsdStageRefPtr stage = panelStage();
+    const UsdPrim panel = stage->GetPrimAtPath(SdfPath("/World/Panel"));
+    Viewport viewport(stage, kCamera);
+    viewport.set("line:width", VtValue(6.0f));
+    // The middle edge, at a quarter of its length, and all there is.
+    const auto width = [](const Result& result) { return across(result, 80, 120, 100); };
+    const auto all = [](const Result& result) {
+        float sum = 0.0f;
+        for (size_t p = 3; p < result.color.size(); p += 4)
+            sum += result.color[p];
+        return sum;
+    };
+    const Result plain = viewport.render();
+    check(isNear(width(plain), 6.0f), "a plain line");
+
+    viewport.set("line:nibContrast", VtValue(0.5f));
+    viewport.set("line:nibAngle", VtValue(90.0f));
+    check(isNear(width(viewport.render()), 3.0f, 0.1f), "a setting reaches it");
+    UsdPrim style = addStyle(stage, "/Styles/Nib");
+    set(style, "line:nibAngle", SdfValueTypeNames->Float, VtValue(0.0f));
+    bind(panel, "line:style", "/Styles/Nib");
+    check(isNear(width(viewport.render()), 6.0f, 0.1f), "a style wins over it, and leaves the rest");
+    set(style, "line:nibContrast", SdfValueTypeNames->Float, VtValue(0.0f));
+    check(viewport.render().color == plain.color, "without any of it the picture is the plain one");
+
+    set(style, "line:wobble", SdfValueTypeNames->Float, VtValue(1.0f));
+    const Result wobbly = viewport.render();
+    check(wobbly.color != plain.color, "wobble");
+    check(viewport.render().color == wobbly.color, "is the same each time");
+    set(style, "line:seed", SdfValueTypeNames->Int, VtValue(3));
+    check(viewport.render().color != wobbly.color, "but for another seed");
+    style.RemoveProperty(TfToken("line:seed"));
+    check(viewport.render().color == wobbly.color, "and back");
+    set(style, "line:wobble", SdfValueTypeNames->Float, VtValue(0.0f));
+
+    set(style, "line:opacity", SdfValueTypeNames->Float, VtValue(0.5f));
+    set(style, "line:buildup", SdfValueTypeNames->Bool, VtValue(true));
+    set(style, "line:breakAngle", SdfValueTypeNames->Float, VtValue(45.0f));
+    const Result built = viewport.render();
+    float darkest = 0.0f;
+    for (size_t p = 3; p < built.color.size(); p += 4)
+        darkest = std::max(darkest, built.color[p]);
+    check(isNear(width(built), 3.0f, 0.1f) && darkest > 0.7f, "strokes add up at the corners");
+
+    std::printf("-- values that make no sense\n");
+    const float nan = std::numeric_limits<float>::quiet_NaN(), infinite = std::numeric_limits<float>::infinity();
+    for (const float value : {nan, infinite, -infinite, -1e30f, 1e30f})
+    {
+        for (const char* const name : {"line:taper", "line:tip", "line:gap", "line:extend", "line:breakAngle",
+                                       "line:pressure", "line:wobble", "line:wobbleLength", "line:nibAngle",
+                                       "line:nibContrast"})
+            set(style, name, SdfValueTypeNames->Float, VtValue(value));
+        for (const char* const name : {"line:copies", "line:seed"})
+            set(style, name, SdfValueTypeNames->Int, VtValue(value > 0.0f ? 2147483647 : -2147483647));
+        const float sum = all(viewport.render());
+        check(std::isfinite(sum), "a picture all the same: " + std::to_string(value));
+    }
 }
 
 // A panel's settings from a RenderSettings prim, against the same ones from the host.
@@ -602,7 +666,7 @@ int main(int argc, char** argv)
         {"edits", testEdits},       {"instances", testInstances},
         {"nested", testNested},     {"stage_settings", testStageSettings},
         {"stage_geometry", testStageGeometry},
-        {"values", testValues},
+        {"values", testValues},     {"hand", testHand},
     };
     const auto found = cases.find(name);
     if (found == cases.end())
