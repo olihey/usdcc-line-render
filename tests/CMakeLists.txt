@@ -51,6 +51,18 @@ foreach(method rounding clip)
     ulr_test_env(mesh.picture.${method})
 endforeach()
 
+# Meshes that a skeleton or blend shapes pose.
+add_executable(skin_test skin_test.cpp)
+target_link_libraries(skin_test PRIVATE usdImagingGL cameraUtil usdGeom usdSkel usd hd)
+set_target_properties(skin_test PROPERTIES BUILD_RPATH "${ULR_PXR_ROOT}/lib")
+add_dependencies(skin_test hdUlr)
+foreach(case skeleton blend_shapes smooth instances edits)
+    foreach(method rounding clip)
+        add_test(NAME skin.${case}.${method} COMMAND skin_test ${case} ${method})
+        ulr_test_env(skin.${case}.${method})
+    endforeach()
+endforeach()
+
 # Curved surfaces, by themselves and in pictures.
 add_executable(curve_test curve_test.cpp)
 target_link_libraries(curve_test PRIVATE ulr_core usdImagingGL cameraUtil usdGeom usd hd)

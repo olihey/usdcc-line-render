@@ -25,6 +25,8 @@ roadmap are in [the research report](reports/USD%20Hydra%20line%20render%20deleg
 - Hidden line removal with Embree, and anti-aliased lines from a deterministic CPU rasterizer.
 - [SVG files](#svg-files) with the same lines as strokes, to enlarge, print and edit.
 - Point instancers, nested ones included.
+- Meshes that a skeleton or blend shapes pose (UsdSkel), native instances of them included. Their points
+  are worked out on the CPU, again for every frame.
 - The AOVs `color` (premultiplied), `depth`, `primId`, `instanceId` and `elementId`. Picking in a
   viewport works on the lines, not on the empty faces between them. The depth of a line is that of 4
   pixels before its place, so that a grid or a surface it lies on does not cut it into dots.
