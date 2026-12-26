@@ -12,7 +12,8 @@ namespace ulr {
 // Wobble and pressure come from a noise that fills the space around each object, so a point of an object
 // is always moved the same way: lines stay closed where they meet, and nothing jumps when a part of a line
 // gets hidden or the camera moves. The noise is as fine as the picture needs: `pixel` is the size of a
-// pixel at a distance of 1 from the camera, or at any distance without a perspective.
-void drawByHand(const StyleTable& styles, double pixel, Strokes* strokes);
+// pixel at a distance of 1 from the camera, or at any distance without a perspective. For `middle` see
+// weighLine().
+void drawByHand(const StyleTable& styles, double pixel, double middle, Strokes* strokes);
 
 }  // namespace ulr

@@ -223,7 +223,7 @@ SketchUp's Style Builder shows a simpler format that users have coped with: stro
 
 **The recommendation is route A, with the preset format prepared for B from the first day, and C as a gated experiment.** The three are layers more than rivals. The measured tile from a scan is just another mark model in route A, and the drying solve is a better rim for the same bristle strip. The reverse does not hold: starting with scans or fluid would leave ends, weight and overlap unsolved, and those show in every style. Neural strokes are not a route here, for legal and practical reasons alike.
 
-*Status, 26 December 2026: most of phase 1 is built, without the pencil test of phase 0. Wobble and pressure do not hang on a key for each line, as proposed above: they are a noise fixed to the space around each object, so silhouettes need no tracking for it and change slowly instead of popping. Still open are weight from form and depth, and the centreline in SVG files. The pencil of phase 0 is built too and is a style of the renderer, but it is not yet compared with scans of real strokes.*
+*Status, 26 December 2026: most of phase 1 is built, without the pencil test of phase 0. Wobble and pressure do not hang on a key for each line, as proposed above: they are a noise fixed to the space around each object, so silhouettes need no tracking for it and change slowly instead of popping. Weight from depth and from the radial curvature at an outline is built too, in both directions, and is off by default. Still open is the centreline in SVG files. The pencil of phase 0 is built too and is a style of the renderer, but it is not yet compared with scans of real strokes.*
 
 | Phase | Build | Done when |
 |---|---|---|

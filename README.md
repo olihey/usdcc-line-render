@@ -174,6 +174,9 @@ lengths are multiples of the line's width: one number scales the whole look.
 | `line:wobbleLength` | 50 | From one bulge of the wobble, or of the pressure, to the next |
 | `line:nibContrast` | 0 | 0 for a round nib, 1 for a flat one without a thickness |
 | `line:nibAngle` | 40 | Degrees from the horizontal, of the nib's long side |
+| `line:distanceWeight` | 0 | How much lines get thinner with distance. With 1, one twice as far is half as wide |
+| `line:fullDistance` | 0 | Where a line has its own width then, in the scene's unit. 0 is as far as the scene's middle |
+| `line:shapeWeight` | 0 | From -1 to 1: how much of the width a line loses by the shape of the surface |
 | `line:copies` | 1 | How often a line is drawn, up to 16 times. Without a wobble the copies lie on each other |
 | `line:seed` | 0 | Another number gives another wobble. One that changes with the frame makes lines boil |
 | `line:flatEnds` | false | Ends are cut off square |
@@ -184,6 +187,16 @@ lengths are multiples of the line's width: one number scales the whole look.
   rendered by itself. Only outlines of round shapes change slowly while they slide over the surface.
 - Gaps and ends still come and go when a line appears from behind something. A gap and what goes past a corner
   take at most a quarter of the line's length each, so a gap opens bit by bit.
+- With `line:distanceWeight`, a line close to the camera gets at most twice its width. Without a perspective
+  nothing changes. If the scene grows or moves, so does its middle: `line:fullDistance` keeps widths the same.
+- `line:shapeWeight` looks at how a surface turns away at its outline, and at the angle of a crease. Above 0, lines
+  are thin where that is gentle: small details and sharp edges stand out, and shallow creases step back. Below 0,
+  outlines are thin where a surface turns sharply, as if light came from the camera: large round forms get the
+  weight, and edges keep theirs. Each [type](#line-styles) of line can have its own value.
+- What counts as gentle depends on the picture: half of the effect is at a radius of 8 widths of the line. So
+  the outline of a thing that is further away has less weight below 0.
+- `GPen`, `BrushPen` and the three pencils use both weights: lines get lighter with distance, outlines have more weight
+  on large forms, and shallow creases have less. For the same look at any distance set both to 0.
 - Where lines of two objects lie on each other or go on into each other they are one stroke, in the picture
   as in an [SVG file](#svg-files).
 

@@ -2,6 +2,7 @@
 
 #include "core/boxtree.h"
 #include "core/noise.h"
+#include "core/weight.h"
 
 #include <pxr/base/gf/math.h>
 #include <pxr/base/gf/vec2d.h>
@@ -74,16 +75,6 @@ void measure(Points* points)
     }
 }
 
-StrokePoint mix(const StrokePoint& a, const StrokePoint& b, double t)
-{
-    StrokePoint point = a;
-    point.p = a.p + (b.p - a.p) * float(t);
-    point.depth = a.depth + (b.depth - a.depth) * float(t);
-    point.distance = a.distance + (b.distance - a.distance) * float(t);
-    point.place = a.place + (b.place - a.place) * t;
-    return point;
-}
-
 // The part of measured points between two distances.
 Points cut(const Points& points, double from, double to)
 {
@@ -109,8 +100,8 @@ Points cut(const Points& points, double from, double to)
 class Hand
 {
 public:
-    Hand(const StyleTable& styles, double pixel, const Strokes& strokes)
-        : _styles(styles), _pixel(pixel), _in(strokes)
+    Hand(const StyleTable& styles, double pixel, double middle, const Strokes& strokes)
+        : _styles(styles), _pixel(pixel), _middle(middle), _in(strokes)
     {
         for (const LineStyle& style : styles.styles())
             _byHand.push_back(style.isByHand());
@@ -264,6 +255,7 @@ private:
         measure(&points);
         if (points.back().distance <= 0.0f)
             return _add(stroke, std::move(points), out);
+        weighLine(style, _middle, stroke.closed, &points);
 
         Ends ends;
         const double cap = style.flatEnds ? 0.0 : 0.5 * style.width;
@@ -494,9 +486,10 @@ private:
         }
         if (presses)
             press = _noiseAlong(style, points, isClosed, copy, 2);
-        std::vector<double> widths(points.size(), width);
+        std::vector<double> widths(points.size());
         for (size_t i = 0; i < points.size(); ++i)
         {
+            widths[i] = points[i].width;
             const double at = points[i].distance;
             double& w = widths[i];
             if (style.nibContrast > 0.0f)
@@ -571,7 +564,7 @@ private:
     }
 
     const StyleTable& _styles;
-    const double _pixel;
+    const double _pixel, _middle;
     const Strokes& _in;
     std::vector<char> _byHand;  // for each style
     std::vector<Piece> _pieces;
@@ -580,14 +573,14 @@ private:
 
 }  // namespace
 
-void drawByHand(const StyleTable& styles, double pixel, Strokes* strokes)
+void drawByHand(const StyleTable& styles, double pixel, double middle, Strokes* strokes)
 {
     if (strokes->strokes.empty() || !styles.hasHand())
         return;
     Strokes out;
     out.points.reserve(2 * strokes->points.size());
     out.strokes.reserve(strokes->strokes.size());
-    Hand(styles, pixel, *strokes).run(&out);
+    Hand(styles, pixel, middle, *strokes).run(&out);
     *strokes = std::move(out);
 }
 

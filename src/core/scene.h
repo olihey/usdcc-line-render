@@ -8,6 +8,7 @@
 
 #include <embree4/rtcore.h>
 
+#include <pxr/base/gf/range3d.h>
 #include <pxr/usd/sdf/path.h>
 
 #include <functional>
@@ -65,6 +66,8 @@ public:
 
     // As of the last commit(), in the order of the meshes' paths.
     const std::vector<Instance>& instances() const { return _instances; }
+    // Around all of them, as of the same. Empty without any.
+    pxr::GfRange3d bounds() const;
     // How many meshes the last commit() had to build.
     size_t builtCount() const { return _builtCount; }
 

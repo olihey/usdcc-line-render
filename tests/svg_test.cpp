@@ -556,21 +556,31 @@ void testPicture()
     check(hiddenLines > 0, "some have hidden lines");
 }
 
-// The ink styles, one after the other: the file shows what the picture does.
+// The ink styles, one after the other, and one whose width follows the distance and the shape: the file shows
+// what the picture does.
 void testInk()
 {
     for (const char* const name :
-         {"TechnicalPen", "GPen", "CalligraphyNib", "BrushPen", "ArchitectSketch", "FeltMarker"})
+         {"TechnicalPen", "GPen", "CalligraphyNib", "BrushPen", "ArchitectSketch", "FeltMarker", "Weight"})
         for (const bool dashes : {false, true})
         {
             std::printf("-- %s%s\n", name, dashes ? ", hidden lines and dashes" : "");
             const UsdStageRefPtr stage = UsdStage::CreateInMemory();
             stage->GetRootLayer()->SetSubLayerPaths({scenePath});
             const UsdPrim world = stage->OverridePrim(SdfPath("/World"));
-            check(world.GetReferences().AddReference(ULR_STYLES_DIR "/ink.usda", SdfPath("/" + std::string(name))),
-                  "has the style");
+            const bool isWeight = std::string(name) == "Weight";
+            if (!isWeight)
+                check(world.GetReferences().AddReference(ULR_STYLES_DIR "/ink.usda", SdfPath("/" + std::string(name))),
+                      "has the style");
             method = "clip";
             Viewport viewport(stage, SdfPath("/Camera"));
+            if (isWeight)
+            {
+                viewport.set("line:width", VtValue(4.0f));
+                viewport.set("line:distanceWeight", VtValue(1.0f));
+                viewport.set("line:shapeWeight", VtValue(-0.7f));
+                viewport.set("line:crease:shapeWeight", VtValue(0.7f));
+            }
             if (dashes)
                 viewport.set("line:hidden:show", VtValue(true));
             viewport.set("line:curveTolerance", VtValue(0.03f));

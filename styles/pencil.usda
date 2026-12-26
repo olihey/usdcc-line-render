@@ -32,6 +32,8 @@ def "Pencil" (
             float line:pressure = 0.3
             float line:wobble = 0.5
             float line:wobbleLength = 60
+            float line:distanceWeight = 0.35
+            float line:shapeWeight = 0.2
         }
         def LineStyle "Outline" (
             inherits = <../Line>
@@ -40,6 +42,7 @@ def "Pencil" (
             float line:width = 4
             int line:copies = 2
             float line:wobble = 0.45
+            float line:shapeWeight = -0.15
         }
     }
 }
@@ -66,6 +69,8 @@ def "SoftPencil" (
             float line:pressure = 0.4
             float line:wobble = 0.3
             float line:wobbleLength = 45
+            float line:distanceWeight = 0.5
+            float line:shapeWeight = 0.3
         }
         def LineStyle "Outline" (
             inherits = <../Line>
@@ -73,6 +78,7 @@ def "SoftPencil" (
         {
             float line:width = 8
             float line:touch = 0.8
+            float line:shapeWeight = -0.25
         }
     }
 }
@@ -100,6 +106,8 @@ def "PencilSketch" (
             float line:pressure = 0.35
             float line:wobble = 1.1
             float line:wobbleLength = 90
+            float line:distanceWeight = 0.3
+            float line:shapeWeight = 0.2
         }
         def LineStyle "Outline" (
             inherits = <../Line>
@@ -108,6 +116,7 @@ def "PencilSketch" (
             float line:width = 3
             float line:touch = 0.55
             int line:copies = 3
+            float line:shapeWeight = -0.15
         }
     }
 }

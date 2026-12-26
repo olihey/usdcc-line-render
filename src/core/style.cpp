@@ -48,10 +48,12 @@ bool LineStyle::hasHandOf(const LineStyle& other) const
 {
     const auto hand = [](const LineStyle& s) {
         return std::make_tuple(s.taper, s.tip, s.gap, s.extend, s.breakAngle, s.pressure, s.wobble, s.nibContrast,
-                               s.copies, s.flatEnds, s.buildup, pencilOf(s));
+                               s.distanceWeight, s.shapeWeight, s.copies, s.flatEnds, s.buildup, pencilOf(s));
     };
     // These do nothing by themselves.
-    const auto rest = [](const LineStyle& s) { return std::make_tuple(s.wobbleLength, s.nibAngle, s.seed); };
+    const auto rest = [](const LineStyle& s) {
+        return std::make_tuple(s.wobbleLength, s.nibAngle, s.fullDistance, s.seed);
+    };
     return hand(*this) == hand(other) && (hand(*this) == hand(LineStyle()) || rest(*this) == rest(other));
 }
 
@@ -87,6 +89,12 @@ void StyleEdits::apply(LineStyle* style) const
         style->nibAngle = *nibAngle;
     if (nibContrast)
         style->nibContrast = *nibContrast;
+    if (distanceWeight)
+        style->distanceWeight = *distanceWeight;
+    if (fullDistance)
+        style->fullDistance = *fullDistance;
+    if (shapeWeight)
+        style->shapeWeight = *shapeWeight;
     if (copies)
         style->copies = *copies;
     if (seed)

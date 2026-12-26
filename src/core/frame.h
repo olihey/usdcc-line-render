@@ -8,6 +8,8 @@
 #include <pxr/base/gf/rect2i.h>
 #include <pxr/base/tf/token.h>
 
+#include <algorithm>
+#include <cmath>
 #include <vector>
 
 namespace ulr {
@@ -44,6 +46,12 @@ struct Frame
     pxr::TfTokenVector renderTags;
     Settings settings;
 };
+
+// The size of a pixel at a distance of 1 from the camera, or at any distance without a perspective.
+inline double pixelSize(const Frame& frame)
+{
+    return 2.0 / std::max(std::abs(frame.projection[1][1]) * frame.window.GetHeight(), 1e-30);
+}
 
 // Rows from the bottom, as Hydra's buffers have them.
 struct Image

@@ -77,6 +77,14 @@ struct LineStyle
     float wobbleLength = 50.0f;  // from one bulge of the wobble, or of the pressure, to the next
     float nibAngle = 40.0f;     // degrees from the horizontal, of the long side of a flat nib
     float nibContrast = 0.0f;   // 0 for a round nib, 1 for one without a thickness
+    // How much the width goes with 1 over the distance from the camera: not at all, or up to 1 as much as the size
+    // of things does. Without a perspective it does nothing.
+    float distanceWeight = 0.0f;
+    // Where a line has its width then, in the scene's unit of length. 0 is as far as the scene's middle.
+    float fullDistance = 0.0f;
+    // The part of the width that a line loses where its surface turns gently, or if negative where a curved one
+    // turns sharply.
+    float shapeWeight = 0.0f;
     int copies = 1;             // how often a line is drawn, each time with another wobble
     int seed = 0;               // another number gives another wobble
     bool flatEnds = false;      // cut off square, not round
@@ -97,6 +105,7 @@ struct StyleEdits
     std::optional<float> opacity;
     std::optional<std::vector<float>> dashes;
     std::optional<float> taper, tip, gap, extend, breakAngle, pressure, wobble, wobbleLength, nibAngle, nibContrast;
+    std::optional<float> distanceWeight, fullDistance, shapeWeight;
     std::optional<int> copies, seed;
     std::optional<bool> flatEnds, buildup;
     std::optional<Medium> medium;
