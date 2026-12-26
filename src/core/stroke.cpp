@@ -142,6 +142,11 @@ private:
         stroke.line = _out->strokes.size();
         stroke.flatStart = stroke.flatEnd = false;
         const float width = _styles.styles()[size_t(stroke.style)].width;
+        const auto endOf = [&](int s, int at) {
+            const Segment& piece = _segments[size_t(s)];
+            return piece.point[at] >= 0 ? kEndPoint : piece.isCut[at] ? kEndCut : kEndHidden;
+        };
+        stroke.ends[0] = endOf(first, side);
         double distance = 0.0;
         int segment = first, from = side;
         for (;;)
@@ -151,7 +156,7 @@ private:
             const int to = 1 - from;
             const auto add = [&](int at) {
                 _out->points.push_back(
-                    {s.p[at], s.depth[at], width, float(distance), s.primId, s.instanceId, s.elementId});
+                    {s.p[at], s.depth[at], width, float(distance), s.primId, s.instanceId, s.elementId, s.place[at]});
             };
             add(from);
             distance += (s.p[to] - s.p[from]).GetLength();
@@ -160,6 +165,7 @@ private:
             {
                 add(to);
                 stroke.closed = next >= 0;
+                stroke.ends[1] = endOf(segment, to);
                 break;
             }
             segment = next / 2;
@@ -184,6 +190,7 @@ StrokePoint between(const StrokePoint& a, const StrokePoint& b, double distance)
     point.p = a.p + (b.p - a.p) * t;
     point.depth = a.depth + (b.depth - a.depth) * t;
     point.width = a.width + (b.width - a.width) * t;
+    point.place = a.place + (b.place - a.place) * double(t);
     point.distance = float(distance);
     return point;
 }
@@ -192,15 +199,17 @@ void cutStroke(const Strokes& in, const Stroke& stroke, const std::vector<double
 {
     const StrokePoint* const points = in.points.data();
     size_t at = stroke.begin;  // the piece that a dash starts on
-    for (const Dash& found : findDashes(lengths, points[stroke.begin].distance, points[stroke.end - 1].distance))
+    const double first = points[stroke.begin].distance, last = points[stroke.end - 1].distance;
+    for (const Dash& found : findDashes(lengths, first, last))
     {
         Stroke dash;
         dash.begin = out->points.size();
         dash.style = stroke.style;
         dash.line = stroke.line;
         dash.closed = false;
-        dash.flatStart = found.flatStart;
-        dash.flatEnd = found.flatEnd;
+        const bool isDot = found.begin == found.end;
+        dash.flatStart = found.flatStart || (stroke.flatStart && !isDot && found.begin <= first);
+        dash.flatEnd = found.flatEnd || (stroke.flatEnd && !isDot && found.end >= last);
         while (at + 2 < stroke.end && points[at + 1].distance <= found.begin)
             ++at;
         out->points.push_back(between(points[at], points[at + 1], found.begin));

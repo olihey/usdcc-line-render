@@ -25,7 +25,18 @@ struct Piece
     const StrokePoint* a;
     const StrokePoint* b;
     bool flatStart, flatEnd;
+    // The first or last point of a stroke with a square end, where that is close to a piece that does not
+    // have it itself, or null: the piece's round end must not reach over it. The next point in comes after
+    // the first one, or before the last one.
+    const StrokePoint* start = nullptr;
+    const StrokePoint* end = nullptr;
 };
+
+// How much of a pixel is on the near side of a square end.
+float insideEnd(const GfVec2f& pixel, const GfVec2f& end, const GfVec2f& inner)
+{
+    return std::clamp(GfDot(pixel - end, (inner - end).GetNormalized()) + 0.5f, 0.0f, 1.0f);
+}
 
 // The coverage of one layer in one band of rows.
 struct Coverage
@@ -101,7 +112,11 @@ void drawPiece(const Piece& piece, Coverage* layer, Image* image)
             const float halfWidth = 0.5f * (piece.a->width + (piece.b->width - piece.a->width) * t);
             // How much of a pixel's width, across the line, lies inside it.
             const float across = std::min(distance + 0.5f, halfWidth) - std::max(distance - 0.5f, -halfWidth);
-            const float coverage = std::min(across, 1.0f) * inside;
+            float coverage = std::min(across, 1.0f) * inside;
+            if (piece.start)
+                coverage *= insideEnd(a + offset, piece.start->p, piece.start[1].p);
+            if (piece.end)
+                coverage *= insideEnd(a + offset, piece.end->p, piece.end[-1].p);
             if (coverage <= 0.0f)
                 continue;
             float& covered = layer->at(x, y);
@@ -165,15 +180,31 @@ void rasterize(const Strokes& strokes, const StyleTable& styles, const GfRect2i&
         std::vector<std::pair<int, size_t>> layers;  // with the end of its pieces
     };
     std::vector<Band> bands(size_t(image->height + kBandRows - 1) / kBandRows);
+    // What comes next goes over what is there.
+    const auto endLayer = [&](int layer) {
+        for (Band& band : bands)
+            if (band.pieces.size() > (band.layers.empty() ? 0 : band.layers.back().second))
+                band.layers.push_back({layer, band.pieces.size()});
+    };
     for (size_t layer = 0; layer < layers.size(); ++layer)
     {
+        size_t line = 0;
         for (const uint32_t index : strokesOf[layer])
         {
             const Stroke& stroke = strokes.strokes[index];
+            const StrokePoint &first = strokes.points[stroke.begin], &last = strokes.points[stroke.end - 1];
+            if (layers[layer].buildup && stroke.line != line)
+                endLayer(int(layer));
+            line = stroke.line;
             for (size_t i = stroke.begin; i + 1 < stroke.end; ++i)
             {
-                const Piece piece{&strokes.points[i], &strokes.points[i + 1], stroke.flatStart && i == stroke.begin,
-                                  stroke.flatEnd && i + 2 == stroke.end};
+                Piece piece{&strokes.points[i], &strokes.points[i + 1], stroke.flatStart && i == stroke.begin,
+                            stroke.flatEnd && i + 2 == stroke.end};
+                const float width = std::max(piece.a->width, piece.b->width);
+                if (stroke.flatStart && !piece.flatStart && piece.a->distance - first.distance < width)
+                    piece.start = &first;
+                if (stroke.flatEnd && !piece.flatEnd && last.distance - piece.b->distance < width)
+                    piece.end = &last;
                 const float reach = 0.5f * std::max(piece.a->width, piece.b->width) + 1.5f;
                 const float low = std::min(piece.a->p[1], piece.b->p[1]) - reach;
                 const float high = std::max(piece.a->p[1], piece.b->p[1]) + reach;
@@ -185,8 +216,7 @@ void rasterize(const Strokes& strokes, const StyleTable& styles, const GfRect2i&
                     bands[size_t(band)].pieces.push_back(piece);
             }
         }
-        for (Band& band : bands)
-            band.layers.push_back({int(layer), band.pieces.size()});
+        endLayer(int(layer));
     }
     WorkParallelForN(
         bands.size(),

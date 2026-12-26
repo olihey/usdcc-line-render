@@ -27,7 +27,21 @@ PXR_NAMESPACE_OPEN_SCOPE
     (width)                                 \
     (color)                                 \
     (opacity)                               \
-    (dashes)
+    (dashes)                                \
+    (taper)                                 \
+    (tip)                                   \
+    (gap)                                   \
+    (extend)                                \
+    (breakAngle)                            \
+    (pressure)                              \
+    (wobble)                                \
+    (wobbleLength)                          \
+    (nibAngle)                              \
+    (nibContrast)                           \
+    (copies)                                \
+    (seed)                                  \
+    (flatEnds)                              \
+    (buildup)
 
 TF_DECLARE_PUBLIC_TOKENS(HdUlrLineTokens, HDULR_LINE_TOKENS);
 

@@ -2,11 +2,13 @@
 add_library(ulr_core STATIC
     core/boxtree.cpp
     core/curve.cpp
+    core/hand.cpp
     core/intersection.cpp
     core/mesh.cpp
     core/outline.cpp
     core/overlap.cpp
     core/polygon.cpp
+    core/ribbon.cpp
     core/scene.cpp
     core/shadows.cpp
     core/visibility.cpp
@@ -70,3 +72,5 @@ file(WRITE "${ULR_PLUGIN_DIR}/plugInfo.json" "{ \"Includes\": [ \"*/resources/\"
 install(TARGETS hdUlr LIBRARY DESTINATION plugin/usd RUNTIME DESTINATION plugin/usd)
 install(FILES "${ULR_PLUGIN_DIR}/hdUlr/resources/plugInfo.json"
         DESTINATION plugin/usd/hdUlr/resources)
+# Line styles to reference in a stage.
+install(DIRECTORY "${PROJECT_SOURCE_DIR}/styles" DESTINATION plugin/usd/hdUlr/resources)

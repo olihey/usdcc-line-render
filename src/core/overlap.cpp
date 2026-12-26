@@ -47,12 +47,14 @@ struct Look
     bool isHidden = false;
     float width = 0.0f, opacity = 1.0f;
     int pattern = 0;  // the same for the same dashes, and 0 without any
+    int hand = 0;     // the same for lines drawn by the same hand, and 0 for plain ones
 };
 
 std::vector<Look> findLooks(const StyleTable& styles)
 {
     std::vector<Look> looks(styles.styles().size());
     std::map<std::vector<double>, int> patterns = {{{}, 0}};
+    std::vector<LineStyle> hands = {LineStyle()};
     const std::vector<StyleLayer> layers = styles.layers();
     for (size_t layer = 0; layer < layers.size(); ++layer)
         for (const int style : layers[layer].styles)
@@ -63,6 +65,11 @@ std::vector<Look> findLooks(const StyleTable& styles)
             look.isHidden = StyleTable::drawOrder(style) < kLineTypeCount;
             look.width = line.width;
             look.opacity = layers[layer].opacity;
+            const auto hand = std::find_if(hands.begin(), hands.end(),
+                                           [&](const LineStyle& other) { return line.hasHandOf(other); });
+            look.hand = int(hand - hands.begin());
+            if (hand == hands.end())
+                hands.push_back(line);
             look.pattern = patterns.emplace(dashPattern(line), int(patterns.size())).first->second;
         }
     return looks;
@@ -76,6 +83,9 @@ bool covers(const Look& above, const Look& below)
     if (above.isHidden && !below.isHidden)
         return false;
     if (above.pattern != 0 && (above.pattern != below.pattern || above.width != below.width))
+        return false;
+    // One drawn by hand does not keep to its place, so only another one of its kind can do without it.
+    if (above.hand != 0 && above.hand != below.hand)
         return false;
     return above.width >= below.width;
 }
@@ -416,6 +426,11 @@ private:
             copy.begin = out->points.size();
             copy.line = out->strokes.size();
             copy.closed = stroke.closed && isWhole;
+            // Where another stroke covers it the line goes on, and so does a ring.
+            if (left[i].begin > 0.0 || (stroke.closed && !isWhole))
+                copy.ends[0] = kEndCut;
+            if (left[i].end < last || (stroke.closed && !isWhole))
+                copy.ends[1] = kEndCut;
             _copy(stroke, left[i], out);
             if (isRound && i + 1 == left.size())
             {
@@ -440,6 +455,7 @@ private:
                 point.p += (b.p - a.p) * t;
                 point.depth += (b.depth - a.depth) * t;
                 point.width += (b.width - a.width) * t;
+                point.place += (b.place - a.place) * double(t);
                 point.distance += (b.distance - a.distance) * t;
             }
             out->points.push_back(point);
@@ -496,7 +512,7 @@ private:
     struct End
     {
         // Ends in one cell, or in two that touch, may meet.
-        std::tuple<int, int, float, int, double, double> cell;
+        std::tuple<int, int, float, int, int, double, double> cell;
         size_t id;
         bool operator<(const End& other) const { return std::tie(cell, id) < std::tie(other.cell, other.id); }
     };
@@ -587,8 +603,8 @@ private:
         const Stroke& stroke = _in.strokes[id / 2];
         const Look& look = _looks[size_t(stroke.style)];
         const GfVec2d at = _place(id) / _tolerance;
-        return {{look.layer, StyleTable::drawOrder(stroke.style), look.width, look.pattern, std::floor(at[0]),
-                 std::floor(at[1])},
+        return {{look.layer, StyleTable::drawOrder(stroke.style), look.width, look.pattern, look.hand,
+                 std::floor(at[0]), std::floor(at[1])},
                 id};
     }
 
@@ -601,10 +617,10 @@ private:
         {
             // The three cells above each other follow each other.
             End from = end, to = end;
-            std::get<4>(from.cell) += x;
-            std::get<4>(to.cell) += x;
-            std::get<5>(from.cell) -= 1.0;
-            std::get<5>(to.cell) += 1.0;
+            std::get<5>(from.cell) += x;
+            std::get<5>(to.cell) += x;
+            std::get<6>(from.cell) -= 1.0;
+            std::get<6>(to.cell) += 1.0;
             from.id = 0;
             for (auto at = std::lower_bound(_ends.begin(), _ends.end(), from); at != _ends.end(); ++at)
             {
@@ -623,6 +639,7 @@ private:
         Stroke chain = _in.strokes[first];
         chain.begin = out->points.size();
         chain.line = out->strokes.size();
+        chain.ends[0] = chain.ends[side];
         size_t from = 2 * first + side;
         bool isRing = false;
         for (;;)
@@ -631,6 +648,7 @@ private:
             (*used)[from / 2] = 1;
             _append(stroke, from % 2 == 1, chain.begin, out);
             const std::ptrdiff_t next = _next[from ^ 1];
+            chain.ends[1] = stroke.ends[(from ^ 1) % 2];
             if (next < 0)
                 break;
             if ((*used)[size_t(next) / 2])
@@ -653,7 +671,8 @@ private:
         out->strokes.push_back(chain);
     }
 
-    // Two ends become one point between them.
+    // Two ends become one point between them, or two at one place for a line by hand: each says where it is
+    // on its own object.
     void _append(const Stroke& stroke, bool isReversed, size_t chainBegin, Strokes* out) const
     {
         const size_t count = stroke.end - stroke.begin;
@@ -671,7 +690,10 @@ private:
             if (i == 0 && out->points.size() > chainBegin)
             {
                 point.p = (point.p + out->points.back().p) * 0.5f;
-                out->points.pop_back();
+                if (_looks[size_t(stroke.style)].hand != 0)
+                    out->points.back().p = point.p;
+                else
+                    out->points.pop_back();
             }
             out->points.push_back(point);
         }

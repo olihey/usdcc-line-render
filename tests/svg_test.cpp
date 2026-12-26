@@ -6,6 +6,7 @@
 
 #include <pxr/base/arch/math.h>
 #include <pxr/usd/usd/primRange.h>
+#include <pxr/usd/usd/references.h>
 #include <pxr/usd/usdGeom/cylinder.h>
 #include <pxr/usd/usdGeom/xform.h>
 #include <pxr/usd/usdRender/product.h>
@@ -45,11 +46,26 @@ size_t countOf(const std::string& text, const std::string& what)
 // What a file says, as far as the writer uses SVG.
 struct Drawing
 {
+    // A path that is filled.
+    struct Border
+    {
+        std::vector<std::vector<GfVec2f>> polygons;
+        std::string color;
+    };
+    // The paths that are transparent as one, of a layer where each lies over the ones before it.
+    struct Mark
+    {
+        float opacity = 1.0f;
+        ulr::Strokes strokes;
+        std::vector<Border> borders;
+    };
     struct Group
     {
         std::string id;
         float width = 0.0f;
         ulr::Strokes strokes;
+        std::vector<Border> borders;
+        std::vector<Mark> marks;  // all paths once more
     };
     struct Layer
     {
@@ -66,7 +82,7 @@ struct Drawing
         size_t count = 0;
         for (const Layer& layer : layers)
             for (const Group& group : layer.groups)
-                count += group.strokes.strokes.size();
+                count += group.strokes.strokes.size() + group.borders.size();
         return count;
     }
 };
@@ -160,6 +176,12 @@ bool addPath(const std::string& data, bool flat, int height, float width, ulr::S
     return true;
 }
 
+float opacityOf(const std::string& tag)
+{
+    const std::string opacity = attribute(tag, "opacity");
+    return opacity.empty() ? 1.0f : std::strtof(opacity.c_str(), nullptr);
+}
+
 Drawing parse(const std::string& svg)
 {
     Drawing drawing;
@@ -183,9 +205,7 @@ Drawing parse(const std::string& svg)
         }
         else if (tag.rfind("<g", 0) == 0 && open.size() == 1)
         {
-            const std::string opacity = attribute(tag, "opacity");
-            drawing.layers.push_back({toLinear(attribute(tag, "stroke")),
-                                      opacity.empty() ? 1.0f : std::strtof(opacity.c_str(), nullptr), {}});
+            drawing.layers.push_back({toLinear(attribute(tag, "stroke")), opacityOf(tag), {}});
             open.push_back('g');
         }
         else if (tag.rfind("<g", 0) == 0 && open.size() == 2)
@@ -194,11 +214,39 @@ Drawing parse(const std::string& svg)
                 {attribute(tag, "id"), std::strtof(attribute(tag, "stroke-width").c_str(), nullptr), {}});
             open.push_back('g');
         }
-        else if (tag.rfind("<path", 0) == 0 && open.size() == 3)
+        else if (tag.rfind("<g", 0) == 0 && open.size() == 3)
+        {
+            drawing.layers.back().groups.back().marks.push_back({opacityOf(tag), {}, {}});
+            open.push_back('g');
+        }
+        else if (tag.rfind("<path", 0) == 0 && (open.size() == 3 || open.size() == 4))
         {
             Drawing::Group& group = drawing.layers.back().groups.back();
-            drawing.isGood = drawing.isGood && addPath(attribute(tag, "d"), attribute(tag, "stroke-linecap") == "butt",
-                                                       drawing.height, group.width, &group.strokes);
+            if (open.size() == 3)
+                group.marks.push_back({opacityOf(tag), {}, {}});
+            const std::string data = attribute(tag, "d");
+            ulr::Strokes paths;
+            const bool isFlat = attribute(tag, "stroke-linecap") == "butt";
+            drawing.isGood = drawing.isGood && addPath(data, isFlat, drawing.height, group.width, &paths);
+            if (attribute(tag, "stroke") == "none")
+            {
+                Drawing::Border border;
+                border.color = attribute(tag, "fill");
+                for (const ulr::Stroke& stroke : paths.strokes)
+                {
+                    border.polygons.emplace_back();
+                    for (size_t i = stroke.begin; i < stroke.end; ++i)
+                        border.polygons.back().push_back(paths.points[i].p);
+                    drawing.isGood = drawing.isGood && stroke.closed;
+                }
+                group.borders.push_back(border);
+                group.marks.back().borders.push_back(border);
+            }
+            else
+            {
+                drawing.isGood = drawing.isGood && addPath(data, isFlat, drawing.height, group.width, &group.strokes) &&
+                                 addPath(data, isFlat, drawing.height, group.width, &group.marks.back().strokes);
+            }
         }
         else
             drawing.isGood = false;
@@ -218,29 +266,87 @@ ulr::StyleTable table(const std::vector<float>& dashes, float width, float opaci
     return styles;
 }
 
+// How much of each pixel is within a path by the nonzero rule: exact along a row, in thin rows.
+void fill(const Drawing::Border& border, int width, int height, std::vector<float>* coverage)
+{
+    constexpr int kRows = 16;
+    std::vector<float> covered(coverage->size(), 0.0f);
+    std::vector<std::pair<float, int>> crossings;
+    for (int row = 0; row < height * kRows; ++row)
+    {
+        const float y = (float(row) + 0.5f) / kRows;
+        crossings.clear();
+        for (const std::vector<GfVec2f>& polygon : border.polygons)
+            for (size_t i = 0; i < polygon.size(); ++i)
+            {
+                const GfVec2f &a = polygon[i], &b = polygon[(i + 1) % polygon.size()];
+                if ((a[1] <= y) != (b[1] <= y))
+                    crossings.push_back({a[0] + (b[0] - a[0]) * (y - a[1]) / (b[1] - a[1]), a[1] <= y ? 1 : -1});
+            }
+        std::sort(crossings.begin(), crossings.end());
+        int winding = 0;
+        for (size_t i = 0; i + 1 < crossings.size(); ++i)
+        {
+            winding += crossings[i].second;
+            if (winding == 0)
+                continue;
+            const float from = std::max(crossings[i].first, 0.0f);
+            const float to = std::min(crossings[i + 1].first, float(width));
+            for (int x = int(from); x < width && float(x) < to; ++x)
+                covered[size_t(row / kRows) * size_t(width) + size_t(x)] +=
+                    std::max(std::min(to, float(x + 1)) - std::max(from, float(x)), 0.0f) / kRows;
+        }
+    }
+    for (size_t p = 0; p < covered.size(); ++p)
+        (*coverage)[p] = std::max((*coverage)[p], covered[p]);
+}
+
 // The file as a picture. A group's lines look like one where they overlap, and so do a layer's
-// groups: SVG draws a layer whole before it makes it transparent.
+// groups: SVG draws a layer whole before it makes it transparent. Marks lie over each other.
 std::vector<float> draw(const Drawing& drawing)
 {
     std::vector<float> color(size_t(drawing.width) * size_t(drawing.height) * 4, 0.0f);
-    for (const Drawing::Layer& layer : drawing.layers)
-    {
-        std::vector<float> coverage(color.size() / 4, 0.0f);
-        for (const Drawing::Group& group : layer.groups)
-        {
-            ulr::Image image;
-            image.reset(drawing.width, drawing.height);
-            ulr::rasterize(group.strokes, table({}, group.width),
-                           GfRect2i(GfVec2i(0), drawing.width, drawing.height), &image);
-            for (size_t p = 0; p < coverage.size(); ++p)
-                coverage[p] = std::max(coverage[p], image.color[4 * p + 3]);
-        }
+    const auto add = [&](const ulr::Strokes& strokes, const std::vector<Drawing::Border>& borders, float width,
+                         std::vector<float>* coverage) {
+        ulr::Image image;
+        image.reset(drawing.width, drawing.height);
+        ulr::rasterize(strokes, table({}, width), GfRect2i(GfVec2i(0), drawing.width, drawing.height), &image);
+        for (size_t p = 0; p < coverage->size(); ++p)
+            (*coverage)[p] = std::max((*coverage)[p], image.color[4 * p + 3]);
+        for (const Drawing::Border& border : borders)
+            fill(border, drawing.width, drawing.height, coverage);
+    };
+    const auto blend = [&](const Drawing::Layer& layer, const std::vector<float>& coverage, float opacity) {
         for (size_t p = 0; p < coverage.size(); ++p)
         {
-            const float alpha = coverage[p] * layer.opacity;
+            const float alpha = coverage[p] * opacity;
             for (size_t i = 0; i < 4; ++i)
                 color[4 * p + i] = (i < 3 ? layer.color[int(i)] : 1.0f) * alpha + color[4 * p + i] * (1.0f - alpha);
         }
+    };
+    for (const Drawing::Layer& layer : drawing.layers)
+    {
+        std::vector<float> coverage(color.size() / 4, 0.0f);
+        bool isWhole = true;
+        for (const Drawing::Group& group : layer.groups)
+            for (const Drawing::Mark& mark : group.marks)
+                isWhole = isWhole && mark.opacity == 1.0f;
+        for (const Drawing::Group& group : layer.groups)
+        {
+            if (isWhole)
+            {
+                add(group.strokes, group.borders, group.width, &coverage);
+                continue;
+            }
+            for (const Drawing::Mark& mark : group.marks)
+            {
+                std::vector<float> own(coverage.size(), 0.0f);
+                add(mark.strokes, mark.borders, group.width, &own);
+                blend(layer, own, mark.opacity);
+            }
+        }
+        if (isWhole)
+            blend(layer, coverage, layer.opacity);
     }
     return color;
 }
@@ -448,6 +554,46 @@ void testPicture()
             check(texts[0] == texts[1], "is the same whatever the viewport uses");
         }
     check(hiddenLines > 0, "some have hidden lines");
+}
+
+// The ink styles, one after the other: the file shows what the picture does.
+void testInk()
+{
+    for (const char* const name :
+         {"TechnicalPen", "GPen", "CalligraphyNib", "BrushPen", "ArchitectSketch", "FeltMarker"})
+        for (const bool dashes : {false, true})
+        {
+            std::printf("-- %s%s\n", name, dashes ? ", hidden lines and dashes" : "");
+            const UsdStageRefPtr stage = UsdStage::CreateInMemory();
+            stage->GetRootLayer()->SetSubLayerPaths({scenePath});
+            const UsdPrim world = stage->OverridePrim(SdfPath("/World"));
+            check(world.GetReferences().AddReference(ULR_STYLES_DIR "/ink.usda", SdfPath("/" + std::string(name))),
+                  "has the style");
+            method = "clip";
+            Viewport viewport(stage, SdfPath("/Camera"));
+            if (dashes)
+                viewport.set("line:hidden:show", VtValue(true));
+            viewport.set("line:curveTolerance", VtValue(0.03f));
+            const Result picture = viewport.render();
+            const std::string file = (folder / (std::string(name) + ".svg")).string();
+            check(viewport.invoke("writeSvg", {{"file", VtValue(file)}}), "writes a file");
+            const std::string text = read(file);
+            const Drawing drawing = parse(text);
+            check(drawing.isGood && drawing.lineCount() > 5, "has lines: " + std::to_string(drawing.lineCount()));
+            check((countOf(text, "stroke=\"none\"") > 0) == (std::string(name) != "TechnicalPen"),
+                  "has borders only where the width changes");
+            for (const Drawing::Layer& layer : drawing.layers)
+                for (const Drawing::Group& group : layer.groups)
+                    for (const Drawing::Border& border : group.borders)
+                        check(toLinear(border.color) == layer.color, "a border has the layer's color");
+            const std::vector<float> drawn = draw(drawing);
+            const float difference = compare(drawn, picture.color);
+            const int others = countDifferences(drawn, picture.color, 0.1f);
+            // Where a dash is shorter than the line is wide the file has a whole round end.
+            check(difference < (dashes ? 0.5f : 0.35f) && others < 100,
+                  "looks like the picture: at most " + std::to_string(difference) + " off, " + std::to_string(others) +
+                      " values by more than 0.1");
+        }
 }
 
 // The length of all lines in a file, without the ends of dashes.
@@ -678,10 +824,10 @@ int main(int argc, char** argv)
 {
     const std::string name = argc > 1 ? argv[1] : "";
     const std::map<std::string, std::function<void()>> cases = {
-        {"writer", testWriter},     {"picture", testPicture}, {"shared", testShared},
+        {"writer", testWriter},     {"picture", testPicture}, {"shared", testShared}, {"ink", testInk},
         {"products", testProducts}, {"command", testCommand}};
     const auto found = cases.find(name);
-    if (found == cases.end() || argc < 3 || (name == "picture" && argc < 4))
+    if (found == cases.end() || argc < 3 || ((name == "picture" || name == "ink") && argc < 4))
     {
         std::printf("svg_test <case> <folder for files> [scene]\n");
         return 2;

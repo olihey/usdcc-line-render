@@ -1,6 +1,7 @@
 #include "core/svg.h"
 
 #include "core/curve.h"
+#include "core/ribbon.h"
 
 #include <pxr/base/work/loops.h>
 
@@ -62,14 +63,13 @@ std::string toHex(const GfVec3f& linear)
     return text;
 }
 
-// One line as two paths' data.
+// One line as the data of up to three paths.
 class LineWriter
 {
 public:
     LineWriter(const GfRect2i& window, float width, const std::vector<double>& pattern, double tolerance)
         : _left(window.GetMinX()), _top(window.GetMaxY() + 1), _width(window.GetWidth()),
-          _height(window.GetHeight()), _lineWidth(width), _reach(0.5 * width + 0.5), _pattern(pattern),
-          _tolerance(tolerance)
+          _height(window.GetHeight()), _lineWidth(width), _pattern(pattern), _tolerance(tolerance)
     {
     }
 
@@ -77,15 +77,28 @@ public:
     {
         Run line;
         line.isClosed = stroke.closed;
+        line.isFlatAtStart = stroke.flatStart;
+        line.isFlatAtEnd = stroke.flatEnd;
+        double widest = _lineWidth;
+        bool isEven = true;
         for (size_t i = stroke.begin; i < stroke.end; ++i)
         {
+            const double width = strokes.points[i].width;
+            widest = std::max(widest, width);
+            isEven = isEven && std::abs(width - _lineWidth) < 1e-3;
+        }
+        _reach = 0.5 * widest + 0.5;
+        for (size_t i = stroke.begin; i < stroke.end; ++i)
+        {
+            if (!isEven)
+                line.widths.push_back(strokes.points[i].width);
             line.points.push_back(_place(strokes.points[i]));
             line.distances.push_back(strokes.points[i].distance);
         }
         const GfVec2d first = line.points[0];
         if (std::all_of(line.points.begin(), line.points.end(), [&](const GfVec2d& p) { return p == first; }))
             return _addDot(first);
-        if (_pattern.empty() && line.isClosed)
+        if (_pattern.empty() && line.isClosed && isEven)
             _startOutside(&line);
         for (Run& run : _cut(line))
             _add(std::move(run));
@@ -93,6 +106,8 @@ public:
 
     const std::string& round() const { return _round; }
     const std::string& flat() const { return _flat; }
+    // To be filled.
+    const std::string& border() const { return _border; }
 
 private:
     // What is left of a line within the window.
@@ -100,7 +115,9 @@ private:
     {
         std::vector<GfVec2d> points;
         std::vector<double> distances;
+        std::vector<double> widths;  // empty if they are the line's
         bool isClosed = false;
+        bool isFlatAtStart = false, isFlatAtEnd = false;
         bool isCutAtStart = false, isCutAtEnd = false;
     };
 
@@ -146,6 +163,10 @@ private:
         {
             const GfVec2d a = line.points[i], along = line.points[i + 1] - a;
             const double distance = line.distances[i], length = line.distances[i + 1] - distance;
+            const auto addWidth = [&](double t, Run* run) {
+                if (!line.widths.empty())
+                    run->widths.push_back(line.widths[i] + (line.widths[i + 1] - line.widths[i]) * t);
+            };
             double from = 0.0, to = 1.0;
             if (!_cut(a, line.points[i + 1], &from, &to))
             {
@@ -158,12 +179,16 @@ private:
                 Run run;
                 run.points.push_back(a + along * from);
                 run.distances.push_back(distance + length * from);
+                addWidth(from, &run);
                 run.isCutAtStart = from > 0.0;
+                run.isFlatAtStart = line.isFlatAtStart && i == 0 && from == 0.0;
                 runs.push_back(run);
             }
             runs.back().points.push_back(to < 1.0 ? a + along * to : line.points[i + 1]);
             runs.back().distances.push_back(distance + length * to);
+            addWidth(to, &runs.back());
             runs.back().isCutAtEnd = to < 1.0;
+            runs.back().isFlatAtEnd = line.isFlatAtEnd && i + 2 == line.points.size() && to == 1.0;
             goesOn = to >= 1.0;
         }
         return runs;
@@ -191,11 +216,29 @@ private:
     void _add(Run run)
     {
         const double first = run.distances.front(), last = run.distances.back();
+        std::vector<WidthAt> widths;
+        for (size_t i = 0; i < run.widths.size(); ++i)
+            widths.push_back({run.distances[i], run.widths[i]});
         const SmoothLine line(std::move(run.points), std::move(run.distances), run.isClosed, _tolerance);
         if (_pattern.empty())
-            return _addPieces(line.pieces(), run.isClosed, &_round);
-        for (Dash dash : findDashes(_pattern, first, last))
         {
+            if (!widths.empty())
+                return _addRibbon(line.pieces(), widths, run.isFlatAtStart, run.isFlatAtEnd);
+            if (run.isFlatAtStart == run.isFlatAtEnd)
+                return _addPieces(line.pieces(), run.isClosed, run.isFlatAtStart ? &_flat : &_round);
+        }
+        // What is flat at one end only is a dash too.
+        for (Dash dash : _pattern.empty() ? std::vector<Dash>{{first, last, false, false}}
+                                          : findDashes(_pattern, first, last))
+        {
+            const bool isDot = dash.begin == dash.end;
+            dash.flatStart = dash.flatStart || (run.isFlatAtStart && !isDot && dash.begin <= first);
+            dash.flatEnd = dash.flatEnd || (run.isFlatAtEnd && !isDot && dash.end >= last);
+            if (!widths.empty())
+            {
+                _addRibbon(line, widths, dash);
+                continue;
+            }
             // Nobody sees the ends outside the window.
             dash.flatStart = dash.flatStart || (run.isCutAtStart && dash.begin <= first);
             dash.flatEnd = dash.flatEnd || (run.isCutAtEnd && dash.end >= last);
@@ -217,6 +260,38 @@ private:
             else
                 _addPieces(line.cut(dash.begin, dash.begin + back), false, &_round);
         }
+    }
+
+    void _addRibbon(const std::vector<Bezier>& pieces, const std::vector<WidthAt>& widths, bool flatStart,
+                    bool flatEnd)
+    {
+        for (const std::vector<Bezier>& curves : findRibbon(pieces, widths, flatStart, flatEnd, _tolerance))
+            _addPieces(curves, true, &_border);
+    }
+
+    void _addRibbon(const SmoothLine& line, const std::vector<WidthAt>& widths, const Dash& dash)
+    {
+        const auto widthAt = [&](double distance) {
+            size_t i = 1;
+            while (i + 1 < widths.size() && widths[i].distance < distance)
+                ++i;
+            const WidthAt &a = widths[i - 1], &b = widths[i];
+            const double length = b.distance - a.distance;
+            const double t = length > 0.0 ? std::clamp((distance - a.distance) / length, 0.0, 1.0) : 0.0;
+            return WidthAt{distance, a.width + (b.width - a.width) * t};
+        };
+        std::vector<WidthAt> part = {widthAt(dash.begin)};
+        for (const WidthAt& at : widths)
+            if (at.distance > dash.begin && at.distance < dash.end)
+                part.push_back(at);
+        part.push_back(widthAt(dash.end));
+        std::vector<Bezier> pieces = line.cut(dash.begin, dash.end);
+        if (pieces.empty())
+        {
+            const GfVec2d dot = line.at(dash.begin);
+            pieces.push_back({{dot, dot, dot, dot}, true});
+        }
+        _addRibbon(pieces, part, dash.flatStart, dash.flatEnd);
     }
 
     void _addDot(const GfVec2d& p)
@@ -255,10 +330,10 @@ private:
     }
 
     double _left, _top, _width, _height, _lineWidth;
-    double _reach;  // how far outside the window a line can still be seen inside
+    double _reach = 0.0;  // how far outside the window a line can still be seen inside
     const std::vector<double>& _pattern;
     double _tolerance;
-    std::string _round, _flat;
+    std::string _round, _flat, _border;
 };
 
 }  // namespace
@@ -308,6 +383,8 @@ std::string toSvg(const Strokes& strokes, const StyleTable& styles, const GfRect
             lines.insert(lines.end(), linesOf[size_t(style)].begin(), linesOf[size_t(style)].end());
         }
 
+        const std::string color = toHex(layer.color);
+        const std::string opacity = layer.opacity < 1.0f ? " opacity=\"" + toText(layer.opacity) + "\"" : "";
         std::string content;
         for (const Group& group : groups)
         {
@@ -322,10 +399,19 @@ std::string toSvg(const Strokes& strokes, const StyleTable& styles, const GfRect
                         LineWriter line(window, group.width, patterns[size_t(stroke.style)], tolerance);
                         line.add(strokes, stroke);
                         std::string& part = parts[i / kLinesPerTask];
+                        const bool isPair = !line.flat().empty() && !line.round().empty();
+                        const std::string own = layer.buildup && !isPair ? opacity : "";
+                        if (layer.buildup && isPair)
+                            part += "<g" + opacity + ">\n";
                         if (!line.flat().empty())
-                            part += "<path stroke-linecap=\"butt\" d=\"" + line.flat() + "\"/>\n";
+                            part += "<path stroke-linecap=\"butt\"" + own + " d=\"" + line.flat() + "\"/>\n";
                         if (!line.round().empty())
-                            part += "<path d=\"" + line.round() + "\"/>\n";
+                            part += "<path" + own + " d=\"" + line.round() + "\"/>\n";
+                        if (!line.border().empty())
+                            part += "<path fill=\"" + color + "\" stroke=\"none\"" + own + " d=\"" + line.border() +
+                                    "\"/>\n";
+                        if (layer.buildup && isPair)
+                            part += "</g>\n";
                     }
                 },
                 1);
@@ -342,10 +428,8 @@ std::string toSvg(const Strokes& strokes, const StyleTable& styles, const GfRect
         }
         if (content.empty())
             continue;
-        text += "<g stroke=\"" + toHex(layer.color) + "\"";
-        if (layer.opacity < 1.0f)
-            text += " opacity=\"" + toText(layer.opacity) + "\"";
-        text += ">\n" + content + "</g>\n";
+        // A line that lies over the ones before it is transparent by itself.
+        text += "<g stroke=\"" + color + "\"" + (layer.buildup ? "" : opacity) + ">\n" + content + "</g>\n";
     }
     return text + "</svg>\n";
 }

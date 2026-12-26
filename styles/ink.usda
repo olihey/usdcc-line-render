@@ -1,0 +1,186 @@
+#usda 1.0
+(
+    doc = """Six ink styles. Reference one of them on the prim whose lines it is for, and everything below that
+prim is drawn with it:
+
+    def Xform "World" (
+        prepend references = @ink.usda@</BrushPen>
+    )
+
+Its styles are then the prims Line and Outline in the prim's own scope LineStyles, where any value can be
+changed. All lengths but the width are multiples of the width, so that alone scales a look."""
+)
+
+def "TechnicalPen" (
+    doc = "Even lines, in the weights of a drafted drawing: the outline is the heaviest."
+)
+{
+    rel line:style = <LineStyles/Line>
+    rel line:outline:style = <LineStyles/Outline>
+    rel line:border:style = <LineStyles/Outline>
+
+    def Scope "LineStyles"
+    {
+        def LineStyle "Line"
+        {
+            float line:width = 1
+        }
+        def LineStyle "Outline"
+        {
+            float line:width = 2.5
+        }
+    }
+}
+
+def "GPen" (
+    doc = "The pen of manga: a strong outline, and inner lines that run out into thin points."
+)
+{
+    rel line:style = <LineStyles/Line>
+    rel line:outline:style = <LineStyles/Outline>
+
+    def Scope "LineStyles"
+    {
+        def LineStyle "Line"
+        {
+            float line:width = 2
+            float line:taper = 22
+            float line:tip = 0.1
+            float line:gap = 1.5
+            float line:pressure = 0.25
+            float line:wobble = 0.25
+            float line:wobbleLength = 60
+        }
+        def LineStyle "Outline" (
+            inherits = <../Line>
+        )
+        {
+            float line:width = 3.5
+            float line:taper = 16
+            float line:gap = 0.8
+            float line:pressure = 0.4
+            float line:wobble = 0.15
+            float line:wobbleLength = 40
+        }
+    }
+}
+
+def "CalligraphyNib" (
+    doc = "A flat nib held at 40 degrees: thin along its edge, wide across it."
+)
+{
+    rel line:style = <LineStyles/Line>
+    rel line:outline:style = <LineStyles/Outline>
+
+    def Scope "LineStyles"
+    {
+        def LineStyle "Line"
+        {
+            float line:width = 4
+            float line:nibAngle = 40
+            float line:nibContrast = 0.88
+            float line:breakAngle = 40
+            float line:gap = 0.6
+            float line:wobble = 0.12
+            float line:wobbleLength = 40
+        }
+        def LineStyle "Outline" (
+            inherits = <../Line>
+        )
+        {
+            float line:width = 7
+        }
+    }
+}
+
+def "BrushPen" (
+    doc = "Strokes that swell and run out at every corner."
+)
+{
+    rel line:style = <LineStyles/Line>
+    rel line:outline:style = <LineStyles/Outline>
+
+    def Scope "LineStyles"
+    {
+        def LineStyle "Line"
+        {
+            float line:width = 4
+            float line:taper = 14
+            float line:tip = 0.12
+            float line:gap = 0.6
+            float line:pressure = 0.5
+            float line:breakAngle = 45
+            float line:wobble = 0.35
+            float line:wobbleLength = 45
+        }
+        def LineStyle "Outline" (
+            inherits = <../Line>
+        )
+        {
+            float line:width = 7.5
+            float line:taper = 9
+            float line:tip = 0.3
+            float line:extend = 0.3
+            float line:wobble = 0.25
+            float line:wobbleLength = 30
+        }
+    }
+}
+
+def "ArchitectSketch" (
+    doc = "Loose lines, drawn twice, that cross at the corners."
+)
+{
+    rel line:style = <LineStyles/Line>
+    rel line:outline:style = <LineStyles/Outline>
+
+    def Scope "LineStyles"
+    {
+        def LineStyle "Line"
+        {
+            float line:width = 1.3
+            float line:opacity = 0.7
+            bool line:buildup = true
+            int line:copies = 2
+            float line:extend = 7
+            float line:breakAngle = 35
+            float line:taper = 14
+            float line:tip = 0.45
+            float line:pressure = 0.3
+            float line:wobble = 1.8
+            float line:wobbleLength = 130
+        }
+        def LineStyle "Outline" (
+            inherits = <../Line>
+        )
+        {
+            float line:width = 1.9
+            int line:copies = 3
+            float line:wobble = 1.4
+            float line:wobbleLength = 100
+        }
+    }
+}
+
+def "FeltMarker" (
+    doc = "Broad, cut off square, and darker where two strokes overlap."
+)
+{
+    rel line:style = <LineStyles/Line>
+
+    def Scope "LineStyles"
+    {
+        def LineStyle "Line"
+        {
+            float line:width = 7
+            float line:opacity = 0.55
+            bool line:buildup = true
+            bool line:flatEnds = true
+            float line:extend = 0.5
+            float line:breakAngle = 40
+            float line:pressure = 0.08
+            float line:wobble = 0.12
+            float line:wobbleLength = 30
+        }
+    }
+}

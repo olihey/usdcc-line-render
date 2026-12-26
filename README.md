@@ -22,6 +22,7 @@ roadmap are in [the research report](reports/USD%20Hydra%20line%20render%20deleg
   - `primvars:line:suppressedEdges`: never drawn, whatever else applies.
 - [Styles](#line-styles) by the type of a line and by object: width, color, opacity and dashes, also
   for hidden lines.
+- [Lines by hand](#lines-by-hand), as pen, brush or marker draws them, with six ink styles to start from.
 - Hidden line removal with Embree, and anti-aliased lines from a deterministic CPU rasterizer.
 - [SVG files](#svg-files) with the same lines as strokes, to enlarge, print and edit.
 - Point instancers, nested ones included.
@@ -42,6 +43,7 @@ a host has changed from the default wins over the prim. Styles of objects win ov
 | `line:opacity` | 1 | |
 | `line:dashes` | | See below. Empty is solid |
 | `line:<type>:show` | true | `<type>` is `outline`, `authored`, `border`, `crease` or `intersection` |
+| `line:taper`, `line:wobble` and others | | See [Lines by hand](#lines-by-hand). For one type or for hidden lines too |
 | `line:<type>:width`, `:color`, `:opacity`, `:dashes` | | As the line's own, for one type. A width of 0 is the line's |
 | `line:hidden:show` | false | Draws hidden lines too |
 | `line:hidden:width` | 0 | Pixels. 0 is half of `line:width` |
@@ -113,8 +115,8 @@ def Scope "Styles"
 }
 ```
 
-- The attributes are `line:show`, `line:width`, `line:color`, `line:opacity` and `line:dashes`. What a
-  style leaves out comes from the next one of these: the style for the type, `line:style`, the
+- The attributes are `line:show`, `line:width`, `line:color`, `line:opacity`, `line:dashes` and those for
+  [lines by hand](#lines-by-hand). What a style leaves out comes from the next one of these: the style for the type, `line:style`, the
   setting for the type, the setting for all lines.
 - `line:dashes` has the lengths of dashes and gaps in turn, as multiples of the line's width. A dash
   of length 0 is a round dot, so `[10, 3, 0, 3]` is a center line. In a setting it may also be a
@@ -128,6 +130,55 @@ def Scope "Styles"
 - Edges that meet are joined into strokes, and dashes run on around their corners.
 
 [tests/scenes/styles.usda](tests/scenes/styles.usda) uses all of this.
+
+## Lines by hand
+
+[styles/ink.usda](styles/ink.usda) has six styles: `TechnicalPen`, `GPen`, `CalligraphyNib`, `BrushPen`,
+`ArchitectSketch` and `FeltMarker`. It is installed in `plugin/usd/hdUlr/resources/styles`. Reference one on
+the prim whose lines it is for:
+
+```usda
+def Xform "World" (
+    prepend references = @ink.usda@</BrushPen>
+)
+{
+    over "LineStyles"
+    {
+        over "Outline"
+        {
+            float line:width = 5
+        }
+    }
+}
+```
+
+A style is nothing but values, so your own takes a `LineStyle` prim with some of these attributes. All
+lengths are multiples of the line's width: one number scales the whole look.
+
+| Attribute | Default | |
+|---|---|---|
+| `line:taper` | 0 | The length on which an end runs out. An end that something hides stays wide |
+| `line:tip` | 0 | How wide a line is at such an end, as a part of its width |
+| `line:gap` | 0 | What stays free where a line goes behind another one |
+| `line:extend` | 0 | How far a line goes past a corner. A negative one stops before it |
+| `line:breakAngle` | 180 | Degrees. A sharper turn ends one stroke and starts another |
+| `line:pressure` | 0 | How much the width goes up and down, from 0 to 1 |
+| `line:wobble` | 0 | How far a line strays to each side |
+| `line:wobbleLength` | 50 | From one bulge of the wobble, or of the pressure, to the next |
+| `line:nibContrast` | 0 | 0 for a round nib, 1 for a flat one without a thickness |
+| `line:nibAngle` | 40 | Degrees from the horizontal, of the nib's long side |
+| `line:copies` | 1 | How often a line is drawn, up to 16 times. Without a wobble the copies lie on each other |
+| `line:seed` | 0 | Another number gives another wobble. One that changes with the frame makes lines boil |
+| `line:flatEnds` | false | Ends are cut off square |
+| `line:buildup` | false | Strokes that are not opaque get darker where they overlap |
+
+- Wobble and pressure belong to the object and not to the frame. A line keeps its shape when the camera
+  moves or a part of it gets hidden, lines that meet at a corner stay together, and each frame can be
+  rendered by itself. Only outlines of round shapes change slowly while they slide over the surface.
+- Gaps and ends still come and go when a line appears from behind something. A gap and what goes past a corner
+  take at most a quarter of the line's length each, so a gap opens bit by bit.
+- Where lines of two objects lie on each other or go on into each other they are one stroke, in the picture
+  as in an [SVG file](#svg-files).
 
 ## SVG files
 
@@ -166,9 +217,10 @@ only where the two are about `line:curveTolerance` apart or less, so a small par
 out round, and a large one keeps its sides. The curves are no more than twice the tolerance from the
 straight pieces.
 
-In the file every type of line has a group with a name, such as `outline` or `hidden-crease`, and is
-split further only where colors or widths differ. A line is one path. A dashed one has a second path for
-its round ends and its dots.
+In the file every type of line has a group with a name, such as `outline` or `hidden-crease`, and is split
+further only where colors or widths differ. A line is one path. If its width changes it is a filled path
+along its border, as SVG has no other way, and its middle is not in the file. A dashed one has a second path
+for its round ends and its dots.
 
 Where lines lie on each other, such as the edge two objects share, the file has one. A line goes where
 another one covers it: one that is drawn over it or has the same color, and is at least as wide. So a thin
@@ -187,7 +239,8 @@ a curve. For a large print, ask for a high resolution or a small tolerance.
 ## What is missing
 
 - No `LineSet` prims that choose lines by a collection.
-- Strokes have one width from end to end, and there are no tapers, brushes, gradients or wobble.
+- No paper, bristles, washes or gradients: every line is an even tone with a sharp border. Lines do not get
+  thinner with the distance or with the shape of a surface.
 - A thin line is not cut back beside a thick one, only drawn below it. In a picture, dashed lines
   of two objects at the same place fill each other's gaps. In an SVG file they do not.
 - A `RenderProduct` has no line settings of its own: all products look like their `RenderSettings` prim
