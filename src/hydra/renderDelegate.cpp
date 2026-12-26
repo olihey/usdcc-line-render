@@ -11,6 +11,7 @@
 #include <pxr/base/tf/diagnostic.h>
 #include <pxr/base/tf/staticTokens.h>
 #include <pxr/imaging/hd/camera.h>
+#include <pxr/imaging/hd/extComputation.h>
 #include <pxr/imaging/hd/resourceRegistry.h>
 #include <pxr/imaging/hd/tokens.h>
 
@@ -53,7 +54,8 @@ TfTokenVector const& HdUlrRenderDelegate::GetSupportedRprimTypes() const
 
 TfTokenVector const& HdUlrRenderDelegate::GetSupportedSprimTypes() const
 {
-    static const TfTokenVector types = {HdPrimTypeTokens->camera, HdUlrLineTokens->lineStyle};
+    static const TfTokenVector types = {HdPrimTypeTokens->camera, HdPrimTypeTokens->extComputation,
+                                        HdUlrLineTokens->lineStyle};
     return types;
 }
 
@@ -150,6 +152,8 @@ HdSprim* HdUlrRenderDelegate::CreateSprim(TfToken const& typeId, SdfPath const& 
 {
     if (typeId == HdPrimTypeTokens->camera)
         return new HdCamera(sprimId);
+    if (typeId == HdPrimTypeTokens->extComputation)
+        return new HdExtComputation(sprimId);
     if (typeId == HdUlrLineTokens->lineStyle)
         return new HdUlrLineStyle(sprimId);
     TF_CODING_ERROR("Unknown sprim type %s", typeId.GetText());

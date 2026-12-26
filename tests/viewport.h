@@ -76,6 +76,8 @@ public:
 
     void set(const char* setting, const VtValue& value) { _engine.SetRendererSetting(TfToken(setting), value); }
 
+    void setFrame(double frame) { _params.frame = UsdTimeCode(frame); }
+
     // The RenderSettings prim whose products are wanted.
     void activate(const char* path) { _engine.SetActiveRenderSettingsPrimPath(SdfPath(path)); }
 

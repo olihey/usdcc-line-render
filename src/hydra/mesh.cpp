@@ -9,6 +9,7 @@
 #include <pxr/imaging/hd/capsuleSchema.h>
 #include <pxr/imaging/hd/coneSchema.h>
 #include <pxr/imaging/hd/cylinderSchema.h>
+#include <pxr/imaging/hd/extComputationUtils.h>
 #include <pxr/imaging/hd/renderIndex.h>
 #include <pxr/imaging/hd/sceneDelegate.h>
 #include <pxr/imaging/hd/sceneIndex.h>
@@ -17,7 +18,6 @@
 #include <pxr/imaging/pxOsd/tokens.h>
 
 #include <algorithm>
-#include <type_traits>
 #include <utility>
 
 PXR_NAMESPACE_OPEN_SCOPE
@@ -95,6 +95,23 @@ std::shared_ptr<const ulr::RoundShape> ReadRoundShape(HdRenderIndex const& index
     if (const auto capsule = HdCapsuleSchema::GetFromParent(parent))
         return taper(capsule, Shape::Kind::kCapsule, 0.5);
     return nullptr;
+}
+
+// The points of a mesh. A skeleton or blend shapes leave none on the prim, only the computation of them.
+VtVec3fArray ReadPoints(HdSceneDelegate* sceneDelegate, SdfPath const& id)
+{
+    for (HdExtComputationPrimvarDescriptor const& primvar :
+         sceneDelegate->GetExtComputationPrimvarDescriptors(id, HdInterpolationVertex))
+    {
+        if (primvar.name != HdTokens->points)
+            continue;
+        const HdExtComputationUtils::ValueStore values =
+            HdExtComputationUtils::GetComputedPrimvarValues({primvar}, sceneDelegate);
+        const auto points = values.find(HdTokens->points);
+        if (points != values.end() && points->second.IsHolding<VtVec3fArray>())
+            return points->second.UncheckedGet<VtVec3fArray>();
+    }
+    return sceneDelegate->Get(id, HdTokens->points).GetWithDefault<VtVec3fArray>();
 }
 
 }  // namespace
@@ -180,24 +197,28 @@ void HdUlrMesh::_SyncGeometry(HdSceneDelegate* sceneDelegate, HdDirtyBits dirtyB
     bool hasChanged = !_isBuilt, sameTopology = !isTopologyDirty;
     if (isTopologyDirty && _SetTopology(sceneDelegate))
         hasChanged = true;
-    const auto read = [&](TfToken const& name, auto* values) {
-        using Array = std::remove_pointer_t<decltype(values)>;
+    if (arePointsDirty)
+    {
+        VtVec3fArray points = ReadPoints(sceneDelegate, id);
+        if (points != _input.points)
+        {
+            _input.points = std::move(points);
+            hasChanged = true;
+        }
+    }
+    const auto readPairs = [&](TfToken const& name, VtIntArray* pairs) {
         if (!HdChangeTracker::IsPrimvarDirty(dirtyBits, id, name))
-            return false;
-        Array value = sceneDelegate->Get(id, name).GetWithDefault<Array>();
-        if (value == *values)
-            return false;
-        *values = std::move(value);
+            return;
+        VtIntArray value = sceneDelegate->Get(id, name).GetWithDefault<VtIntArray>();
+        if (value == *pairs)
+            return;
+        *pairs = std::move(value);
         hasChanged = true;
-        return true;
+        sameTopology = false;
     };
-    read(HdTokens->points, &_input.points);
-    if (read(_tokens->forcedEdges, &_input.forcedPairs))
-        sameTopology = false;
-    if (read(_tokens->conditionalEdges, &_input.conditionalPairs))
-        sameTopology = false;
-    if (read(_tokens->suppressedEdges, &_input.suppressedPairs))
-        sameTopology = false;
+    readPairs(_tokens->forcedEdges, &_input.forcedPairs);
+    readPairs(_tokens->conditionalEdges, &_input.conditionalPairs);
+    readPairs(_tokens->suppressedEdges, &_input.suppressedPairs);
     if (isTopologyDirty || arePointsDirty)
     {
         // A scene index made a mesh of what was a round shape, with few sides. The shape is still there.
