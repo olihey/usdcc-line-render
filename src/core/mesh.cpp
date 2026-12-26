@@ -9,7 +9,6 @@
 #include <atomic>
 #include <cmath>
 #include <limits>
-#include <unordered_map>
 #include <utility>
 
 using namespace pxr;
@@ -38,6 +37,48 @@ struct CellHash
             h = (h ^ uint64_t(i)) * 1099511628211ull;
         return size_t(h ^ (h >> 32));
     }
+};
+
+// A number for each cell that has one. Far faster than a std::unordered_map, which makes a node for each.
+class CellTable
+{
+public:
+    // For at most `count` cells.
+    explicit CellTable(size_t count)
+    {
+        size_t size = 16;
+        while (size < 2 * count)
+            size *= 2;
+        _slots.resize(size);
+    }
+
+    // The number of a cell, or -1, to read or to set.
+    int& operator[](const Cell& cell)
+    {
+        Slot& slot = _slots[_find(cell)];
+        if (slot.number < 0)
+            slot.cell = cell;
+        return slot.number;
+    }
+    int find(const Cell& cell) const { return _slots[_find(cell)].number; }
+
+private:
+    struct Slot
+    {
+        Cell cell;
+        int number = -1;
+    };
+
+    size_t _find(const Cell& cell) const
+    {
+        const size_t mask = _slots.size() - 1;
+        size_t i = CellHash()(cell) & mask;
+        while (_slots[i].number >= 0 && _slots[i].cell != cell)
+            i = (i + 1) & mask;
+        return i;
+    }
+
+    std::vector<Slot> _slots;
 };
 
 // One side of a triangle.
@@ -105,8 +146,7 @@ std::vector<int> weldPoints(const GfVec3f* points, size_t count, double same)
 
     const double width = same * kCellWidth;
     // The last point in each cell that is the first at its place, and for each of these the one before.
-    std::unordered_map<Cell, int, CellHash> lastIn;
-    lastIn.reserve(count);
+    CellTable lastIn(count);
     std::vector<int> before(count, -1);
     for (size_t i = 0; i < count; ++i)
     {
@@ -121,24 +161,18 @@ std::vector<int> weldPoints(const GfVec3f* points, size_t count, double same)
         for (int64_t x = low[0]; x <= high[0]; ++x)
             for (int64_t y = low[1]; y <= high[1]; ++y)
                 for (int64_t z = low[2]; z <= high[2]; ++z)
-                {
-                    const auto found = lastIn.find({x, y, z});
-                    for (int j = found == lastIn.end() ? -1 : found->second; j >= 0; j = before[size_t(j)])
+                    for (int j = lastIn.find({x, y, z}); j >= 0; j = before[size_t(j)])
                         if (j < first && (GfVec3d(points[j]) - p).GetLengthSq() <= same * same)
                             first = j;
-                }
         weld[i] = first;
         if (first != int(i))
             continue;
         Cell cell;
         for (size_t axis = 0; axis < 3; ++axis)
             cell[axis] = int64_t(std::floor(p[axis] / width));
-        const auto [last, isNew] = lastIn.emplace(cell, int(i));
-        if (!isNew)
-        {
-            before[i] = last->second;
-            last->second = int(i);
-        }
+        int& last = lastIn[cell];
+        before[i] = last;
+        last = int(i);
     }
     return weld;
 }
@@ -155,10 +189,16 @@ void Mesh::setSurface(std::shared_ptr<const Surface> surface)
     _level = -1;
 }
 
-void Mesh::refine(int level)
+bool Mesh::needsLevel(int level, double tolerance) const
+{
+    return _surface && (level != _level || (level > 0 && _surface->adapts() && tolerance != _tolerance));
+}
+
+void Mesh::refine(int level, double tolerance)
 {
     _level = level;
-    _build(_surface->tessellate(level));
+    _tolerance = tolerance;
+    _build(_surface->tessellate(level, tolerance));
 }
 
 void Mesh::_build(const MeshInput& input)

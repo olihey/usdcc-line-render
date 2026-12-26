@@ -279,9 +279,11 @@ a curve. For a large print, ask for a high resolution or a small tolerance.
 - No PDF and no DXF.
 - `usdrecord` leaves out the picture when it has written a product.
 - A mesh with the subdivision scheme `none` stays as it is: nothing tells what curve its faces stand for.
-- A curved surface has the same fineness everywhere, set by its largest instance in view, and the host's
-  own setting for refinement does nothing. Subdivision stops at 4 million triangles, which can show in a
-  close view of a detailed surface. One that changes its shape is built again for every picture.
+- The part of a curved surface closest to the camera, over all its instances in view, sets how fine it is
+  everywhere. A subdivision surface has fewer triangles where it bends little. The host's own setting for
+  refinement does nothing. Subdivision stops at the level that would have more than 4 million triangles
+  if all of it were that fine, which can show in a close view of a detailed surface. One that changes its
+  shape is built again for every picture.
 - Close to where the outline of a curved surface ends on the surface, it zigzags by a fraction of a
   pixel, so dashes come out shorter there.
 - No curves, points, clipping planes, motion blur or displacement.

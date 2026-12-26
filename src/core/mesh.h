@@ -71,12 +71,12 @@ public:
     // split its points along seams still has neighbours there.
     void build(const MeshInput& input);
     // Replaces the geometry by a curved surface. It is built when a frame needs it, at the level that
-    // frame needs.
+    // frame needs. A tolerance is for surfaces that adapt.
     void setSurface(std::shared_ptr<const Surface> surface);
     const Surface* surface() const { return _surface.get(); }
     // Whether refine() has something to do.
-    bool needsLevel(int level) const { return _surface && level != _level; }
-    void refine(int level);
+    bool needsLevel(int level, double tolerance = 0.0) const;
+    void refine(int level, double tolerance = 0.0);
 
     const std::vector<pxr::GfVec3f>& points() const { return _points; }
     const std::vector<pxr::GfVec3i>& triangles() const { return _triangles; }
@@ -113,6 +113,7 @@ private:
     uint64_t _version = 0;
     std::shared_ptr<const Surface> _surface;
     int _level = -1;  // of the surface; -1 before it is built
+    double _tolerance = 0.0;
 };
 
 }  // namespace ulr

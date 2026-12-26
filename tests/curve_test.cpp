@@ -109,16 +109,29 @@ Cage heldBox(double size, double edge)
     return cage;
 }
 
+// The same with two triangles for each quad, as the scheme "loop" needs them.
+Cage triangulated(const Cage& cage)
+{
+    Cage result;
+    result.points = cage.points;
+    result.counts.assign(2 * cage.counts.size(), 3);
+    for (size_t face = 0; face < cage.counts.size(); ++face)
+        for (const int i : {0, 1, 2, 0, 2, 3})
+            result.indices.push_back(cage.indices.cdata()[4 * face + size_t(i)]);
+    return result;
+}
+
 std::shared_ptr<ulr::Subdivision> subdivide(const Cage& cage, ulr::MeshInput input = {})
 {
-    const PxOsdMeshTopology topology(PxOsdOpenSubdivTokens->catmullClark, PxOsdOpenSubdivTokens->rightHanded, cage.counts,
-                                     cage.indices);
+    const bool isLoop = !cage.counts.empty() && cage.counts.cdata()[0] == 3;
+    const TfToken& scheme = isLoop ? PxOsdOpenSubdivTokens->loop : PxOsdOpenSubdivTokens->catmullClark;
+    const PxOsdMeshTopology topology(scheme, PxOsdOpenSubdivTokens->rightHanded, cage.counts, cage.indices);
     input.points = cage.points;
     input.smooth = true;
     for (size_t face = 0; face < cage.counts.size(); ++face)
-        for (const int i : {1, 2})
+        for (int i = 1; i + 1 < cage.counts.cdata()[face]; ++i)
         {
-            const int* const corner = cage.indices.cdata() + 4 * face;
+            const int* const corner = cage.indices.cdata() + size_t(cage.counts.cdata()[0]) * face;
             input.triangles.push_back(GfVec3i(corner[0], corner[i], corner[i + 1]));
             input.triangleFaces.push_back(int(face));
         }
@@ -264,6 +277,90 @@ void testEdges()
               "a sphere or capsule is closed and has no edges");
     }
     check(!subdivide({VtVec3fArray(3), {2}, {0, 1}, {}}), "a face of two points can't be refined");
+}
+
+// Surfaces with more triangles where they bend more.
+void testAdaptive()
+{
+    std::printf("-- adaptive\n");
+    // A ring that is far tighter on one side.
+    Cage uneven = torus(12, 8);
+    for (GfVec3f& p : uneven.points)
+        p = GfVec3f(p[0] < 0.0f ? 8.0f * p[0] : p[0], p[1], p[2]);
+    const Cage split = sheet(6, true, 3), box = heldBox(1.0, 0.02);
+    struct Case
+    {
+        std::string name;
+        Cage cage;
+        int borders;  // rings of edges with one triangle
+    };
+    std::vector<Case> cases = {{"uneven torus", uneven, 0}, {"split sheet", split, 1}, {"held box", box, 0}};
+    for (size_t i = 0; i < 3; ++i)
+        cases.push_back({cases[i].name + " (loop)", triangulated(cases[i].cage), cases[i].borders});
+    for (const Case& c : cases)
+    {
+        const auto surface = subdivide(c.cage);
+        const ulr::MeshInput fine = surface->tessellate(5);
+        for (const int level : {2, 3, 4})
+        {
+            const double tolerance = surface->error(level);
+            const ulr::MeshInput adapted = surface->tessellate(level, tolerance);
+            const size_t count = adapted.triangles.size(), all = surface->tessellate(level).triangles.size();
+            const double found = measure(fine, adapted);
+            ulr::Mesh mesh;
+            mesh.setSurface(surface);
+            mesh.refine(level, tolerance);
+
+            // A gap would have a ring of its own.
+            std::map<int, int> next;  // towards the first point of a ring
+            const std::function<int(int)> ringOf = [&](int point) {
+                const auto at = next.emplace(point, point).first;
+                return at->second == point ? point : at->second = ringOf(at->second);
+            };
+            int flipped = 0;
+            for (const ulr::Edge& edge : mesh.edges())
+            {
+                flipped += edge.flipped;
+                if (edge.kinds & ulr::kEdgeBorder)
+                    next[ringOf(edge.a)] = ringOf(edge.b);
+            }
+            int rings = 0;
+            for (const auto& [point, to] : next)
+                rings += point == to;
+            check(found <= tolerance * 1.0001 && count <= all,
+                  c.name + " on level " + std::to_string(level) + " is close enough: " + std::to_string(found) + "/" +
+                      std::to_string(tolerance) + " with " + std::to_string(count) + " of " + std::to_string(all));
+            check(rings == c.borders && flipped == 0 && kinds(mesh)[ulr::kEdgeNonManifold] == 0 &&
+                      mesh.triangles().size() == count,
+                  "and has no gaps: " + std::to_string(rings) + " rings");
+        }
+    }
+    // The others bend everywhere, or are small where they don't.
+    for (const Cage& cage : {uneven, triangulated(uneven)})
+    {
+        const auto surface = subdivide(cage);
+        check(2 * surface->tessellate(4, surface->error(4)).triangles.size() < surface->tessellate(4).triangles.size(),
+              "a ring that is tight on one side needs less than half the triangles");
+    }
+
+    // Authored edges are still edges of triangles.
+    ulr::MeshInput marks;
+    marks.sharpPairs = {8, 15, 15, 22};
+    marks.conditionalPairs = {10, 17};
+    marks.suppressedPairs = {11, 18, 18, 25, 25, 32};
+    const auto marked = subdivide(sheet(6, false, 1), marks);
+    const double tolerance = marked->error(4);
+    const ulr::MeshInput adapted = marked->tessellate(4, tolerance);
+    ulr::Mesh mesh;
+    mesh.setSurface(marked);
+    mesh.refine(4, tolerance);
+    std::map<uint32_t, int> found = kinds(mesh);
+    check(found[ulr::kEdgeSharp] > 0 && size_t(found[ulr::kEdgeSharp]) == adapted.sharpPairs.size() / 2 &&
+              size_t(found[ulr::kEdgeConditional]) == adapted.conditionalPairs.size() / 2 &&
+              size_t(found[ulr::kEdgeSuppressed]) == adapted.suppressedPairs.size() / 2,
+          "authored edges follow it too");
+    check(!mesh.needsLevel(4, tolerance) && mesh.needsLevel(4, 0.5 * tolerance) && mesh.needsLevel(3, tolerance),
+          "another tolerance needs other triangles");
 }
 
 // Whether every line pixel is close to a circle around the middle, and lines are all along it.
@@ -565,8 +662,8 @@ int main(int argc, char** argv)
     if (argc > 2)
         method = argv[2];
     const std::map<std::string, std::function<void()>> cases = {
-        {"error", testError}, {"edges", testEdges}, {"shapes", testShapes}, {"zoom", testZoom}, {"subdivision", testSubdivision},
-        {"reshape", testReshape},
+        {"error", testError}, {"edges", testEdges}, {"adaptive", testAdaptive}, {"shapes", testShapes}, {"zoom", testZoom},
+        {"subdivision", testSubdivision}, {"reshape", testReshape},
     };
     const auto found = cases.find(name);
     if (found == cases.end())
