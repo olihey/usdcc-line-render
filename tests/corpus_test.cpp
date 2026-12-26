@@ -12,6 +12,7 @@
 // "Missing" is the length of visible lines without ink, "extra" that of ink where no line is
 // visible, both in pixels. Lines that fall on each other in the picture count as one, so it does
 // not matter which of them a renderer draws.
+#include "engine.h"
 #include "exact_lines.h"
 
 #include <pxr/base/gf/frustum.h>
@@ -135,14 +136,14 @@ public:
 
 private:
     UsdStageRefPtr _stage;
-    UsdImagingGLEngine _engine;
+    UsdImagingGLEngine _engine{engineParameters()};
     UsdImagingGLRenderParams _params;
 };
 
 Score compare(const std::vector<exact::Line>& visible, const GfMatrix4d& worldToNdc, const std::vector<float>& coverage)
 {
     Score score;
-    std::vector<uint8_t> near(coverage.size(), 0), gap(coverage.size(), 0);
+    std::vector<uint8_t> nearby(coverage.size(), 0), gap(coverage.size(), 0);
     const auto pixel = [&](const GfVec3d& p) {
         const GfVec3d ndc = worldToNdc.Transform(p);
         return GfVec2d((ndc[0] * 0.5 + 0.5) * kSize, (ndc[1] * 0.5 + 0.5) * kSize);
@@ -160,7 +161,7 @@ Score compare(const std::vector<exact::Line>& visible, const GfMatrix4d& worldTo
             for (int v = y - 3; v <= y + 3; ++v)
                 for (int u = x - 3; u <= x + 3; ++u)
                     if (inside(u, v) && (GfVec2d(u + 0.5, v + 0.5) - p).GetLength() <= kReach)
-                        near[size_t(v) * kSize + size_t(u)] = 1;
+                        nearby[size_t(v) * kSize + size_t(u)] = 1;
         }
         // The middles of equal pieces between the ends.
         const double inner = length - 2.0 * kEnd;
@@ -187,7 +188,7 @@ Score compare(const std::vector<exact::Line>& visible, const GfMatrix4d& worldTo
         for (int x = 0; x < kSize; ++x)
         {
             const size_t p = size_t(y) * kSize + size_t(x);
-            const bool extra = coverage[p] > 0.0f && !near[p];
+            const bool extra = coverage[p] > 0.0f && !nearby[p];
             if (extra)
                 score.extra += double(coverage[p]) / kWidth;
             const float light = 1.0f - coverage[p];

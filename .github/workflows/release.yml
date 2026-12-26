@@ -1,0 +1,435 @@
+# Builds and tests usdcc-line-render across all supported OS variants against olihey/usdcc's
+# pinned OpenUSD install. When a GitHub Release is published (or manually dispatched with
+# bump_usdcc=true), and ONLY after every OS build succeeds, opens a PR in olihey/usdcc
+# updating deps/usd-plugins/usdcc-line-render.json so the next usdcc release ships the new build.
+name: Release
+
+on:
+  release:
+    types: [published]
+  pull_request:
+  workflow_dispatch:
+    inputs:
+      ref:
+        description: Tag, branch, or commit SHA to build (empty = current ref)
+        type: string
+        default: ''
+      bump_usdcc:
+        description: Open a PR in olihey/usdcc after all OS builds succeed
+        type: boolean
+        default: false
+      auto_merge:
+        description: Enable squash auto-merge on the olihey/usdcc PR
+        type: boolean
+        default: true
+
+permissions:
+  contents: read
+
+concurrency:
+  group: release-${{ github.event.release.tag_name || inputs.ref || github.ref }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  # Resolves the exact commit SHA, pin version, and whether to bump olihey/usdcc, and
+  # runs unit tests for the CI helper script.
+  resolve:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    outputs:
+      commit: ${{ steps.meta.outputs.commit }}
+      short_commit: ${{ steps.meta.outputs.short_commit }}
+      tag: ${{ steps.meta.outputs.tag }}
+      version: ${{ steps.meta.outputs.version }}
+      branch: ${{ steps.meta.outputs.branch }}
+      should_bump: ${{ steps.meta.outputs.should_bump }}
+      auto_merge: ${{ steps.meta.outputs.auto_merge }}
+      release_url: ${{ steps.meta.outputs.release_url }}
+    steps:
+      - uses: actions/checkout@v7
+        with:
+          ref: ${{ github.event_name == 'release' && format('refs/tags/{0}', github.event.release.tag_name) || (github.event_name == 'workflow_dispatch' && (inputs.ref || github.ref) || github.sha) }}
+
+      - name: Test CI scripts
+        run: python3 -m unittest discover -s tests/ci -p "*_test.py" -v
+
+      - name: Resolve release metadata
+        id: meta
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          RELEASE_TAG: ${{ github.event.release.tag_name || '' }}
+          RELEASE_DRAFT: ${{ github.event.release.draft || false }}
+          RELEASE_PRERELEASE: ${{ github.event.release.prerelease || false }}
+          RELEASE_URL: ${{ github.event.release.html_url || '' }}
+          INPUT_REF: ${{ inputs.ref || '' }}
+          INPUT_BUMP: ${{ inputs.bump_usdcc || false }}
+          INPUT_AUTO_MERGE: ${{ inputs.auto_merge || false }}
+        run: |
+          commit=$(git rev-parse HEAD)
+          tag=""
+          should_bump="false"
+          auto_merge="false"
+
+          if [ "$EVENT_NAME" = "release" ]; then
+            tag="$RELEASE_TAG"
+            if [ "$RELEASE_DRAFT" != "true" ] && [ "$RELEASE_PRERELEASE" != "true" ]; then
+              should_bump="true"
+              auto_merge="true"
+            else
+              echo "::notice::Skipping olihey/usdcc pin bump for draft/prerelease '$RELEASE_TAG'."
+            fi
+          elif [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            if [ -n "$INPUT_REF" ] && git rev-parse --verify "refs/tags/${INPUT_REF#refs/tags/}" >/dev/null 2>&1; then
+              tag="${INPUT_REF#refs/tags/}"
+            fi
+            should_bump="$INPUT_BUMP"
+            auto_merge="$INPUT_AUTO_MERGE"
+          fi
+
+          python3 tools/ci/bump_usdcc_pin.py \
+            --commit "$commit" \
+            --tag "$tag" \
+            --cmake-lists CMakeLists.txt \
+            --resolve-only \
+            --github-output
+
+          {
+            echo "tag=$tag"
+            echo "should_bump=$should_bump"
+            echo "auto_merge=$auto_merge"
+            echo "release_url=$RELEASE_URL"
+          } >> "$GITHUB_OUTPUT"
+
+  # Builds and tests every supported OS variant against olihey/usdcc's pinned OpenUSD
+  # install. `bump-usdcc` depends on this job, so any OS failure blocks the usdcc PR.
+  build:
+    needs: [resolve]
+    strategy:
+      fail-fast: false
+      matrix:
+        # The images olihey/usdcc builds its packs on.
+        include:
+          - platform: macos-arm64
+            runner: macos-26
+          - platform: win64
+            runner: windows-2022
+          - platform: linux-x64
+            runner: ubuntu-24.04
+          - platform: linux-arm64
+            runner: ubuntu-24.04-arm
+          - platform: win-arm64
+            runner: windows-11-arm
+    name: build (${{ matrix.platform }})
+    # The repository variable MACOS_RUNNER, while it's set, is the label of the runner macOS uses,
+    # such as a self-hosted Mac's, as in olihey/usdcc (its docs/CI.md §9). Never for a pull request
+    # from a fork.
+    runs-on: ${{ matrix.platform == 'macos-arm64' && !github.event.pull_request.head.repo.fork && vars.MACOS_RUNNER || matrix.runner }}
+    timeout-minutes: 60
+    defaults:
+      run:
+        shell: bash
+    env:
+      GH_TOKEN: ${{ github.token }}
+      MACOSX_DEPLOYMENT_TARGET: '14.0'
+      CMAKE_POLICY_VERSION_MINIMUM: '3.5'
+    steps:
+      - name: Checkout usdcc-line-render
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.resolve.outputs.commit }}
+
+      # Sparse checkout of olihey/usdcc to read its pinned OpenUSD asset name.
+      - name: Checkout usdcc build pins
+        uses: actions/checkout@v7
+        with:
+          repository: olihey/usdcc
+          ref: master
+          path: _usdcc
+          sparse-checkout: |
+            deps
+            tools
+
+      # The asset is named by the architecture of the Python that asks: any arm64 one will do.
+      - name: Set up Python for the asset's name (Windows on Arm)
+        if: matrix.platform == 'win-arm64'
+        uses: actions/setup-python@v7
+        with:
+          python-version: '3.12'
+          architecture: arm64
+
+      # The image's own Python (python3 is not one on Windows).
+      - name: Name the pinned OpenUSD asset
+        id: asset
+        run: ${{ runner.os == 'Windows' && 'python' || 'python3' }} _usdcc/tools/ci/usd_asset.py --github-output
+
+      - name: Install macOS build tools
+        if: runner.os == 'macOS'
+        run: brew install --quiet ninja uv
+
+      # OpenUSD's imaging targets link OpenGL, X11 and Xext.
+      - name: Install Linux build tools
+        if: runner.os == 'Linux'
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends ninja-build libgl1-mesa-dev libx11-dev libxext-dev libxt-dev
+
+      # uv's Python matches olihey/usdcc's macOS workflows (non-framework build).
+      - name: Set up Python (macOS)
+        if: runner.os == 'macOS'
+        run: |
+          uv python install '${{ steps.asset.outputs.python }}'
+          python=$(uv python find --no-project --managed-python '${{ steps.asset.outputs.python }}')
+          dirname "$python" >> "$GITHUB_PATH"
+          python_root=$("$python" -c "import sys; print(sys.prefix)")
+          echo "PYTHON_ROOT=$python_root" >> "$GITHUB_ENV"
+          "$python" -c "import platform, sys; print(sys.version, platform.machine(), sys.prefix)"
+
+      # The Python OpenUSD was built with: its bindings load only in that one.
+      - name: Set up Python (Windows x64, Linux)
+        if: runner.os != 'macOS' && matrix.platform != 'win-arm64'
+        uses: actions/setup-python@v7
+        with:
+          python-version: ${{ steps.asset.outputs.python }}
+          architecture: ${{ runner.arch == 'ARM64' && 'arm64' || 'x64' }}
+
+      # setup-python cannot install the pinned version beside the image's newer 3.13 (olihey/usdcc's
+      # deps-usd.yml); python.org's NuGet package is a plain archive.
+      - name: Set up Python (Windows on Arm)
+        if: matrix.platform == 'win-arm64'
+        shell: pwsh
+        run: |
+          $version = '${{ steps.asset.outputs.python }}'
+          $zip = "$env:RUNNER_TEMP\pythonarm64.zip"
+          Invoke-WebRequest "https://api.nuget.org/v3-flatcontainer/pythonarm64/$version/pythonarm64.$version.nupkg" -OutFile $zip
+          Expand-Archive $zip "$env:RUNNER_TEMP\pythonarm64" -Force
+          Remove-Item $zip
+          & "$env:RUNNER_TEMP\pythonarm64\tools\python.exe" -c "import sys, sysconfig; print(sys.version, sysconfig.get_platform())"
+          if ($LASTEXITCODE) { throw 'pythonarm64 does not run' }
+          $dir = "$env:RUNNER_TEMP\pythonarm64\tools"
+          Add-Content $env:GITHUB_PATH $dir
+          foreach ($name in 'pythonLocation', 'Python_ROOT_DIR', 'Python3_ROOT_DIR') { "$name=$dir" | Add-Content $env:GITHUB_ENV }
+
+      - name: Name Python's folder (Linux)
+        if: runner.os == 'Linux'
+        run: echo "PYTHON_ROOT=$pythonLocation" >> "$GITHUB_ENV"
+
+      # MSVC's environment for every later step, from the image's Visual Studio: 2022, or 2026 on
+      # Arm. It has CMake's Ninja on its PATH.
+      - name: Set up MSVC (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $arm = '${{ matrix.platform }}' -eq 'win-arm64'
+          $versions = if ($arm) { '[18.0,19.0)' } else { '[17.0,18.0)' }
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -version $versions -latest -products * -property installationPath
+          if (-not $vs) { throw "No Visual Studio $versions on the image" }
+          $target = if ($arm) { 'arm64' } else { 'x64' }
+          cmd /c "`"$vs\VC\Auxiliary\Build\vcvarsall.bat`" $target >nul && set" | ForEach-Object {
+            if ($_ -match '^([^=]+)=(.*)$') { "$($matches[1])=$($matches[2])" | Add-Content $env:GITHUB_ENV }
+          }
+          "PYTHON_ROOT=$env:pythonLocation" | Add-Content $env:GITHUB_ENV
+
+      - name: Fetch OpenUSD from olihey/usdcc (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          gh release download '${{ steps.asset.outputs.tag }}' --repo olihey/usdcc --pattern '${{ steps.asset.outputs.zip }}' --dir $env:RUNNER_TEMP
+          if ($LASTEXITCODE) {
+            Write-Host "::error::No ${{ steps.asset.outputs.zip }} in olihey/usdcc release ${{ steps.asset.outputs.tag }}."
+            exit 1
+          }
+          7z x "$env:RUNNER_TEMP\${{ steps.asset.outputs.zip }}" "-o$env:RUNNER_TEMP\deps\usd" | Select-Object -Last 2
+          if ($LASTEXITCODE) { throw 'unzipping failed' }
+          Remove-Item "$env:RUNNER_TEMP\${{ steps.asset.outputs.zip }}"
+          "USD_INSTALL=$env:RUNNER_TEMP\deps\usd" | Add-Content $env:GITHUB_ENV
+
+      - name: Fetch OpenUSD from olihey/usdcc
+        if: runner.os != 'Windows'
+        run: |
+          if ! gh release download '${{ steps.asset.outputs.tag }}' --repo olihey/usdcc \
+            --pattern '${{ steps.asset.outputs.zip }}' --dir "$RUNNER_TEMP"; then
+            echo "::error::No ${{ steps.asset.outputs.zip }} in olihey/usdcc release ${{ steps.asset.outputs.tag }}."
+            exit 1
+          fi
+          mkdir -p "$RUNNER_TEMP/deps"
+          unzip -q "$RUNNER_TEMP/${{ steps.asset.outputs.zip }}" -d "$RUNNER_TEMP/deps/usd"
+          rm "$RUNNER_TEMP/${{ steps.asset.outputs.zip }}"
+          # OpenUSD looks for libpython beside itself, then where the Mac that built it had it, which is
+          # GitHub's: on any other Mac, this one's has to be beside it.
+          if [ "$RUNNER_OS" = macOS ]; then ln -sf "$PYTHON_ROOT"/lib/libpython3.*.dylib "$RUNNER_TEMP/deps/usd/lib/"; fi
+          echo "USD_INSTALL=$RUNNER_TEMP/deps/usd" >> "$GITHUB_ENV"
+
+      - name: Configure and build
+        if: runner.os != 'Windows'
+        run: |
+          cmake -S . -B build \
+            -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_PREFIX_PATH="$USD_INSTALL" \
+            -DPython3_ROOT_DIR="$PYTHON_ROOT" \
+            -DULR_PXR_ROOT="$USD_INSTALL"
+          cmake --build build --parallel
+          cmake --install build --prefix "$RUNNER_TEMP/install"
+
+      - name: Configure and build (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          cmake -S . -B build -G Ninja `
+            -DCMAKE_BUILD_TYPE=Release `
+            "-DCMAKE_PREFIX_PATH=$env:USD_INSTALL" `
+            "-DPython3_ROOT_DIR=$env:PYTHON_ROOT" `
+            "-DULR_PXR_ROOT=$env:USD_INSTALL"
+          if ($LASTEXITCODE) { throw 'configure failed' }
+          # Past the first error: a run shows them all.
+          cmake --build build --parallel -- -k 0
+          if ($LASTEXITCODE) { throw 'build failed' }
+          cmake --install build --prefix "$env:RUNNER_TEMP\install"
+          if ($LASTEXITCODE) { throw 'install failed' }
+
+      # The delegate needs no GPU. Picking does, and is skipped but on macOS.
+      - name: Test
+        run: ctest --test-dir build --output-on-failure -j 2
+
+      # The installed plugin, in OpenUSD's own plugin folder, as in usdcc.
+      - name: Check the installed plugin (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          $plugin = "$env:RUNNER_TEMP\install\plugin\usd"
+          foreach ($file in 'hdUlr.dll', 'hdUlr\resources\plugInfo.json') {
+            if (-not (Test-Path "$plugin\$file")) { throw "The install has no $file" }
+          }
+          Copy-Item "$plugin\*" "$env:USD_INSTALL\plugin\usd" -Recurse -Force
+          $env:PYTHONPATH = "$env:USD_INSTALL\lib\site-packages"
+          $env:PATH = "$env:USD_INSTALL\lib;$env:USD_INSTALL\bin;$env:PATH"
+          python tools/ci/check_plugin.py tests/scenes/bricks.usda
+          if ($LASTEXITCODE) { throw 'the check failed' }
+
+      - name: Check the installed plugin
+        if: runner.os != 'Windows'
+        run: |
+          library=hdUlr.dylib
+          if [ "$RUNNER_OS" = Linux ]; then library=hdUlr.so; fi
+          test -f "$RUNNER_TEMP/install/plugin/usd/$library"
+          test -f "$RUNNER_TEMP/install/plugin/usd/hdUlr/resources/plugInfo.json"
+          cp -R "$RUNNER_TEMP/install/plugin/usd/." "$USD_INSTALL/plugin/usd/"
+          pxr_python=""
+          for candidate in "$USD_INSTALL"/lib/site-packages "$USD_INSTALL"/lib/python "$USD_INSTALL"/lib/python*/site-packages; do
+            if [ -f "$candidate/pxr/__init__.py" ]; then
+              pxr_python="$candidate"
+              break
+            fi
+          done
+          if [ -z "$pxr_python" ]; then
+            echo "::error::Could not find pxr Python bindings under $USD_INSTALL/lib"
+            exit 1
+          fi
+          # Nothing names OpenUSD's lib on Linux: the plugin has to find it from where it is.
+          PYTHONPATH="$pxr_python" \
+          DYLD_LIBRARY_PATH="$USD_INSTALL/lib" \
+          "$PYTHON_ROOT/bin/python3" tools/ci/check_plugin.py tests/scenes/bricks.usda
+
+  # Runs ONLY after every OS variant in `build` has succeeded. Creates a branch and PR
+  # in olihey/usdcc updating deps/usd-plugins/usdcc-line-render.json so the next usdcc release
+  # ships the new usdcc-line-render build.
+  bump-usdcc:
+    needs: [resolve, build]
+    if: needs.resolve.outputs.should_bump == 'true'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    env:
+      GH_TOKEN: ${{ secrets.USDCC_BUMP_TOKEN }}
+      TARGET_COMMIT: ${{ needs.resolve.outputs.commit }}
+      TARGET_SHORT_COMMIT: ${{ needs.resolve.outputs.short_commit }}
+      TARGET_TAG: ${{ needs.resolve.outputs.tag }}
+      TARGET_VERSION: ${{ needs.resolve.outputs.version }}
+      TARGET_BRANCH: ${{ needs.resolve.outputs.branch }}
+      AUTO_MERGE: ${{ needs.resolve.outputs.auto_merge }}
+      RELEASE_URL: ${{ needs.resolve.outputs.release_url }}
+    steps:
+      - name: Check USDCC_BUMP_TOKEN secret
+        run: |
+          if [ -z "$GH_TOKEN" ]; then
+            echo "::error::Secret USDCC_BUMP_TOKEN is not set. Add a fine-grained PAT with Contents (Read & Write) and Pull requests (Read & Write) on olihey/usdcc."
+            exit 1
+          fi
+
+      - name: Checkout usdcc-line-render CI script
+        uses: actions/checkout@v7
+        with:
+          ref: ${{ needs.resolve.outputs.commit }}
+          path: usdcc-line-render
+          sparse-checkout: |
+            tools/ci
+
+      - name: Checkout olihey/usdcc
+        uses: actions/checkout@v7
+        with:
+          repository: olihey/usdcc
+          ref: master
+          token: ${{ secrets.USDCC_BUMP_TOKEN }}
+          path: usdcc
+
+      - name: Update deps/usd-plugins/usdcc-line-render.json
+        id: bump
+        run: |
+          python3 usdcc-line-render/tools/ci/bump_usdcc_pin.py \
+            --pin usdcc/deps/usd-plugins/usdcc-line-render.json \
+            --commit "$TARGET_COMMIT" \
+            --version "$TARGET_VERSION" \
+            --github-output
+
+      - name: Push branch and open PR in olihey/usdcc
+        if: steps.bump.outputs.changed == 'true'
+        working-directory: usdcc
+        env:
+          OLD_VERSION: ${{ steps.bump.outputs.old_version }}
+          OLD_COMMIT: ${{ steps.bump.outputs.old_commit }}
+        run: |
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+
+          git fetch origin "$TARGET_BRANCH" || true
+          git checkout -B "$TARGET_BRANCH"
+          git add deps/usd-plugins/usdcc-line-render.json
+          git commit -m "USD plugins: update usdcc-line-render to $TARGET_VERSION"
+          git push --force-with-lease origin "HEAD:refs/heads/$TARGET_BRANCH"
+
+          title="USD plugins: update usdcc-line-render to $TARGET_VERSION"
+          release_line=""
+          if [ -n "$RELEASE_URL" ]; then
+            release_line=$'\n'"- **Release:** $RELEASE_URL"
+          fi
+          body="Updates the pinned \`usdcc-line-render\` commit in \`deps/usd-plugins/usdcc-line-render.json\`.
+
+          - **Version:** \`$OLD_VERSION\` → \`$TARGET_VERSION\`
+          - **Commit:** \`$OLD_COMMIT\` → \`$TARGET_COMMIT\`${release_line}
+          - **Verified by:** ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}
+
+          Once merged to \`master\`, \`.github/workflows/deps-usd-plugins.yml\` will automatically build and publish the new \`usdcc-line-render\` pack against the pinned OpenUSD release for the next \`usdcc\` release."
+
+          existing=$(gh pr list --repo olihey/usdcc --head "$TARGET_BRANCH" --state open --json url --jq '.[0].url // empty')
+          if [ -n "$existing" ]; then
+            echo "Updating existing PR: $existing"
+            gh pr edit "$existing" --repo olihey/usdcc --title "$title" --body "$body"
+            pr_url="$existing"
+          else
+            pr_url=$(gh pr create --repo olihey/usdcc \
+              --base master \
+              --head "$TARGET_BRANCH" \
+              --title "$title" \
+              --body "$body" \
+              --label build)
+            echo "Created PR: $pr_url"
+          fi
+
+          if [ "$AUTO_MERGE" = "true" ]; then
+            gh pr merge "$pr_url" --repo olihey/usdcc --squash --auto \
+              || echo "::warning::Could not enable auto-merge on $pr_url; merge manually once checks pass."
+          fi
+
+      - name: Nothing to update
+        if: steps.bump.outputs.changed != 'true'
+        run: |
+          echo "::notice::olihey/usdcc already pins usdcc-line-render at $TARGET_VERSION ($TARGET_SHORT_COMMIT)."

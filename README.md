@@ -60,6 +60,18 @@ cmake --build build
 ctest --test-dir build -j 4 --output-on-failure
 ```
 
+[CI](.github/workflows/release.yml) builds and tests every pull request on macOS arm64, and on Windows
+and Linux on x64 and arm64, against the OpenUSD that [usdcc](https://github.com/olihey/usdcc) pins. Off
+macOS the tests run without a graphics device, and picking is not tested.
+
+## Release
+
+usdcc offers the delegate as an optional pack, pinned to a commit in its
+`deps/usd-plugins/usdcc-line-render.json`. Publishing a GitHub release here, such as `26.12.1`, builds
+and tests it on all platforms, and then opens a pull request in usdcc that moves the pin. That needs
+the secret `USDCC_BUMP_TOKEN` in this repository: a fine-grained token with read and write access to
+contents and pull requests of `olihey/usdcc`.
+
 ## Run
 
 The build tree is a plugin folder already. Put it on `PXR_PLUGINPATH_NAME` and choose the renderer
@@ -75,6 +87,7 @@ PXR_PLUGINPATH_NAME=$PWD/build/plugin/usd PYTHONPATH=$HOME/deps/usd-26.11/lib/py
   structure, `visibility` turns edges into visible segments, `shadows` is its variant without rays, `rasterizer` draws them.
 - `src/hydra`: the render delegate around it.
 - `tests`: renders small scenes through `UsdImagingGLEngine`, as a host does.
+- `tools/ci`: what the release workflow runs.
 - `tests/corpus`: CAD and LEGO scenes that are hard to hide lines in, checked against an exact answer.
 
 ## License

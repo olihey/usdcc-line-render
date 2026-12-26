@@ -25,10 +25,20 @@ add_library(hdUlr SHARED
     hydra/implicitSurfaceSceneIndexPlugin.cpp
 )
 target_link_libraries(hdUlr PRIVATE ulr_core hd hdsi hf cameraUtil pxOsd plug)
+# Installed in an OpenUSD install's plugin/usd, OpenUSD's libraries are in the install's lib. (On
+# macOS usdcc's pack writes the relative path itself.)
+set(_ulr_install_rpath "${ULR_PXR_ROOT}/lib")
+if(UNIX AND NOT APPLE)
+    set(_ulr_install_rpath "$ORIGIN/../../lib")
+endif()
+# A DLL is a runtime artifact on Windows; its import library is of no use beside the plugin. The
+# generator expressions keep Visual Studio from adding a folder for each configuration.
 set_target_properties(hdUlr PROPERTIES
     PREFIX ""
-    LIBRARY_OUTPUT_DIRECTORY "${ULR_PLUGIN_DIR}"
-    INSTALL_RPATH "${ULR_PXR_ROOT}/lib"
+    LIBRARY_OUTPUT_DIRECTORY "$<1:${ULR_PLUGIN_DIR}>"
+    RUNTIME_OUTPUT_DIRECTORY "$<1:${ULR_PLUGIN_DIR}>"
+    ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
+    INSTALL_RPATH "${_ulr_install_rpath}"
     BUILD_RPATH "${ULR_PXR_ROOT}/lib"
 )
 # USD's plugin registration (TF_REGISTRY_FUNCTION) needs the module name.
