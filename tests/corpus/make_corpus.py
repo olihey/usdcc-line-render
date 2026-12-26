@@ -5,8 +5,8 @@ Every point is meant to lie on a grid, `corpus:grid` in the layer's custom data.
 hold is off by the rounding of floats and of transforms, as in any real file. The test snaps
 points back to the grid, so that "in one plane" has one right answer.
 
-Solids may touch but not run into each other where one can see it: lines of intersection are not
-part of this corpus.
+Solids may touch, and the renderer must not draw a line for that. The exact answer has no lines for
+solids that run into each other: a scene where they do says so, by `corpus:crossings`.
 
 Usage: make_corpus.py [folder]. Needs only Python. The scenes are committed; run this after a change.
 """
@@ -197,8 +197,10 @@ def camera(name, towards, center, size, grid):
 SCENES = {}
 
 
-def scene(name, about, center, size, prims, prototypes=(), views=VIEWS, grid=GRID):
+def scene(name, about, center, size, prims, prototypes=(), views=VIEWS, grid=GRID, crossings=False):
     text = '#usda 1.0\n(\n    doc = """%s"""\n    customLayerData = {\n' % about
+    if crossings:
+        text += '        bool "corpus:crossings" = true\n'
     text += '        double "corpus:grid" = %r\n    }\n    defaultPrim = "World"\n' % grid
     text += '    metersPerUnit = 0.001\n    upAxis = "Z"\n)\n\n'
     text += "\n".join(list(prototypes) + [group("World", prims),
@@ -409,14 +411,15 @@ scene("lego_underside",
       [hollow_brick("Hollow2x4", 4, 2)], {**VIEWS, **BELOW})
 
 scene("lego_sideways",
-      "Plates turned on their side against a brick, five plates to two studs: 5 x 3.2 = 16, nearly.",
+      "Plates turned on their side against a brick, five plates to two studs: 5 x 3.2 = 16, nearly. "
+      "Their studs run into those of the brick, by 0.2.",
       (24, 8, 13), 64,
       [instance("Below", "Brick2x4", at(0, 0, 0))] +
       [instance("Turned_%d" % n, "Plate2x2", [("translate", (PLATE * n, 0, H + 16)), ("rotateXYZ", (0, 90, 0))])
        for n in range(5)] +
       [instance("Beside", "Brick2x2", at(16, 0, H)),
        instance("Mirrored", "Brick2x2", [("translate", (48, 0, 0)), ("scale", (-1, 1, 1))])],
-      [brick("Brick2x4", 4, 2), brick("Brick2x2", 2, 2), brick("Plate2x2", 2, 2, PLATE)])
+      [brick("Brick2x4", 4, 2), brick("Brick2x2", 2, 2), brick("Plate2x2", 2, 2, PLATE)], crossings=True)
 
 if __name__ == "__main__":
     folder = Path(sys.argv[1]) if len(sys.argv) > 1 else Path(__file__).parent

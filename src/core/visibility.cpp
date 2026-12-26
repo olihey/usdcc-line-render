@@ -1,5 +1,6 @@
 #include "core/visibility.h"
 
+#include "core/outline.h"
 #include "core/shadows.h"
 
 #include <pxr/base/gf/math.h>
@@ -22,7 +23,7 @@ namespace {
 constexpr double kSampleSpacing = 3.0;
 constexpr int kBisections = 6;
 constexpr int kMaxSamples = 4096;
-// Edges to one task, and tasks between two looks at `cancelled`.
+// Edges or crossings to one task, and tasks between two looks at `cancelled`.
 constexpr size_t kEdgesPerTask = 1024;
 constexpr size_t kTasksPerRound = 64;
 // How far outside the window lines are followed, as a part of its size: what is cut off there must
@@ -33,6 +34,8 @@ constexpr double kGuard = 1.1;
 constexpr double kShortest = 1.0 / 16.0;
 // The sine of the angle to a triangle below which it may count as seen edge-on.
 constexpr double kNearlyEdgeOn = 0.01;
+// How many times the curve tolerance the triangles of a curved surface may reach over its outline.
+constexpr double kFold = 4.0;
 
 GfVec4d homogeneous(const GfVec3d& p) { return GfVec4d(p[0], p[1], p[2], 1.0); }
 
@@ -59,6 +62,10 @@ struct View
     {
         return GfVec2d(window.GetMinX() + (ndc[0] * 0.5 + 0.5) * window.GetWidth(),
                        window.GetMinY() + (ndc[1] * 0.5 + 0.5) * window.GetHeight());
+    }
+    GfVec2d toNdc(const GfVec2d& pixels) const
+    {
+        return GfVec2d(2.0 * pixels[0] / window.GetWidth(), 2.0 * pixels[1] / window.GetHeight());
     }
 };
 
@@ -115,8 +122,10 @@ int facing(const Instance& instance, int triangle, const GfVec4d& eye, const Vie
     return sine > 0.0 ? 1 : -1;
 }
 
-// Whether an edge is a line in this view. *front is the triangle it is named after.
-bool isLine(const Instance& instance, const Edge& edge, const GfVec4d& eye, const View& view, int* front)
+// Whether an edge is a line in this view, and of which type. *front is the triangle it is named
+// after.
+bool isLine(const Instance& instance, const Edge& edge, const GfVec4d& eye, const View& view, int* front,
+            LineType* type)
 {
     if (edge.kinds & kEdgeSuppressed)
         return false;
@@ -132,13 +141,19 @@ bool isLine(const Instance& instance, const Edge& edge, const GfVec4d& eye, cons
         if (first <= 0 && second >= 0)
             *front = edge.tri[1];
     }
-    if (edge.kinds & kEdgeForced)
-        return true;
+    *type = kLineOutline;
     if (contour)
+        return true;
+    *type = kLineAuthored;
+    if (edge.kinds & kEdgeForced)
         return true;
     if (edge.kinds & (kEdgeConditional | kEdgeInterior))
         return false;
-    if (edge.kinds & (kEdgeBorder | kEdgeNonManifold | kEdgePart | kEdgeSharp))
+    *type = kLineBorder;
+    if (edge.kinds & kEdgeBorder)
+        return true;
+    *type = kLineCrease;
+    if (edge.kinds & (kEdgeNonManifold | kEdgePart | kEdgeSharp))
         return true;
     return (edge.kinds & kEdgeAngled) && edge.cosAngle < view.cosCrease;
 }
@@ -168,17 +183,72 @@ struct Projected
     }
 };
 
-void addEdge(const Scene& scene, const View& view, const Settings& settings, const Shadows* shadows,
-             int instanceIndex, const GfVec4d& eye, const Edge& edge, std::vector<Segment>* out)
+// Which way on screen a curved surface ends at an outline or, just as well, the opposite one: the
+// direction of its normal, a pixel long. `ndc` is a point of the edge.
+GfVec2d acrossOutline(const Instance& instance, const Edge& edge, const View& view, const GfVec3d& ndc)
 {
-    const Instance& instance = scene.instances()[size_t(instanceIndex)];
-    const Mesh& mesh = *instance.mesh;
-    int front = -1;
-    if (!isLine(instance, edge, eye, view, &front))
+    const std::vector<GfVec3d>& normals = instance.mesh->triangleNormals();
+    const GfVec3d normal = normals[size_t(edge.tri[0])] + normals[size_t(edge.tri[1])] * (edge.flipped ? -1.0 : 1.0);
+    // As the plane through the edge, whose trace on screen it is.
+    const GfVec3d point = instance.transform.GetInverse().Transform(project(homogeneous(ndc) * view.clipToWorld));
+    const GfVec4d plane(normal[0], normal[1], normal[2], -GfDot(normal, point));
+    const GfVec4d onScreen = (view.clipToWorld * instance.transform.GetInverse()) * plane;
+    const GfVec2d pixels(onScreen[0] / view.window.GetWidth(), onScreen[1] / view.window.GetHeight());
+    return pixels.GetNormalized();
+}
+
+// What one task finds.
+struct Found
+{
+    std::vector<Segment> segments;
+    std::vector<OutlinePiece> outlines;  // some of the segments
+};
+
+// Whether an edge is only there because a curved surface is made of triangles.
+bool isSmooth(const Mesh& mesh, const Edge& edge)
+{
+    return mesh.surface() && edge.tri[1] >= 0 &&
+           !(edge.kinds & (kEdgeBorder | kEdgeNonManifold | kEdgeSharp | kEdgeAngled));
+}
+
+// What all lines of a frame have in common.
+struct Context
+{
+    const Scene& scene;
+    const View& view;
+    const Settings& settings;
+    const StyleTable& styles;
+    const std::vector<int>& styleBases;
+    const Shadows* shadows;
+    const std::vector<GfVec4d>& eyes;  // in each instance's own space
+};
+
+// A straight line, before anything hides it.
+struct Line
+{
+    GfVec3d a, b;  // in the world
+    int point[2];  // of the group
+    int group;
+    Faces faces;
+    int visibleStyle, hiddenStyle;  // -1 where there is no such line
+    // What it is named after.
+    int instance, triangle;
+    // The edge of a curved surface whose outline this is, or null.
+    const Edge* outline = nullptr;
+};
+
+// Finds the visible and the hidden parts of a line.
+void addLine(const Context& context, const Line& source, Found* out)
+{
+    const View& view = context.view;
+    const Settings& settings = context.settings;
+    const Instance& instance = context.scene.instances()[size_t(source.instance)];
+    const bool drawsVisible = source.visibleStyle >= 0 && context.styles.draws(source.visibleStyle);
+    const bool drawsHidden = source.hiddenStyle >= 0 && context.styles.draws(source.hiddenStyle);
+    if (!drawsVisible && !drawsHidden)
         return;
 
-    const GfVec3d worldA = instance.transform.Transform(GfVec3d(mesh.points()[size_t(edge.a)]));
-    const GfVec3d worldB = instance.transform.Transform(GfVec3d(mesh.points()[size_t(edge.b)]));
+    const GfVec3d &worldA = source.a, &worldB = source.b;
     const GfVec4d fullA = homogeneous(worldA) * view.worldToClip;
     const GfVec4d fullB = homogeneous(worldB) * view.worldToClip;
     double t0, t1;
@@ -192,44 +262,91 @@ void addEdge(const Scene& scene, const View& view, const Settings& settings, con
     if (line.wA <= 0.0 || line.wB <= 0.0)
         return;
 
-    const auto visible = [&](double s) {
+    // `aside` is a way on screen, in the units of ndc.
+    const auto visibleAt = [&](double s, const GfVec2d& aside) {
         const double t = t0 + (t1 - t0) * line.toSpace(s);
-        const GfVec3d point = worldA * (1.0 - t) + worldB * t;
+        const GfVec3d ndc = line.ndc(s) + GfVec3d(aside[0], aside[1], 0.0);
+        const GfVec3d point = aside == GfVec2d(0.0) ? worldA * (1.0 - t) + worldB * t
+                                                    : project(homogeneous(ndc) * view.clipToWorld);
         // Towards the camera, and no further than the near plane.
-        const GfVec3d ndc = line.ndc(s);
         const GfVec3d end = project(GfVec4d(ndc[0], ndc[1], -1.0, 1.0) * view.clipToWorld);
-        return !scene.occluded(point, end, instanceIndex, edge.tri);
+        return !context.scene.occluded(point, end, source.faces);
     };
-    const auto emit = [&](double from, double to) {
+    const auto visible = [&](double s) { return visibleAt(s, GfVec2d(0.0)); };
+    // Hidden pieces of a curved outline may turn out to be visible.
+    const bool repair = settings.hideOccluded && drawsVisible && source.outline;
+    const GfVec2d aside =
+        repair ? view.toNdc(acrossOutline(instance, *source.outline, view, line.ndc(0.5)) * kFold * settings.curveTolerance)
+               : GfVec2d(0.0);
+    const size_t first = out->segments.size();
+    // From one part of the way on screen to another. `folded` is whether only the very
+    // rim of something hides it.
+    const auto emit = [&](double from, double to, bool isVisible, bool folded) {
+        if (!repair && !(isVisible ? drawsVisible : drawsHidden))
+            return;
         const GfVec3d a = line.ndc(from), b = line.ndc(to);
         Segment segment;
         segment.p[0] = GfVec2f(view.pixel(a));
         segment.p[1] = GfVec2f(view.pixel(b));
         segment.depth[0] = float(a[2] * 0.5 + 0.5);
         segment.depth[1] = float(b[2] * 0.5 + 0.5);
-        segment.primId = mesh.primId;
+        segment.point[0] = from == 0.0 && t0 == 0.0 ? source.point[0] : -1;
+        segment.point[1] = to == 1.0 && t1 == 1.0 ? source.point[1] : -1;
+        segment.group = source.group;
+        segment.style = isVisible ? source.visibleStyle : source.hiddenStyle;
+        segment.primId = instance.mesh->primId;
         segment.instanceId = instance.index;
-        segment.elementId = front >= 0 ? mesh.triangleFaces()[size_t(front)] : -1;
-        out->push_back(segment);
+        segment.elementId = source.triangle >= 0 ? instance.mesh->triangleFaces()[size_t(source.triangle)] : -1;
+        if (repair)
+            out->outlines.push_back({out->segments.size(), source.visibleStyle, isVisible, folded, out->segments.size() > first});
+        out->segments.push_back(segment);
     };
     if (!settings.hideOccluded)
     {
-        emit(0.0, 1.0);
+        emit(0.0, 1.0, true, false);
         return;
     }
 
-    if (shadows)
+    if (const Shadows* const shadows = context.shadows)
     {
-        thread_local std::vector<std::pair<double, double>> parts;
-        shadows->visible(worldA * (1.0 - t0) + worldB * t0, worldA * (1.0 - t1) + worldB * t1, instanceIndex, edge.tri,
-                         &parts);
+        thread_local std::vector<std::pair<double, double>> parts, beyond;
+        shadows->visible(worldA * (1.0 - t0) + worldB * t0, worldA * (1.0 - t1) + worldB * t1, source.faces, &parts);
+        // The parts that would be visible a little to one side or the other.
+        beyond.clear();
+        if (repair && !(parts.size() == 1 && parts[0].first <= 0.0 && parts[0].second >= 1.0))
+            for (const double side : {1.0, -1.0})
+            {
+                thread_local std::vector<std::pair<double, double>> more;
+                const auto moved = [&](double s) {
+                    const GfVec3d ndc = line.ndc(s) + GfVec3d(side * aside[0], side * aside[1], 0.0);
+                    return project(homogeneous(ndc) * view.clipToWorld);
+                };
+                shadows->visible(moved(0.0), moved(1.0), source.faces, &more);
+                beyond.insert(beyond.end(), more.begin(), more.end());
+            }
+        const auto emitPart = [&](double from, double to, bool isVisible) {
+            const double s0 = line.toScreen(from), s1 = line.toScreen(to);
+            const bool isLong = (from == 0.0 && to == 1.0) ||
+                                (view.pixel(line.ndc(s1)) - view.pixel(line.ndc(s0))).GetLength() >= kShortest;
+            // A curved outline must not lose a part, or it can't be followed from edge to edge.
+            if (!isLong && !repair)
+                return;
+            const double middle = 0.5 * (from + to);
+            const bool folded = std::any_of(beyond.begin(), beyond.end(), [&](const std::pair<double, double>& part) {
+                return part.first <= middle && middle <= part.second;
+            });
+            emit(s0, s1, isVisible && isLong, folded || !isLong);
+        };
+        double end = 0.0;  // of the visible part before
         for (const auto& [from, to] : parts)
         {
-            const double s0 = line.toScreen(from), s1 = line.toScreen(to);
-            if ((from == 0.0 && to == 1.0) ||
-                (view.pixel(line.ndc(s1)) - view.pixel(line.ndc(s0))).GetLength() >= kShortest)
-                emit(s0, s1);
+            if (from > end)
+                emitPart(end, from, false);
+            emitPart(from, to, true);
+            end = to;
         }
+        if (end < 1.0)
+            emitPart(end, 1.0, false);
         return;
     }
 
@@ -238,13 +355,18 @@ void addEdge(const Scene& scene, const View& view, const Settings& settings, con
     const double length = (view.pixel(line.ndc(1.0)) - view.pixel(line.ndc(0.0))).GetLength();
     const int samples = std::clamp(int(std::ceil(length / kSampleSpacing)), 1, kMaxSamples);
     const auto at = [&](int i) { return (i + 0.5) / samples; };
+    const auto isFolded = [&](double s) { return repair && (visibleAt(s, aside) || visibleAt(s, -aside)); };
     bool wasVisible = visible(at(0));
+    bool folded = !wasVisible && isFolded(at(0));
     double start = 0.0;
     for (int i = 1; i < samples; ++i)
     {
         const bool isVisible = visible(at(i));
         if (isVisible == wasVisible)
+        {
+            folded = folded && !isVisible && isFolded(at(i));
             continue;
+        }
         double low = at(i - 1), high = at(i);
         for (int k = 0; k < kBisections; ++k)
         {
@@ -252,18 +374,88 @@ void addEdge(const Scene& scene, const View& view, const Settings& settings, con
             (visible(middle) == wasVisible ? low : high) = middle;
         }
         const double change = 0.5 * (low + high);
-        if (wasVisible)
-            emit(start, change);
+        emit(start, change, wasVisible, folded);
         start = change;
         wasVisible = isVisible;
+        folded = !isVisible && isFolded(at(i));
     }
-    if (wasVisible)
-        emit(start, 1.0);
+    emit(start, 1.0, wasVisible, folded);
+}
+
+void addEdge(const Context& context, int instanceIndex, const Edge& edge, Found* out)
+{
+    const Instance& instance = context.scene.instances()[size_t(instanceIndex)];
+    const Mesh& mesh = *instance.mesh;
+    Line line;
+    LineType type;
+    if (!isLine(instance, edge, context.eyes[size_t(instanceIndex)], context.view, &line.triangle, &type))
+        return;
+    line.a = instance.transform.Transform(GfVec3d(mesh.points()[size_t(edge.a)]));
+    line.b = instance.transform.Transform(GfVec3d(mesh.points()[size_t(edge.b)]));
+    line.point[0] = edge.a;
+    line.point[1] = edge.b;
+    line.group = line.instance = instanceIndex;
+    line.faces = {{instanceIndex, instanceIndex}, {edge.tri[0], edge.tri[1]}};
+    line.visibleStyle = context.styleBases[size_t(instanceIndex)] + StyleTable::index(type, false);
+    line.hiddenStyle = context.styleBases[size_t(instanceIndex)] + StyleTable::index(type, true);
+    if (type == kLineOutline && isSmooth(mesh, edge))
+        line.outline = &edge;
+    addLine(context, line, out);
+}
+
+void addCrossing(const Context& context, const Meeting& meeting, int group, const Crossing& crossing, Found* out)
+{
+    const std::vector<Instance>& instances = context.scene.instances();
+    // An edge that is a line in its own right is drawn as such, or not if someone suppressed it.
+    for (int i = 0; i < 2; ++i)
+    {
+        if (crossing.edge[i] < 0)
+            continue;
+        const Instance& instance = instances[size_t(meeting.instance[i])];
+        const Edge& edge = instance.mesh->edges()[size_t(crossing.edge[i])];
+        int front;
+        LineType type;
+        if ((edge.kinds & kEdgeSuppressed) ||
+            isLine(instance, edge, context.eyes[size_t(meeting.instance[i])], context.view, &front, &type))
+            return;
+    }
+
+    // It belongs to both objects: the wider of their lines is drawn, and none if one wants none.
+    const StyleTable& styles = context.styles;
+    const auto styleOf = [&](int i, bool hidden) {
+        return context.styleBases[size_t(meeting.instance[i])] + StyleTable::index(kLineIntersection, hidden);
+    };
+    const auto widthOf = [&](int style) { return styles.draws(style) ? styles.styles()[size_t(style)].width : 0.0f; };
+    const auto wider = [&](bool hidden) { return widthOf(styleOf(1, hidden)) > widthOf(styleOf(0, hidden)) ? 1 : 0; };
+    const int owner = wider(false);
+    const bool isWanted = styles.draws(styleOf(0, false)) && styles.draws(styleOf(1, false));
+
+    Line line;
+    const bool isOwn = meeting.instance[0] == meeting.instance[1];
+    const auto point = [&](int i) {
+        const GfVec3d& p = meeting.crossings->points[size_t(crossing.point[i])];
+        return isOwn ? instances[size_t(meeting.instance[0])].transform.Transform(p) : p;
+    };
+    line.a = point(0);
+    line.b = point(1);
+    line.group = group;
+    for (int i = 0; i < 2; ++i)
+    {
+        line.point[i] = crossing.point[i];
+        line.faces.instance[i] = meeting.instance[i];
+        line.faces.triangle[i] = crossing.triangle[i];
+    }
+    line.visibleStyle = isWanted ? styleOf(owner, false) : -1;
+    line.hiddenStyle = styleOf(wider(true), true);
+    line.instance = meeting.instance[owner];
+    line.triangle = crossing.triangle[owner];
+    addLine(context, line, out);
 }
 
 }  // namespace
 
-bool findSegments(const Scene& scene, const Frame& frame, const std::function<bool()>& cancelled,
+bool findSegments(const Scene& scene, const Frame& frame, const StyleTable& styles,
+                  const std::vector<int>& styleBases, const std::function<bool()>& cancelled,
                   std::vector<Segment>* segments)
 {
     segments->clear();
@@ -274,21 +466,28 @@ bool findSegments(const Scene& scene, const Frame& frame, const std::function<bo
 
     struct Task
     {
-        int instance;
+        int group;  // an instance, or one of the meetings that come after them
         size_t begin, end;
     };
     std::vector<Task> tasks;
     const std::vector<Instance>& instances = scene.instances();
-    std::vector<GfVec4d> eyes(instances.size());  // in each instance's own space
+    const std::vector<Meeting>& meetings = scene.meetings();
+    std::vector<GfVec4d> eyes(instances.size());
+    const auto addTasks = [&](size_t group, size_t count) {
+        for (size_t begin = 0; begin < count; begin += kEdgesPerTask)
+            tasks.push_back({int(group), begin, std::min(begin + kEdgesPerTask, count)});
+    };
     for (size_t i = 0; i < instances.size(); ++i)
     {
         eyes[i] = view.eye * instances[i].transform.GetInverse();
-        const size_t count = instances[i].mesh->edges().size();
-        for (size_t begin = 0; begin < count; begin += kEdgesPerTask)
-            tasks.push_back({int(i), begin, std::min(begin + kEdgesPerTask, count)});
+        addTasks(i, instances[i].mesh->edges().size());
     }
+    for (size_t i = 0; i < meetings.size(); ++i)
+        addTasks(instances.size() + i, meetings[i].crossings->pieces.size());
+    const Context context{scene, view, frame.settings, styles, styleBases, shadows.get(), eyes};
 
-    std::vector<std::vector<Segment>> found(kTasksPerRound);
+    std::vector<OutlinePiece> outlines;
+    std::vector<Found> found(kTasksPerRound);
     for (size_t round = 0; round < tasks.size(); round += kTasksPerRound)
     {
         if (cancelled())
@@ -300,17 +499,39 @@ bool findSegments(const Scene& scene, const Frame& frame, const std::function<bo
                 for (size_t i = begin; i < end; ++i)
                 {
                     const Task& task = tasks[round + i];
-                    const std::vector<Edge>& edges = instances[size_t(task.instance)].mesh->edges();
-                    found[i].clear();
-                    for (size_t e = task.begin; e < task.end; ++e)
-                        addEdge(scene, view, frame.settings, shadows.get(), task.instance, eyes[size_t(task.instance)], edges[e],
-                                &found[i]);
+                    found[i].segments.clear();
+                    found[i].outlines.clear();
+                    if (size_t(task.group) < instances.size())
+                    {
+                        const std::vector<Edge>& edges = instances[size_t(task.group)].mesh->edges();
+                        for (size_t e = task.begin; e < task.end; ++e)
+                            addEdge(context, task.group, edges[e], &found[i]);
+                        continue;
+                    }
+                    const Meeting& meeting = meetings[size_t(task.group) - instances.size()];
+                    for (size_t c = task.begin; c < task.end; ++c)
+                        addCrossing(context, meeting, task.group, meeting.crossings->pieces[c], &found[i]);
                 }
             },
             1);
         // In the tasks' order, whichever finished first.
         for (size_t i = 0; i < count; ++i)
-            segments->insert(segments->end(), found[i].begin(), found[i].end());
+        {
+            for (OutlinePiece piece : found[i].outlines)
+            {
+                piece.segment += segments->size();
+                outlines.push_back(piece);
+            }
+            segments->insert(segments->end(), found[i].segments.begin(), found[i].segments.end());
+        }
+    }
+    if (!outlines.empty())
+    {
+        closeGaps(outlines, segments);
+        // What stays hidden was kept only for that.
+        segments->erase(std::remove_if(segments->begin(), segments->end(),
+                                       [&](const Segment& segment) { return segment.style < 0 || !styles.draws(segment.style); }),
+                        segments->end());
     }
     return !cancelled();
 }

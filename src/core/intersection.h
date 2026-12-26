@@ -1,0 +1,86 @@
+// Where surfaces run through each other: lines that no mesh has an edge for. They depend on the
+// scene alone, so they are kept until something moves.
+//
+// Surfaces that only touch have no such line. Whether they do is decided as for visibility: by how
+// far rounding can have moved the points.
+#pragma once
+
+#include "core/boxtree.h"
+
+#include <pxr/pxr.h>
+#include <pxr/base/gf/matrix4d.h>
+#include <pxr/base/gf/vec3d.h>
+
+#include <cstdint>
+#include <functional>
+#include <map>
+#include <memory>
+#include <unordered_map>
+#include <vector>
+
+namespace ulr {
+
+class Mesh;
+struct Instance;
+
+// A straight piece, on one triangle of each of the two surfaces.
+struct Crossing
+{
+    int point[2];
+    int triangle[2];
+    // The edge of either mesh that it lies along, or -1.
+    int edge[2];
+};
+
+struct Crossings
+{
+    std::vector<pxr::GfVec3d> points;
+    std::vector<Crossing> pieces;
+};
+
+// Two instances that run through each other. Or one that does so with itself: then both are the same
+// one, and the points are in the space of its mesh.
+struct Meeting
+{
+    int instance[2];
+    std::shared_ptr<const Crossings> crossings;  // never without a piece
+};
+
+class Intersections
+{
+public:
+    // Brings meetings() up to date for the instances that are `wanted`. False when `cancelled`
+    // stopped it, which is only called from this thread.
+    bool update(const std::vector<Instance>& instances, const std::vector<char>& wanted,
+                const std::function<bool()>& cancelled);
+
+    // In the order of their instances.
+    const std::vector<Meeting>& meetings() const { return _meetings; }
+
+private:
+    // One surface, or a pair of them. For one with itself both are the same, and not placed.
+    struct Key
+    {
+        uint64_t version[2];
+        pxr::GfMatrix4d transform[2];
+        bool operator==(const Key& other) const;
+    };
+    struct KeyHash
+    {
+        size_t operator()(const Key& key) const;
+    };
+    struct Placed
+    {
+        uint64_t version;
+        pxr::GfMatrix4d transform;
+        bool wanted;
+        bool operator==(const Placed& other) const;
+    };
+
+    std::vector<Placed> _placed;  // what _meetings are of
+    std::vector<Meeting> _meetings;
+    std::unordered_map<Key, std::shared_ptr<const Crossings>, KeyHash> _known;
+    std::map<uint64_t, std::shared_ptr<const BoxTree>> _trees;  // by the version of the mesh
+};
+
+}  // namespace ulr

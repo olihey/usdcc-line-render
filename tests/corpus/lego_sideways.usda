@@ -1,7 +1,8 @@
 #usda 1.0
 (
-    doc = """Plates turned on their side against a brick, five plates to two studs: 5 x 3.2 = 16, nearly."""
+    doc = """Plates turned on their side against a brick, five plates to two studs: 5 x 3.2 = 16, nearly. Their studs run into those of the brick, by 0.2."""
     customLayerData = {
+        bool "corpus:crossings" = true
         double "corpus:grid" = 0.001
     }
     defaultPrim = "World"

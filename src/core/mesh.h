@@ -2,6 +2,8 @@
 // lines. Everything here is independent of the camera and built once per change of the mesh.
 #pragma once
 
+#include "core/style.h"
+
 #include <pxr/pxr.h>
 #include <pxr/base/gf/matrix4d.h>
 #include <pxr/base/gf/vec3d.h>
@@ -12,6 +14,7 @@
 #include <pxr/base/vt/types.h>
 
 #include <cstdint>
+#include <memory>
 #include <vector>
 
 namespace ulr {
@@ -45,6 +48,8 @@ struct MeshInput
     pxr::VtVec3fArray points;
     pxr::VtVec3iArray triangles;
     std::vector<int> triangleFaces;  // the face of each triangle
+    // The flat polygon each triangle is a part of, where a face has more than one; may be empty.
+    std::vector<int> trianglePolygons;
     std::vector<int> faceParts;      // the subset of each face, -1 for none; may be empty
     std::vector<int> sharpPairs;
     pxr::VtIntArray forcedPairs, conditionalPairs, suppressedPairs;
@@ -52,12 +57,26 @@ struct MeshInput
     bool smooth = false;
 };
 
+// For each point the first one at the same place, as far as rounding can tell.
+std::vector<int> weldPoints(const pxr::GfVec3f* points, size_t count);
+// The same for points up to `distance` apart.
+std::vector<int> weldPoints(const pxr::GfVec3f* points, size_t count, double distance);
+
+class Surface;
+
 class Mesh
 {
 public:
     // Replaces the geometry. Points at the same place become one, so that a mesh whose exporter
     // split its points along seams still has neighbours there.
     void build(const MeshInput& input);
+    // Replaces the geometry by a curved surface. It is built when a frame needs it, at the level that
+    // frame needs.
+    void setSurface(std::shared_ptr<const Surface> surface);
+    const Surface* surface() const { return _surface.get(); }
+    // Whether refine() has something to do.
+    bool needsLevel(int level) const { return _surface && level != _level; }
+    void refine(int level);
 
     const std::vector<pxr::GfVec3f>& points() const { return _points; }
     const std::vector<pxr::GfVec3i>& triangles() const { return _triangles; }
@@ -65,17 +84,23 @@ public:
     const std::vector<pxr::GfVec3d>& triangleNormals() const { return _triangleNormals; }
     // By their points, so in the same order every time.
     const std::vector<Edge>& edges() const { return _edges; }
+    // The index of the edge between two points of a triangle, or -1.
+    int findEdge(int a, int b) const;
     // The largest coordinate on each axis, without its sign.
     const pxr::GfVec3d& extent() const { return _extent; }
-    // Changes with every build().
+    // Changes with the geometry, and no other mesh ever has the same.
     uint64_t version() const { return _version; }
 
     // Set by the owner. No instances hides the mesh.
     std::vector<pxr::GfMatrix4d> instances;
+    // What styles the instances ask for, and which of these each instance does.
+    std::vector<StyleBinding> styles;
+    std::vector<int> instanceStyles;
     int primId = -1;
     pxr::TfToken renderTag;
 
 private:
+    void _build(const MeshInput& input);
     void _markPairs(const int* pairs, size_t count, const std::vector<int>& weld, uint32_t kind);
 
     std::vector<pxr::GfVec3f> _points;
@@ -83,8 +108,11 @@ private:
     std::vector<int> _triangleFaces;
     std::vector<pxr::GfVec3d> _triangleNormals;  // unit length, by the winding
     std::vector<Edge> _edges;
+    size_t _sortedEdges = 0;  // the first ones; those that no face has follow
     pxr::GfVec3d _extent{0.0};
     uint64_t _version = 0;
+    std::shared_ptr<const Surface> _surface;
+    int _level = -1;  // of the surface; -1 before it is built
 };
 
 }  // namespace ulr

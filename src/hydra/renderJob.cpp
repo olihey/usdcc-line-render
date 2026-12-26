@@ -4,6 +4,10 @@
 
 #include <pxr/base/gf/vec3f.h>
 #include <pxr/base/gf/vec4f.h>
+#include <pxr/base/tf/atomicOfstreamWrapper.h>
+#include <pxr/base/tf/diagnostic.h>
+#include <pxr/base/tf/fileUtils.h>
+#include <pxr/base/tf/pathUtils.h>
 #include <pxr/imaging/hd/tokens.h>
 
 #include <vector>
@@ -24,21 +28,60 @@ GfVec4f ClearColor(VtValue const& value)
     return GfVec4f(0.0f);
 }
 
+// The file is whole or, when something goes wrong, as it was.
+bool WriteFile(std::string const& path, std::string const& text)
+{
+    const std::string folder = TfGetPathName(path);
+    if (!folder.empty())
+        TfMakeDirs(folder, -1, true);
+    TfAtomicOfstreamWrapper file(path);
+    std::string reason;
+    if (file.Open(&reason))
+    {
+        file.GetStream() << text << std::flush;
+        if (!file.GetStream())
+            reason = "the disk may be full";
+        else if (file.Commit(&reason))
+            return true;
+    }
+    TF_WARN("usdcc Line: can't write '%s': %s", path.c_str(), reason.c_str());
+    return false;
+}
+
 }  // namespace
 
 void HdUlrRenderJob::Run(HdRenderThread* renderThread)
 {
+    const auto cancelled = [renderThread] { return renderThread->IsStopRequested(); };
     ulr::RenderStats stats;
-    if (!ulr::render(*_scene, _frame, [renderThread] { return renderThread->IsStopRequested(); }, &_image, &stats))
+    if (!ulr::render(*_scene, _frame, cancelled, &_image, &stats))
         return;
+    for (HdUlrSvgFile const& file : _files)
+    {
+        std::string svg;
+        if (!ulr::renderSvg(*_scene, file.frame, cancelled, &svg))
+            return;
+        WriteFile(file.path, svg);
+    }
     _WriteAovs();
     std::lock_guard<std::mutex> lock(_statsMutex);
     _stats = stats;
 }
 
+bool HdUlrRenderJob::WriteSvg(std::string const& path)
+{
+    if (_frame.width == 0)
+    {
+        TF_WARN("usdcc Line: nothing has been rendered yet, so '%s' is not written", path.c_str());
+        return false;
+    }
+    std::string svg;
+    return ulr::renderSvg(*_scene, _frame, [] { return false; }, &svg) && WriteFile(path, svg);
+}
+
 void HdUlrRenderJob::_WriteAovs()
 {
-    const size_t pixels = _image.coverage.size();
+    const size_t pixels = _image.depth.size();
     for (HdRenderPassAovBinding const& binding : _aovBindings)
     {
         auto* buffer = static_cast<HdUlrRenderBuffer*>(binding.renderBuffer);
@@ -51,14 +94,12 @@ void HdUlrRenderJob::_WriteAovs()
                 // Premultiplied, over the clear color: transparent where a host asks for nothing,
                 // so that another image can lie underneath.
                 const GfVec4f clear = ClearColor(binding.clearValue);
-                const GfVec3f line = _frame.settings.color;
                 std::vector<float> color(pixels * 4);
                 for (size_t p = 0; p < pixels; ++p)
                 {
-                    const float c = _image.coverage[p];
-                    for (int i = 0; i < 3; ++i)
-                        color[p * 4 + size_t(i)] = line[i] * c + clear[i] * (1.0f - c);
-                    color[p * 4 + 3] = c + clear[3] * (1.0f - c);
+                    const float* line = &_image.color[p * 4];
+                    for (int i = 0; i < 4; ++i)
+                        color[p * 4 + size_t(i)] = line[i] + clear[i] * (1.0f - line[3]);
                 }
                 buffer->WriteFloats(color.data(), 4);
             }

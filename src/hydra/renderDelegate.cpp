@@ -1,17 +1,24 @@
 #include "hydra/renderDelegate.h"
 
 #include "hydra/instancer.h"
+#include "hydra/lineStyle.h"
 #include "hydra/mesh.h"
 #include "hydra/renderBuffer.h"
 #include "hydra/renderPass.h"
 #include "hydra/renderSettings.h"
 
 #include <pxr/base/gf/vec4f.h>
+#include <pxr/base/tf/diagnostic.h>
+#include <pxr/base/tf/staticTokens.h>
 #include <pxr/imaging/hd/camera.h>
 #include <pxr/imaging/hd/resourceRegistry.h>
 #include <pxr/imaging/hd/tokens.h>
 
+#include <string>
+
 PXR_NAMESPACE_OPEN_SCOPE
+
+TF_DEFINE_PRIVATE_TOKENS(_tokens, (writeSvg)(file));
 
 HdUlrRenderDelegate::HdUlrRenderDelegate()
 {
@@ -46,7 +53,7 @@ TfTokenVector const& HdUlrRenderDelegate::GetSupportedRprimTypes() const
 
 TfTokenVector const& HdUlrRenderDelegate::GetSupportedSprimTypes() const
 {
-    static const TfTokenVector types = {HdPrimTypeTokens->camera};
+    static const TfTokenVector types = {HdPrimTypeTokens->camera, HdUlrLineTokens->lineStyle};
     return types;
 }
 
@@ -77,7 +84,36 @@ VtDictionary HdUlrRenderDelegate::GetRenderStats() const
     const ulr::RenderStats stats = _job.GetStats();
     return {{"instances", VtValue(int(stats.instances))},
             {"segments", VtValue(int(stats.segments))},
+            {"strokes", VtValue(int(stats.strokes))},
             {"seconds", VtValue(stats.seconds)}};
+}
+
+HdCommandDescriptors HdUlrRenderDelegate::GetCommandDescriptors() const
+{
+    return {HdCommandDescriptor(_tokens->writeSvg, "Write SVG",
+                                {HdCommandArgDescriptor(_tokens->file, VtValue(std::string()))})};
+}
+
+bool HdUlrRenderDelegate::InvokeCommand(TfToken const& command, HdCommandArgs const& args)
+{
+    if (command != _tokens->writeSvg)
+        return false;
+    std::string file = VtDictionaryGet<std::string>(args, _tokens->file.GetString(), VtDefault = std::string());
+    if (file.empty())
+        file = GetRenderSetting(HdUlrSettingsTokens->svgFile, std::string());
+    if (file.empty())
+    {
+        TF_WARN("usdcc Line: set the file to write the SVG to in the setting '%s'",
+                HdUlrSettingsTokens->svgFile.GetText());
+        return false;
+    }
+    // The render thread uses the same scene. It starts its frame again if it was at work.
+    const bool isRendering = _renderThread.IsRendering();
+    _renderThread.StopRender();
+    const bool isWritten = _job.WriteSvg(file);
+    if (isRendering)
+        _renderThread.StartRender();
+    return isWritten;
 }
 
 HdRenderPassSharedPtr HdUlrRenderDelegate::CreateRenderPass(HdRenderIndex* index,
@@ -113,6 +149,8 @@ HdSprim* HdUlrRenderDelegate::CreateSprim(TfToken const& typeId, SdfPath const& 
 {
     if (typeId == HdPrimTypeTokens->camera)
         return new HdCamera(sprimId);
+    if (typeId == HdUlrLineTokens->lineStyle)
+        return new HdUlrLineStyle(sprimId);
     TF_CODING_ERROR("Unknown sprim type %s", typeId.GetText());
     return nullptr;
 }

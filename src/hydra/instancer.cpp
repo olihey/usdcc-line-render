@@ -1,5 +1,7 @@
 #include "hydra/instancer.h"
 
+#include "hydra/lineStyle.h"
+
 #include <pxr/base/gf/quatd.h>
 #include <pxr/base/gf/quatf.h>
 #include <pxr/base/gf/quath.h>
@@ -9,9 +11,14 @@
 #include <pxr/base/gf/vec4f.h>
 #include <pxr/base/vt/array.h>
 #include <pxr/imaging/hd/changeTracker.h>
+#include <pxr/imaging/hd/instancerTopologySchema.h>
 #include <pxr/imaging/hd/renderIndex.h>
 #include <pxr/imaging/hd/sceneDelegate.h>
+#include <pxr/imaging/hd/sceneIndex.h>
 #include <pxr/imaging/hd/tokens.h>
+
+#include <map>
+#include <utility>
 
 PXR_NAMESPACE_OPEN_SCOPE
 
@@ -53,9 +60,39 @@ void HdUlrInstancer::Sync(HdSceneDelegate* sceneDelegate, HdRenderParam*, HdDirt
              sceneDelegate->GetPrimvarDescriptors(GetId(), HdInterpolationInstance))
             _primvars[primvar.name] = sceneDelegate->Get(GetId(), primvar.name);
     }
+    // The scene index reports a change of an instance's styles as one of which instances there are. An
+    // instance that only moves changes a primvar, and there may be a great many to read styles for.
+    if (HdChangeTracker::IsInstanceIndexDirty(*dirtyBits, GetId()))
+        _ReadStyles(sceneDelegate->GetRenderIndex());
 }
 
-std::vector<GfMatrix4d> HdUlrInstancer::ComputeTransforms(SdfPath const& prototypeId) const
+// Native instances share the prims below them, which so can't inherit from the place of one instance.
+// Hydra keeps the paths of those places, where the styles from further up have arrived already.
+void HdUlrInstancer::_ReadStyles(HdRenderIndex const& index)
+{
+    _styles.assign(1, ulr::StyleBinding());
+    _instanceStyles.clear();
+    const HdSceneIndexBaseRefPtr scene = index.GetTerminalSceneIndex();
+    if (!scene)
+        return;
+    const HdInstancerTopologySchema topology =
+        HdInstancerTopologySchema::GetFromParent(scene->GetPrim(GetId()).dataSource);
+    HdPathArrayDataSourceHandle const source = topology ? topology.GetInstanceLocations() : nullptr;
+    if (!source)
+        return;
+    std::map<ulr::StyleBinding, int> known;
+    known.emplace(ulr::StyleBinding(), 0);
+    for (SdfPath const& location : source->GetTypedValue(0.0f))
+    {
+        const ulr::StyleBinding binding = HdUlrReadBinding(index, location);
+        const auto [found, isNew] = known.emplace(binding, int(_styles.size()));
+        if (isNew)
+            _styles.push_back(binding);
+        _instanceStyles.push_back(found->second);
+    }
+}
+
+HdUlrInstances HdUlrInstancer::ComputeInstances(SdfPath const& prototypeId) const
 {
     if (!_visible)
         return {};
@@ -73,8 +110,10 @@ std::vector<GfMatrix4d> HdUlrInstancer::ComputeTransforms(SdfPath const& prototy
     const VtValue matrices = primvar(HdInstancerTokens->instanceTransforms);
 
     // Of one instance, from the inside out: its matrix, scale, rotation, then translation.
-    std::vector<GfMatrix4d> transforms;
-    transforms.reserve(indices.size());
+    HdUlrInstances instances;
+    instances.styles = _styles;
+    instances.transforms.reserve(indices.size());
+    instances.instanceStyles.reserve(indices.size());
     for (const int index : indices)
     {
         GfMatrix4d transform = instancerTransform;
@@ -93,18 +132,29 @@ std::vector<GfMatrix4d> HdUlrInstancer::ComputeTransforms(SdfPath const& prototy
         UseElement<GfVec3f>(scales, index, scale) || UseElement<GfVec3d>(scales, index, scale) ||
             UseElement<GfVec3h>(scales, index, scale);
         UseElement<GfMatrix4d>(matrices, index, [&](GfMatrix4d const& m) { transform = m * transform; });
-        transforms.push_back(transform);
+        instances.transforms.push_back(transform);
+        const bool hasStyles = index >= 0 && size_t(index) < _instanceStyles.size();
+        instances.instanceStyles.push_back(hasStyles ? _instanceStyles[size_t(index)] : 0);
     }
 
     if (GetParentId().IsEmpty())
-        return transforms;
+        return instances;
     const auto* parent = static_cast<HdUlrInstancer*>(delegate->GetRenderIndex().GetInstancer(GetParentId()));
     if (!parent)
-        return transforms;
-    std::vector<GfMatrix4d> all;
-    for (GfMatrix4d const& outer : parent->ComputeTransforms(GetId()))
-        for (GfMatrix4d const& inner : transforms)
-            all.push_back(inner * outer);
+        return instances;
+    const HdUlrInstances outer = parent->ComputeInstances(GetId());
+    HdUlrInstances all;
+    // Every style here within every style of the parent.
+    for (ulr::StyleBinding const& above : outer.styles)
+        for (ulr::StyleBinding const& own : instances.styles)
+            all.styles.push_back(own.over(above));
+    for (size_t o = 0; o < outer.transforms.size(); ++o)
+        for (size_t i = 0; i < instances.transforms.size(); ++i)
+        {
+            all.transforms.push_back(instances.transforms[i] * outer.transforms[o]);
+            all.instanceStyles.push_back(outer.instanceStyles[o] * int(instances.styles.size()) +
+                                         instances.instanceStyles[i]);
+        }
     return all;
 }
 

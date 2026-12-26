@@ -1,190 +1,17 @@
 // Renders small scenes with usdcc Line through UsdImagingGL and checks the lines, the color, the
 // depth, the ids, picking, instances and edits.
-#include "engine.h"
+#include "viewport.h"
 
-#include <pxr/base/gf/frustum.h>
-#include <pxr/base/gf/half.h>
 #include <pxr/base/gf/quath.h>
-#include <pxr/base/gf/vec4d.h>
-#include <pxr/base/vt/dictionary.h>
-#include <pxr/imaging/cameraUtil/conformWindow.h>
-#include <pxr/imaging/hd/renderBuffer.h>
-#include <pxr/imaging/hd/tokens.h>
-#include <pxr/usd/usd/stage.h>
-#include <pxr/usd/usdGeom/camera.h>
 #include <pxr/usd/usdGeom/cube.h>
 #include <pxr/usd/usdGeom/imageable.h>
-#include <pxr/usd/usdGeom/mesh.h>
 #include <pxr/usd/usdGeom/pointInstancer.h>
-#include <pxr/usd/usdGeom/primvarsAPI.h>
-#include <pxr/usd/usdGeom/xformCommonAPI.h>
-#include <pxr/usdImaging/usdImagingGL/engine.h>
 
-#include <algorithm>
-#include <chrono>
-#include <cmath>
-#include <cstdio>
 #include <functional>
 #include <map>
 #include <set>
-#include <string>
-#include <thread>
-#include <vector>
-
-PXR_NAMESPACE_USING_DIRECTIVE
 
 namespace {
-
-constexpr int kSize = 200;
-// What CMake counts as skipped, not as passed.
-constexpr int kSkipped = 77;
-
-int failures = 0;
-std::string method = "rounding";  // line:visibility
-
-void check(bool ok, const std::string& what)
-{
-    std::printf("%s %s\n", ok ? "ok  " : "FAIL", what.c_str());
-    if (!ok)
-        ++failures;
-}
-
-struct Result
-{
-    std::vector<float> color;  // four floats a pixel
-    std::vector<float> depth;
-    std::vector<int> primId, instanceId, elementId;
-    int segments = 0;
-    double seconds = 0.0;
-
-    int linePixels() const { return int(std::count_if(primId.begin(), primId.end(), [](int id) { return id >= 0; })); }
-};
-
-class Viewport
-{
-public:
-    Viewport(UsdStageRefPtr stage, const SdfPath& camera) : _stage(std::move(stage)), _camera(camera)
-    {
-        check(_engine.SetRendererPlugin(TfToken("HdUlrRendererPlugin")), "renderer loads");
-        // The engine's own clear color is opaque.
-        _params.clearColor = GfVec4f(0.0f);
-        // After the plugin: choosing it turns presentation on, and there is no window.
-        _engine.SetEnablePresentation(false);
-        _engine.SetRendererSetting(TfToken("line:visibility"), VtValue(TfToken(method)));
-        _engine.SetCameraPath(_camera);
-        _engine.SetRenderViewport(GfVec4d(0, 0, kSize, kSize));
-        // Color alone, as a viewport does: Hydra then adds the depth and the ids itself, and picks
-        // from them. A longer list turns picking off.
-        _engine.SetRendererAov(HdAovTokens->color);
-    }
-
-    // One step of a viewport, whether or not the last render is done.
-    void step() { _engine.Render(_stage->GetPseudoRoot(), _params); }
-
-    void set(const char* setting, const VtValue& value) { _engine.SetRendererSetting(TfToken(setting), value); }
-
-    Result render()
-    {
-        const auto start = std::chrono::steady_clock::now();
-        do
-        {
-            _engine.Render(_stage->GetPseudoRoot(), _params);
-            if (_engine.IsConverged())
-                break;
-            std::this_thread::sleep_for(std::chrono::milliseconds(1));
-        } while (std::chrono::steady_clock::now() - start < std::chrono::seconds(30));
-        check(_engine.IsConverged(), "converges");
-
-        Result result;
-        result.color = _read<float>(HdAovTokens->color, 4);
-        result.depth = _read<float>(HdAovTokens->depth, 1);
-        result.primId = _read<int>(HdAovTokens->primId, 1);
-        result.instanceId = _read<int>(HdAovTokens->instanceId, 1);
-        result.elementId = _read<int>(HdAovTokens->elementId, 1);
-        const VtDictionary stats = _engine.GetRenderStats();
-        result.segments = VtDictionaryGet<int>(stats, "segments", VtDefault = -1);
-        result.seconds = VtDictionaryGet<double>(stats, "seconds", VtDefault = 0.0);
-        return result;
-    }
-
-    // The prim under a pixel, with the pixels around it, as a host picks.
-    SdfPath pick(int x, int y, int* instance)
-    {
-        GfFrustum frustum = UsdGeomCamera::Get(_stage, _camera).GetCamera(UsdTimeCode::Default()).GetFrustum();
-        // As the engine does for a camera with another aspect ratio than the viewport's.
-        CameraUtilConformWindow(&frustum, CameraUtilFit, 1.0);
-        const GfVec2d center(2.0 * (x + 0.5) / kSize - 1.0, 2.0 * (y + 0.5) / kSize - 1.0);
-        const GfFrustum narrow = frustum.ComputeNarrowedFrustum(center, GfVec2d(3.0 / kSize));
-        GfVec3d point, normal;
-        SdfPath path, instancer;
-        *instance = -1;
-        if (!_engine.TestIntersection(narrow.ComputeViewMatrix(), narrow.ComputeProjectionMatrix(),
-                                      _stage->GetPseudoRoot(), _params, &point, &normal, &path, &instancer, instance))
-            return SdfPath();
-        return path;
-    }
-
-private:
-    template <class T>
-    std::vector<T> _read(const TfToken& name, size_t components)
-    {
-        std::vector<T> values(size_t(kSize) * kSize * components);
-        HdRenderBuffer* buffer = _engine.GetAovRenderBuffer(name);
-        if (!buffer || buffer->GetWidth() != kSize || buffer->GetHeight() != kSize)
-        {
-            check(false, "has a buffer: " + name.GetString());
-            return values;
-        }
-        buffer->Resolve();
-        const void* data = buffer->Map();
-        const bool half = HdGetComponentFormat(buffer->GetFormat()) == HdFormatFloat16;
-        for (size_t i = 0; i < values.size(); ++i)
-            values[i] = half ? T(float(static_cast<const GfHalf*>(data)[i])) : static_cast<const T*>(data)[i];
-        buffer->Unmap();
-        return values;
-    }
-
-    UsdStageRefPtr _stage;
-    SdfPath _camera;
-    UsdImagingGLEngine _engine{engineParameters()};
-    UsdImagingGLRenderParams _params;
-};
-
-UsdStageRefPtr newStage()
-{
-    UsdStageRefPtr stage = UsdStage::CreateInMemory();
-    // Straight down -z from 10 away, one unit 20 pixels wide at the origin's plane.
-    UsdGeomCamera camera = UsdGeomCamera::Define(stage, SdfPath("/Camera"));
-    camera.CreateProjectionAttr().Set(UsdGeomTokens->orthographic);
-    camera.CreateHorizontalApertureAttr().Set(100.0f);
-    camera.CreateVerticalApertureAttr().Set(100.0f);
-    camera.CreateClippingRangeAttr().Set(GfVec2f(1, 21));
-    UsdGeomXformCommonAPI(camera).SetTranslate(GfVec3d(0, 0, 10));
-    return stage;
-}
-
-// A flat square around the origin, `half` to each side, of two faces that meet at x = 0. The
-// middle edge joins points 1 and 4.
-UsdGeomMesh addPanel(const UsdStageRefPtr& stage, const char* path, float half, float z)
-{
-    UsdGeomMesh mesh = UsdGeomMesh::Define(stage, SdfPath(path));
-    const float h = half;
-    mesh.CreatePointsAttr().Set(VtVec3fArray{GfVec3f(-h, -h, z), GfVec3f(0, -h, z), GfVec3f(h, -h, z),
-                                             GfVec3f(-h, h, z), GfVec3f(0, h, z), GfVec3f(h, h, z)});
-    mesh.CreateFaceVertexCountsAttr().Set(VtIntArray{4, 4});
-    mesh.CreateFaceVertexIndicesAttr().Set(VtIntArray{0, 1, 4, 3, 1, 2, 5, 4});
-    mesh.CreateSubdivisionSchemeAttr().Set(UsdGeomTokens->none);
-    return mesh;
-}
-
-void setPairs(const UsdGeomMesh& mesh, const char* name, const VtIntArray& pairs)
-{
-    UsdGeomPrimvarsAPI(mesh)
-        .CreatePrimvar(TfToken(name), SdfValueTypeNames->IntArray, UsdGeomTokens->constant, 2)
-        .Set(pairs);
-}
-
-size_t at(int x, int y) { return size_t(y) * kSize + size_t(x); }
 
 void testCube(const std::string& scenes)
 {
@@ -244,7 +71,9 @@ void testGeometry()
     // The panel's left border is at x = 60 pixels, 10 of the 1 to 21 units away.
     const size_t border = at(60, 100);
     check(result.primId[border] >= 0, "a border is where it projects to");
-    check(std::abs(result.depth[border] - 0.45f) < 1e-4f, "its depth is right: " + std::to_string(result.depth[border]));
+    // A pixel is a 20th of a unit, and lines are lifted by four of them.
+    check(std::abs(result.depth[border] - (0.45f - 0.2f / 20.0f)) < 1e-4f,
+          "its depth is right: " + std::to_string(result.depth[border]));
     float coverage = 0.0f;
     for (int x = 50; x < 70; ++x)
         coverage += result.color[at(x, 100) * 4 + 3];

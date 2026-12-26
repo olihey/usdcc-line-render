@@ -103,6 +103,11 @@ public:
         _engine.SetRendererSetting(TfToken("line:width"), VtValue(kWidth));
         _engine.SetRendererSetting(TfToken("line:creaseAngle"), VtValue(float(kCreaseAngle)));
         _engine.SetRendererSetting(TfToken("line:visibility"), VtValue(TfToken(method)));
+        // The exact answer has no lines where solids run into each other. Where they only touch, the
+        // renderer must find that there are none.
+        const VtDictionary scene = _stage->GetRootLayer()->GetCustomLayerData();
+        _engine.SetRendererSetting(TfToken("line:intersection:show"),
+                                   VtValue(!VtDictionaryGet<bool>(scene, "corpus:crossings", VtDefault = false)));
     }
 
     // Coverage, a float a pixel, rows from the bottom.

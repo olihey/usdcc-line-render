@@ -1,0 +1,83 @@
+// Subdivision surfaces, by OpenSubdiv.
+#pragma once
+
+#include "core/surface.h"
+
+#include <pxr/pxr.h>
+#include <pxr/imaging/pxOsd/meshTopology.h>
+#include <pxr/imaging/pxOsd/refinerFactory.h>
+
+#include <opensubdiv/far/topologyRefiner.h>
+
+#include <array>
+#include <memory>
+#include <vector>
+
+namespace ulr {
+
+// All of a subdivision surface but its points, which may change without the rest.
+class SubdivisionTopology
+{
+public:
+    // Null for what OpenSubdiv can't refine. `cage` has the surface's control cage as triangles, and
+    // the pairs of points that become lines. Its points tell which of these are at one place.
+    static std::shared_ptr<SubdivisionTopology> create(const pxr::PxOsdMeshTopology& topology, const MeshInput& cage);
+
+    // How many points it needs.
+    size_t pointCount() const { return size_t(_refiner->GetLevel(0).GetNumVertices()); }
+
+private:
+    friend class Subdivision;
+
+    // The marks an edge of the cage can have, in the order of the lists in MeshInput.
+    static constexpr int kMarks = 4;
+
+    // The refined mesh of one level, without points.
+    struct Level
+    {
+        int level = 0;
+        pxr::VtVec3iArray triangles;
+        std::vector<int> triangleFaces, trianglePolygons;
+        std::array<std::vector<int>, kMarks> pairs;
+    };
+
+    const Level& _refine(int level);
+    // The first levels, to measure the surface on.
+    const OpenSubdiv::Far::TopologyRefiner& _coarse();
+    // Frees what the two above made, which is many times larger than the triangles that come out. Not
+    // when the points change, as in an animation: it is made only once for all of them then.
+    void _release();
+
+    pxr::PxOsdTopologyRefinerSharedPtr _refiner;
+    std::unique_ptr<OpenSubdiv::Far::TopologyRefiner> _coarseRefiner;
+    int _faces = 0;
+    int _finestLevel = 0;
+    std::array<std::vector<int>, kMarks> _markedEdges;  // of the cage
+    std::vector<int> _straightPairs;  // forced lines between points that no face joins
+    Level _level;  // the one refined last
+    int _shapes = 0;  // how many surfaces have been made of it
+};
+
+class Subdivision final : public Surface
+{
+public:
+    // `cage` as for the topology.
+    Subdivision(std::shared_ptr<SubdivisionTopology> topology, const MeshInput& cage);
+
+    pxr::GfRange3d bounds() const override { return _bounds; }
+    double error(int level) const override;
+    int finestLevel() const override { return _topology->_finestLevel; }
+    // Level 0 is the cage itself. On all others the points lie on the surface.
+    MeshInput tessellate(int level) const override;
+
+private:
+    std::shared_ptr<SubdivisionTopology> _topology;
+    MeshInput _cage;
+    pxr::GfRange3d _bounds;
+    double _bend = 0.0;  // the largest second difference of the cage's points
+    // The errors of the first levels from 1 on, once one is asked for.
+    mutable std::vector<double> _measured;
+    void _measure() const;
+};
+
+}  // namespace ulr

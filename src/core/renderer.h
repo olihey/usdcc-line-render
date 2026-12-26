@@ -5,17 +5,23 @@
 #include "core/scene.h"
 
 #include <functional>
+#include <string>
 
 namespace ulr {
 
 struct RenderStats
 {
-    size_t instances = 0, segments = 0;
+    size_t instances = 0, segments = 0, strokes = 0;
     double seconds = 0.0;
 };
 
 // Renders `scene` into `image`. False when `cancelled` stopped it: the image is of no use then.
 bool render(Scene& scene, const Frame& frame, const std::function<bool()>& cancelled, Image* image,
             RenderStats* stats);
+
+// The same lines as an SVG document of the frame's window. They are found by clipping, whatever the
+// settings say: a file may be enlarged, and nothing about it depends on the size of a pixel then but
+// the pieces that stand for curves. False when `cancelled` stopped it.
+bool renderSvg(Scene& scene, const Frame& frame, const std::function<bool()>& cancelled, std::string* svg);
 
 }  // namespace ulr

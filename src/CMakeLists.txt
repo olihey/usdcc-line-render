@@ -1,15 +1,26 @@
 # The line pipeline: edges, visibility, rasterizing. No Hydra headers here.
 add_library(ulr_core STATIC
+    core/boxtree.cpp
+    core/curve.cpp
+    core/intersection.cpp
     core/mesh.cpp
+    core/outline.cpp
+    core/overlap.cpp
+    core/polygon.cpp
     core/scene.cpp
     core/shadows.cpp
     core/visibility.cpp
+    core/style.cpp
+    core/subdivision.cpp
+    core/surface.cpp
+    core/stroke.cpp
     core/rasterizer.cpp
+    core/svg.cpp
     core/renderer.cpp
 )
 target_include_directories(ulr_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_include_directories(ulr_core SYSTEM PUBLIC "${ULR_EMBREE_INCLUDE}")
-target_link_libraries(ulr_core PUBLIC gf vt sdf tf work "${ULR_EMBREE_LIBRARY}")
+target_link_libraries(ulr_core PUBLIC gf vt sdf tf work pxOsd "${ULR_EMBREE_LIBRARY}")
 set_target_properties(ulr_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 # The Hydra render delegate, a USD plugin.
@@ -20,11 +31,15 @@ add_library(hdUlr SHARED
     hydra/renderBuffer.cpp
     hydra/renderJob.cpp
     hydra/renderSettings.cpp
+    hydra/renderProducts.cpp
     hydra/mesh.cpp
     hydra/instancer.cpp
     hydra/implicitSurfaceSceneIndexPlugin.cpp
+    hydra/lineStyle.cpp
+    hydra/lineStyleAdapter.cpp
+    hydra/lineStyleSceneIndexPlugin.cpp
 )
-target_link_libraries(hdUlr PRIVATE ulr_core hd hdsi hf cameraUtil pxOsd plug)
+target_link_libraries(hdUlr PRIVATE ulr_core hd hdsi hf cameraUtil pxOsd plug usd usdImaging)
 # Installed in an OpenUSD install's plugin/usd, OpenUSD's libraries are in the install's lib. (On
 # macOS usdcc's pack writes the relative path itself.)
 set(_ulr_install_rpath "${ULR_PXR_ROOT}/lib")

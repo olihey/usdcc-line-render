@@ -4,41 +4,212 @@ A Hydra render delegate for OpenUSD that draws the lines of a stage and nothing 
 drawings, building instructions, comics. Surfaces hide lines but are never drawn. The image is
 transparent everywhere else, so it can lie over the picture of another renderer.
 
-This is the skeleton: every stage of the pipeline is there in its simplest form. The design and the
+The renderer is young: every stage of the pipeline is there in a simple form. The design and the
 roadmap are in [the research report](reports/USD%20Hydra%20line%20render%20delegate.md).
 
 ## What works
 
 - Lines from meshes, and from cubes, spheres, cones, cylinders, capsules and planes: borders,
   creases, subdivision creases, contours, and the edges between face subsets.
+- Lines where surfaces run through each other, of two objects or of one: a post in the ground, a handle
+  on a cup.
+- Smooth curves: spheres, cones, cylinders and capsules are drawn from their real dimensions, and
+  subdivision surfaces on the surface itself, with their creases, corners, borders and holes. Both
+  get as many pieces as their size in the picture asks for.
 - Authored edges on a mesh, each a constant `int[]` of point pairs with `elementSize = 2`:
   - `primvars:line:forcedEdges`: always drawn, also between points that no face joins.
   - `primvars:line:conditionalEdges`: drawn only as a contour.
   - `primvars:line:suppressedEdges`: never drawn, whatever else applies.
+- [Styles](#line-styles) by the type of a line and by object: width, color, opacity and dashes, also
+  for hidden lines.
 - Hidden line removal with Embree, and anti-aliased lines from a deterministic CPU rasterizer.
+- [SVG files](#svg-files) with the same lines as strokes, to enlarge, print and edit.
 - Point instancers, nested ones included.
 - The AOVs `color` (premultiplied), `depth`, `primId`, `instanceId` and `elementId`. Picking in a
-  viewport works on the lines, not on the empty faces between them.
+  viewport works on the lines, not on the empty faces between them. The depth of a line is that of 4
+  pixels before its place, so that a grid or a surface it lies on does not cut it into dots.
 - Renders on a thread of its own, and starts again after an edit.
 
 ## Settings
 
+A host sets them, or the stage's active `RenderSettings` prim does, with attributes of the same names. What
+a host has changed from the default wins over the prim. Styles of objects win over both.
+
 | Setting | Default | |
 |---|---|---|
 | `line:width` | 1.5 | Pixels |
-| `line:color` | (0, 0, 0) | Linear |
+| `line:color` | `0 0 0` | Linear red, green and blue: a text, or a color |
+| `line:opacity` | 1 | |
+| `line:dashes` | | See below. Empty is solid |
+| `line:<type>:show` | true | `<type>` is `outline`, `authored`, `border`, `crease` or `intersection` |
+| `line:<type>:width`, `:color`, `:opacity`, `:dashes` | | As the line's own, for one type. A width of 0 is the line's |
+| `line:hidden:show` | false | Draws hidden lines too |
+| `line:hidden:width` | 0 | Pixels. 0 is half of `line:width` |
+| `line:hidden:color`, `:opacity`, `:dashes` | | As the visible line's, but dashed |
 | `line:creaseAngle` | 30 | Degrees between two faces' normals |
-| `line:hideOccluded` | true | Hidden line removal |
+| `line:curveTolerance` | 0.1 | Pixels that a curved surface may be off, where straight pieces stand for it |
+| `line:hideOccluded` | true | Hidden line removal. Without it every line counts as visible |
 | `line:visibility` | `rounding` | `rounding`, or `clip`: slower, and the same at any resolution |
+| `line:svgFile` | | Where the command `writeSvg` writes to |
+
+A color, an opacity or dashes for one type only have a setting once a host sets it: they are not in the
+list a host shows in its UI.
+
+On a prim, with every type written out, and values that may change with the frame:
+
+```usda
+def RenderSettings "Settings"
+{
+    float line:width = 2
+    float line:outline:width = 4
+    bool line:hidden:show = true
+    float[] line:hidden:dashes = [6, 4]
+    float line:curveTolerance = 0.02
+}
+```
+
+The active prim is the one in the stage's metadata `renderSettingsPrimPath`, or the one a host chooses, such
+as `usdrecord` with `--renderSettingsPrimPath`. `line:svgFile` is a setting for hosts only.
+
+## Line styles
+
+A line has one type, the first of these that applies. Where lines overlap, that is also the order from
+the top one down, with hidden lines below all of them.
+
+| Type | |
+|---|---|
+| `outline` | Where a surface turns away from the camera |
+| `authored` | An edge of `primvars:line:forcedEdges` |
+| `border` | The open edge of a surface |
+| `crease` | A sharp edge, or one between two parts of a mesh |
+| `intersection` | Where two surfaces run through each other |
+
+A `LineStyle` prim says what lines look like, and any prim asks for one by a relationship. It then goes
+for everything below that prim, until another one there says otherwise. No schema has to be installed.
+
+```usda
+def Xform "World"
+{
+    rel line:style = </Styles/Thin>
+    rel line:outline:style = </Styles/Thick>
+    rel line:hidden:style = </Styles/Hidden>
+}
+
+def Scope "Styles"
+{
+    def LineStyle "Thin"
+    {
+        float line:width = 1
+    }
+    def LineStyle "Thick"
+    {
+        float line:width = 4
+    }
+    def LineStyle "Hidden"
+    {
+        color3f line:color = (0.2, 0.2, 0.2)
+        float[] line:dashes = [6, 4]
+    }
+}
+```
+
+- The attributes are `line:show`, `line:width`, `line:color`, `line:opacity` and `line:dashes`. What a
+  style leaves out comes from the next one of these: the style for the type, `line:style`, the
+  setting for the type, the setting for all lines.
+- `line:dashes` has the lengths of dashes and gaps in turn, as multiples of the line's width. A dash
+  of length 0 is a round dot, so `[10, 3, 0, 3]` is a center line. In a setting it may also be a
+  text, such as `"6 4"`.
+- A relationship without a target asks for no style, whatever the prims above say.
+- A style on a native instance, or above it, goes for the prims inside it too, unless those have
+  one of their own. A point instancer hands nothing to prototypes that are elsewhere in the stage.
+- A style for hidden lines shows them, whatever `line:hidden:show` says.
+- An `intersection` line belongs to both objects. The wider of their two styles is drawn, or nothing if
+  one of them shows none.
+- Edges that meet are joined into strokes, and dashes run on around their corners.
+
+[tests/scenes/styles.usda](tests/scenes/styles.usda) uses all of this.
+
+## SVG files
+
+An SVG file has the visible lines, and the hidden ones if they are shown, in their colors, widths and
+dashes, over nothing. One unit is one pixel. There are two ways to get one:
+
+- A `RenderProduct` with `line:productType = "svg"`, for a host that renders files, such as `usdrecord`.
+  The product's `productName` is the file. It has its own camera, resolution and data window, and
+  its name may change with the frame. A viewport writes no products.
+
+  ```usda
+  def Scope "Render"
+  {
+      def RenderSettings "Settings"
+      {
+          rel camera = </World/Camera>
+          rel products = </Render/Drawing>
+          uniform int2 resolution = (900, 675)
+      }
+      def RenderProduct "Drawing"
+      {
+          token productName = "drawing.svg"
+          token line:productType = "svg"
+      }
+  }
+  ```
+
+- The renderer's command `writeSvg` ("Write SVG" in a host's menu) writes what a viewport shows, to its
+  argument `file`, or without one to the file in the setting `line:svgFile`.
+
+An existing file is replaced, and a folder that is not there is made.
+
+Round lines are smooth: the file has Bézier curves in place of the straight pieces of a picture, for
+outlines and for edges alike. Corners stay sharp and straight lines straight. A polygon counts as a curve
+only where the two are about `line:curveTolerance` apart or less, so a small part with many sides comes
+out round, and a large one keeps its sides. The curves are no more than twice the tolerance from the
+straight pieces.
+
+In the file every type of line has a group with a name, such as `outline` or `hidden-crease`, and is
+split further only where colors or widths differ. A line is one path. A dashed one has a second path for
+its round ends and its dots.
+
+Where lines lie on each other, such as the edge two objects share, the file has one. A line goes where
+another one covers it: one that is drawn over it or has the same color, and is at least as wide. So a thin
+line on a wide one of another color stays. Of two equal lines the longer one stays whole. Lines count as
+lying on each other when they are no more than `line:curveTolerance` apart, for at least 20 times that and
+at least their width.
+
+Lines that meet end to end, as close as that, are one path if they look the same and are of one type, also
+when they belong to different objects. Where more than two meet, the straightest pairs go on into each
+other. Dashes run on along the whole path, so they can be elsewhere than in the picture.
+
+The lines are always found with `clip`, whatever `line:visibility` says, so the file does not depend on
+how fine the pixels are. Two things still do: widths and dashes, which are in pixels, and what counts as
+a curve. For a large print, ask for a high resolution or a small tolerance.
 
 ## What is missing
 
-- One look for every line: no `LineSet` or `LineStyle`, patterns, gradients, priorities or styles for
-  hidden lines yet. How they travel through Hydra is proven in
-  [spikes/edge_transport](spikes/edge_transport/README.md).
-- Subdivision surfaces are drawn as their control cage, and round shapes with few sides.
+- No `LineSet` prims that choose lines by a collection.
+- Strokes have one width from end to end, and there are no tapers, brushes, gradients or wobble.
+- A thin line is not cut back beside a thick one, only drawn below it. In a picture, dashed lines
+  of two objects at the same place fill each other's gaps. In an SVG file they do not.
+- A `RenderProduct` has no line settings of its own: all products look like their `RenderSettings` prim
+  says.
+- No PDF and no DXF.
+- `usdrecord` leaves out the picture when it has written a product.
+- A mesh with the subdivision scheme `none` stays as it is: nothing tells what curve its faces stand for.
+- A curved surface has the same fineness everywhere, set by its largest instance in view, and the host's
+  own setting for refinement does nothing. Subdivision stops at 4 million triangles, which can show in a
+  close view of a detailed surface. One that changes its shape is built again for every picture.
+- Close to where the outline of a curved surface ends on the surface, it zigzags by a fraction of a
+  pixel, so dashes come out shorter there.
 - No curves, points, clipping planes, motion blur or displacement.
-- No lines where two objects run through each other.
+- Surfaces that only touch get no line for it: a box on a floor has its own edges there, but a ball has
+  none. Two that lie nearly in one plane, by more than rounding, may cross many times, with a line for
+  each.
+- A mesh that changes its shape is compared with its neighbours and itself again for every picture. For
+  one of half a million triangles that takes half as long again as without, and
+  `line:intersection:show` turns it off.
+- Points of a mesh that differ only by rounding count as one, but wider gaps do not. A row of points
+  along one side of a gap and none along the other gives border lines, also where the file closes it
+  with triangles that have no area.
 - `rounding` looks at a line every 3 pixels, and can miss what is shorter. `clip` does not. The
   [corpus of difficult scenes](tests/corpus/README.md) compares the two.
 - Transparency and reflections.
@@ -81,10 +252,27 @@ The build tree is a plugin folder already. Put it on `PXR_PLUGINPATH_NAME` and c
 PXR_PLUGINPATH_NAME=$PWD/build/plugin/usd PYTHONPATH=$HOME/deps/usd-26.11/lib/python3.13/site-packages $HOME/deps/usd-26.11/bin/usdrecord -r "usdcc Line" --camera /World/Camera --imageWidth 900 tests/scenes/bricks.usda bricks.png
 ```
 
+The same scene with its styles, as an SVG file. `usdrecord` still wants a name for a picture, but writes
+only `styles.svg`:
+
+```bash
+PXR_PLUGINPATH_NAME=$PWD/build/plugin/usd PYTHONPATH=$HOME/deps/usd-26.11/lib/python3.13/site-packages $HOME/deps/usd-26.11/bin/usdrecord -r "usdcc Line" --camera /World/Camera --renderSettingsPrimPath /Render/Settings tests/scenes/styles.usda unused.png
+```
+
+In [usdcc](https://github.com/olihey/usdcc) 26.12.10 on macOS it draws in viewports, with settings, styles,
+picking, edits, undo, playback and `writeSvg`, and in final renders. These do not write SVG files: usdcc
+renders a product with `line:productType = "svg"` as one more picture.
+
 ## Layout
 
-- `src/core`: the line pipeline, without Hydra. `mesh` finds the edges, `scene` holds the ray tracing
-  structure, `visibility` turns edges into visible segments, `shadows` is its variant without rays, `rasterizer` draws them.
+- `src/core`: the line pipeline, without Hydra. `polygon` cuts faces into triangles, `mesh` finds the
+  edges, `scene` holds the ray tracing structure, `intersection` finds where surfaces run through
+  each other, with a tree of boxes from `boxtree`, `surface` and `subdivision` make triangles of curved
+  surfaces, `visibility` turns edges into visible and hidden segments, `shadows` is its variant without
+  rays, `outline` closes the gaps that triangles leave in the outline of a curved surface, `stroke` joins
+  the segments and cuts the dashes, `style` says how they look and `rasterizer` draws them. For a file,
+  `overlap` makes one line of those that lie on each other or meet, `curve` makes them smooth and `svg`
+  writes them.
 - `src/hydra`: the render delegate around it.
 - `tests`: renders small scenes through `UsdImagingGLEngine`, as a host does.
 - `tools/ci`: what the release workflow runs.

@@ -24,6 +24,95 @@ foreach(case cube geometry authored_edges occlusion near_plane instances picking
     endforeach()
 endforeach()
 
+# Styles, from the settings and from a stage, and what they look like.
+add_executable(style_test style_test.cpp)
+target_link_libraries(style_test PRIVATE usdImagingGL cameraUtil usdGeom usdRender usd hd)
+set_target_properties(style_test PROPERTIES BUILD_RPATH "${ULR_PXR_ROOT}/lib")
+add_dependencies(style_test hdUlr)
+foreach(case defaults types hidden dashes opacity widths prims inheritance edits instances nested
+        values stage_settings stage_geometry)
+    foreach(method rounding clip)
+        add_test(NAME style.${case}.${method} COMMAND style_test ${case} ${method})
+        ulr_test_env(style.${case}.${method})
+    endforeach()
+endforeach()
+
+# Faces and points as real files have them.
+add_executable(mesh_test mesh_test.cpp)
+target_link_libraries(mesh_test PRIVATE ulr_core usdImagingGL cameraUtil usdGeom usd hd)
+set_target_properties(mesh_test PROPERTIES BUILD_RPATH "${ULR_PXR_ROOT}/lib")
+add_dependencies(mesh_test hdUlr)
+foreach(case polygons welding)
+    add_test(NAME mesh.${case} COMMAND mesh_test ${case})
+    ulr_test_env(mesh.${case})
+endforeach()
+foreach(method rounding clip)
+    add_test(NAME mesh.picture.${method} COMMAND mesh_test picture ${method})
+    ulr_test_env(mesh.picture.${method})
+endforeach()
+
+# Curved surfaces, by themselves and in pictures.
+add_executable(curve_test curve_test.cpp)
+target_link_libraries(curve_test PRIVATE ulr_core usdImagingGL cameraUtil usdGeom usd hd)
+set_target_properties(curve_test PROPERTIES BUILD_RPATH "${ULR_PXR_ROOT}/lib")
+add_dependencies(curve_test hdUlr)
+foreach(case error edges)
+    add_test(NAME curves.${case} COMMAND curve_test ${case})
+    ulr_test_env(curves.${case})
+endforeach()
+foreach(case shapes zoom subdivision reshape)
+    foreach(method rounding clip)
+        add_test(NAME curves.${case}.${method} COMMAND curve_test ${case} ${method})
+        ulr_test_env(curves.${case}.${method})
+    endforeach()
+endforeach()
+
+# Lines where surfaces run through each other, by themselves and in pictures.
+add_executable(intersection_test intersection_test.cpp)
+target_link_libraries(intersection_test PRIVATE ulr_core usdImagingGL cameraUtil usdGeom usd hd)
+set_target_properties(intersection_test PROPERTIES BUILD_RPATH "${ULR_PXR_ROOT}/lib")
+add_dependencies(intersection_test hdUlr)
+foreach(case any exact touching reuse)
+    add_test(NAME intersections.${case} COMMAND intersection_test ${case})
+    ulr_test_env(intersections.${case})
+endforeach()
+foreach(case picture edges styles instances)
+    foreach(method rounding clip)
+        add_test(NAME intersections.${case}.${method} COMMAND intersection_test ${case} ${method})
+        ulr_test_env(intersections.${case}.${method})
+    endforeach()
+endforeach()
+
+# Joining edges into strokes and cutting those into dashes, without Hydra.
+add_executable(stroke_test stroke_test.cpp)
+target_link_libraries(stroke_test PRIVATE ulr_core)
+set_target_properties(stroke_test PROPERTIES BUILD_RPATH "${ULR_PXR_ROOT}/lib")
+add_test(NAME strokes COMMAND stroke_test)
+ulr_test_env(strokes)
+
+# Curves in place of straight pieces.
+add_executable(smooth_test smooth_test.cpp)
+target_link_libraries(smooth_test PRIVATE ulr_core)
+set_target_properties(smooth_test PROPERTIES BUILD_RPATH "${ULR_PXR_ROOT}/lib")
+add_test(NAME smooth COMMAND smooth_test)
+ulr_test_env(smooth)
+
+# SVG files: how strokes are written, whether a file shows what the picture does, and how a host gets one.
+add_executable(svg_test svg_test.cpp)
+target_link_libraries(svg_test PRIVATE ulr_core usdImagingGL cameraUtil usdGeom usdRender usd hd)
+set_target_properties(svg_test PROPERTIES BUILD_RPATH "${ULR_PXR_ROOT}/lib")
+add_dependencies(svg_test hdUlr)
+foreach(case writer shared products command)
+    add_test(NAME svg.${case} COMMAND svg_test ${case} "${CMAKE_CURRENT_BINARY_DIR}/svg_${case}")
+    ulr_test_env(svg.${case})
+endforeach()
+foreach(scene scenes/cube scenes/bricks scenes/styles corpus/lego_wall corpus/cad_bracket)
+    get_filename_component(name ${scene} NAME)
+    add_test(NAME svg.picture.${name} COMMAND svg_test picture "${CMAKE_CURRENT_BINARY_DIR}/svg_${name}"
+        "${CMAKE_CURRENT_SOURCE_DIR}/${scene}.usda")
+    ulr_test_env(svg.picture.${name})
+endforeach()
+
 # Scenes that are hard to hide lines in, each compared with an exact answer.
 add_executable(corpus_test corpus_test.cpp exact_lines.cpp)
 target_link_libraries(corpus_test PRIVATE usdImagingGL usdGeom usd hd hio work)

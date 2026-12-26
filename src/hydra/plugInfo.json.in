@@ -13,6 +13,17 @@
                         "displayName": "Turns implicit surfaces into meshes for usdcc Line",
                         "loadWithRenderer": "usdcc Line",
                         "priority": 0
+                    },
+                    "HdUlr_LineStyleAdapter": {
+                        "bases": ["UsdImagingAPISchemaAdapter"],
+                        "isInternal": false,
+                        "apiSchemaName": ""
+                    },
+                    "HdUlr_LineStyleSceneIndexPlugin": {
+                        "bases": ["HdSceneIndexPlugin"],
+                        "displayName": "Hands line styles down the hierarchy for usdcc Line",
+                        "loadWithRenderer": "usdcc Line",
+                        "priority": 0
                     }
                 }
             },
