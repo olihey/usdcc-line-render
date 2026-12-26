@@ -1,0 +1,364 @@
+#usda 1.0
+(
+    doc = """Three plates beside one brick: tops and seams that agree only up to the rounding of 3.2. Tiles close the top at one height."""
+    customLayerData = {
+        double "corpus:grid" = 0.001
+    }
+    defaultPrim = "World"
+    metersPerUnit = 0.001
+    upAxis = "Z"
+)
+
+class Xform "Brick2x2"
+{
+    def Mesh "Body"
+    {
+        uniform token subdivisionScheme = "none"
+        int[] faceVertexCounts = [4, 4, 4, 4, 4, 4]
+        int[] faceVertexIndices = [0, 1, 2, 3, 4, 5, 6, 7, 4, 7, 0, 3, 2, 1, 6, 5, 2, 5, 4, 3, 0, 7, 6, 1]
+        point3f[] points = [(0, 0, 9.6), (0, 16, 9.6), (0, 16, 0), (0, 0, 0), (16, 0, 0), (16, 16, 0), (16, 16, 9.6), (16, 0, 9.6)]
+    }
+
+    def Mesh "Stud_00"
+    {
+        uniform token subdivisionScheme = "none"
+        int[] faceVertexCounts = [4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 16, 16]
+        int[] faceVertexIndices = [0, 1, 17, 16, 1, 2, 18, 17, 2, 3, 19, 18, 3, 4, 20, 19, 4, 5, 21, 20, 5, 6, 22, 21, 6, 7, 23, 22, 7, 8, 24, 23, 8, 9, 25, 24, 9, 10, 26, 25, 10, 11, 27, 26, 11, 12, 28, 27, 12, 13, 29, 28, 13, 14, 30, 29, 14, 15, 31, 30, 15, 0, 16, 31, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31]
+        point3f[] points = [(2.4, 0, 0), (2.217, 0.918, 0), (1.697, 1.697, 0), (0.918, 2.217, 0), (0, 2.4, 0), (-0.918, 2.217, 0), (-1.697, 1.697, 0), (-2.217, 0.918, 0), (-2.4, 0, 0), (-2.217, -0.918, 0), (-1.697, -1.697, 0), (-0.918, -2.217, 0), (0, -2.4, 0), (0.918, -2.217, 0), (1.697, -1.697, 0), (2.217, -0.918, 0), (2.4, 0, 1.8), (2.217, 0.918, 1.8), (1.697, 1.697, 1.8), (0.918, 2.217, 1.8), (0, 2.4, 1.8), (-0.918, 2.217, 1.8), (-1.697, 1.697, 1.8), (-2.217, 0.918, 1.8), (-2.4, 0, 1.8), (-2.217, -0.918, 1.8), (-1.697, -1.697, 1.8), (-0.918, -2.217, 1.8), (0, -2.4, 1.8), (0.918, -2.217, 1.8), (1.697, -1.697, 1.8), (2.217, -0.918, 1.8)]
+        double3 xformOp:translate:op0 = (4, 4, 9.6)
+        uniform token[] xformOpOrder = ["xformOp:translate:op0"]
+    }
+
+    def Mesh "Stud_01"
+    {
+        uniform token subdivisionScheme = "none"
+        int[] faceVertexCounts = [4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 16, 16]
+        int[] faceVertexIndices = [0, 1, 17, 16, 1, 2, 18, 17, 2, 3, 19, 18, 3, 4, 20, 19, 4, 5, 21, 20, 5, 6, 22, 21, 6, 7, 23, 22, 7, 8, 24, 23, 8, 9, 25, 24, 9, 10, 26, 25, 10, 11, 27, 26, 11, 12, 28, 27, 12, 13, 29, 28, 13, 14, 30, 29, 14, 15, 31, 30, 15, 0, 16, 31, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31]
+        point3f[] points = [(2.4, 0, 0), (2.217, 0.918, 0), (1.697, 1.697, 0), (0.918, 2.217, 0), (0, 2.4, 0), (-0.918, 2.217, 0), (-1.697, 1.697, 0), (-2.217, 0.918, 0), (-2.4, 0, 0), (-2.217, -0.918, 0), (-1.697, -1.697, 0), (-0.918, -2.217, 0), (0, -2.4, 0), (0.918, -2.217, 0), (1.697, -1.697, 0), (2.217, -0.918, 0), (2.4, 0, 1.8), (2.217, 0.918, 1.8), (1.697, 1.697, 1.8), (0.918, 2.217, 1.8), (0, 2.4, 1.8), (-0.918, 2.217, 1.8), (-1.697, 1.697, 1.8), (-2.217, 0.918, 1.8), (-2.4, 0, 1.8), (-2.217, -0.918, 1.8), (-1.697, -1.697, 1.8), (-0.918, -2.217, 1.8), (0, -2.4, 1.8), (0.918, -2.217, 1.8), (1.697, -1.697, 1.8), (2.217, -0.918, 1.8)]
+        double3 xformOp:translate:op0 = (4, 12, 9.6)
+        uniform token[] xformOpOrder = ["xformOp:translate:op0"]
+    }
+
+    def Mesh "Stud_10"
+    {
+        uniform token subdivisionScheme = "none"
+        int[] faceVertexCounts = [4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 16, 16]
+        int[] faceVertexIndices = [0, 1, 17, 16, 1, 2, 18, 17, 2, 3, 19, 18, 3, 4, 20, 19, 4, 5, 21, 20, 5, 6, 22, 21, 6, 7, 23, 22, 7, 8, 24, 23, 8, 9, 25, 24, 9, 10, 26, 25, 10, 11, 27, 26, 11, 12, 28, 27, 12, 13, 29, 28, 13, 14, 30, 29, 14, 15, 31, 30, 15, 0, 16, 31, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31]
+        point3f[] points = [(2.4, 0, 0), (2.217, 0.918, 0), (1.697, 1.697, 0), (0.918, 2.217, 0), (0, 2.4, 0), (-0.918, 2.217, 0), (-1.697, 1.697, 0), (-2.217, 0.918, 0), (-2.4, 0, 0), (-2.217, -0.918, 0), (-1.697, -1.697, 0), (-0.918, -2.217, 0), (0, -2.4, 0), (0.918, -2.217, 0), (1.697, -1.697, 0), (2.217, -0.918, 0), (2.4, 0, 1.8), (2.217, 0.918, 1.8), (1.697, 1.697, 1.8), (0.918, 2.217, 1.8), (0, 2.4, 1.8), (-0.918, 2.217, 1.8), (-1.697, 1.697, 1.8), (-2.217, 0.918, 1.8), (-2.4, 0, 1.8), (-2.217, -0.918, 1.8), (-1.697, -1.697, 1.8), (-0.918, -2.217, 1.8), (0, -2.4, 1.8), (0.918, -2.217, 1.8), (1.697, -1.697, 1.8), (2.217, -0.918, 1.8)]
+        double3 xformOp:translate:op0 = (12, 4, 9.6)
+        uniform token[] xformOpOrder = ["xformOp:translate:op0"]
+    }
+
+    def Mesh "Stud_11"
+    {
+        uniform token subdivisionScheme = "none"
+        int[] faceVertexCounts = [4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 16, 16]
+        int[] faceVertexIndices = [0, 1, 17, 16, 1, 2, 18, 17, 2, 3, 19, 18, 3, 4, 20, 19, 4, 5, 21, 20, 5, 6, 22, 21, 6, 7, 23, 22, 7, 8, 24, 23, 8, 9, 25, 24, 9, 10, 26, 25, 10, 11, 27, 26, 11, 12, 28, 27, 12, 13, 29, 28, 13, 14, 30, 29, 14, 15, 31, 30, 15, 0, 16, 31, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31]
+        point3f[] points = [(2.4, 0, 0), (2.217, 0.918, 0), (1.697, 1.697, 0), (0.918, 2.217, 0), (0, 2.4, 0), (-0.918, 2.217, 0), (-1.697, 1.697, 0), (-2.217, 0.918, 0), (-2.4, 0, 0), (-2.217, -0.918, 0), (-1.697, -1.697, 0), (-0.918, -2.217, 0), (0, -2.4, 0), (0.918, -2.217, 0), (1.697, -1.697, 0), (2.217, -0.918, 0), (2.4, 0, 1.8), (2.217, 0.918, 1.8), (1.697, 1.697, 1.8), (0.918, 2.217, 1.8), (0, 2.4, 1.8), (-0.918, 2.217, 1.8), (-1.697, 1.697, 1.8), (-2.217, 0.918, 1.8), (-2.4, 0, 1.8), (-2.217, -0.918, 1.8), (-1.697, -1.697, 1.8), (-0.918, -2.217, 1.8), (0, -2.4, 1.8), (0.918, -2.217, 1.8), (1.697, -1.697, 1.8), (2.217, -0.918, 1.8)]
+        double3 xformOp:translate:op0 = (12, 12, 9.6)
+        uniform token[] xformOpOrder = ["xformOp:translate:op0"]
+    }
+}
+
+class Xform "Plate2x2"
+{
+    def Mesh "Body"
+    {
+        uniform token subdivisionScheme = "none"
+        int[] faceVertexCounts = [4, 4, 4, 4, 4, 4]
+        int[] faceVertexIndices = [0, 1, 2, 3, 4, 5, 6, 7, 4, 7, 0, 3, 2, 1, 6, 5, 2, 5, 4, 3, 0, 7, 6, 1]
+        point3f[] points = [(0, 0, 3.2), (0, 16, 3.2), (0, 16, 0), (0, 0, 0), (16, 0, 0), (16, 16, 0), (16, 16, 3.2), (16, 0, 3.2)]
+    }
+
+    def Mesh "Stud_00"
+    {
+        uniform token subdivisionScheme = "none"
+        int[] faceVertexCounts = [4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 16, 16]
+        int[] faceVertexIndices = [0, 1, 17, 16, 1, 2, 18, 17, 2, 3, 19, 18, 3, 4, 20, 19, 4, 5, 21, 20, 5, 6, 22, 21, 6, 7, 23, 22, 7, 8, 24, 23, 8, 9, 25, 24, 9, 10, 26, 25, 10, 11, 27, 26, 11, 12, 28, 27, 12, 13, 29, 28, 13, 14, 30, 29, 14, 15, 31, 30, 15, 0, 16, 31, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31]
+        point3f[] points = [(2.4, 0, 0), (2.217, 0.918, 0), (1.697, 1.697, 0), (0.918, 2.217, 0), (0, 2.4, 0), (-0.918, 2.217, 0), (-1.697, 1.697, 0), (-2.217, 0.918, 0), (-2.4, 0, 0), (-2.217, -0.918, 0), (-1.697, -1.697, 0), (-0.918, -2.217, 0), (0, -2.4, 0), (0.918, -2.217, 0), (1.697, -1.697, 0), (2.217, -0.918, 0), (2.4, 0, 1.8), (2.217, 0.918, 1.8), (1.697, 1.697, 1.8), (0.918, 2.217, 1.8), (0, 2.4, 1.8), (-0.918, 2.217, 1.8), (-1.697, 1.697, 1.8), (-2.217, 0.918, 1.8), (-2.4, 0, 1.8), (-2.217, -0.918, 1.8), (-1.697, -1.697, 1.8), (-0.918, -2.217, 1.8), (0, -2.4, 1.8), (0.918, -2.217, 1.8), (1.697, -1.697, 1.8), (2.217, -0.918, 1.8)]
+        double3 xformOp:translate:op0 = (4, 4, 3.2)
+        uniform token[] xformOpOrder = ["xformOp:translate:op0"]
+    }
+
+    def Mesh "Stud_01"
+    {
+        uniform token subdivisionScheme = "none"
+        int[] faceVertexCounts = [4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 16, 16]
+        int[] faceVertexIndices = [0, 1, 17, 16, 1, 2, 18, 17, 2, 3, 19, 18, 3, 4, 20, 19, 4, 5, 21, 20, 5, 6, 22, 21, 6, 7, 23, 22, 7, 8, 24, 23, 8, 9, 25, 24, 9, 10, 26, 25, 10, 11, 27, 26, 11, 12, 28, 27, 12, 13, 29, 28, 13, 14, 30, 29, 14, 15, 31, 30, 15, 0, 16, 31, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31]
+        point3f[] points = [(2.4, 0, 0), (2.217, 0.918, 0), (1.697, 1.697, 0), (0.918, 2.217, 0), (0, 2.4, 0), (-0.918, 2.217, 0), (-1.697, 1.697, 0), (-2.217, 0.918, 0), (-2.4, 0, 0), (-2.217, -0.918, 0), (-1.697, -1.697, 0), (-0.918, -2.217, 0), (0, -2.4, 0), (0.918, -2.217, 0), (1.697, -1.697, 0), (2.217, -0.918, 0), (2.4, 0, 1.8), (2.217, 0.918, 1.8), (1.697, 1.697, 1.8), (0.918, 2.217, 1.8), (0, 2.4, 1.8), (-0.918, 2.217, 1.8), (-1.697, 1.697, 1.8), (-2.217, 0.918, 1.8), (-2.4, 0, 1.8), (-2.217, -0.918, 1.8), (-1.697, -1.697, 1.8), (-0.918, -2.217, 1.8), (0, -2.4, 1.8), (0.918, -2.217, 1.8), (1.697, -1.697, 1.8), (2.217, -0.918, 1.8)]
+        double3 xformOp:translate:op0 = (4, 12, 3.2)
+        uniform token[] xformOpOrder = ["xformOp:translate:op0"]
+    }
+
+    def Mesh "Stud_10"
+    {
+        uniform token subdivisionScheme = "none"
+        int[] faceVertexCounts = [4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 16, 16]
+        int[] faceVertexIndices = [0, 1, 17, 16, 1, 2, 18, 17, 2, 3, 19, 18, 3, 4, 20, 19, 4, 5, 21, 20, 5, 6, 22, 21, 6, 7, 23, 22, 7, 8, 24, 23, 8, 9, 25, 24, 9, 10, 26, 25, 10, 11, 27, 26, 11, 12, 28, 27, 12, 13, 29, 28, 13, 14, 30, 29, 14, 15, 31, 30, 15, 0, 16, 31, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31]
+        point3f[] points = [(2.4, 0, 0), (2.217, 0.918, 0), (1.697, 1.697, 0), (0.918, 2.217, 0), (0, 2.4, 0), (-0.918, 2.217, 0), (-1.697, 1.697, 0), (-2.217, 0.918, 0), (-2.4, 0, 0), (-2.217, -0.918, 0), (-1.697, -1.697, 0), (-0.918, -2.217, 0), (0, -2.4, 0), (0.918, -2.217, 0), (1.697, -1.697, 0), (2.217, -0.918, 0), (2.4, 0, 1.8), (2.217, 0.918, 1.8), (1.697, 1.697, 1.8), (0.918, 2.217, 1.8), (0, 2.4, 1.8), (-0.918, 2.217, 1.8), (-1.697, 1.697, 1.8), (-2.217, 0.918, 1.8), (-2.4, 0, 1.8), (-2.217, -0.918, 1.8), (-1.697, -1.697, 1.8), (-0.918, -2.217, 1.8), (0, -2.4, 1.8), (0.918, -2.217, 1.8), (1.697, -1.697, 1.8), (2.217, -0.918, 1.8)]
+        double3 xformOp:translate:op0 = (12, 4, 3.2)
+        uniform token[] xformOpOrder = ["xformOp:translate:op0"]
+    }
+
+    def Mesh "Stud_11"
+    {
+        uniform token subdivisionScheme = "none"
+        int[] faceVertexCounts = [4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 4, 16, 16]
+        int[] faceVertexIndices = [0, 1, 17, 16, 1, 2, 18, 17, 2, 3, 19, 18, 3, 4, 20, 19, 4, 5, 21, 20, 5, 6, 22, 21, 6, 7, 23, 22, 7, 8, 24, 23, 8, 9, 25, 24, 9, 10, 26, 25, 10, 11, 27, 26, 11, 12, 28, 27, 12, 13, 29, 28, 13, 14, 30, 29, 14, 15, 31, 30, 15, 0, 16, 31, 15, 14, 13, 12, 11, 10, 9, 8, 7, 6, 5, 4, 3, 2, 1, 0, 16, 17, 18, 19, 20, 21, 22, 23, 24, 25, 26, 27, 28, 29, 30, 31]
+        point3f[] points = [(2.4, 0, 0), (2.217, 0.918, 0), (1.697, 1.697, 0), (0.918, 2.217, 0), (0, 2.4, 0), (-0.918, 2.217, 0), (-1.697, 1.697, 0), (-2.217, 0.918, 0), (-2.4, 0, 0), (-2.217, -0.918, 0), (-1.697, -1.697, 0), (-0.918, -2.217, 0), (0, -2.4, 0), (0.918, -2.217, 0), (1.697, -1.697, 0), (2.217, -0.918, 0), (2.4, 0, 1.8), (2.217, 0.918, 1.8), (1.697, 1.697, 1.8), (0.918, 2.217, 1.8), (0, 2.4, 1.8), (-0.918, 2.217, 1.8), (-1.697, 1.697, 1.8), (-2.217, 0.918, 1.8), (-2.4, 0, 1.8), (-2.217, -0.918, 1.8), (-1.697, -1.697, 1.8), (-0.918, -2.217, 1.8), (0, -2.4, 1.8), (0.918, -2.217, 1.8), (1.697, -1.697, 1.8), (2.217, -0.918, 1.8)]
+        double3 xformOp:translate:op0 = (12, 12, 3.2)
+        uniform token[] xformOpOrder = ["xformOp:translate:op0"]
+    }
+}
+
+class Xform "Tile2x2"
+{
+    def Mesh "Body"
+    {
+        uniform token subdivisionScheme = "none"
+        int[] faceVertexCounts = [4, 4, 4, 4, 4, 4]
+        int[] faceVertexIndices = [0, 1, 2, 3, 4, 5, 6, 7, 4, 7, 0, 3, 2, 1, 6, 5, 2, 5, 4, 3, 0, 7, 6, 1]
+        point3f[] points = [(0, 0, 3.2), (0, 16, 3.2), (0, 16, 0), (0, 0, 0), (16, 0, 0), (16, 16, 0), (16, 16, 3.2), (16, 0, 3.2)]
+    }
+}
+
+def Xform "World"
+{
+    def Xform "Brick_0" (
+        instanceable = true
+        references = </Brick2x2>
+    )
+    {
+        double3 xformOp:translate:op0 = (16, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate:op0"]
+    }
+
+    def Xform "Plate_0_0" (
+        instanceable = true
+        references = </Plate2x2>
+    )
+    {
+        double3 xformOp:translate:op0 = (0, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate:op0"]
+    }
+
+    def Xform "Plate_0_1" (
+        instanceable = true
+        references = </Plate2x2>
+    )
+    {
+        double3 xformOp:translate:op0 = (0, 0, 3.2)
+        uniform token[] xformOpOrder = ["xformOp:translate:op0"]
+    }
+
+    def Xform "Plate_0_2" (
+        instanceable = true
+        references = </Plate2x2>
+    )
+    {
+        double3 xformOp:translate:op0 = (0, 0, 6.4)
+        uniform token[] xformOpOrder = ["xformOp:translate:op0"]
+    }
+
+    def Xform "Plate_1_0" (
+        instanceable = true
+        references = </Plate2x2>
+    )
+    {
+        double3 xformOp:translate:op0 = (32, 0, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate:op0"]
+    }
+
+    def Xform "Plate_1_1" (
+        instanceable = true
+        references = </Plate2x2>
+    )
+    {
+        double3 xformOp:translate:op0 = (32, 0, 3.2)
+        uniform token[] xformOpOrder = ["xformOp:translate:op0"]
+    }
+
+    def Xform "Plate_1_2" (
+        instanceable = true
+        references = </Plate2x2>
+    )
+    {
+        double3 xformOp:translate:op0 = (32, 0, 6.4)
+        uniform token[] xformOpOrder = ["xformOp:translate:op0"]
+    }
+
+    def Xform "Tile_0" (
+        instanceable = true
+        references = </Tile2x2>
+    )
+    {
+        double3 xformOp:translate:op0 = (0, 0, 9.6)
+        uniform token[] xformOpOrder = ["xformOp:translate:op0"]
+    }
+
+    def Xform "Tile_1" (
+        instanceable = true
+        references = </Tile2x2>
+    )
+    {
+        double3 xformOp:translate:op0 = (16, 0, 9.6)
+        uniform token[] xformOpOrder = ["xformOp:translate:op0"]
+    }
+}
+
+def Xform "Cameras"
+{
+    def Camera "Front"
+    {
+        custom int3 corpus:towards = (0, -1, 0)
+        token projection = "orthographic"
+        float horizontalAperture = 560
+        float verticalAperture = 560
+        float2 clippingRange = (67.2, 179.2)
+        matrix4d xformOp:transform = ( (1.0, 0.0, -0.0, 0), (0.0, 0.0, 1.0, 0), (0.0, -1.0, 0.0, 0), (24.0, -115.20000000000002, 7.0, 1) )
+        uniform token[] xformOpOrder = ["xformOp:transform"]
+    }
+
+    def Camera "Side"
+    {
+        custom int3 corpus:towards = (1, 0, 0)
+        token projection = "orthographic"
+        float horizontalAperture = 560
+        float verticalAperture = 560
+        float2 clippingRange = (67.2, 179.2)
+        matrix4d xformOp:transform = ( (0.0, 1.0, 0.0, 0), (0.0, 0.0, 1.0, 0), (1.0, 0.0, 0.0, 0), (147.20000000000002, 8.0, 7.0, 1) )
+        uniform token[] xformOpOrder = ["xformOp:transform"]
+    }
+
+    def Camera "Top"
+    {
+        custom int3 corpus:towards = (0, 0, 1)
+        token projection = "orthographic"
+        float horizontalAperture = 560
+        float verticalAperture = 560
+        float2 clippingRange = (67.2, 179.2)
+        matrix4d xformOp:transform = ( (1.0, 0.0, 0.0, 0), (0.0, 1.0, 0.0, 0), (0.0, 0.0, 1.0, 0), (24.0, 8.0, 130.20000000000002, 1) )
+        uniform token[] xformOpOrder = ["xformOp:transform"]
+    }
+
+    def Camera "Isometric"
+    {
+        custom int3 corpus:towards = (1, -1, 1)
+        token projection = "orthographic"
+        float horizontalAperture = 560
+        float verticalAperture = 560
+        float2 clippingRange = (67.2, 179.2)
+        matrix4d xformOp:transform = ( (0.7071067811865476, 0.7071067811865476, -0.0, 0), (-0.4082482904638631, 0.4082482904638631, 0.8164965809277261, 0), (0.5773502691896258, -0.5773502691896258, 0.5773502691896258, 0), (95.12955316416192, -63.12955316416192, 78.12955316416192, 1) )
+        uniform token[] xformOpOrder = ["xformOp:transform"]
+    }
+
+    def Camera "Dimetric"
+    {
+        custom int3 corpus:towards = (1, -1, 2)
+        token projection = "orthographic"
+        float horizontalAperture = 560
+        float verticalAperture = 560
+        float2 clippingRange = (67.2, 179.2)
+        matrix4d xformOp:transform = ( (0.7071067811865476, 0.7071067811865476, -0.0, 0), (-0.5773502691896258, 0.5773502691896258, 0.5773502691896258, 0), (0.4082482904638631, -0.4082482904638631, 0.8164965809277261, 0), (74.29618938514794, -42.29618938514794, 107.59237877029588, 1) )
+        uniform token[] xformOpOrder = ["xformOp:transform"]
+    }
+
+    def Camera "Oblique"
+    {
+        custom int3 corpus:towards = (2, -7, 3)
+        token projection = "orthographic"
+        float horizontalAperture = 560
+        float verticalAperture = 560
+        float2 clippingRange = (67.2, 179.2)
+        matrix4d xformOp:transform = ( (0.9615239476408232, 0.27472112789737807, -0.0, 0), (-0.10466885439780778, 0.36634099039232715, 0.9245748805139686, 0), (0.254000254000381, -0.8890008890013334, 0.3810003810005715, 0), (55.29283129284694, -101.5249095249643, 53.93924693927041, 1) )
+        uniform token[] xformOpOrder = ["xformOp:transform"]
+    }
+
+    def Camera "Perspective"
+    {
+        token projection = "perspective"
+        float horizontalAperture = 24
+        float verticalAperture = 24
+        float focalLength = 48
+        float2 clippingRange = (67.2, 179.2)
+        matrix4d xformOp:transform = ( (0.8574929257125442, 0.5144957554275266, -0.0, 0), (-0.2910427500435996, 0.48507125007266594, 0.824621125123532, 0), (0.4242640687119285, -0.7071067811865475, 0.565685424949238, 0), (76.269, -79.116, 76.692, 1) )
+        uniform token[] xformOpOrder = ["xformOp:transform"]
+    }
+
+    def Camera "GrazingFront"
+    {
+        custom int3 corpus:towards = (1, -60, 0)
+        token projection = "orthographic"
+        float horizontalAperture = 560
+        float verticalAperture = 560
+        float2 clippingRange = (67.2, 179.2)
+        matrix4d xformOp:transform = ( (0.9998611400396, 0.016664352333993333, -0.0, 0), (0.0, 0.0, 1.0000000000000002, 0), (0.016664352333993333, -0.9998611400396, 0.0, 0), (26.053048207547977, -115.18289245287875, 7.0, 1) )
+        uniform token[] xformOpOrder = ["xformOp:transform"]
+    }
+
+    def Camera "GrazingTop"
+    {
+        custom int3 corpus:towards = (0, -1, 50)
+        token projection = "orthographic"
+        float horizontalAperture = 560
+        float verticalAperture = 560
+        float2 clippingRange = (67.2, 179.2)
+        matrix4d xformOp:transform = ( (1.0, 0.0, -0.0, 0), (0.0, 0.9998000599800071, 0.01999600119960014, 0), (0.0, -0.01999600119960014, 0.9998000599800071, 0), (24.0, 5.536492652209262, 130.1753673895369, 1) )
+        uniform token[] xformOpOrder = ["xformOp:transform"]
+    }
+
+    def Camera "GrazingEdge"
+    {
+        custom int3 corpus:towards = (40, -40, 1)
+        token projection = "orthographic"
+        float horizontalAperture = 560
+        float verticalAperture = 560
+        float2 clippingRange = (67.2, 179.2)
+        matrix4d xformOp:transform = ( (0.7071067811865476, 0.7071067811865476, -0.0, 0), (-0.012498047332644495, 0.012498047332644495, 0.9998437866115596, 0), (0.7069963216402692, -0.7069963216402692, 0.01767490804100673, 0), (111.10194682608117, -79.10194682608117, 9.17754867065203, 1) )
+        uniform token[] xformOpOrder = ["xformOp:transform"]
+    }
+
+    def Camera "Askew"
+    {
+        custom int3 corpus:towards = (-5, -3, 2)
+        token projection = "orthographic"
+        float horizontalAperture = 560
+        float verticalAperture = 560
+        float2 clippingRange = (67.2, 179.2)
+        matrix4d xformOp:transform = ( (0.5144957554275265, -0.8574929257125442, 0.0, 0), (0.2782074420373286, 0.16692446522239715, 0.9459053029269173, 0), (-0.8111071056538127, -0.48666426339228763, 0.3244428422615251, 0), (-75.92839541654975, -51.95703724992985, 46.97135816661989, 1) )
+        uniform token[] xformOpOrder = ["xformOp:transform"]
+    }
+
+    def Camera "Behind"
+    {
+        custom int3 corpus:towards = (-3, 7, 5)
+        token projection = "orthographic"
+        float horizontalAperture = 560
+        float verticalAperture = 560
+        float2 clippingRange = (67.2, 179.2)
+        matrix4d xformOp:transform = ( (-0.9191450300180579, -0.3939192985791677, 0.0, 0), (0.2161913015210011, -0.5044463702156693, 0.8359396992145376, 0), (-0.329292779969071, 0.7683498199278324, 0.5488212999484517, 0), (-16.568870492189554, 102.66069781510896, 74.61478415364927, 1) )
+        uniform token[] xformOpOrder = ["xformOp:transform"]
+    }
+
+    def Camera "PerspectiveBehind"
+    {
+        token projection = "perspective"
+        float horizontalAperture = 24
+        float verticalAperture = 24
+        float focalLength = 48
+        float2 clippingRange = (67.2, 179.2)
+        matrix4d xformOp:transform = ( (-0.6, -0.8, 0.0, 0), (0.297112541083283, -0.22283440581246222, 0.9284766908852593, 0), (-0.7427813527082074, 0.5570860145311556, 0.3713906763541037, 0), (-67.511, 76.633, 52.755, 1) )
+        uniform token[] xformOpOrder = ["xformOp:transform"]
+    }
+
+    def Camera "Distant"
+    {
+        custom int3 corpus:towards = (2, -7, 3)
+        token projection = "orthographic"
+        float horizontalAperture = 560
+        float verticalAperture = 560
+        float2 clippingRange = (1, 11256)
+        matrix4d xformOp:transform = ( (0.9615239476408232, 0.27472112789737807, -0.0, 0), (-0.10466885439780778, 0.36634099039232715, 0.9245748805139686, 0), (0.254000254000381, -0.8890008890013334, 0.3810003810005715, 0), (2868.8028448042674, -9948.809956814936, 4274.204267206401, 1) )
+        uniform token[] xformOpOrder = ["xformOp:transform"]
+    }
+}

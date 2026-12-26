@@ -1,0 +1,226 @@
+#usda 1.0
+(
+    doc = """Panels that lie exactly in the faces of a block, on the sides one sees and on those one does not. Nothing tells which of the two surfaces is in front."""
+    customLayerData = {
+        double "corpus:grid" = 0.001
+    }
+    defaultPrim = "World"
+    metersPerUnit = 0.001
+    upAxis = "Z"
+)
+
+def Xform "World"
+{
+    def Mesh "Block"
+    {
+        uniform token subdivisionScheme = "none"
+        int[] faceVertexCounts = [4, 4, 4, 4, 4, 4]
+        int[] faceVertexIndices = [0, 1, 2, 3, 4, 5, 6, 7, 4, 7, 0, 3, 2, 1, 6, 5, 2, 5, 4, 3, 0, 7, 6, 1]
+        point3f[] points = [(0, 0, 20), (0, 30, 20), (0, 30, 0), (0, 0, 0), (40, 0, 0), (40, 30, 0), (40, 30, 20), (40, 0, 20)]
+    }
+
+    def Mesh "TopPanel"
+    {
+        uniform token subdivisionScheme = "none"
+        int[] faceVertexCounts = [4]
+        int[] faceVertexIndices = [0, 1, 2, 3]
+        point3f[] points = [(5, 5, 20), (35, 5, 20), (35, 25, 20), (5, 25, 20)]
+    }
+
+    def Mesh "TopPanelInPanel"
+    {
+        uniform token subdivisionScheme = "none"
+        int[] faceVertexCounts = [4]
+        int[] faceVertexIndices = [0, 1, 2, 3]
+        point3f[] points = [(10, 10, 20), (30, 10, 20), (30, 20, 20), (10, 20, 20)]
+    }
+
+    def Mesh "FrontPanel"
+    {
+        uniform token subdivisionScheme = "none"
+        int[] faceVertexCounts = [4]
+        int[] faceVertexIndices = [0, 1, 2, 3]
+        point3f[] points = [(5, 0, 5), (35, 0, 5), (35, 0, 15), (5, 0, 15)]
+    }
+
+    def Mesh "SidePanel"
+    {
+        uniform token subdivisionScheme = "none"
+        int[] faceVertexCounts = [4]
+        int[] faceVertexIndices = [0, 1, 2, 3]
+        point3f[] points = [(40, 0, 0), (40, 15, 0), (40, 15, 20), (40, 0, 20)]
+    }
+
+    def Mesh "BackPanel"
+    {
+        uniform token subdivisionScheme = "none"
+        int[] faceVertexCounts = [4]
+        int[] faceVertexIndices = [0, 1, 2, 3]
+        point3f[] points = [(5, 30, 5), (5, 30, 15), (35, 30, 15), (35, 30, 5)]
+    }
+
+    def Mesh "BottomPanel"
+    {
+        uniform token subdivisionScheme = "none"
+        int[] faceVertexCounts = [4]
+        int[] faceVertexIndices = [0, 1, 2, 3]
+        point3f[] points = [(5, 5, 0), (5, 25, 0), (35, 25, 0), (35, 5, 0)]
+    }
+}
+
+def Xform "Cameras"
+{
+    def Camera "Front"
+    {
+        custom int3 corpus:towards = (0, -1, 0)
+        token projection = "orthographic"
+        float horizontalAperture = 580
+        float verticalAperture = 580
+        float2 clippingRange = (69.6, 185.6)
+        matrix4d xformOp:transform = ( (1.0, 0.0, -0.0, 0), (0.0, 0.0, 1.0, 0), (0.0, -1.0, 0.0, 0), (20.0, -112.60000000000001, 10.0, 1) )
+        uniform token[] xformOpOrder = ["xformOp:transform"]
+    }
+
+    def Camera "Side"
+    {
+        custom int3 corpus:towards = (1, 0, 0)
+        token projection = "orthographic"
+        float horizontalAperture = 580
+        float verticalAperture = 580
+        float2 clippingRange = (69.6, 185.6)
+        matrix4d xformOp:transform = ( (0.0, 1.0, 0.0, 0), (0.0, 0.0, 1.0, 0), (1.0, 0.0, 0.0, 0), (147.60000000000002, 15.0, 10.0, 1) )
+        uniform token[] xformOpOrder = ["xformOp:transform"]
+    }
+
+    def Camera "Top"
+    {
+        custom int3 corpus:towards = (0, 0, 1)
+        token projection = "orthographic"
+        float horizontalAperture = 580
+        float verticalAperture = 580
+        float2 clippingRange = (69.6, 185.6)
+        matrix4d xformOp:transform = ( (1.0, 0.0, 0.0, 0), (0.0, 1.0, 0.0, 0), (0.0, 0.0, 1.0, 0), (20.0, 15.0, 137.60000000000002, 1) )
+        uniform token[] xformOpOrder = ["xformOp:transform"]
+    }
+
+    def Camera "Isometric"
+    {
+        custom int3 corpus:towards = (1, -1, 1)
+        token projection = "orthographic"
+        float horizontalAperture = 580
+        float verticalAperture = 580
+        float2 clippingRange = (69.6, 185.6)
+        matrix4d xformOp:transform = ( (0.7071067811865476, 0.7071067811865476, -0.0, 0), (-0.4082482904638631, 0.4082482904638631, 0.8164965809277261, 0), (0.5773502691896258, -0.5773502691896258, 0.5773502691896258, 0), (93.66989434859626, -58.66989434859626, 83.66989434859626, 1) )
+        uniform token[] xformOpOrder = ["xformOp:transform"]
+    }
+
+    def Camera "Dimetric"
+    {
+        custom int3 corpus:towards = (1, -1, 2)
+        token projection = "orthographic"
+        float horizontalAperture = 580
+        float verticalAperture = 580
+        float2 clippingRange = (69.6, 185.6)
+        matrix4d xformOp:transform = ( (0.7071067811865476, 0.7071067811865476, -0.0, 0), (-0.5773502691896258, 0.5773502691896258, 0.5773502691896258, 0), (0.4082482904638631, -0.4082482904638631, 0.8164965809277261, 0), (72.09248186318894, -37.09248186318893, 114.18496372637786, 1) )
+        uniform token[] xformOpOrder = ["xformOp:transform"]
+    }
+
+    def Camera "Oblique"
+    {
+        custom int3 corpus:towards = (2, -7, 3)
+        token projection = "orthographic"
+        float horizontalAperture = 580
+        float verticalAperture = 580
+        float2 clippingRange = (69.6, 185.6)
+        matrix4d xformOp:transform = ( (0.9615239476408232, 0.27472112789737807, -0.0, 0), (-0.10466885439780778, 0.36634099039232715, 0.9245748805139686, 0), (0.254000254000381, -0.8890008890013334, 0.3810003810005715, 0), (52.41043241044862, -98.43651343657015, 58.615648615672924, 1) )
+        uniform token[] xformOpOrder = ["xformOp:transform"]
+    }
+
+    def Camera "Perspective"
+    {
+        token projection = "perspective"
+        float horizontalAperture = 24
+        float verticalAperture = 24
+        float focalLength = 48
+        float2 clippingRange = (69.6, 185.6)
+        matrix4d xformOp:transform = ( (0.8574929257125442, 0.5144957554275266, -0.0, 0), (-0.2910427500435996, 0.48507125007266594, 0.824621125123532, 0), (0.4242640687119285, -0.7071067811865475, 0.565685424949238, 0), (74.136, -75.227, 82.181, 1) )
+        uniform token[] xformOpOrder = ["xformOp:transform"]
+    }
+
+    def Camera "GrazingFront"
+    {
+        custom int3 corpus:towards = (1, -60, 0)
+        token projection = "orthographic"
+        float horizontalAperture = 580
+        float verticalAperture = 580
+        float2 clippingRange = (69.6, 185.6)
+        matrix4d xformOp:transform = ( (0.9998611400396, 0.016664352333993333, -0.0, 0), (0.0, 0.0, 1.0000000000000002, 0), (0.016664352333993333, -0.9998611400396, 0.0, 0), (22.12637135781755, -112.58228146905297, 10.0, 1) )
+        uniform token[] xformOpOrder = ["xformOp:transform"]
+    }
+
+    def Camera "GrazingTop"
+    {
+        custom int3 corpus:towards = (0, -1, 50)
+        token projection = "orthographic"
+        float horizontalAperture = 580
+        float verticalAperture = 580
+        float2 clippingRange = (69.6, 185.6)
+        matrix4d xformOp:transform = ( (1.0, 0.0, -0.0, 0), (0.0, 0.9998000599800071, 0.01999600119960014, 0), (0.0, -0.01999600119960014, 0.9998000599800071, 0), (20.0, 12.448510246931022, 137.5744876534489, 1) )
+        uniform token[] xformOpOrder = ["xformOp:transform"]
+    }
+
+    def Camera "GrazingEdge"
+    {
+        custom int3 corpus:towards = (40, -40, 1)
+        token projection = "orthographic"
+        float horizontalAperture = 580
+        float verticalAperture = 580
+        float2 clippingRange = (69.6, 185.6)
+        matrix4d xformOp:transform = ( (0.7071067811865476, 0.7071067811865476, -0.0, 0), (-0.012498047332644495, 0.012498047332644495, 0.9998437866115596, 0), (0.7069963216402692, -0.7069963216402692, 0.01767490804100673, 0), (110.21273064129835, -75.21273064129835, 12.255318266032459, 1) )
+        uniform token[] xformOpOrder = ["xformOp:transform"]
+    }
+
+    def Camera "Askew"
+    {
+        custom int3 corpus:towards = (-5, -3, 2)
+        token projection = "orthographic"
+        float horizontalAperture = 580
+        float verticalAperture = 580
+        float2 clippingRange = (69.6, 185.6)
+        matrix4d xformOp:transform = ( (0.5144957554275265, -0.8574929257125442, 0.0, 0), (0.2782074420373286, 0.16692446522239715, 0.9459053029269173, 0), (-0.8111071056538127, -0.48666426339228763, 0.3244428422615251, 0), (-83.49726668142651, -47.098360008855906, 51.398906672570604, 1) )
+        uniform token[] xformOpOrder = ["xformOp:transform"]
+    }
+
+    def Camera "Behind"
+    {
+        custom int3 corpus:towards = (-3, 7, 5)
+        token projection = "orthographic"
+        float horizontalAperture = 580
+        float verticalAperture = 580
+        float2 clippingRange = (69.6, 185.6)
+        matrix4d xformOp:transform = ( (-0.9191450300180579, -0.3939192985791677, 0.0, 0), (0.2161913015210011, -0.5044463702156693, 0.8359396992145376, 0), (-0.329292779969071, 0.7683498199278324, 0.5488212999484517, 0), (-22.017758724053465, 113.04143702279141, 80.02959787342245, 1) )
+        uniform token[] xformOpOrder = ["xformOp:transform"]
+    }
+
+    def Camera "PerspectiveBehind"
+    {
+        token projection = "perspective"
+        float horizontalAperture = 24
+        float verticalAperture = 24
+        float focalLength = 48
+        float2 clippingRange = (69.6, 185.6)
+        matrix4d xformOp:transform = ( (-0.6, -0.8, 0.0, 0), (0.297112541083283, -0.22283440581246222, 0.9284766908852593, 0), (-0.7427813527082074, 0.5570860145311556, 0.3713906763541037, 0), (-74.779, 86.084, 57.389, 1) )
+        uniform token[] xformOpOrder = ["xformOp:transform"]
+    }
+
+    def Camera "Distant"
+    {
+        custom int3 corpus:towards = (2, -7, 3)
+        token projection = "orthographic"
+        float horizontalAperture = 580
+        float verticalAperture = 580
+        float2 clippingRange = (1, 11658)
+        matrix4d xformOp:transform = ( (0.9615239476408232, 0.27472112789737807, -0.0, 0), (-0.10466885439780778, 0.36634099039232715, 0.9245748805139686, 0), (0.254000254000381, -0.8890008890013334, 0.3810003810005715, 0), (2966.4029464044197, -10297.410312415468, 4429.60441960663, 1) )
+        uniform token[] xformOpOrder = ["xformOp:transform"]
+    }
+}

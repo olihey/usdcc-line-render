@@ -1,0 +1,39 @@
+// Starts a render whenever something it shows has changed.
+#pragma once
+
+#include "hydra/renderJob.h"
+#include "hydra/renderParam.h"
+
+#include <pxr/pxr.h>
+#include <pxr/imaging/hd/renderPass.h>
+
+PXR_NAMESPACE_OPEN_SCOPE
+
+class HdUlrRenderPass final : public HdRenderPass
+{
+public:
+    HdUlrRenderPass(HdRenderIndex* index, HdRprimCollection const& collection, HdUlrRenderParam* renderParam,
+                    HdRenderThread* renderThread, HdUlrRenderJob* job);
+    ~HdUlrRenderPass() override;
+
+    bool IsConverged() const override;
+
+protected:
+    void _Execute(HdRenderPassStateSharedPtr const& renderPassState, TfTokenVector const& renderTags) override;
+
+private:
+    HdUlrRenderParam* _renderParam;
+    HdRenderThread* _renderThread;
+    HdUlrRenderJob* _job;
+
+    // What the last render was started with.
+    int _sceneVersion = 0;
+    int _settingsVersion = -1;
+    GfMatrix4d _view{0.0}, _projection{0.0};
+    GfRect2i _window;
+    int _width = 0, _height = 0;
+    TfTokenVector _renderTags;
+    HdRenderPassAovBindingVector _aovBindings;
+};
+
+PXR_NAMESPACE_CLOSE_SCOPE

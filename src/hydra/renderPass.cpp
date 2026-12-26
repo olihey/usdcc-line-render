@@ -1,0 +1,98 @@
+#include "hydra/renderPass.h"
+
+#include "hydra/renderBuffer.h"
+#include "hydra/renderSettings.h"
+
+#include <pxr/imaging/cameraUtil/framing.h>
+#include <pxr/imaging/hd/renderDelegate.h>
+#include <pxr/imaging/hd/renderIndex.h>
+#include <pxr/imaging/hd/renderPassState.h>
+
+PXR_NAMESPACE_OPEN_SCOPE
+
+HdUlrRenderPass::HdUlrRenderPass(HdRenderIndex* index, HdRprimCollection const& collection,
+                                 HdUlrRenderParam* renderParam, HdRenderThread* renderThread, HdUlrRenderJob* job)
+    : HdRenderPass(index, collection), _renderParam(renderParam), _renderThread(renderThread), _job(job)
+{
+}
+
+HdUlrRenderPass::~HdUlrRenderPass()
+{
+    _renderThread->StopRender();
+}
+
+bool HdUlrRenderPass::IsConverged() const
+{
+    for (HdRenderPassAovBinding const& binding : _aovBindings)
+        if (binding.renderBuffer && !binding.renderBuffer->IsConverged())
+            return false;
+    return true;
+}
+
+void HdUlrRenderPass::_Execute(HdRenderPassStateSharedPtr const& renderPassState, TfTokenVector const& renderTags)
+{
+    HdRenderPassAovBindingVector aovBindings = renderPassState->GetAovBindings();
+    // A binding may name its buffer by path only.
+    int width = 0, height = 0;
+    for (HdRenderPassAovBinding& binding : aovBindings)
+    {
+        if (!binding.renderBuffer)
+            binding.renderBuffer = static_cast<HdRenderBuffer*>(
+                GetRenderIndex()->GetBprim(HdPrimTypeTokens->renderBuffer, binding.renderBufferId));
+        if (binding.renderBuffer && width == 0)
+        {
+            width = int(binding.renderBuffer->GetWidth());
+            height = int(binding.renderBuffer->GetHeight());
+        }
+    }
+    // Without a buffer there is nowhere to draw: hosts that want this in a framebuffer of theirs
+    // go through AOVs too.
+    if (width == 0 || height == 0)
+        return;
+
+    // The framing's rows count from the top, a buffer's from the bottom.
+    GfRect2i window(GfVec2i(0), width, height);
+    const CameraUtilFraming& framing = renderPassState->GetFraming();
+    if (framing.IsValid())
+    {
+        const GfRect2i& data = framing.dataWindow;
+        window = GfRect2i(GfVec2i(data.GetMinX(), height - 1 - data.GetMaxY()), data.GetWidth(), data.GetHeight());
+    }
+
+    const int sceneVersion = _renderParam->GetSceneVersion();
+    const HdRenderDelegate* delegate = GetRenderIndex()->GetRenderDelegate();
+    const int settingsVersion = int(delegate->GetRenderSettingsVersion());
+    const GfMatrix4d view = renderPassState->GetWorldToViewMatrix();
+    const GfMatrix4d projection = renderPassState->GetProjectionMatrix();
+    if (sceneVersion == _sceneVersion && settingsVersion == _settingsVersion && view == _view &&
+        projection == _projection && window == _window && width == _width && height == _height &&
+        renderTags == _renderTags && aovBindings == _aovBindings)
+        return;
+
+    _renderThread->StopRender();
+    _sceneVersion = sceneVersion;
+    _settingsVersion = settingsVersion;
+    _view = view;
+    _projection = projection;
+    _window = window;
+    _width = width;
+    _height = height;
+    _renderTags = renderTags;
+    _aovBindings = aovBindings;
+
+    ulr::Frame frame;
+    frame.view = view;
+    frame.projection = projection;
+    frame.width = width;
+    frame.height = height;
+    frame.window = window;
+    frame.renderTags = renderTags;
+    frame.settings = HdUlrReadSettings(*delegate);
+    _job->Set(frame, aovBindings);
+    for (HdRenderPassAovBinding const& binding : aovBindings)
+        if (binding.renderBuffer)
+            static_cast<HdUlrRenderBuffer*>(binding.renderBuffer)->SetConverged(false);
+    _renderThread->StartRender();
+}
+
+PXR_NAMESPACE_CLOSE_SCOPE

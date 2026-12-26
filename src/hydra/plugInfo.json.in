@@ -1,0 +1,26 @@
+{
+    "Plugins": [
+        {
+            "Info": {
+                "Types": {
+                    "HdUlrRendererPlugin": {
+                        "bases": ["HdRendererPlugin"],
+                        "displayName": "usdcc Line",
+                        "priority": 99
+                    },
+                    "HdUlr_ImplicitSurfaceSceneIndexPlugin": {
+                        "bases": ["HdSceneIndexPlugin"],
+                        "displayName": "Turns implicit surfaces into meshes for usdcc Line",
+                        "loadWithRenderer": "usdcc Line",
+                        "priority": 0
+                    }
+                }
+            },
+            "LibraryPath": "@PLUG_INFO_LIBRARY_PATH@",
+            "Name": "hdUlr",
+            "ResourcePath": "resources",
+            "Root": "..",
+            "Type": "library"
+        }
+    ]
+}

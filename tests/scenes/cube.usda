@@ -1,0 +1,23 @@
+#usda 1.0
+(
+    defaultPrim = "World"
+    upAxis = "Y"
+)
+
+def Xform "World"
+{
+    def Cube "Cube"
+    {
+        double size = 2
+    }
+
+    def Camera "Camera"
+    {
+        matrix4d xformOp:transform = ( (0.8574929, 0, -0.5144958, 0), (-0.2059336, 0.9164047, -0.3432227, 0), (0.4714864, 0.4002576, 0.7858107, 0), (4.714864, 4.002576, 7.858107, 1) )
+        uniform token[] xformOpOrder = ["xformOp:transform"]
+        float focalLength = 50
+        float horizontalAperture = 24
+        float verticalAperture = 24
+        float2 clippingRange = (0.1, 100)
+    }
+}

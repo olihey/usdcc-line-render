@@ -1,0 +1,90 @@
+// A mesh as the line pipeline sees it: triangles that hide lines, and the edges that may become
+// lines. Everything here is independent of the camera and built once per change of the mesh.
+#pragma once
+
+#include <pxr/pxr.h>
+#include <pxr/base/gf/matrix4d.h>
+#include <pxr/base/gf/vec3d.h>
+#include <pxr/base/tf/token.h>
+#include <pxr/base/gf/vec3f.h>
+#include <pxr/base/gf/vec3i.h>
+#include <pxr/base/vt/array.h>
+#include <pxr/base/vt/types.h>
+
+#include <cstdint>
+#include <vector>
+
+namespace ulr {
+
+// Why an edge may be drawn. An edge has every kind that applies.
+enum EdgeKind : uint32_t
+{
+    kEdgeBorder = 1u << 0,       // one face only
+    kEdgeNonManifold = 1u << 1,  // more than two faces
+    kEdgePart = 1u << 2,         // between two face subsets
+    kEdgeSharp = 1u << 3,        // a subdivision crease
+    kEdgeForced = 1u << 4,       // authored: always drawn
+    kEdgeConditional = 1u << 5,  // authored: drawn only as a contour
+    kEdgeSuppressed = 1u << 6,   // authored: never drawn, whatever else applies
+    kEdgeInterior = 1u << 7,     // a diagonal inside one face: drawn only as a contour
+    kEdgeAngled = 1u << 8,       // its dihedral angle counts: a crease where it is wide enough
+};
+
+struct Edge
+{
+    int a = 0, b = 0;    // points
+    int tri[2] = {-1, -1};
+    uint32_t kinds = 0;
+    float cosAngle = 1.0f;  // between the normals of its two faces
+    bool flipped = false;   // the second triangle winds the other way
+};
+
+// What a mesh is built from. Pairs are point indices, two for each edge.
+struct MeshInput
+{
+    pxr::VtVec3fArray points;
+    pxr::VtVec3iArray triangles;
+    std::vector<int> triangleFaces;  // the face of each triangle
+    std::vector<int> faceParts;      // the subset of each face, -1 for none; may be empty
+    std::vector<int> sharpPairs;
+    pxr::VtIntArray forcedPairs, conditionalPairs, suppressedPairs;
+    // A subdivision surface is smooth across its edges, except where its points are split.
+    bool smooth = false;
+};
+
+class Mesh
+{
+public:
+    // Replaces the geometry. Points at the same place become one, so that a mesh whose exporter
+    // split its points along seams still has neighbours there.
+    void build(const MeshInput& input);
+
+    const std::vector<pxr::GfVec3f>& points() const { return _points; }
+    const std::vector<pxr::GfVec3i>& triangles() const { return _triangles; }
+    const std::vector<int>& triangleFaces() const { return _triangleFaces; }
+    const std::vector<pxr::GfVec3d>& triangleNormals() const { return _triangleNormals; }
+    // By their points, so in the same order every time.
+    const std::vector<Edge>& edges() const { return _edges; }
+    // The largest coordinate on each axis, without its sign.
+    const pxr::GfVec3d& extent() const { return _extent; }
+    // Changes with every build().
+    uint64_t version() const { return _version; }
+
+    // Set by the owner. No instances hides the mesh.
+    std::vector<pxr::GfMatrix4d> instances;
+    int primId = -1;
+    pxr::TfToken renderTag;
+
+private:
+    void _markPairs(const int* pairs, size_t count, const std::vector<int>& weld, uint32_t kind);
+
+    std::vector<pxr::GfVec3f> _points;
+    std::vector<pxr::GfVec3i> _triangles;
+    std::vector<int> _triangleFaces;
+    std::vector<pxr::GfVec3d> _triangleNormals;  // unit length, by the winding
+    std::vector<Edge> _edges;
+    pxr::GfVec3d _extent{0.0};
+    uint64_t _version = 0;
+};
+
+}  // namespace ulr

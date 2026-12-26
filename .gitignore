@@ -1,0 +1,5 @@
+build/
+build-*/
+*.png
+*.exr
+.DS_Store

@@ -264,7 +264,7 @@ No effort estimates are given because none would be evidence-based; each phase i
 
 | Phase | Scope | Exit milestone |
 |---|---|---|
-| 0. Foundations and spikes | hdEmbree-shaped skeleton on v26.11.1 with line colour over transparent, depth and ID buffers (no fills, per the owner decisions below); schema transport tests (done, see `spikes/edge_transport`); robustness test corpus of coplanar, axis-aligned CAD and LEGO scenes; patent review commissioned; licence chosen | Skeleton renders and picks in usdview; transport and licence decisions recorded |
+| 0. Foundations and spikes | hdEmbree-shaped skeleton on v26.11.1 with line colour over transparent, depth and ID buffers (no fills, per the owner decisions below; done, see `README.md`, but not yet run in usdview itself); schema transport tests (done, see `spikes/edge_transport`); robustness test corpus of coplanar, axis-aligned CAD and LEGO scenes (done, see `tests/corpus`); patent review commissioned; licence chosen | Skeleton renders and picks in usdview; transport and licence decisions recorded |
 | 1. Technical hidden-line renderer | Intrinsic edges, mesh contours, Embree visibility with occluder lists, mode (a), constant-width solid and dashed strokes, CPU rasteriser, line sets and styles, topological and geometric priority trimming, SVG product, progressive interactive pass | LEGO-instruction and CAD hidden-line frames pass the robustness corpus through `usdrecord`, with SVG matching raster |
 | 2. Stylisation | Full chaining, taper and profiles, modulation sources, painted primvars, stamps, wobble, outline groups, intersection lines with ownership, per-set outputs, re-editable line data, coherence measures | An animated character shot holds without popping at production settings |
 | 3. Interactive and hosts | Caching, GPU back end through Hgi with mapped-buffer fallback, Houdini and Maya packaging and UI | Viewport parity of line placement with final frames in at least two hosts |
@@ -316,7 +316,7 @@ These were made by the project owner after the report was written. Where they di
 | Minimum OpenUSD version | **26.11** is the minimum; no support for older releases. |
 | Rust in the build | **No Rust.** |
 | Scope of fills | **Lines only; the delegate draws no surfaces.** usdcc will offer layered Hydra delegates, so surfaces come from another delegate. This supersedes the fill recommendation in the Hydra section and the "flat fill" in phase 0. Vector fills are out of scope. |
-| Final-frame visibility algorithm | As recommended: decide with the phase 0 robustness corpus. |
+| Final-frame visibility algorithm | **`rounding` is the default**: rays that ignore only the faces a point lies on, as far as float rounding can tell. Chosen after the phase 0 corpus, where it passes everything. Rays with a fixed start offset were 8 to 42 % faster in most measurements, but fail 19 of 242 views, and are removed. Analytic clipping (`clip`) passes too, does not depend on the resolution and is 2 to 17 times slower; it stays selectable, and SVG output will use it (see `tests/corpus/README.md`). |
 | Default meaning of a hidden "layer" | As recommended: expose all; default to one hidden style. |
 | PDF and DXF output | As recommended: SVG first; PDF and DXF on demand. |
 | Schema ambition | Deferred. Private codeless schema for now; an AOUSD proposal is a later question. |

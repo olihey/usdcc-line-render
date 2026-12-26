@@ -1,0 +1,55 @@
+// The render delegate: lines from the edges of meshes, over nothing.
+#pragma once
+
+#include "hydra/renderJob.h"
+#include "hydra/renderParam.h"
+
+#include <pxr/pxr.h>
+#include <pxr/imaging/hd/renderDelegate.h>
+#include <pxr/imaging/hd/renderThread.h>
+
+#include <memory>
+
+PXR_NAMESPACE_OPEN_SCOPE
+
+class HdUlrRenderDelegate final : public HdRenderDelegate
+{
+public:
+    HdUlrRenderDelegate();
+    explicit HdUlrRenderDelegate(HdRenderSettingsMap const& settingsMap);
+    ~HdUlrRenderDelegate() override;
+
+    TfTokenVector const& GetSupportedRprimTypes() const override;
+    TfTokenVector const& GetSupportedSprimTypes() const override;
+    TfTokenVector const& GetSupportedBprimTypes() const override;
+
+    HdRenderParam* GetRenderParam() const override { return _renderParam.get(); }
+    HdRenderSettingDescriptorList GetRenderSettingDescriptors() const override;
+    HdResourceRegistrySharedPtr GetResourceRegistry() const override { return _resourceRegistry; }
+    HdAovDescriptor GetDefaultAovDescriptor(TfToken const& name) const override;
+    VtDictionary GetRenderStats() const override;
+
+    HdRenderPassSharedPtr CreateRenderPass(HdRenderIndex* index, HdRprimCollection const& collection) override;
+    HdInstancer* CreateInstancer(HdSceneDelegate* delegate, SdfPath const& id) override;
+    void DestroyInstancer(HdInstancer* instancer) override;
+    HdRprim* CreateRprim(TfToken const& typeId, SdfPath const& rprimId) override;
+    void DestroyRprim(HdRprim* rprim) override;
+    HdSprim* CreateSprim(TfToken const& typeId, SdfPath const& sprimId) override;
+    HdSprim* CreateFallbackSprim(TfToken const& typeId) override;
+    void DestroySprim(HdSprim* sprim) override;
+    HdBprim* CreateBprim(TfToken const& typeId, SdfPath const& bprimId) override;
+    HdBprim* CreateFallbackBprim(TfToken const& typeId) override;
+    void DestroyBprim(HdBprim* bprim) override;
+    void CommitResources(HdChangeTracker*) override {}
+
+private:
+    void _Initialize();
+
+    HdResourceRegistrySharedPtr _resourceRegistry;
+    ulr::Scene _scene;
+    HdUlrRenderJob _job{&_scene};
+    HdRenderThread _renderThread;
+    std::unique_ptr<HdUlrRenderParam> _renderParam;
+};
+
+PXR_NAMESPACE_CLOSE_SCOPE

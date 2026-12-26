@@ -1,0 +1,47 @@
+# The line pipeline: edges, visibility, rasterizing. No Hydra headers here.
+add_library(ulr_core STATIC
+    core/mesh.cpp
+    core/scene.cpp
+    core/shadows.cpp
+    core/visibility.cpp
+    core/rasterizer.cpp
+    core/renderer.cpp
+)
+target_include_directories(ulr_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
+target_include_directories(ulr_core SYSTEM PUBLIC "${ULR_EMBREE_INCLUDE}")
+target_link_libraries(ulr_core PUBLIC gf vt sdf tf work "${ULR_EMBREE_LIBRARY}")
+set_target_properties(ulr_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
+# The Hydra render delegate, a USD plugin.
+add_library(hdUlr SHARED
+    hydra/rendererPlugin.cpp
+    hydra/renderDelegate.cpp
+    hydra/renderPass.cpp
+    hydra/renderBuffer.cpp
+    hydra/renderJob.cpp
+    hydra/renderSettings.cpp
+    hydra/mesh.cpp
+    hydra/instancer.cpp
+    hydra/implicitSurfaceSceneIndexPlugin.cpp
+)
+target_link_libraries(hdUlr PRIVATE ulr_core hd hdsi hf cameraUtil pxOsd plug)
+set_target_properties(hdUlr PROPERTIES
+    PREFIX ""
+    LIBRARY_OUTPUT_DIRECTORY "${ULR_PLUGIN_DIR}"
+    INSTALL_RPATH "${ULR_PXR_ROOT}/lib"
+    BUILD_RPATH "${ULR_PXR_ROOT}/lib"
+)
+# USD's plugin registration (TF_REGISTRY_FUNCTION) needs the module name.
+target_compile_definitions(hdUlr PRIVATE MFB_PACKAGE_NAME=hdUlr MFB_ALT_PACKAGE_NAME=hdUlr
+    MFB_PACKAGE_MODULE=HdUlr)
+
+# Relative to the plugin root, which is the resources folder's parent.
+set(PLUG_INFO_LIBRARY_PATH "../hdUlr${CMAKE_SHARED_LIBRARY_SUFFIX}")
+configure_file(hydra/plugInfo.json.in "${ULR_PLUGIN_DIR}/hdUlr/resources/plugInfo.json" @ONLY)
+# USD reads <dir>/plugInfo.json for every folder on PXR_PLUGINPATH_NAME; this one only points
+# at the plugin's own. It is not installed: an OpenUSD install's plugin/usd has its own.
+file(WRITE "${ULR_PLUGIN_DIR}/plugInfo.json" "{ \"Includes\": [ \"*/resources/\" ] }\n")
+
+install(TARGETS hdUlr LIBRARY DESTINATION plugin/usd RUNTIME DESTINATION plugin/usd)
+install(FILES "${ULR_PLUGIN_DIR}/hdUlr/resources/plugInfo.json"
+        DESTINATION plugin/usd/hdUlr/resources)

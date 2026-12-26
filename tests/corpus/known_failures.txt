@@ -1,0 +1,7 @@
+# Views a method gets wrong, with the most each may miss and draw too much, in pixels of line. The test
+# fails when one gets worse, and also when one is good again: take it off the list then.
+#
+# There are none today. A line looks like this:
+# rounding  cad_thin_sheets  Top  1  635
+#
+# method  scene                view    missing extra

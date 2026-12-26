@@ -1,0 +1,281 @@
+#include "core/shadows.h"
+
+#include <pxr/base/work/loops.h>
+
+#include <algorithm>
+#include <cmath>
+
+using namespace pxr;
+
+namespace ulr {
+
+namespace {
+
+constexpr double kTileSize = 16.0;
+// What is added to a triangle's box, in pixels, for the rounding of the projection.
+constexpr double kBoxMargin = 0.05;
+// What is left of a float's rounding where only doubles are involved, with room to spare.
+constexpr double kDoubleRounding = 0x1p-24;
+constexpr size_t kTrianglesPerTask = 4096;
+
+}  // namespace
+
+Shadows::Shadows(const Scene& scene, const Frame& frame, double margin)
+    : _scene(scene), _worldToClip(frame.view * frame.projection), _window(frame.window)
+{
+    const GfMatrix4d viewToWorld = frame.view.GetInverse();
+    const bool parallel = frame.projection[3][3] != 0.0;
+    const GfVec4d row = viewToWorld.GetRow(parallel ? 2 : 3);
+    _eye = GfVec4d(row[0], row[1], row[2], parallel ? 0.0 : 1.0);
+
+    const double width = _window.GetWidth() * margin + 2.0, height = _window.GetHeight() * margin + 2.0;
+    _originX = _window.GetMinX() + 0.5 * (_window.GetWidth() - width);
+    _originY = _window.GetMinY() + 0.5 * (_window.GetHeight() - height);
+    _tilesX = std::max(int(std::ceil(width / kTileSize)), 1);
+    _tilesY = std::max(int(std::ceil(height / kTileSize)), 1);
+
+    struct Task
+    {
+        int instance;
+        size_t begin, end;
+    };
+    std::vector<Task> tasks;
+    const std::vector<Instance>& instances = scene.instances();
+    for (size_t i = 0; i < instances.size(); ++i)
+    {
+        const size_t count = instances[i].mesh->triangles().size();
+        for (size_t begin = 0; begin < count; begin += kTrianglesPerTask)
+            tasks.push_back({int(i), begin, std::min(begin + kTrianglesPerTask, count)});
+    }
+    std::vector<std::vector<Occluder>> found(tasks.size());
+    WorkParallelForN(tasks.size(), [&](size_t begin, size_t end) {
+        for (size_t t = begin; t < end; ++t)
+            for (size_t i = tasks[t].begin; i < tasks[t].end; ++i)
+            {
+                Corner corners[4];
+                const int count = _corners(instances[size_t(tasks[t].instance)], int(i), corners);
+                if (count < 3)
+                    continue;
+                GfVec3d low(INFINITY), high(-INFINITY);
+                for (int c = 0; c < count; ++c)
+                {
+                    const GfVec3d p = _pixel(_clip(corners[c].point));
+                    for (int k = 0; k < 3; ++k)
+                    {
+                        low[k] = std::min(low[k], p[k]);
+                        high[k] = std::max(high[k], p[k]);
+                    }
+                }
+                if (high[0] + kBoxMargin < _originX || low[0] - kBoxMargin > _originX + width ||
+                    high[1] + kBoxMargin < _originY || low[1] - kBoxMargin > _originY + height)
+                    continue;
+                found[t].push_back({tasks[t].instance, int(i), float(low[0] - kBoxMargin), float(low[1] - kBoxMargin),
+                                    float(high[0] + kBoxMargin), float(high[1] + kBoxMargin),
+                                    // Rounded towards the camera.
+                                    std::nextafter(float(low[2]), -INFINITY)});
+            }
+    });
+    for (const std::vector<Occluder>& part : found)
+        _occluders.insert(_occluders.end(), part.begin(), part.end());
+
+    const auto forTiles = [&](const Occluder& o, auto&& use) {
+        for (int y = _tileY(o.minY); y <= _tileY(o.maxY); ++y)
+            for (int x = _tileX(o.minX); x <= _tileX(o.maxX); ++x)
+                use(size_t(y) * size_t(_tilesX) + size_t(x));
+    };
+    _starts.assign(size_t(_tilesX) * size_t(_tilesY) + 1, 0);
+    for (const Occluder& o : _occluders)
+        forTiles(o, [&](size_t tile) { ++_starts[tile + 1]; });
+    for (size_t i = 1; i < _starts.size(); ++i)
+        _starts[i] += _starts[i - 1];
+    _entries.resize(_starts.back());
+    std::vector<size_t> next(_starts.begin(), _starts.end() - 1);
+    for (size_t i = 0; i < _occluders.size(); ++i)
+        forTiles(_occluders[i], [&](size_t tile) { _entries[next[tile]++] = uint32_t(i); });
+}
+
+int Shadows::_tileX(double x) const
+{
+    return std::clamp(int(std::floor((x - _originX) / kTileSize)), 0, _tilesX - 1);
+}
+
+int Shadows::_tileY(double y) const
+{
+    return std::clamp(int(std::floor((y - _originY) / kTileSize)), 0, _tilesY - 1);
+}
+
+GfVec4d Shadows::_clip(const GfVec3d& p) const
+{
+    return GfVec4d(p[0], p[1], p[2], 1.0) * _worldToClip;
+}
+
+GfVec3d Shadows::_pixel(const GfVec4d& clip) const
+{
+    return GfVec3d(_window.GetMinX() + (clip[0] / clip[3] * 0.5 + 0.5) * _window.GetWidth(),
+                   _window.GetMinY() + (clip[1] / clip[3] * 0.5 + 0.5) * _window.GetHeight(), clip[2] / clip[3]);
+}
+
+int Shadows::_corners(const Instance& instance, int triangle, Corner corners[4]) const
+{
+    const GfVec3i& v = instance.mesh->triangles()[size_t(triangle)];
+    Corner all[3];
+    double nearness[3];
+    for (int i = 0; i < 3; ++i)
+    {
+        all[i].point = instance.transform.Transform(GfVec3d(instance.mesh->points()[size_t(v[i])]));
+        const GfVec4d clip = _clip(all[i].point);
+        all[i].w = clip[3];
+        nearness[i] = clip[3] + clip[2];  // 0 at the near plane
+    }
+    int count = 0;
+    for (int i = 0; i < 3; ++i)
+    {
+        const int j = (i + 1) % 3;
+        if (nearness[i] > 0.0)
+            corners[count++] = all[i];
+        if ((nearness[i] > 0.0) != (nearness[j] > 0.0))
+        {
+            const double t = nearness[i] / (nearness[i] - nearness[j]);
+            corners[count++] = {all[i].point * (1.0 - t) + all[j].point * t, all[i].w * (1.0 - t) + all[j].w * t};
+        }
+    }
+    return count;
+}
+
+bool Shadows::_hides(const Occluder& occluder, const Corner& a, const Corner& b, int lineInstance, double* from,
+                     double* to) const
+{
+    Corner corners[4];
+    const Instance& instance = _scene.instances()[size_t(occluder.instance)];
+    const int count = _corners(instance, occluder.triangle, corners);
+    if (count < 3)
+        return false;
+    const auto toEye = [this](const GfVec3d& p) {
+        return GfVec3d(_eye[0], _eye[1], _eye[2]) - p * _eye[3];
+    };
+
+    *from = 0.0;
+    *to = 1.0;
+    // Keeps where a value that goes evenly from `atA` to `atB` is above 0.
+    const auto cut = [&](double atA, double atB) {
+        if (atA <= 0.0 && atB <= 0.0)
+            return false;
+        if (atA < 0.0)
+            *from = std::max(*from, atA / (atA - atB));
+        else if (atB < 0.0)
+            *to = std::min(*to, atA / (atA - atB));
+        return *from < *to;
+    };
+
+    // Behind the triangle, by more than rounding can explain.
+    const GfVec3d origin = corners[0].point;
+    GfVec3d normal = GfCross(corners[1].point - origin, corners[2].point - origin);
+    if (count == 4)
+        normal += GfCross(corners[2].point - origin, corners[3].point - origin);
+    if (normal.Normalize() == 0.0)
+        return false;
+    if (GfDot(normal, toEye(origin)) > 0.0)
+        normal = -normal;
+    const double rounding = _scene.instances()[size_t(lineInstance)].rounding;
+    const double touching = kRoundingSafety * (instance.rounding + rounding);
+    if (!cut(GfDot(normal, a.point - origin) - touching, GfDot(normal, b.point - origin) - touching))
+        return false;
+
+    // And between the planes through the camera and the triangle's sides, or beyond them by no more
+    // than rounding. An error looks larger the closer it is to the camera than the line.
+    const double margin = kRoundingSafety * (occluder.instance == lineInstance ? kDoubleRounding : 1.0);
+    for (int i = 0; i < count; ++i)
+    {
+        const Corner& p = corners[i];
+        const Corner& q = corners[(i + 1) % count];
+        GfVec3d side = GfCross(q.point - p.point, toEye(p.point));
+        if (side.Normalize() == 0.0)
+            continue;  // the side points at the camera
+        double inside = 0.0;
+        for (int k = 0; k < count; ++k)
+        {
+            const double distance = GfDot(side, corners[k].point - p.point);
+            if (std::abs(distance) > std::abs(inside))
+                inside = distance;
+        }
+        // Seen edge-on: thinner than its rounding.
+        if (std::abs(inside) <= margin * instance.rounding)
+            return false;
+        if (inside < 0.0)
+            side = -side;
+        const double scale = instance.rounding / std::min(p.w, q.w);
+        if (!cut(GfDot(side, a.point - p.point) + margin * (scale * a.w + rounding),
+                 GfDot(side, b.point - p.point) + margin * (scale * b.w + rounding)))
+            return false;
+    }
+    return true;
+}
+
+void Shadows::visible(const GfVec3d& a, const GfVec3d& b, int instance, const int ignored[2],
+                      std::vector<std::pair<double, double>>* parts) const
+{
+    parts->clear();
+    const GfVec4d clipA = _clip(a), clipB = _clip(b);
+    const Corner cornerA{a, clipA[3]}, cornerB{b, clipB[3]};
+    const GfVec3d pixelA = _pixel(clipA), pixelB = _pixel(clipB);
+    const GfVec2d low(std::min(pixelA[0], pixelB[0]), std::min(pixelA[1], pixelB[1]));
+    const GfVec2d high(std::max(pixelA[0], pixelB[0]), std::max(pixelA[1], pixelB[1]));
+    const float maxDepth = std::nextafter(float(std::max(pixelA[2], pixelB[2])), INFINITY);
+
+    // The tiles under the line, a row at a time.
+    thread_local std::vector<uint32_t> candidates;
+    candidates.clear();
+    const GfVec3d along = pixelB - pixelA;
+    for (int y = _tileY(low[1]); y <= _tileY(high[1]); ++y)
+    {
+        double x0 = low[0], x1 = high[0];
+        if (std::abs(along[1]) > 1e-9)
+        {
+            const double bottom = _originY + y * kTileSize;
+            const double t0 = std::clamp((bottom - pixelA[1]) / along[1], 0.0, 1.0);
+            const double t1 = std::clamp((bottom + kTileSize - pixelA[1]) / along[1], 0.0, 1.0);
+            x0 = std::min(pixelA[0] + along[0] * t0, pixelA[0] + along[0] * t1);
+            x1 = std::max(pixelA[0] + along[0] * t0, pixelA[0] + along[0] * t1);
+        }
+        for (int x = _tileX(x0 - 0.01); x <= _tileX(x1 + 0.01); ++x)
+        {
+            const size_t tile = size_t(y) * size_t(_tilesX) + size_t(x);
+            for (size_t i = _starts[tile]; i < _starts[tile + 1]; ++i)
+            {
+                const Occluder& o = _occluders[_entries[i]];
+                if (o.minDepth <= maxDepth && o.minX <= high[0] && o.maxX >= low[0] && o.minY <= high[1] &&
+                    o.maxY >= low[1])
+                    candidates.push_back(_entries[i]);
+            }
+        }
+    }
+    std::sort(candidates.begin(), candidates.end());
+    candidates.erase(std::unique(candidates.begin(), candidates.end()), candidates.end());
+
+    thread_local std::vector<std::pair<double, double>> hidden;
+    hidden.clear();
+    for (const uint32_t i : candidates)
+    {
+        const Occluder& o = _occluders[i];
+        if (o.instance == instance && (o.triangle == ignored[0] || o.triangle == ignored[1]))
+            continue;
+        std::pair<double, double> part;
+        if (!_hides(o, cornerA, cornerB, instance, &part.first, &part.second))
+            continue;
+        if (part.first <= 0.0 && part.second >= 1.0)
+            return;
+        hidden.push_back(part);
+    }
+    std::sort(hidden.begin(), hidden.end());
+    double reached = 0.0;
+    for (const auto& part : hidden)
+    {
+        if (reached < part.first)
+            parts->push_back({reached, part.first});
+        reached = std::max(reached, part.second);
+    }
+    if (reached < 1.0)
+        parts->push_back({reached, 1.0});
+}
+
+}  // namespace ulr
