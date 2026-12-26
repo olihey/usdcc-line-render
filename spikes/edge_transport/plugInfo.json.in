@@ -1,0 +1,31 @@
+{
+    "Plugins": [
+        {
+            "Info": {
+                "Types": {
+                    "LineAttributesAdapter": {
+                        "bases": ["UsdImagingAPISchemaAdapter"],
+                        "isInternal": false,
+                        "apiSchemaName": ""
+                    },
+                    "LineSpikeRendererPlugin": {
+                        "bases": ["HdRendererPlugin"],
+                        "displayName": "LineSpike",
+                        "priority": 99
+                    },
+                    "LineSpikeSceneIndexPlugin": {
+                        "bases": ["HdSceneIndexPlugin"],
+                        "loadWithRenderer": "LineSpike",
+                        "priority": 0,
+                        "displayName": "Marks primvars dirty when line data changes"
+                    }
+                }
+            },
+            "LibraryPath": "@SPIKE_PLUGIN_FILE@",
+            "Name": "lineImagingSpike",
+            "ResourcePath": ".",
+            "Root": ".",
+            "Type": "library"
+        }
+    ]
+}
