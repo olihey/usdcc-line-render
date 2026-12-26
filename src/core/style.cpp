@@ -30,6 +30,19 @@ const char* lineTypeName(LineType type)
     return "";
 }
 
+bool LineStyle::isByHand() const { return !hasHandOf(LineStyle()); }
+
+bool LineStyle::hasHandOf(const LineStyle& other) const
+{
+    const auto hand = [](const LineStyle& s) {
+        return std::make_tuple(s.taper, s.tip, s.gap, s.extend, s.breakAngle, s.pressure, s.wobble, s.nibContrast,
+                               s.copies, s.flatEnds, s.buildup);
+    };
+    // These do nothing by themselves.
+    const auto rest = [](const LineStyle& s) { return std::make_tuple(s.wobbleLength, s.nibAngle, s.seed); };
+    return hand(*this) == hand(other) && (hand(*this) == hand(LineStyle()) || rest(*this) == rest(other));
+}
+
 void StyleEdits::apply(LineStyle* style) const
 {
     if (show)
@@ -42,6 +55,34 @@ void StyleEdits::apply(LineStyle* style) const
         style->opacity = *opacity;
     if (dashes)
         style->dashes = *dashes;
+    if (taper)
+        style->taper = *taper;
+    if (tip)
+        style->tip = *tip;
+    if (gap)
+        style->gap = *gap;
+    if (extend)
+        style->extend = *extend;
+    if (breakAngle)
+        style->breakAngle = *breakAngle;
+    if (pressure)
+        style->pressure = *pressure;
+    if (wobble)
+        style->wobble = *wobble;
+    if (wobbleLength)
+        style->wobbleLength = *wobbleLength;
+    if (nibAngle)
+        style->nibAngle = *nibAngle;
+    if (nibContrast)
+        style->nibContrast = *nibContrast;
+    if (copies)
+        style->copies = *copies;
+    if (seed)
+        style->seed = *seed;
+    if (flatEnds)
+        style->flatEnds = *flatEnds;
+    if (buildup)
+        style->buildup = *buildup;
 }
 
 StyleBinding StyleBinding::over(const StyleBinding& above) const
@@ -106,6 +147,14 @@ int StyleTable::add(const StyleBinding& binding)
     return known->second;
 }
 
+bool StyleTable::hasHand() const
+{
+    for (size_t i = 0; i < _styles.size(); ++i)
+        if (draws(int(i)) && _styles[i].isByHand())
+            return true;
+    return false;
+}
+
 std::vector<StyleLayer> StyleTable::layers() const
 {
     std::vector<int> order;
@@ -114,7 +163,7 @@ std::vector<StyleLayer> StyleTable::layers() const
             order.push_back(int(i));
     const auto look = [&](int i) {
         const LineStyle& s = _styles[size_t(i)];
-        return std::make_tuple(s.color[0], s.color[1], s.color[2], s.opacity);
+        return std::make_tuple(s.color[0], s.color[1], s.color[2], s.opacity, s.buildup);
     };
     std::stable_sort(order.begin(), order.end(), [&](int x, int y) {
         const int orderX = drawOrder(x), orderY = drawOrder(y);
@@ -125,7 +174,7 @@ std::vector<StyleLayer> StyleTable::layers() const
     {
         const LineStyle& style = _styles[size_t(order[i])];
         if (i == 0 || look(order[i]) != look(order[i - 1]))
-            layers.push_back({style.color, std::min(style.opacity, 1.0f), {}});
+            layers.push_back({style.color, std::min(style.opacity, 1.0f), style.buildup, {}});
         layers.back().styles.push_back(order[i]);
     }
     return layers;

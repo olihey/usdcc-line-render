@@ -1,5 +1,6 @@
 #include "core/renderer.h"
 
+#include "core/hand.h"
 #include "core/overlap.h"
 #include "core/rasterizer.h"
 #include "core/stroke.h"
@@ -64,6 +65,12 @@ bool findStrokes(Scene& scene, const Frame& frame, const std::function<bool()>& 
     return !cancelled();
 }
 
+// See drawByHand().
+double pixelSize(const Frame& frame)
+{
+    return 2.0 / std::max(std::abs(frame.projection[1][1]) * frame.window.GetHeight(), 1e-30);
+}
+
 // How many pixels a line lies before its place. It is as wide as its pixels are, but has the depth of
 // its middle: half of it would be behind a surface that rises towards the camera, such as a host's
 // grid or another renderer's picture, and come out dotted.
@@ -72,7 +79,7 @@ constexpr double kLift = 4.0;
 void liftLines(const Frame& frame, Image* image)
 {
     const GfMatrix4d& p = frame.projection;
-    const double pixel = 2.0 / std::max(std::abs(p[1][1]) * frame.window.GetHeight(), 1e-30);
+    const double pixel = pixelSize(frame);
     WorkParallelForN(image->depth.size(), [&](size_t begin, size_t end) {
         for (size_t i = begin; i < end; ++i)
         {
@@ -100,6 +107,13 @@ bool render(Scene& scene, const Frame& frame, const std::function<bool()>& cance
     Strokes strokes;
     if (!findStrokes(scene, frame, cancelled, &styles, &strokes, stats))
         return false;
+    if (styles.hasHand())
+    {
+        // Two plain lines at one place look like one. By hand they would be two that wobble apart.
+        removeCovered(styles, frame.settings.curveTolerance, &strokes);
+        joinEnds(styles, frame.settings.curveTolerance, &strokes);
+        drawByHand(styles, pixelSize(frame), &strokes);
+    }
     cutDashes(styles, &strokes);
     rasterize(strokes, styles, frame.window, image);
     liftLines(frame, image);
@@ -119,6 +133,7 @@ bool renderSvg(Scene& scene, const Frame& frame, const std::function<bool()>& ca
     // Curves that are the same can be this far from each other, as they are made of different pieces.
     removeCovered(styles, clipped.settings.curveTolerance, &strokes);
     joinEnds(styles, clipped.settings.curveTolerance, &strokes);
+    drawByHand(styles, pixelSize(frame), &strokes);
     *svg = toSvg(strokes, styles, clipped.window, clipped.settings.curveTolerance);
     return true;
 }

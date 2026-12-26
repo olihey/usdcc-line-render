@@ -221,6 +221,7 @@ struct Context
     const std::vector<int>& styleBases;
     const Shadows* shadows;
     const std::vector<GfVec4d>& eyes;  // in each instance's own space
+    const std::vector<GfMatrix4d>& toPlace;  // from the world to a StrokePoint's place, for each instance
 };
 
 // A straight line, before anything hides it.
@@ -278,6 +279,14 @@ void addLine(const Context& context, const Line& source, Found* out)
     const GfVec2d aside =
         repair ? view.toNdc(acrossOutline(instance, *source.outline, view, line.ndc(0.5)) * kFold * settings.curveTolerance)
                : GfVec2d(0.0);
+    // See StrokePoint.
+    const auto placeAt = [&](double s) {
+        const double t = line.toSpace(s), full = t0 + (t1 - t0) * t;
+        const GfVec3d place =
+            context.toPlace[size_t(source.instance)].Transform(worldA * (1.0 - full) + worldB * full);
+        const double w = line.wA * (1.0 - t) + line.wB * t;
+        return GfVec4d(place[0], place[1], place[2], 1.0) / w;
+    };
     const size_t first = out->segments.size();
     // From one part of the way on screen to another. `folded` is whether only the very
     // rim of something hides it.
@@ -292,6 +301,10 @@ void addLine(const Context& context, const Line& source, Found* out)
         segment.depth[1] = float(b[2] * 0.5 + 0.5);
         segment.point[0] = from == 0.0 && t0 == 0.0 ? source.point[0] : -1;
         segment.point[1] = to == 1.0 && t1 == 1.0 ? source.point[1] : -1;
+        segment.isCut[0] = from == 0.0 && t0 > 0.0;
+        segment.isCut[1] = to == 1.0 && t1 < 1.0;
+        segment.place[0] = placeAt(from);
+        segment.place[1] = placeAt(to);
         segment.group = source.group;
         segment.style = isVisible ? source.visibleStyle : source.hiddenStyle;
         segment.primId = instance.mesh->primId;
@@ -473,18 +486,22 @@ bool findSegments(const Scene& scene, const Frame& frame, const StyleTable& styl
     const std::vector<Instance>& instances = scene.instances();
     const std::vector<Meeting>& meetings = scene.meetings();
     std::vector<GfVec4d> eyes(instances.size());
+    std::vector<GfMatrix4d> toPlace(instances.size());
     const auto addTasks = [&](size_t group, size_t count) {
         for (size_t begin = 0; begin < count; begin += kEdgesPerTask)
             tasks.push_back({int(group), begin, std::min(begin + kEdgesPerTask, count)});
     };
     for (size_t i = 0; i < instances.size(); ++i)
     {
-        eyes[i] = view.eye * instances[i].transform.GetInverse();
+        const GfMatrix4d &toWorld = instances[i].transform, inverse = toWorld.GetInverse();
+        eyes[i] = view.eye * inverse;
+        const auto lengthOf = [&](int axis) { return toWorld.GetRow3(axis).GetLength(); };
+        toPlace[i] = inverse * GfMatrix4d().SetScale(GfVec3d(lengthOf(0), lengthOf(1), lengthOf(2)));
         addTasks(i, instances[i].mesh->edges().size());
     }
     for (size_t i = 0; i < meetings.size(); ++i)
         addTasks(instances.size() + i, meetings[i].crossings->pieces.size());
-    const Context context{scene, view, frame.settings, styles, styleBases, shadows.get(), eyes};
+    const Context context{scene, view, frame.settings, styles, styleBases, shadows.get(), eyes, toPlace};
 
     std::vector<OutlinePiece> outlines;
     std::vector<Found> found(kTasksPerRound);
