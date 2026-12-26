@@ -1,0 +1,70 @@
+// A pencil on paper, as a contact between the two: the lead leaves something wherever the paper is high enough
+// for the pressure. No texture lies over a line, and nothing remembers what the paper already holds.
+#pragma once
+
+#include "core/stroke.h"
+
+#include <pxr/base/gf/vec3d.h>
+
+#include <cstddef>
+#include <cstdint>
+#include <memory>
+#include <vector>
+
+namespace ulr {
+
+// The height of the paper at a place, as a normal distribution with a deviation of 1 has it. Bumps finer than a
+// pixel are left out, and `lost` is the deviation they would have added.
+struct Height
+{
+    double height = 0.0;
+    double lost = 1.0;
+};
+
+// The paper of a picture, for grain that stays on it.
+class Sheet
+{
+public:
+    explicit Sheet(const Paper& paper);
+    Height at(int x, int y) const;
+
+private:
+    int _size = 0;  // pixels until the sheet repeats
+    double _lost = 1.0;
+    std::vector<float> _heights;
+};
+
+// The last sheet that was asked for is kept: a viewport wants the same one for every picture.
+std::shared_ptr<const Sheet> findSheet(const Paper& paper);
+
+// For grain that stays on the lines: where a point of a stroke is on its object, and what is one pixel to the
+// side of it. The paper is a noise in the object's space then.
+struct GrainAnchor
+{
+    pxr::GfVec3d place = pxr::GfVec3d(0.0), side = pxr::GfVec3d(0.0);
+    double level = 0.0;  // the size of the largest bumps there, as a power of 2
+    uint32_t key = 0;
+    bool isSet = false;
+};
+
+// One for each point of the strokes, set for those that are drawn with a pencil and know their place.
+std::vector<GrainAnchor> findGrainAnchors(const Strokes& strokes, const StyleTable& styles);
+
+// The paper at a part `t` of the way between two points of a stroke, and `side` pixels to its side.
+Height heightOnLine(const GrainAnchor& a, const GrainAnchor& b, double t, double side, const Paper& paper);
+
+// The part of the paper that the lead touches in a pixel at some distance from the middle of a line. The line is
+// `width` pixels wide there, and `usual` where nothing makes it thinner: a thinner line presses less.
+double touchAt(const Pencil& pencil, double distance, double width, double usual);
+
+// How dark a pixel gets, from 0 to 1, where the lead touches that part of the paper. This is the mean over all
+// bumps that are lost in the pixel, so a line has the same tone at any resolution.
+double coatAt(const Pencil& pencil, double touch, const Height& height);
+
+// What a pixel is covered by after another coat: the more there is, the less sticks.
+double addCoat(double before, double coat);
+
+// The mean opacity over the width of a line, for a file that can't have grain.
+double pencilTone(const Pencil& pencil);
+
+}  // namespace ulr

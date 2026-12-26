@@ -1,0 +1,113 @@
+#usda 1.0
+(
+    doc = """Line styles drawn with a pencil. Reference one on the prim whose lines it is for:
+
+    def Xform "World" (
+        prepend references = @pencil.usda@</Pencil>
+    )
+
+All lengths but the width are multiples of the width, so the width alone scales a look. The paper is one for the
+whole picture: its grain is the setting line:grain:size, about half as wide as a thin line. Lines of 5 pixels and
+more show it well, thinner ones are mostly grey."""
+)
+
+def "Pencil" (
+    doc = "One loose line for each edge, and two for an outline."
+)
+{
+    rel line:style = <LineStyles/Line>
+    rel line:outline:style = <LineStyles/Outline>
+
+    def Scope "LineStyles"
+    {
+        def LineStyle "Line"
+        {
+            token line:medium = "pencil"
+            float line:width = 3
+            float line:touch = 0.6
+            float line:extend = 1.5
+            float line:breakAngle = 40
+            float line:taper = 9
+            float line:tip = 0.45
+            float line:pressure = 0.3
+            float line:wobble = 0.5
+            float line:wobbleLength = 60
+        }
+        def LineStyle "Outline" (
+            inherits = <../Line>
+        )
+        {
+            float line:width = 4
+            int line:copies = 2
+            float line:wobble = 0.45
+        }
+    }
+}
+
+def "SoftPencil" (
+    doc = "Broad and dark, from a soft lead that is pressed hard."
+)
+{
+    rel line:style = <LineStyles/Line>
+    rel line:outline:style = <LineStyles/Outline>
+
+    def Scope "LineStyles"
+    {
+        def LineStyle "Line"
+        {
+            token line:medium = "pencil"
+            float line:width = 5
+            float line:touch = 0.7
+            float line:darkness = 0.93
+            float line:extend = 0.5
+            float line:breakAngle = 45
+            float line:taper = 7
+            float line:tip = 0.4
+            float line:pressure = 0.4
+            float line:wobble = 0.3
+            float line:wobbleLength = 45
+        }
+        def LineStyle "Outline" (
+            inherits = <../Line>
+        )
+        {
+            float line:width = 8
+            float line:touch = 0.8
+        }
+    }
+}
+
+def "PencilSketch" (
+    doc = "Light lines from a hard lead, drawn several times, that cross at the corners."
+)
+{
+    rel line:style = <LineStyles/Line>
+    rel line:outline:style = <LineStyles/Outline>
+
+    def Scope "LineStyles"
+    {
+        def LineStyle "Line"
+        {
+            token line:medium = "pencil"
+            float line:width = 2.5
+            float line:touch = 0.45
+            float line:darkness = 0.75
+            int line:copies = 2
+            float line:extend = 7
+            float line:breakAngle = 35
+            float line:taper = 14
+            float line:tip = 0.4
+            float line:pressure = 0.35
+            float line:wobble = 1.1
+            float line:wobbleLength = 90
+        }
+        def LineStyle "Outline" (
+            inherits = <../Line>
+        )
+        {
+            float line:width = 3
+            float line:touch = 0.55
+            int line:copies = 3
+        }
+    }
+}

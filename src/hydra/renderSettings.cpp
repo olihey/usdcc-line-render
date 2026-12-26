@@ -7,6 +7,7 @@
 #include <pxr/imaging/hd/utils.h>
 
 #include <algorithm>
+#include <cmath>
 #include <string>
 
 PXR_NAMESPACE_OPEN_SCOPE
@@ -125,6 +126,9 @@ HdRenderSettingDescriptorList HdUlrSettingDescriptors()
     list.push_back({"Show Hidden Lines", StyleSetting("hidden", HdUlrLineTokens->show), VtValue(false)});
     list.push_back({"Hidden Width (0: half the Line Width)", StyleSetting("hidden", HdUlrLineTokens->width),
                     VtValue(0.0f)});
+    list.push_back({"Paper Grain (pixels)", HdUlrSettingsTokens->grainSize, VtValue(defaults.styles.paper.grain)});
+    list.push_back({"Grain Stays On (paper, line)", HdUlrSettingsTokens->grainAnchor,
+                    VtValue(HdUlrSettingsTokens->paper)});
     list.push_back({"Crease Angle", HdUlrSettingsTokens->creaseAngle, VtValue(defaults.creaseAngle)});
     list.push_back({"Curve Tolerance (pixels)", HdUlrSettingsTokens->curveTolerance, VtValue(defaults.curveTolerance)});
     list.push_back({"Hide Occluded Lines", HdUlrSettingsTokens->hideOccluded, VtValue(defaults.hideOccluded)});
@@ -162,6 +166,15 @@ ulr::Settings HdUlrReadSettings(HdRenderDelegate const& delegate, VtDictionary c
     for (int t = 0; t < ulr::kLineTypeCount; ++t)
         settings.styles.types[size_t(t)] = ReadStyle(finder, ulr::lineTypeName(ulr::LineType(t)));
     settings.styles.hidden = ReadStyle(finder, "hidden");
+    ulr::Paper& paper = settings.styles.paper;
+    const float grain = finder.find(HdUlrSettingsTokens->grainSize, paper.grain);
+    if (std::isfinite(grain))
+        paper.grain = std::clamp(grain, 0.1f, 100.0f);
+    paper.seed = finder.find(HdUlrSettingsTokens->grainSeed, paper.seed);
+    const TfToken anchor = finder.find(HdUlrSettingsTokens->grainAnchor, HdUlrSettingsTokens->paper);
+    paper.isOnLines = anchor == HdUlrSettingsTokens->line;
+    if (!paper.isOnLines && anchor != HdUlrSettingsTokens->paper)
+        TF_WARN("usdcc Line: grain can't stay on '%s'; using 'paper'", anchor.GetText());
     settings.creaseAngle =
         std::clamp(finder.find(HdUlrSettingsTokens->creaseAngle, settings.creaseAngle), 0.0f, 180.0f);
     // Finer than this is not to be seen, and takes a long time.

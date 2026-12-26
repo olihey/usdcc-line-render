@@ -314,6 +314,7 @@ jobs:
           test -f "$RUNNER_TEMP/install/plugin/usd/$library"
           test -f "$RUNNER_TEMP/install/plugin/usd/hdUlr/resources/plugInfo.json"
           test -f "$RUNNER_TEMP/install/plugin/usd/hdUlr/resources/styles/ink.usda"
+          test -f "$RUNNER_TEMP/install/plugin/usd/hdUlr/resources/styles/pencil.usda"
           cp -R "$RUNNER_TEMP/install/plugin/usd/." "$USD_INSTALL/plugin/usd/"
           pxr_python=""
           for candidate in "$USD_INSTALL"/lib/site-packages "$USD_INSTALL"/lib/python "$USD_INSTALL"/lib/python*/site-packages; do

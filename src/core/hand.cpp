@@ -1,6 +1,7 @@
 #include "core/hand.h"
 
 #include "core/boxtree.h"
+#include "core/noise.h"
 
 #include <pxr/base/gf/math.h>
 #include <pxr/base/gf/vec2d.h>
@@ -38,44 +39,8 @@ constexpr double kVaried = 0.6;
 // Copies of a line lie this far apart in the noise, and so do seeds: far enough to have nothing in common.
 constexpr double kCopyOffset = 37.7, kSeedOffset = 101.3;
 
-// A number from 0 to 2^32 - 1 without any order.
-uint32_t scramble(uint32_t x)
-{
-    x ^= x >> 16;
-    x *= 0x7feb352du;
-    x ^= x >> 15;
-    x *= 0x846ca68bu;
-    return x ^ (x >> 16);
-}
-
-// Perlin's gradient noise, about from -1 to 1, with a cell for every unit.
-double noise(const GfVec3d& p, uint32_t key)
-{
-    const GfVec3d base(std::floor(p[0]), std::floor(p[1]), std::floor(p[2])), offset = p - base;
-    // Whole numbers that wrap, so far away places are fine too.
-    const auto whole = [](double x) { return uint32_t(int64_t(std::fmod(x, 4294967296.0))); };
-    const uint32_t cell[3] = {whole(base[0]), whole(base[1]), whole(base[2])};
-    double sum = 0.0;
-    for (uint32_t corner = 0; corner < 8; ++corner)
-    {
-        uint32_t hash = key;
-        double weight = 1.0;
-        GfVec3d from;
-        for (uint32_t i = 0; i < 3; ++i)
-        {
-            const uint32_t side = corner >> i & 1u;
-            hash = scramble(hash ^ (cell[i] + side)) + 0x9e3779b9u;
-            from[int(i)] = offset[int(i)] - double(side);
-            const double t = 1.0 - std::abs(from[int(i)]);
-            weight *= t * t * t * (t * (t * 6.0 - 15.0) + 10.0);
-        }
-        // One of the middles of a cube's edges.
-        const uint32_t axis = hash % 3u;
-        const double x = from[int((axis + 1) % 3)], y = from[int((axis + 2) % 3)];
-        sum += weight * ((hash >> 8 & 1u ? x : -x) + (hash >> 9 & 1u ? y : -y));
-    }
-    return std::clamp(1.6 * sum, -1.0, 1.0);
-}
+// About from -1 to 1.
+double wave(const GfVec3d& p, uint32_t key) { return std::clamp(1.6 * noise(p, key), -1.0, 1.0); }
 
 // From 0 at a tip to 1 where it ends, quickly at first.
 double ease(double x)
@@ -447,7 +412,7 @@ private:
         {
             const double weight = i == 0 ? 1.0 - rest : rest;
             if (weight > 0.0)
-                sum += weight * noise(place / std::exp2(whole + i) + GfVec3d(offset + 0.31, 0.47, 0.73),
+                sum += weight * wave(place / std::exp2(whole + i) + GfVec3d(offset + 0.31, 0.47, 0.73),
                                       key + uint32_t(int32_t(whole) + i));
         }
         // As strong between two levels as at one.

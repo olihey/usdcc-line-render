@@ -88,6 +88,19 @@ std::optional<std::vector<float>> ReadDashes(VtValue const& value)
     return dashes;
 }
 
+std::optional<ulr::Medium> ReadMedium(VtValue const& value)
+{
+    const std::optional<TfToken> name = Read<TfToken>(value);
+    if (!name || name->IsEmpty())
+        return std::nullopt;
+    if (*name == HdUlrLineTokens->ink)
+        return ulr::Medium::kInk;
+    if (*name == HdUlrLineTokens->pencil)
+        return ulr::Medium::kPencil;
+    TF_WARN("usdcc Line: no medium '%s'; there are 'ink' and 'pencil'", name->GetText());
+    return std::nullopt;
+}
+
 }  // namespace
 
 ulr::StyleEdits HdUlrReadStyle(std::function<VtValue(TfToken const&)> const& get)
@@ -124,6 +137,9 @@ ulr::StyleEdits HdUlrReadStyle(std::function<VtValue(TfToken const&)> const& get
     style.seed = Read<int>(get(HdUlrLineTokens->seed));
     style.flatEnds = Read<bool>(get(HdUlrLineTokens->flatEnds));
     style.buildup = Read<bool>(get(HdUlrLineTokens->buildup));
+    style.medium = ReadMedium(get(HdUlrLineTokens->medium));
+    style.touch = number(HdUlrLineTokens->touch, 0.0f, 1.0f);
+    style.darkness = number(HdUlrLineTokens->darkness, 0.0f, 1.0f);
     return style;
 }
 

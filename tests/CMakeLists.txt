@@ -29,8 +29,9 @@ add_executable(style_test style_test.cpp)
 target_link_libraries(style_test PRIVATE usdImagingGL cameraUtil usdGeom usdRender usd hd)
 set_target_properties(style_test PROPERTIES BUILD_RPATH "${ULR_PXR_ROOT}/lib")
 add_dependencies(style_test hdUlr)
+target_compile_definitions(style_test PRIVATE ULR_STYLES_DIR="${PROJECT_SOURCE_DIR}/styles")
 foreach(case defaults types hidden dashes opacity widths prims inheritance edits instances nested
-        values stage_settings stage_geometry hand)
+        values stage_settings stage_geometry hand pencil)
     foreach(method rounding clip)
         add_test(NAME style.${case}.${method} COMMAND style_test ${case} ${method})
         ulr_test_env(style.${case}.${method})
@@ -96,6 +97,13 @@ target_link_libraries(hand_test PRIVATE ulr_core)
 set_target_properties(hand_test PROPERTIES BUILD_RPATH "${ULR_PXR_ROOT}/lib")
 add_test(NAME hand COMMAND hand_test)
 ulr_test_env(hand)
+
+# The pencil and its paper, without Hydra.
+add_executable(pencil_test pencil_test.cpp)
+target_link_libraries(pencil_test PRIVATE ulr_core)
+set_target_properties(pencil_test PROPERTIES BUILD_RPATH "${ULR_PXR_ROOT}/lib")
+add_test(NAME pencil COMMAND pencil_test)
+ulr_test_env(pencil)
 
 # Curves in place of straight pieces.
 add_executable(smooth_test smooth_test.cpp)
