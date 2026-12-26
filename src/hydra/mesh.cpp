@@ -9,6 +9,7 @@
 #include <pxr/imaging/hd/capsuleSchema.h>
 #include <pxr/imaging/hd/coneSchema.h>
 #include <pxr/imaging/hd/cylinderSchema.h>
+#include <pxr/imaging/hd/extComputationUtils.h>
 #include <pxr/imaging/hd/renderIndex.h>
 #include <pxr/imaging/hd/sceneDelegate.h>
 #include <pxr/imaging/hd/sceneIndex.h>
@@ -91,6 +92,23 @@ std::shared_ptr<ulr::Surface> ReadRoundShape(HdRenderIndex const& index, SdfPath
     if (const auto capsule = HdCapsuleSchema::GetFromParent(parent))
         return taper(capsule, Shape::Kind::kCapsule, 0.5);
     return nullptr;
+}
+
+// The points of a mesh. A skeleton or blend shapes leave none on the prim, only the computation of them.
+VtVec3fArray ReadPoints(HdSceneDelegate* sceneDelegate, SdfPath const& id)
+{
+    for (HdExtComputationPrimvarDescriptor const& primvar :
+         sceneDelegate->GetExtComputationPrimvarDescriptors(id, HdInterpolationVertex))
+    {
+        if (primvar.name != HdTokens->points)
+            continue;
+        const HdExtComputationUtils::ValueStore values =
+            HdExtComputationUtils::GetComputedPrimvarValues({primvar}, sceneDelegate);
+        const auto points = values.find(HdTokens->points);
+        if (points != values.end() && points->second.IsHolding<VtVec3fArray>())
+            return points->second.UncheckedGet<VtVec3fArray>();
+    }
+    return sceneDelegate->Get(id, HdTokens->points).GetWithDefault<VtVec3fArray>();
 }
 
 }  // namespace
@@ -178,7 +196,7 @@ void HdUlrMesh::Sync(HdSceneDelegate* sceneDelegate, HdRenderParam* renderParam,
     }
     if (HdChangeTracker::IsPrimvarDirty(*dirtyBits, id, HdTokens->points))
     {
-        _input.points = sceneDelegate->Get(id, HdTokens->points).GetWithDefault<VtVec3fArray>();
+        _input.points = ReadPoints(sceneDelegate, id);
         rebuild = true;
     }
     const auto readPairs = [&](TfToken const& name, VtIntArray* pairs) {
