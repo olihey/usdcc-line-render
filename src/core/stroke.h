@@ -6,6 +6,7 @@
 
 #include <pxr/pxr.h>
 #include <pxr/base/gf/vec2f.h>
+#include <pxr/base/gf/vec4d.h>
 
 #include <cstddef>
 #include <vector>
@@ -22,6 +23,8 @@ struct Segment
     int group;     // whose points these are: those of an instance, or of two that meet
     int style;     // of the frame's StyleTable
     int primId, instanceId, elementId;
+    bool isCut[2];  // whether an end that is no point is where the camera stops seeing the edge
+    pxr::GfVec4d place[2];  // see StrokePoint
 };
 
 struct StrokePoint
@@ -32,6 +35,18 @@ struct StrokePoint
     float distance;  // pixels along the stroke
     // Of the piece from this point to the next.
     int primId, instanceId, elementId;
+    // Where on its object the point is, which stays the same however the camera or the object moves: in the
+    // object's own axes, but with the scene's unit of length. Its three numbers and 1 are divided by the
+    // distance from the camera, or by 1 without a perspective, so they change evenly along a piece on screen.
+    pxr::GfVec4d place = pxr::GfVec4d(0.0);
+};
+
+// Why a stroke ends.
+enum StrokeEnd : int
+{
+    kEndPoint,   // so does its edge
+    kEndHidden,  // something hides the rest, or stops hiding it
+    kEndCut,     // it goes on, but not here: beyond the picture, or as another stroke that covers the rest
 };
 
 struct Stroke
@@ -42,6 +57,8 @@ struct Stroke
     bool closed;
     // Whether an end is cut off square, not round.
     bool flatStart, flatEnd;
+    // Not for a closed one.
+    StrokeEnd ends[2] = {kEndPoint, kEndPoint};
 };
 
 struct Strokes

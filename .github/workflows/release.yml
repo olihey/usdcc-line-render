@@ -297,7 +297,7 @@ jobs:
         shell: pwsh
         run: |
           $plugin = "$env:RUNNER_TEMP\install\plugin\usd"
-          foreach ($file in 'hdUlr.dll', 'hdUlr\resources\plugInfo.json') {
+          foreach ($file in 'hdUlr.dll', 'hdUlr\resources\plugInfo.json', 'hdUlr\resources\styles\ink.usda') {
             if (-not (Test-Path "$plugin\$file")) { throw "The install has no $file" }
           }
           Copy-Item "$plugin\*" "$env:USD_INSTALL\plugin\usd" -Recurse -Force
@@ -313,6 +313,7 @@ jobs:
           if [ "$RUNNER_OS" = Linux ]; then library=hdUlr.so; fi
           test -f "$RUNNER_TEMP/install/plugin/usd/$library"
           test -f "$RUNNER_TEMP/install/plugin/usd/hdUlr/resources/plugInfo.json"
+          test -f "$RUNNER_TEMP/install/plugin/usd/hdUlr/resources/styles/ink.usda"
           cp -R "$RUNNER_TEMP/install/plugin/usd/." "$USD_INSTALL/plugin/usd/"
           pxr_python=""
           for candidate in "$USD_INSTALL"/lib/site-packages "$USD_INSTALL"/lib/python "$USD_INSTALL"/lib/python*/site-packages; do

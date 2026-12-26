@@ -86,6 +86,8 @@ public:
                 last->p[1] = segment.p[1];
                 last->depth[1] = segment.depth[1];
                 last->point[1] = segment.point[1];
+                last->isCut[1] = segment.isCut[1];
+                last->place[1] = segment.place[1];
                 segment.style = -1;
             }
             else
