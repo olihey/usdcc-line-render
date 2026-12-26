@@ -35,6 +35,7 @@ public:
 
     // `axis` is 0 to 2 for x to z, and points from the bottom to the top.
     RoundShape(Kind kind, int axis, double height, double bottomRadius, double topRadius);
+    bool operator==(const RoundShape& other) const;
 
     pxr::GfRange3d bounds() const override;
     double error(int level) const override;

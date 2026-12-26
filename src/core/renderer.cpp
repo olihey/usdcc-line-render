@@ -60,6 +60,7 @@ bool findStrokes(Scene& scene, const Frame& frame, const std::function<bool()>& 
         return false;
     joinSegments(segments, styles, strokes);
     stats->instances = scene.instances().size();
+    stats->built = scene.builtCount();
     stats->segments = segments.size();
     stats->strokes = strokes->strokes.size();
     return !cancelled();

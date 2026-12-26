@@ -3,6 +3,9 @@
 #include "viewport.h"
 
 #include <pxr/usd/sdf/types.h>
+#include <pxr/usd/sdf/changeBlock.h>
+#include <pxr/usd/sdf/layer.h>
+#include <pxr/usd/sdf/schema.h>
 #include <pxr/usd/usd/attribute.h>
 #include <pxr/usd/usd/prim.h>
 #include <pxr/usd/usd/references.h>
@@ -388,6 +391,109 @@ void testPencil()
     check(sums[1] > sums[0] && sums[1] > sums[2], "the soft one is the darkest");
 }
 
+// Another style by reference composes everything below again. Shapes that stay the same are not built
+// again, but any change of one still is.
+void testSwap()
+{
+    std::printf("-- another style by reference\n");
+    const UsdStageRefPtr stage = panelStage();
+    const UsdPrim world = stage->GetPrimAtPath(SdfPath("/World"));
+    UsdGeomMesh panel(stage->GetPrimAtPath(SdfPath("/World/Panel")));
+    const auto place = [](const auto& shape, double x, double y) {
+        UsdGeomXformCommonAPI(shape).SetTranslate(GfVec3d(x, y, 0));
+    };
+    UsdGeomSphere sphere = UsdGeomSphere::Define(stage, SdfPath("/World/Ball"));
+    sphere.CreateRadiusAttr().Set(1.5);
+    place(sphere, -6, 6);
+    // A cube's cage: a rounded one, but for a crease.
+    UsdGeomMesh smooth = UsdGeomMesh::Define(stage, SdfPath("/World/Smooth"));
+    VtVec3fArray corners;
+    for (int i = 0; i < 8; ++i)
+        corners.push_back(GfVec3f(i & 1 ? 2 : -2, i & 2 ? 2 : -2, i & 4 ? 2 : -2));
+    smooth.CreatePointsAttr().Set(corners);
+    smooth.CreateFaceVertexCountsAttr().Set(VtIntArray(6, 4));
+    smooth.CreateFaceVertexIndicesAttr().Set(
+        VtIntArray{0, 2, 3, 1, 4, 5, 7, 6, 0, 1, 5, 4, 2, 6, 7, 3, 0, 4, 6, 2, 1, 3, 7, 5});
+    smooth.CreateSubdivisionSchemeAttr().Set(UsdGeomTokens->catmullClark);
+    smooth.CreateCreaseIndicesAttr().Set(VtIntArray{4, 5});
+    smooth.CreateCreaseLengthsAttr().Set(VtIntArray{2});
+    smooth.CreateCreaseSharpnessesAttr().Set(VtFloatArray{10.0f});
+    place(smooth, 6, 6);
+    UsdGeomPointInstancer studs = UsdGeomPointInstancer::Define(stage, SdfPath("/World/Studs"));
+    UsdGeomCube stud = UsdGeomCube::Define(stage, SdfPath("/World/Studs/Stud"));
+    stud.CreateSizeAttr().Set(1.0);
+    UsdGeomXformCommonAPI(stud).SetRotate(GfVec3f(30, 40, 0));
+    studs.CreatePrototypesRel().SetTargets({stud.GetPath()});
+    studs.CreateProtoIndicesAttr().Set(VtIntArray{0, 0});
+    studs.CreatePositionsAttr().Set(VtVec3fArray{GfVec3f(-6, -6, 0), GfVec3f(6, -6, 0)});
+
+    const auto look = [&](const char* file, const char* name) {
+        world.GetReferences().SetReferences(
+            {SdfReference(std::string(ULR_STYLES_DIR) + file, SdfPath("/" + std::string(name)))});
+    };
+    Viewport viewport(stage, kCamera);
+    const Result plain = viewport.render();
+    check(plain.built == 4, "all shapes are built once: " + std::to_string(plain.built));
+    look("/ink.usda", "BrushPen");
+    const Result brush = viewport.render();
+    check(brush.color != plain.color, "the look changes");
+    check(brush.built == 0, "and no shape is built: " + std::to_string(brush.built));
+    look("/pencil.usda", "Pencil");
+    check(viewport.render().built == 0, "nor for the next one");
+    look("/ink.usda", "BrushPen");
+    check(viewport.render().color == brush.color, "the same picture again");
+
+    std::printf("-- together with a shape\n");
+    bool isBrush = true;
+    // A new viewport knows nothing of what was there before.
+    const auto changes = [&](const char* what, const std::function<void()>& change) {
+        const std::vector<float> before = viewport.render().color;
+        for (const bool alone : {true, false})
+        {
+            if (alone)
+                change();
+            else
+            {
+                look(isBrush ? "/ink.usda" : "/pencil.usda", isBrush ? "GPen" : "Pencil");
+                isBrush = !isBrush;
+            }
+            const Result result = viewport.render();
+            check(result.built == (alone ? 1 : 0) && result.color != before,
+                  std::string(what) + (alone ? "" : ", then a style") + ": " + std::to_string(result.built));
+            Viewport other(stage, kCamera);
+            check(other.render().color == result.color, "  as in a new viewport");
+        }
+    };
+    changes("a radius", [&] { sphere.GetRadiusAttr().Set(2.0); });
+    changes("a point", [&] {
+        VtVec3fArray points;
+        panel.GetPointsAttr().Get(&points);
+        points[5] = GfVec3f(4, 2, 0);
+        panel.GetPointsAttr().Set(points);
+    });
+    changes("faces", [&] {
+        panel.GetFaceVertexCountsAttr().Set(VtIntArray{4});
+        panel.GetFaceVertexIndicesAttr().Set(VtIntArray{0, 1, 4, 3});
+    });
+    changes("a forced edge", [&] { setPairs(panel, "line:forcedEdges", {0, 4}); });
+    changes("no crease", [&] { smooth.GetCreaseSharpnessesAttr().Set(VtFloatArray{0.0f}); });
+    changes("no subdivision", [&] { smooth.GetSubdivisionSchemeAttr().Set(UsdGeomTokens->none); });
+    changes("a prototype", [&] { stud.GetSizeAttr().Set(2.0); });
+    changes("a hole", [&] { smooth.CreateHoleIndicesAttr().Set(VtIntArray{1}); });
+
+    // Both in one step.
+    SdfLayerHandle layer = stage->GetRootLayer();
+    {
+        SdfChangeBlock block;
+        layer->SetField(SdfPath("/World/Ball.radius"), SdfFieldKeys->Default, VtValue(1.0));
+        look("/ink.usda", "TechnicalPen");
+    }
+    const Result both = viewport.render();
+    check(both.built == 1, "a style and a radius at once: " + std::to_string(both.built));
+    Viewport other(stage, kCamera);
+    check(other.render().color == both.color, "  as in a new viewport");
+}
+
 // A panel's settings from a RenderSettings prim, against the same ones from the host.
 void testStageSettings()
 {
@@ -746,6 +852,7 @@ int main(int argc, char** argv)
         {"nested", testNested},     {"stage_settings", testStageSettings},
         {"stage_geometry", testStageGeometry},
         {"values", testValues},     {"hand", testHand}, {"pencil", testPencil},
+        {"swap", testSwap},
     };
     const auto found = cases.find(name);
     if (found == cases.end())

@@ -12,6 +12,7 @@ namespace ulr {
 struct RenderStats
 {
     size_t instances = 0, segments = 0, strokes = 0;
+    size_t built = 0;  // meshes whose triangles are new
     double seconds = 0.0;
 };
 
