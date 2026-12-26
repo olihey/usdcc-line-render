@@ -20,7 +20,25 @@ namespace exact {
 
 namespace {
 
-using Wide = __int128;
+// The product of two 64-bit integers, which is too long for one. Not every compiler has __int128.
+struct Wide
+{
+    int64_t high;
+    uint64_t low;
+    bool operator<(const Wide& o) const { return high != o.high ? high < o.high : low < o.low; }
+};
+
+Wide multiply(int64_t a, int64_t b)
+{
+    // By halves of 32 bits: the upper ones have the sign.
+    constexpr uint64_t kHalf = 0xffffffffu;
+    const int64_t upperA = a >> 32, upperB = b >> 32;
+    const uint64_t lowerA = uint64_t(a) & kHalf, lowerB = uint64_t(b) & kHalf;
+    const uint64_t low = lowerA * lowerB;
+    const int64_t first = upperA * int64_t(lowerB) + int64_t(low >> 32);
+    const int64_t second = int64_t(lowerA) * upperB + int64_t(uint64_t(first) & kHalf);
+    return {upperA * upperB + (first >> 32) + (second >> 32), (uint64_t(second) << 32) | (low & kHalf)};
+}
 
 // With coordinates below this, every product here fits its type: the parts of a normal are below
 // 2^40, a side below 2^61, and the product of two differences of sides below 2^124.
@@ -74,7 +92,7 @@ struct Candidate
 struct Part
 {
     int64_t num, den;
-    bool operator<(const Part& o) const { return Wide(num) * o.den < Wide(o.num) * den; }
+    bool operator<(const Part& o) const { return multiply(num, o.den) < multiply(o.num, den); }
     double value() const { return double(num) / double(den); }
 };
 
@@ -282,8 +300,7 @@ Result visibleLines(const UsdStageRefPtr& stage, const UsdGeomCamera& camera, do
                 const Point& b = face.points[(i + 1) % face.points.size()];
                 const Point& c = face.points[(i + 2) % face.points.size()];
                 // Flat, and turning one way all around.
-                if (Wide(face.normal.x) * (a - face.points[0]).x + Wide(face.normal.y) * (a - face.points[0]).y +
-                            Wide(face.normal.z) * (a - face.points[0]).z != 0 ||
+                if (dot(face.normal, a - face.points[0]) != 0 ||
                     cross(b - a, c - b).x * (face.normal.x > 0 ? 1 : face.normal.x < 0 ? -1 : 0) < 0 ||
                     cross(b - a, c - b).y * (face.normal.y > 0 ? 1 : face.normal.y < 0 ? -1 : 0) < 0 ||
                     cross(b - a, c - b).z * (face.normal.z > 0 ? 1 : face.normal.z < 0 ? -1 : 0) < 0)

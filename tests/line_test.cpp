@@ -1,5 +1,7 @@
 // Renders small scenes with usdcc Line through UsdImagingGL and checks the lines, the color, the
 // depth, the ids, picking, instances and edits.
+#include "engine.h"
+
 #include <pxr/base/gf/frustum.h>
 #include <pxr/base/gf/half.h>
 #include <pxr/base/gf/quath.h>
@@ -34,6 +36,9 @@ PXR_NAMESPACE_USING_DIRECTIVE
 namespace {
 
 constexpr int kSize = 200;
+// What CMake counts as skipped, not as passed.
+constexpr int kSkipped = 77;
+
 int failures = 0;
 std::string method = "rounding";  // line:visibility
 
@@ -141,7 +146,7 @@ private:
 
     UsdStageRefPtr _stage;
     SdfPath _camera;
-    UsdImagingGLEngine _engine;
+    UsdImagingGLEngine _engine{engineParameters()};
     UsdImagingGLRenderParams _params;
 };
 
@@ -331,14 +336,28 @@ void testNearPlane()
     check(inside.primId[at(60, 78)] < 0 && inside.primId[at(60, 65)] < 0, "hidden below it");
 }
 
-void testInstancesAndPicking(const std::string& scenes)
+void testInstances(const std::string& scenes)
 {
-    std::printf("-- instances and picking\n");
+    std::printf("-- instances\n");
     UsdStageRefPtr stage = UsdStage::Open(scenes + "/bricks.usda");
     Viewport viewport(stage, SdfPath("/World/Camera"));
     const Result result = viewport.render();
     const std::set<int> instances(result.instanceId.begin(), result.instanceId.end());
     check(instances == std::set<int>{-1, 0, 1, 2, 3, 4, 5, 6, 7}, "all eight studs have lines");
+}
+
+void testPicking(const std::string& scenes)
+{
+    std::printf("-- picking\n");
+    if (!engineParameters().gpuEnabled)
+    {
+        // Hydra's own pick task, which a viewport picks with, reads the ids through the device.
+        std::printf("skipped: picking needs a graphics device\n");
+        std::exit(kSkipped);
+    }
+    UsdStageRefPtr stage = UsdStage::Open(scenes + "/bricks.usda");
+    Viewport viewport(stage, SdfPath("/World/Camera"));
+    const Result result = viewport.render();
 
     int hits = 0, tried = 0;
     bool consistent = true;
@@ -476,7 +495,8 @@ int main(int argc, char** argv)
         {"authored_edges", testAuthoredEdges},
         {"occlusion", testOcclusion},
         {"near_plane", testNearPlane},
-        {"picking", [&] { testInstancesAndPicking(scenes); }},
+        {"instances", [&] { testInstances(scenes); }},
+        {"picking", [&] { testPicking(scenes); }},
         {"nested_instances", testNestedInstances},
         {"edits_while_rendering", testEditsWhileRendering},
     };
