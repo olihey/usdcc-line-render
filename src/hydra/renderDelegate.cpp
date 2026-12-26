@@ -87,6 +87,7 @@ VtDictionary HdUlrRenderDelegate::GetRenderStats() const
     return {{"instances", VtValue(int(stats.instances))},
             {"segments", VtValue(int(stats.segments))},
             {"strokes", VtValue(int(stats.strokes))},
+            {"built", VtValue(int(stats.built))},
             {"seconds", VtValue(stats.seconds)}};
 }
 

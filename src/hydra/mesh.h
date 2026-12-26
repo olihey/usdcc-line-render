@@ -4,6 +4,7 @@
 #include "core/mesh.h"
 #include "core/polygon.h"
 #include "core/subdivision.h"
+#include "core/surface.h"
 
 #include <pxr/pxr.h>
 #include <pxr/imaging/hd/mesh.h>
@@ -29,16 +30,21 @@ protected:
     HdDirtyBits _PropagateDirtyBits(HdDirtyBits bits) const override;
 
 private:
-    void _SetTopology(HdSceneDelegate* sceneDelegate);
+    // Reads what is dirty of the geometry, and builds it if that is not what it was.
+    void _SyncGeometry(HdSceneDelegate* sceneDelegate, HdDirtyBits dirtyBits);
+    // False when it is the same as before.
+    bool _SetTopology(HdSceneDelegate* sceneDelegate);
     // Hands the pipeline the kind of geometry this is.
-    void _Build(HdSceneDelegate* sceneDelegate, bool sameTopology);
+    void _Build(bool sameTopology);
 
     std::shared_ptr<ulr::Mesh> _mesh = std::make_shared<ulr::Mesh>();
     // Kept, as Hydra only sends what changed.
     ulr::MeshInput _input;
     HdMeshTopology _topology;
     ulr::Polygons _polygons;  // its faces
+    std::shared_ptr<const ulr::RoundShape> _shape;  // null unless it was one
     std::shared_ptr<ulr::SubdivisionTopology> _subdivision;  // null unless it is one
+    bool _isBuilt = false;
     ulr::StyleBinding _styles;  // of this prim and those above it, not of its instances
 };
 

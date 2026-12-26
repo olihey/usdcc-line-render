@@ -234,6 +234,7 @@ bool Scene::commit(const Frame& frame, const std::function<bool()>& cancelled)
     for (size_t i = 0; i < shown.size(); ++i)
         if (shown[i]->mesh->needsLevel(levels[i]) || shown[i]->builtVersion != shown[i]->mesh->version())
             outdated.push_back({shown[i], levels[i]});
+    _builtCount = outdated.size();
     for (size_t round = 0; round < outdated.size(); round += kMeshesPerRound)
     {
         if (cancelled())

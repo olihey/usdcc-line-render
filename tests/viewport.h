@@ -47,7 +47,7 @@ struct Result
     std::vector<float> color;  // four floats a pixel
     std::vector<float> depth;
     std::vector<int> primId, instanceId, elementId;
-    int segments = 0, strokes = 0;
+    int segments = 0, strokes = 0, built = 0;
     double seconds = 0.0;
 
     int linePixels() const { return int(std::count_if(primId.begin(), primId.end(), [](int id) { return id >= 0; })); }
@@ -107,6 +107,7 @@ public:
         const VtDictionary stats = _engine.GetRenderStats();
         result.segments = VtDictionaryGet<int>(stats, "segments", VtDefault = -1);
         result.strokes = VtDictionaryGet<int>(stats, "strokes", VtDefault = -1);
+        result.built = VtDictionaryGet<int>(stats, "built", VtDefault = -1);
         result.seconds = VtDictionaryGet<double>(stats, "seconds", VtDefault = 0.0);
         return result;
     }

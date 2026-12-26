@@ -109,6 +109,12 @@ RoundShape::RoundShape(Kind kind, int axis, double height, double bottomRadius, 
 {
 }
 
+bool RoundShape::operator==(const RoundShape& other) const
+{
+    return _kind == other._kind && _axis == other._axis && _height == other._height &&
+           _bottomRadius == other._bottomRadius && _topRadius == other._topRadius;
+}
+
 GfRange3d RoundShape::bounds() const
 {
     const double radius = std::max(_bottomRadius, _topRadius);

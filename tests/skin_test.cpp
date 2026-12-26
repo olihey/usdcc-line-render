@@ -9,6 +9,7 @@
 #include <pxr/base/gf/rotation.h>
 #include <pxr/base/gf/vec3h.h>
 #include <pxr/usd/usd/primRange.h>
+#include <pxr/usd/usd/references.h>
 #include <pxr/usd/usdSkel/animation.h>
 #include <pxr/usd/usdSkel/bakeSkinning.h>
 #include <pxr/usd/usdSkel/bindingAPI.h>
@@ -231,6 +232,15 @@ void testEdits()
         check(difference(after, expected.render()) < 0.02f, what + ": is as the baked points are");
         before = after;
     };
+
+    // Another line style by reference composes the mesh again, in the pose that it had.
+    UsdReferences references = stage->GetPrimAtPath(SdfPath("/Arm")).GetReferences();
+    references.SetReferences({SdfReference(ULR_STYLES_DIR "/ink.usda", SdfPath("/BrushPen"))});
+    const Result styled = viewport.render();
+    check(difference(styled, before) > 0.5f, "another style: shows");
+    check(styled.built == 0, "another style: builds nothing: " + std::to_string(styled.built));
+    references.ClearReferences();
+    check(difference(viewport.render(), before) == 0.0f, "another style: and back");
 
     const UsdSkelAnimation animation(stage->GetPrimAtPath(SdfPath("/Arm/Skeleton/Animation")));
     animation.GetRotationsAttr().Set(VtQuatfArray{bend(0), bend(-40)}, UsdTimeCode(kLast));

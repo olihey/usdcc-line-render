@@ -17,6 +17,9 @@
 #include <pxr/imaging/hd/tokens.h>
 #include <pxr/imaging/pxOsd/tokens.h>
 
+#include <algorithm>
+#include <utility>
+
 PXR_NAMESPACE_OPEN_SCOPE
 
 // Authored edges, each a list of pairs of points.
@@ -60,7 +63,7 @@ double Read(HdDoubleDataSourceHandle const& source, double fallback)
 }
 
 // The sphere, cylinder, cone or capsule a prim is, or null.
-std::shared_ptr<ulr::Surface> ReadRoundShape(HdRenderIndex const& index, SdfPath const& id)
+std::shared_ptr<const ulr::RoundShape> ReadRoundShape(HdRenderIndex const& index, SdfPath const& id)
 {
     using Shape = ulr::RoundShape;
     const HdSceneIndexBaseRefPtr scene = index.GetTerminalSceneIndex();
@@ -133,11 +136,13 @@ HdDirtyBits HdUlrMesh::_PropagateDirtyBits(HdDirtyBits bits) const
     return bits;
 }
 
-void HdUlrMesh::_SetTopology(HdSceneDelegate* sceneDelegate)
+bool HdUlrMesh::_SetTopology(HdSceneDelegate* sceneDelegate)
 {
-    HdMeshTopology& topology = _topology;
-    topology = GetMeshTopology(sceneDelegate);
+    HdMeshTopology topology = GetMeshTopology(sceneDelegate);
     topology.SetSubdivTags(GetSubdivTags(sceneDelegate));
+    if (topology == _topology)
+        return false;
+    _topology = topology;
 
     _polygons.counts = topology.GetFaceVertexCounts();
     _polygons.indices = topology.GetFaceVertexIndices();
@@ -158,14 +163,14 @@ void HdUlrMesh::_SetTopology(HdSceneDelegate* sceneDelegate)
     _input.sharpPairs.clear();
     if (_input.smooth)
         _input.sharpPairs = CreasePairs(topology.GetSubdivTags());
+    return true;
 }
 
-void HdUlrMesh::_Build(HdSceneDelegate* sceneDelegate, bool sameTopology)
+void HdUlrMesh::_Build(bool sameTopology)
 {
-    // A scene index made a mesh of what was a round shape, with few sides. The shape is still there.
-    if (std::shared_ptr<ulr::Surface> shape = ReadRoundShape(sceneDelegate->GetRenderIndex(), GetId()))
+    if (_shape)
     {
-        _mesh->setSurface(std::move(shape));
+        _mesh->setSurface(_shape);
         return;
     }
     // Not by HdMeshUtil: it makes fans, which cover the bays of a face and lose sides on a line.
@@ -181,39 +186,59 @@ void HdUlrMesh::_Build(HdSceneDelegate* sceneDelegate, bool sameTopology)
         _mesh->build(_input);
 }
 
-void HdUlrMesh::Sync(HdSceneDelegate* sceneDelegate, HdRenderParam* renderParam, HdDirtyBits* dirtyBits,
-                     TfToken const&)
+// Hydra marks all of a prim as dirty when anything above it is composed again, such as for a reference
+// to another line style. Building the geometry takes far longer than comparing it.
+void HdUlrMesh::_SyncGeometry(HdSceneDelegate* sceneDelegate, HdDirtyBits dirtyBits)
 {
     SdfPath const& id = GetId();
-    ulr::Scene* scene = static_cast<HdUlrRenderParam*>(renderParam)->EditScene();
-
-    bool rebuild = false, sameTopology = true;
-    if (HdChangeTracker::IsTopologyDirty(*dirtyBits, id) || HdChangeTracker::IsSubdivTagsDirty(*dirtyBits, id))
+    const bool isTopologyDirty =
+        HdChangeTracker::IsTopologyDirty(dirtyBits, id) || HdChangeTracker::IsSubdivTagsDirty(dirtyBits, id);
+    const bool arePointsDirty = HdChangeTracker::IsPrimvarDirty(dirtyBits, id, HdTokens->points);
+    bool hasChanged = !_isBuilt, sameTopology = !isTopologyDirty;
+    if (isTopologyDirty && _SetTopology(sceneDelegate))
+        hasChanged = true;
+    if (arePointsDirty)
     {
-        _SetTopology(sceneDelegate);
-        rebuild = true;
-        sameTopology = false;
-    }
-    if (HdChangeTracker::IsPrimvarDirty(*dirtyBits, id, HdTokens->points))
-    {
-        _input.points = ReadPoints(sceneDelegate, id);
-        rebuild = true;
+        VtVec3fArray points = ReadPoints(sceneDelegate, id);
+        if (points != _input.points)
+        {
+            _input.points = std::move(points);
+            hasChanged = true;
+        }
     }
     const auto readPairs = [&](TfToken const& name, VtIntArray* pairs) {
-        if (!HdChangeTracker::IsPrimvarDirty(*dirtyBits, id, name))
+        if (!HdChangeTracker::IsPrimvarDirty(dirtyBits, id, name))
             return;
         VtIntArray value = sceneDelegate->Get(id, name).GetWithDefault<VtIntArray>();
         if (value == *pairs)
             return;
         *pairs = std::move(value);
-        rebuild = true;
+        hasChanged = true;
         sameTopology = false;
     };
     readPairs(_tokens->forcedEdges, &_input.forcedPairs);
     readPairs(_tokens->conditionalEdges, &_input.conditionalPairs);
     readPairs(_tokens->suppressedEdges, &_input.suppressedPairs);
-    if (rebuild)
-        _Build(sceneDelegate, sameTopology);
+    if (isTopologyDirty || arePointsDirty)
+    {
+        // A scene index made a mesh of what was a round shape, with few sides. The shape is still there.
+        const std::shared_ptr<const ulr::RoundShape> shape = ReadRoundShape(sceneDelegate->GetRenderIndex(), id);
+        if (bool(shape) != bool(_shape) || (shape && !(*shape == *_shape)))
+            hasChanged = true;
+        _shape = shape;
+    }
+    if (!hasChanged)
+        return;
+    _Build(sameTopology);
+    _isBuilt = true;
+}
+
+void HdUlrMesh::Sync(HdSceneDelegate* sceneDelegate, HdRenderParam* renderParam, HdDirtyBits* dirtyBits,
+                     TfToken const&)
+{
+    SdfPath const& id = GetId();
+    ulr::Scene* scene = static_cast<HdUlrRenderParam*>(renderParam)->EditScene();
+    _SyncGeometry(sceneDelegate, *dirtyBits);
 
     _UpdateVisibility(sceneDelegate, dirtyBits);
     _UpdateInstancer(sceneDelegate, dirtyBits);

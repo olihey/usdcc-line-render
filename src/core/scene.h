@@ -65,6 +65,8 @@ public:
 
     // As of the last commit(), in the order of the meshes' paths.
     const std::vector<Instance>& instances() const { return _instances; }
+    // How many meshes the last commit() had to build.
+    size_t builtCount() const { return _builtCount; }
 
     // Finds where the instances that are `wanted` run through each other and through themselves, as of
     // the last commit(). False when `cancelled` stopped it.
@@ -98,6 +100,7 @@ private:
     std::map<pxr::SdfPath, Entry> _meshes;
     std::map<pxr::SdfPath, StyleEdits> _styles;
     std::vector<Instance> _instances;
+    size_t _builtCount = 0;
     Intersections _intersections;
 };
 
