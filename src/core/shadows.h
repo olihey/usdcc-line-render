@@ -25,8 +25,8 @@ public:
     Shadows(const Scene& scene, const Frame& frame, double margin);
 
     // The visible parts of the way from `a` to `b`, which both are in front of the near plane and
-    // within the margin, in order. `ignored` as for Scene::occluded().
-    void visible(const pxr::GfVec3d& a, const pxr::GfVec3d& b, int instance, const int ignored[2],
+    // within the margin, in order. `faces` as for Scene::occluded().
+    void visible(const pxr::GfVec3d& a, const pxr::GfVec3d& b, const Faces& faces,
                  std::vector<std::pair<double, double>>* parts) const;
 
 private:
@@ -45,7 +45,7 @@ private:
 
     // The triangle's part behind the near plane: up to four corners.
     int _corners(const Instance& instance, int triangle, Corner corners[4]) const;
-    bool _hides(const Occluder& occluder, const Corner& a, const Corner& b, int instance, double* from,
+    bool _hides(const Occluder& occluder, const Corner& a, const Corner& b, const Faces& faces, double* from,
                 double* to) const;
     pxr::GfVec4d _clip(const pxr::GfVec3d& p) const;
     pxr::GfVec3d _pixel(const pxr::GfVec4d& clip) const;  // and depth, -1 to 1

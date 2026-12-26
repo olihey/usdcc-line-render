@@ -29,6 +29,10 @@ public:
     HdAovDescriptor GetDefaultAovDescriptor(TfToken const& name) const override;
     VtDictionary GetRenderStats() const override;
 
+    // "writeSvg" writes what the viewport shows, to `file` or else to the setting line:svgFile.
+    HdCommandDescriptors GetCommandDescriptors() const override;
+    bool InvokeCommand(TfToken const& command, HdCommandArgs const& args = HdCommandArgs()) override;
+
     HdRenderPassSharedPtr CreateRenderPass(HdRenderIndex* index, HdRprimCollection const& collection) override;
     HdInstancer* CreateInstancer(HdSceneDelegate* delegate, SdfPath const& id) override;
     void DestroyInstancer(HdInstancer* instancer) override;

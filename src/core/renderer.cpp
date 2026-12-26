@@ -1,25 +1,125 @@
 #include "core/renderer.h"
 
+#include "core/overlap.h"
 #include "core/rasterizer.h"
+#include "core/stroke.h"
+#include "core/svg.h"
 #include "core/visibility.h"
 
+#include <pxr/base/work/loops.h>
+
+#include <algorithm>
 #include <chrono>
+#include <cmath>
+
+using namespace pxr;
 
 namespace ulr {
+
+namespace {
+
+StyleTable makeStyles(const Scene& scene, const Frame& frame)
+{
+    return StyleTable(frame.settings.styles, [&scene](const pxr::SdfPath& id) { return scene.findStyle(id); });
+}
+
+// The strokes of a picture, not yet in dashes.
+bool findStrokes(Scene& scene, const Frame& frame, const std::function<bool()>& cancelled, StyleTable* table,
+                 Strokes* strokes, RenderStats* stats)
+{
+    if (!scene.commit(frame, cancelled))
+        return false;
+
+    StyleTable& styles = *table;
+    std::vector<int> styleBases, ofMesh;
+    const Mesh* mesh = nullptr;
+    for (const Instance& instance : scene.instances())
+    {
+        // The instances of a mesh follow each other.
+        if (instance.mesh != mesh)
+        {
+            mesh = instance.mesh;
+            ofMesh.clear();
+            for (const StyleBinding& binding : mesh->styles)
+                ofMesh.push_back(styles.add(binding));
+        }
+        styleBases.push_back(ofMesh[size_t(instance.styles)]);
+    }
+
+    // Where surfaces meet, for the instances that show it.
+    std::vector<char> wanted;
+    for (const int base : styleBases)
+        wanted.push_back(styles.draws(base + StyleTable::index(kLineIntersection, false)) ||
+                         styles.draws(base + StyleTable::index(kLineIntersection, true)));
+    if (!scene.intersect(wanted, cancelled))
+        return false;
+
+    std::vector<Segment> segments;
+    if (!findSegments(scene, frame, styles, styleBases, cancelled, &segments))
+        return false;
+    joinSegments(segments, styles, strokes);
+    stats->instances = scene.instances().size();
+    stats->segments = segments.size();
+    stats->strokes = strokes->strokes.size();
+    return !cancelled();
+}
+
+// How many pixels a line lies before its place. It is as wide as its pixels are, but has the depth of
+// its middle: half of it would be behind a surface that rises towards the camera, such as a host's
+// grid or another renderer's picture, and come out dotted.
+constexpr double kLift = 4.0;
+
+void liftLines(const Frame& frame, Image* image)
+{
+    const GfMatrix4d& p = frame.projection;
+    const double pixel = 2.0 / std::max(std::abs(p[1][1]) * frame.window.GetHeight(), 1e-30);
+    WorkParallelForN(image->depth.size(), [&](size_t begin, size_t end) {
+        for (size_t i = begin; i < end; ++i)
+        {
+            if (image->primId[i] < 0)
+                continue;
+            const double depth = 2.0 * double(image->depth[i]) - 1.0;
+            double z = (p[3][2] - depth * p[3][3]) / (depth * p[2][3] - p[2][2]);
+            // The clip space's w is the distance, or 1 without a perspective.
+            z += kLift * pixel * std::abs(z * p[2][3] + p[3][3]);
+            const double w = z * p[2][3] + p[3][3];
+            const double lifted = w > 0.0 ? 0.5 * (z * p[2][2] + p[3][2]) / w + 0.5 : 0.0;
+            image->depth[i] = std::clamp(float(lifted), 0.0f, image->depth[i]);
+        }
+    });
+}
+
+}  // namespace
 
 bool render(Scene& scene, const Frame& frame, const std::function<bool()>& cancelled, Image* image,
             RenderStats* stats)
 {
     const auto start = std::chrono::steady_clock::now();
     image->reset(frame.width, frame.height);
-    scene.commit(frame.renderTags);
-    std::vector<Segment> segments;
-    if (!findSegments(scene, frame, cancelled, &segments))
+    StyleTable styles = makeStyles(scene, frame);
+    Strokes strokes;
+    if (!findStrokes(scene, frame, cancelled, &styles, &strokes, stats))
         return false;
-    rasterize(segments, frame.settings.width, frame.window, image);
-    stats->instances = scene.instances().size();
-    stats->segments = segments.size();
+    cutDashes(styles, &strokes);
+    rasterize(strokes, styles, frame.window, image);
+    liftLines(frame, image);
     stats->seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+    return true;
+}
+
+bool renderSvg(Scene& scene, const Frame& frame, const std::function<bool()>& cancelled, std::string* svg)
+{
+    Frame clipped = frame;
+    clipped.settings.visibility = Visibility::kClip;
+    StyleTable styles = makeStyles(scene, clipped);
+    Strokes strokes;
+    RenderStats stats;
+    if (!findStrokes(scene, clipped, cancelled, &styles, &strokes, &stats))
+        return false;
+    // Curves that are the same can be this far from each other, as they are made of different pieces.
+    removeCovered(styles, clipped.settings.curveTolerance, &strokes);
+    joinEnds(styles, clipped.settings.curveTolerance, &strokes);
+    *svg = toSvg(strokes, styles, clipped.window, clipped.settings.curveTolerance);
     return true;
 }
 

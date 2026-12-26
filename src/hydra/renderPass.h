@@ -29,11 +29,15 @@ private:
     // What the last render was started with.
     int _sceneVersion = 0;
     int _settingsVersion = -1;
+    VtDictionary _stageSettings;
     GfMatrix4d _view{0.0}, _projection{0.0};
     GfRect2i _window;
     int _width = 0, _height = 0;
     TfTokenVector _renderTags;
     HdRenderPassAovBindingVector _aovBindings;
+    std::vector<HdUlrSvgFile> _files;
+
+    std::string _problems;  // that were reported last
 };
 
 PXR_NAMESPACE_CLOSE_SCOPE

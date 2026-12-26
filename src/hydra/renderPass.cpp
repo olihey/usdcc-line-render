@@ -3,10 +3,12 @@
 #include "hydra/renderBuffer.h"
 #include "hydra/renderSettings.h"
 
+#include <pxr/base/tf/diagnostic.h>
 #include <pxr/imaging/cameraUtil/framing.h>
 #include <pxr/imaging/hd/renderDelegate.h>
 #include <pxr/imaging/hd/renderIndex.h>
 #include <pxr/imaging/hd/renderPassState.h>
+#include <pxr/imaging/hd/tokens.h>
 
 PXR_NAMESPACE_OPEN_SCOPE
 
@@ -62,23 +64,9 @@ void HdUlrRenderPass::_Execute(HdRenderPassStateSharedPtr const& renderPassState
     const int sceneVersion = _renderParam->GetSceneVersion();
     const HdRenderDelegate* delegate = GetRenderIndex()->GetRenderDelegate();
     const int settingsVersion = int(delegate->GetRenderSettingsVersion());
+    const VtDictionary stageSettings = HdUlrReadStageSettings(*GetRenderIndex());
     const GfMatrix4d view = renderPassState->GetWorldToViewMatrix();
     const GfMatrix4d projection = renderPassState->GetProjectionMatrix();
-    if (sceneVersion == _sceneVersion && settingsVersion == _settingsVersion && view == _view &&
-        projection == _projection && window == _window && width == _width && height == _height &&
-        renderTags == _renderTags && aovBindings == _aovBindings)
-        return;
-
-    _renderThread->StopRender();
-    _sceneVersion = sceneVersion;
-    _settingsVersion = settingsVersion;
-    _view = view;
-    _projection = projection;
-    _window = window;
-    _width = width;
-    _height = height;
-    _renderTags = renderTags;
-    _aovBindings = aovBindings;
 
     ulr::Frame frame;
     frame.view = view;
@@ -87,8 +75,40 @@ void HdUlrRenderPass::_Execute(HdRenderPassStateSharedPtr const& renderPassState
     frame.height = height;
     frame.window = window;
     frame.renderTags = renderTags;
-    frame.settings = HdUlrReadSettings(*delegate);
-    _job->Set(frame, aovBindings);
+
+    // A viewport must not write files while someone moves around in it. A host that renders for good
+    // says so.
+    std::vector<HdUlrSvgFile> files;
+    std::string problems;
+    if (!delegate->GetRenderSetting(HdRenderSettingsTokens->enableInteractive, true))
+        files = HdUlrFindSvgProducts(GetRenderIndex(), *renderPassState, frame, &problems);
+    // Once, although a host comes here again and again until the image is whole.
+    if (problems != _problems && !problems.empty())
+        TF_WARN("usdcc Line: %s", problems.c_str());
+    _problems = problems;
+
+    if (sceneVersion == _sceneVersion && settingsVersion == _settingsVersion && stageSettings == _stageSettings &&
+        view == _view && projection == _projection && window == _window && width == _width && height == _height &&
+        renderTags == _renderTags && aovBindings == _aovBindings && files == _files)
+        return;
+
+    _renderThread->StopRender();
+    _sceneVersion = sceneVersion;
+    _settingsVersion = settingsVersion;
+    _stageSettings = stageSettings;
+    _view = view;
+    _projection = projection;
+    _window = window;
+    _width = width;
+    _height = height;
+    _renderTags = renderTags;
+    _aovBindings = aovBindings;
+    _files = files;
+
+    frame.settings = HdUlrReadSettings(*delegate, stageSettings);
+    for (HdUlrSvgFile& file : files)
+        file.frame.settings = frame.settings;
+    _job->Set(frame, aovBindings, files);
     for (HdRenderPassAovBinding const& binding : aovBindings)
         if (binding.renderBuffer)
             static_cast<HdUlrRenderBuffer*>(binding.renderBuffer)->SetConverged(false);

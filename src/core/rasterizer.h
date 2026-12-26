@@ -1,15 +1,16 @@
-// Anti-aliased segments into an image, on the CPU.
+// Anti-aliased strokes into an image, on the CPU.
 #pragma once
 
 #include "core/frame.h"
-
-#include <vector>
+#include "core/stroke.h"
 
 namespace ulr {
 
-// Draws every segment `width` pixels wide with round ends. A pixel's coverage is the largest of
-// the lines over it, not their sum: every line has one color, so two that meet or lie on each other
-// look like one. Depth and ids are those of the nearest line.
-void rasterize(const std::vector<Segment>& segments, float width, const pxr::GfRect2i& window, Image* image);
+// Draws every stroke with round corners, and with round or square ends. Hidden lines are drawn
+// first, then one type after the other, each over what is there. Among lines that follow each other
+// in that order and have one color and opacity, a pixel's coverage is the largest of the lines over
+// it, not their sum: where they meet or lie on each other they look like one. Depth and ids are
+// those of the nearest line.
+void rasterize(const Strokes& strokes, const StyleTable& styles, const pxr::GfRect2i& window, Image* image);
 
 }  // namespace ulr

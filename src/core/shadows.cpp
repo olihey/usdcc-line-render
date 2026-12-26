@@ -18,6 +18,47 @@ constexpr double kBoxMargin = 0.05;
 constexpr double kDoubleRounding = 0x1p-24;
 constexpr size_t kTrianglesPerTask = 4096;
 
+// Which occluders a line has met: each can be in many tiles.
+class Met
+{
+public:
+    void clear(size_t count)
+    {
+        if (++_line == 0)
+        {
+            _lines.assign(_lines.size(), 0);
+            _line = 1;
+        }
+        if (_lines.size() < count)
+            _lines.resize(count, 0);
+    }
+    // Whether this is the first time.
+    bool add(uint32_t i)
+    {
+        const bool isNew = _lines[i] != _line;
+        _lines[i] = _line;
+        return isNew;
+    }
+
+private:
+    std::vector<uint32_t> _lines;  // the last line that met each
+    uint32_t _line = 0;
+};
+
+// Puts the parts in order. Whether they leave nothing of the line.
+bool coverAll(std::vector<std::pair<double, double>>* parts)
+{
+    std::sort(parts->begin(), parts->end());
+    double reached = 0.0;
+    for (const auto& part : *parts)
+    {
+        if (reached < part.first)
+            return false;
+        reached = std::max(reached, part.second);
+    }
+    return reached >= 1.0;
+}
+
 }  // namespace
 
 Shadows::Shadows(const Scene& scene, const Frame& frame, double margin)
@@ -92,6 +133,15 @@ Shadows::Shadows(const Scene& scene, const Frame& frame, double margin)
     std::vector<size_t> next(_starts.begin(), _starts.end() - 1);
     for (size_t i = 0; i < _occluders.size(); ++i)
         forTiles(_occluders[i], [&](size_t tile) { _entries[next[tile]++] = uint32_t(i); });
+    // From the camera on: a line then meets first what most likely hides all of it.
+    WorkParallelForN(_starts.size() - 1, [&](size_t begin, size_t end) {
+        for (size_t tile = begin; tile < end; ++tile)
+            std::sort(_entries.begin() + std::ptrdiff_t(_starts[tile]),
+                      _entries.begin() + std::ptrdiff_t(_starts[tile + 1]), [this](uint32_t x, uint32_t y) {
+                          const float depthX = _occluders[x].minDepth, depthY = _occluders[y].minDepth;
+                          return depthX != depthY ? depthX < depthY : x < y;
+                      });
+    });
 }
 
 int Shadows::_tileX(double x) const
@@ -142,7 +192,7 @@ int Shadows::_corners(const Instance& instance, int triangle, Corner corners[4])
     return count;
 }
 
-bool Shadows::_hides(const Occluder& occluder, const Corner& a, const Corner& b, int lineInstance, double* from,
+bool Shadows::_hides(const Occluder& occluder, const Corner& a, const Corner& b, const Faces& faces, double* from,
                      double* to) const
 {
     Corner corners[4];
@@ -176,14 +226,16 @@ bool Shadows::_hides(const Occluder& occluder, const Corner& a, const Corner& b,
         return false;
     if (GfDot(normal, toEye(origin)) > 0.0)
         normal = -normal;
-    const double rounding = _scene.instances()[size_t(lineInstance)].rounding;
+    const double rounding = std::max(_scene.instances()[size_t(faces.instance[0])].rounding,
+                                     _scene.instances()[size_t(faces.instance[1])].rounding);
     const double touching = kRoundingSafety * (instance.rounding + rounding);
     if (!cut(GfDot(normal, a.point - origin) - touching, GfDot(normal, b.point - origin) - touching))
         return false;
 
     // And between the planes through the camera and the triangle's sides, or beyond them by no more
     // than rounding. An error looks larger the closer it is to the camera than the line.
-    const double margin = kRoundingSafety * (occluder.instance == lineInstance ? kDoubleRounding : 1.0);
+    const bool isOwn = occluder.instance == faces.instance[0] || occluder.instance == faces.instance[1];
+    const double margin = kRoundingSafety * (isOwn ? kDoubleRounding : 1.0);
     for (int i = 0; i < count; ++i)
     {
         const Corner& p = corners[i];
@@ -211,7 +263,7 @@ bool Shadows::_hides(const Occluder& occluder, const Corner& a, const Corner& b,
     return true;
 }
 
-void Shadows::visible(const GfVec3d& a, const GfVec3d& b, int instance, const int ignored[2],
+void Shadows::visible(const GfVec3d& a, const GfVec3d& b, const Faces& faces,
                       std::vector<std::pair<double, double>>* parts) const
 {
     parts->clear();
@@ -222,9 +274,11 @@ void Shadows::visible(const GfVec3d& a, const GfVec3d& b, int instance, const in
     const GfVec2d high(std::max(pixelA[0], pixelB[0]), std::max(pixelA[1], pixelB[1]));
     const float maxDepth = std::nextafter(float(std::max(pixelA[2], pixelB[2])), INFINITY);
 
+    thread_local Met met;
+    met.clear(_occluders.size());
+    thread_local std::vector<std::pair<double, double>> hidden;
+    hidden.clear();
     // The tiles under the line, a row at a time.
-    thread_local std::vector<uint32_t> candidates;
-    candidates.clear();
     const GfVec3d along = pixelB - pixelA;
     for (int y = _tileY(low[1]); y <= _tileY(high[1]); ++y)
     {
@@ -240,31 +294,29 @@ void Shadows::visible(const GfVec3d& a, const GfVec3d& b, int instance, const in
         for (int x = _tileX(x0 - 0.01); x <= _tileX(x1 + 0.01); ++x)
         {
             const size_t tile = size_t(y) * size_t(_tilesX) + size_t(x);
+            const size_t before = hidden.size();
             for (size_t i = _starts[tile]; i < _starts[tile + 1]; ++i)
             {
                 const Occluder& o = _occluders[_entries[i]];
-                if (o.minDepth <= maxDepth && o.minX <= high[0] && o.maxX >= low[0] && o.minY <= high[1] &&
-                    o.maxY >= low[1])
-                    candidates.push_back(_entries[i]);
+                if (o.minDepth > maxDepth)
+                    break;  // and so are all that follow
+                if (o.minX > high[0] || o.maxX < low[0] || o.minY > high[1] || o.maxY < low[1] ||
+                    !met.add(_entries[i]))
+                    continue;
+                if ((o.instance == faces.instance[0] && o.triangle == faces.triangle[0]) ||
+                    (o.instance == faces.instance[1] && o.triangle == faces.triangle[1]))
+                    continue;
+                std::pair<double, double> part;
+                if (!_hides(o, cornerA, cornerB, faces, &part.first, &part.second))
+                    continue;
+                if (part.first <= 0.0 && part.second >= 1.0)
+                    return;
+                hidden.push_back(part);
             }
+            // Many small triangles hide a line as well as a large one does.
+            if (hidden.size() > before && coverAll(&hidden))
+                return;
         }
-    }
-    std::sort(candidates.begin(), candidates.end());
-    candidates.erase(std::unique(candidates.begin(), candidates.end()), candidates.end());
-
-    thread_local std::vector<std::pair<double, double>> hidden;
-    hidden.clear();
-    for (const uint32_t i : candidates)
-    {
-        const Occluder& o = _occluders[i];
-        if (o.instance == instance && (o.triangle == ignored[0] || o.triangle == ignored[1]))
-            continue;
-        std::pair<double, double> part;
-        if (!_hides(o, cornerA, cornerB, instance, &part.first, &part.second))
-            continue;
-        if (part.first <= 0.0 && part.second >= 1.0)
-            return;
-        hidden.push_back(part);
     }
     std::sort(hidden.begin(), hidden.end());
     double reached = 0.0;

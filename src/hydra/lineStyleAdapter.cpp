@@ -1,0 +1,156 @@
+// Brings line styles, and the line settings of RenderSettings prims, from a USD stage to Hydra.
+// usdImaging runs this adapter for every prim, as it is registered without a schema, so none has to be
+// installed for the attributes to arrive.
+//
+// Scene indices downstream keep a prim's container across edits. So the data sources here read the
+// stage each time they are asked, and hold no values.
+#include "hydra/lineStyle.h"
+
+#include <pxr/base/tf/stringUtils.h>
+#include <pxr/base/tf/type.h>
+#include <pxr/base/vt/array.h>
+#include <pxr/imaging/hd/dataSourceLocator.h>
+#include <pxr/imaging/hd/retainedDataSource.h>
+#include <pxr/usd/sdf/path.h>
+#include <pxr/usd/usd/attribute.h>
+#include <pxr/usd/usd/prim.h>
+#include <pxr/usd/usd/relationship.h>
+#include <pxr/usdImaging/usdImaging/apiSchemaAdapter.h>
+#include <pxr/usdImaging/usdImaging/dataSourceAttribute.h>
+
+#include <string>
+#include <vector>
+
+PXR_NAMESPACE_OPEN_SCOPE
+
+namespace {
+
+const std::string kPrefix = "line:";
+
+bool IsLineStyle(UsdPrim const& prim)
+{
+    static const TfToken typeName("LineStyle");
+    return prim.GetTypeName() == typeName;
+}
+
+// Whether a prim says itself how lines look. Any other can ask for a style.
+bool HasLook(UsdPrim const& prim)
+{
+    static const TfToken renderSettings("RenderSettings");
+    return IsLineStyle(prim) || prim.GetTypeName() == renderSettings;
+}
+
+// The targets of a relationship. Hydra moves such paths along with the prims of an instance.
+class RelationshipDataSource final : public HdTypedSampledDataSource<VtArray<SdfPath>>
+{
+public:
+    HD_DECLARE_DATASOURCE(RelationshipDataSource);
+
+    VtValue GetValue(Time shutterOffset) override { return VtValue(GetTypedValue(shutterOffset)); }
+    VtArray<SdfPath> GetTypedValue(Time) override
+    {
+        SdfPathVector targets;
+        _relationship.GetForwardedTargets(&targets);
+        return VtArray<SdfPath>(targets.begin(), targets.end());
+    }
+    bool GetContributingSampleTimesForInterval(Time, Time, std::vector<Time>*) override { return false; }
+
+private:
+    explicit RelationshipDataSource(UsdRelationship const& relationship) : _relationship(relationship) {}
+
+    UsdRelationship _relationship;
+};
+
+// The attributes of a prim that has a look, or the relationships of any other one, that are in the
+// namespace `line`.
+class LineDataSource final : public HdContainerDataSource
+{
+public:
+    HD_DECLARE_DATASOURCE(LineDataSource);
+
+    TfTokenVector GetNames() override
+    {
+        TfTokenVector names;
+        for (UsdProperty const& property : _prim.GetAuthoredPropertiesInNamespace(HdUlrLineTokens->line.GetString()))
+            if (property.Is<UsdAttribute>() == HasLook(_prim))
+                names.emplace_back(property.GetName().GetString().substr(kPrefix.size()));
+        return names;
+    }
+
+    HdDataSourceBaseHandle Get(TfToken const& name) override
+    {
+        const TfToken property(kPrefix + name.GetString());
+        if (HasLook(_prim))
+        {
+            UsdAttribute const attribute = _prim.GetAttribute(property);
+            if (!attribute)
+                return nullptr;
+            HdSampledDataSourceHandle const source = UsdImagingDataSourceAttributeNew(
+                attribute, _stageGlobals, _prim.GetPath(), HdDataSourceLocator(HdUlrLineTokens->line, name));
+            // It would say 0 for an attribute that is blocked or was never given a value. Asked only
+            // now, as making it tells Hydra whether the value changes with time.
+            VtValue value;
+            return attribute.Get(&value, _stageGlobals.GetTime()) ? source : nullptr;
+        }
+        UsdRelationship const relationship = _prim.GetRelationship(property);
+        return relationship ? RelationshipDataSource::New(relationship) : nullptr;
+    }
+
+private:
+    LineDataSource(UsdPrim const& prim, UsdImagingDataSourceStageGlobals const& stageGlobals)
+        : _prim(prim), _stageGlobals(stageGlobals)
+    {
+    }
+
+    UsdPrim _prim;
+    UsdImagingDataSourceStageGlobals const& _stageGlobals;
+};
+
+}  // namespace
+
+class HdUlr_LineStyleAdapter final : public UsdImagingAPISchemaAdapter
+{
+public:
+    using BaseAdapter = UsdImagingAPISchemaAdapter;
+
+    TfToken GetImagingSubprimType(UsdPrim const& prim, TfToken const& subprim, TfToken const&) override
+    {
+        return subprim.IsEmpty() && IsLineStyle(prim) ? HdUlrLineTokens->lineStyle : TfToken();
+    }
+
+    HdContainerDataSourceHandle GetImagingSubprimData(UsdPrim const& prim, TfToken const& subprim, TfToken const&,
+                                                      UsdImagingDataSourceStageGlobals const& stageGlobals) override
+    {
+        if (!subprim.IsEmpty())
+            return nullptr;
+        // Also where there is nothing yet: a prim that was read without this container would not get
+        // it when its first style is authored.
+        return HdRetainedContainerDataSource::New(
+            HasLook(prim) ? HdUlrLineTokens->line : HdUlrLineTokens->lineBinding,
+            LineDataSource::New(prim, stageGlobals));
+    }
+
+    HdDataSourceLocatorSet InvalidateImagingSubprim(UsdPrim const& prim, TfToken const& subprim, TfToken const&,
+                                                    TfTokenVector const& properties,
+                                                    UsdImagingPropertyInvalidationType) override
+    {
+        HdDataSourceLocatorSet locators;
+        if (!subprim.IsEmpty())
+            return locators;
+        for (TfToken const& property : properties)
+            if (TfStringStartsWith(property.GetString(), kPrefix))
+                // As a whole: properties come and go.
+                locators.insert(
+                    HdDataSourceLocator(HasLook(prim) ? HdUlrLineTokens->line : HdUlrLineTokens->lineBinding));
+        return locators;
+    }
+};
+
+TF_REGISTRY_FUNCTION(TfType)
+{
+    using Adapter = HdUlr_LineStyleAdapter;
+    TfType type = TfType::Define<Adapter, TfType::Bases<Adapter::BaseAdapter>>();
+    type.SetFactory<UsdImagingAPISchemaAdapterFactory<Adapter>>();
+}
+
+PXR_NAMESPACE_CLOSE_SCOPE

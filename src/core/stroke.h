@@ -1,0 +1,75 @@
+// Strokes: the lines of a picture as connected runs of points. Every stage after visibility takes
+// strokes, so a stage that changes how lines are drawn goes between two of them.
+#pragma once
+
+#include "core/style.h"
+
+#include <pxr/pxr.h>
+#include <pxr/base/gf/vec2f.h>
+
+#include <cstddef>
+#include <vector>
+
+namespace ulr {
+
+// A visible or hidden piece of one edge, or of one line where surfaces meet, in pixels.
+struct Segment
+{
+    pxr::GfVec2f p[2];
+    float depth[2];  // 0 at the near plane, 1 at the far plane
+    // The point at each end, or -1 where the piece ends somewhere along its edge.
+    int point[2];
+    int group;     // whose points these are: those of an instance, or of two that meet
+    int style;     // of the frame's StyleTable
+    int primId, instanceId, elementId;
+};
+
+struct StrokePoint
+{
+    pxr::GfVec2f p;
+    float depth;
+    float width;     // pixels
+    float distance;  // pixels along the stroke
+    // Of the piece from this point to the next.
+    int primId, instanceId, elementId;
+};
+
+struct Stroke
+{
+    size_t begin, end;  // of its points. A closed stroke repeats its first point at the end.
+    int style;
+    size_t line;  // the same for all dashes of one line
+    bool closed;
+    // Whether an end is cut off square, not round.
+    bool flatStart, flatEnd;
+};
+
+struct Strokes
+{
+    std::vector<StrokePoint> points;
+    std::vector<Stroke> strokes;
+};
+
+// Joins the segments that meet at a point of one group and have one style. Where more than two
+// meet, the straightest pairs go on into each other. The segments of a group follow each other.
+void joinSegments(const std::vector<Segment>& segments, const StyleTable& styles, Strokes* strokes);
+
+// The lengths of a style's dashes and gaps in turn, in pixels, and an even number of them. Nothing for
+// a solid line, or one that looks like it.
+std::vector<double> dashPattern(const LineStyle& style);
+
+// A dash of a stroke, as distances along it.
+struct Dash
+{
+    double begin, end;
+    bool flatStart, flatEnd;
+};
+
+// The dashes between two distances, for a pattern as dashPattern() has it.
+std::vector<Dash> findDashes(const std::vector<double>& pattern, double first, double last);
+
+// Cuts every stroke whose style is dashed into its dashes, each a stroke with square ends. The
+// pattern starts where the distance along the stroke is 0, and runs on around its corners.
+void cutDashes(const StyleTable& styles, Strokes* strokes);
+
+}  // namespace ulr

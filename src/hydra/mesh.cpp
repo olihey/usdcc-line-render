@@ -1,12 +1,18 @@
 #include "hydra/mesh.h"
 
+#include "hydra/implicitSurfaceSceneIndexPlugin.h"
 #include "hydra/instancer.h"
+#include "hydra/lineStyle.h"
 #include "hydra/renderParam.h"
 
 #include <pxr/base/tf/staticTokens.h>
-#include <pxr/imaging/hd/meshUtil.h>
+#include <pxr/imaging/hd/capsuleSchema.h>
+#include <pxr/imaging/hd/coneSchema.h>
+#include <pxr/imaging/hd/cylinderSchema.h>
 #include <pxr/imaging/hd/renderIndex.h>
 #include <pxr/imaging/hd/sceneDelegate.h>
+#include <pxr/imaging/hd/sceneIndex.h>
+#include <pxr/imaging/hd/sphereSchema.h>
 #include <pxr/imaging/hd/tokens.h>
 #include <pxr/imaging/pxOsd/tokens.h>
 
@@ -47,6 +53,46 @@ std::vector<int> CreasePairs(PxOsdSubdivTags const& tags)
     return pairs;
 }
 
+double Read(HdDoubleDataSourceHandle const& source, double fallback)
+{
+    return source ? source->GetTypedValue(0.0f) : fallback;
+}
+
+// The sphere, cylinder, cone or capsule a prim is, or null.
+std::shared_ptr<ulr::Surface> ReadRoundShape(HdRenderIndex const& index, SdfPath const& id)
+{
+    using Shape = ulr::RoundShape;
+    const HdSceneIndexBaseRefPtr scene = index.GetTerminalSceneIndex();
+    HdContainerDataSourceHandle const prim = scene ? scene->GetPrim(id).dataSource : nullptr;
+    HdContainerDataSourceHandle const parent =
+        prim ? HdContainerDataSource::Cast(prim->Get(HdUlrShapeTokens->roundShape)) : nullptr;
+    if (!parent)
+        return nullptr;
+    const auto axis = [](HdTokenDataSourceHandle const& source) {
+        const TfToken name = source ? source->GetTypedValue(0.0f) : TfToken();
+        return name == HdCylinderSchemaTokens->X ? 0 : name == HdCylinderSchemaTokens->Y ? 1 : 2;
+    };
+    if (const auto sphere = HdSphereSchema::GetFromParent(parent))
+    {
+        const double radius = Read(sphere.GetRadius(), 1.0);
+        return std::make_shared<Shape>(Shape::Kind::kSphere, 2, 2.0 * radius, radius, radius);
+    }
+    if (const auto cone = HdConeSchema::GetFromParent(parent))
+        return std::make_shared<Shape>(Shape::Kind::kCylinder, axis(cone.GetAxis()), Read(cone.GetHeight(), 2.0),
+                                       Read(cone.GetRadius(), 1.0), 0.0);
+    // These two have either one radius or two.
+    const auto taper = [&](auto const& shape, Shape::Kind kind, double fallback) {
+        const double radius = Read(shape.GetRadius(), fallback);
+        return std::make_shared<Shape>(kind, axis(shape.GetAxis()), Read(shape.GetHeight(), 2.0 * fallback),
+                                       Read(shape.GetRadiusBottom(), radius), Read(shape.GetRadiusTop(), radius));
+    };
+    if (const auto cylinder = HdCylinderSchema::GetFromParent(parent))
+        return taper(cylinder, Shape::Kind::kCylinder, 1.0);
+    if (const auto capsule = HdCapsuleSchema::GetFromParent(parent))
+        return taper(capsule, Shape::Kind::kCapsule, 0.5);
+    return nullptr;
+}
+
 }  // namespace
 
 HdUlrMesh::HdUlrMesh(SdfPath const& id)
@@ -71,15 +117,14 @@ HdDirtyBits HdUlrMesh::_PropagateDirtyBits(HdDirtyBits bits) const
 
 void HdUlrMesh::_SetTopology(HdSceneDelegate* sceneDelegate)
 {
-    HdMeshTopology topology = GetMeshTopology(sceneDelegate);
+    HdMeshTopology& topology = _topology;
+    topology = GetMeshTopology(sceneDelegate);
     topology.SetSubdivTags(GetSubdivTags(sceneDelegate));
 
-    HdMeshUtil util(&topology, GetId());
-    VtIntArray primitiveParams;
-    util.ComputeTriangleIndices(&_input.triangles, &primitiveParams);
-    _input.triangleFaces.resize(primitiveParams.size());
-    for (size_t i = 0; i < primitiveParams.size(); ++i)
-        _input.triangleFaces[i] = HdMeshUtil::DecodeFaceIndexFromCoarseFaceParam(primitiveParams.cdata()[i]);
+    _polygons.counts = topology.GetFaceVertexCounts();
+    _polygons.indices = topology.GetFaceVertexIndices();
+    _polygons.holes = topology.GetHoleIndices();
+    _polygons.leftHanded = topology.GetOrientation() == HdTokens->leftHanded;
 
     _input.faceParts.clear();
     HdGeomSubsets const& subsets = topology.GetGeomSubsets();
@@ -97,17 +142,39 @@ void HdUlrMesh::_SetTopology(HdSceneDelegate* sceneDelegate)
         _input.sharpPairs = CreasePairs(topology.GetSubdivTags());
 }
 
+void HdUlrMesh::_Build(HdSceneDelegate* sceneDelegate, bool sameTopology)
+{
+    // A scene index made a mesh of what was a round shape, with few sides. The shape is still there.
+    if (std::shared_ptr<ulr::Surface> shape = ReadRoundShape(sceneDelegate->GetRenderIndex(), GetId()))
+    {
+        _mesh->setSurface(std::move(shape));
+        return;
+    }
+    // Not by HdMeshUtil: it makes fans, which cover the bays of a face and lose sides on a line.
+    ulr::triangulate(_polygons, _input.points, &_input.triangles, &_input.triangleFaces);
+    // Which points are at one place may change with the points, but not in a mesh that is only posed.
+    if (!sameTopology)
+        _subdivision = nullptr;
+    if (_input.smooth && !_subdivision && !_input.points.empty())
+        _subdivision = ulr::SubdivisionTopology::create(_topology.GetPxOsdMeshTopology(), _input);
+    if (_input.smooth && _subdivision && _subdivision->pointCount() <= _input.points.size())
+        _mesh->setSurface(std::make_shared<ulr::Subdivision>(_subdivision, _input));
+    else
+        _mesh->build(_input);
+}
+
 void HdUlrMesh::Sync(HdSceneDelegate* sceneDelegate, HdRenderParam* renderParam, HdDirtyBits* dirtyBits,
                      TfToken const&)
 {
     SdfPath const& id = GetId();
     ulr::Scene* scene = static_cast<HdUlrRenderParam*>(renderParam)->EditScene();
 
-    bool rebuild = false;
+    bool rebuild = false, sameTopology = true;
     if (HdChangeTracker::IsTopologyDirty(*dirtyBits, id) || HdChangeTracker::IsSubdivTagsDirty(*dirtyBits, id))
     {
         _SetTopology(sceneDelegate);
         rebuild = true;
+        sameTopology = false;
     }
     if (HdChangeTracker::IsPrimvarDirty(*dirtyBits, id, HdTokens->points))
     {
@@ -122,26 +189,42 @@ void HdUlrMesh::Sync(HdSceneDelegate* sceneDelegate, HdRenderParam* renderParam,
             return;
         *pairs = std::move(value);
         rebuild = true;
+        sameTopology = false;
     };
     readPairs(_tokens->forcedEdges, &_input.forcedPairs);
     readPairs(_tokens->conditionalEdges, &_input.conditionalPairs);
     readPairs(_tokens->suppressedEdges, &_input.suppressedPairs);
     if (rebuild)
-        _mesh->build(_input);
+        _Build(sceneDelegate, sameTopology);
 
     _UpdateVisibility(sceneDelegate, dirtyBits);
     _UpdateInstancer(sceneDelegate, dirtyBits);
     HdInstancer::_SyncInstancerAndParents(sceneDelegate->GetRenderIndex(), GetInstancerId());
     const GfMatrix4d transform = sceneDelegate->GetTransform(id);
+    // The scene index reports a change of the styles as one of a primvar.
+    if (HdChangeTracker::IsPrimvarDirty(*dirtyBits, id, HdUlrLineTokens->lineBinding))
+        _styles = HdUlrReadBinding(sceneDelegate->GetRenderIndex(), id);
     _mesh->instances.clear();
+    _mesh->styles.clear();
+    _mesh->instanceStyles.clear();
     if (IsVisible())
     {
         if (GetInstancerId().IsEmpty())
+        {
             _mesh->instances.push_back(transform);
+            _mesh->styles.push_back(_styles);
+            _mesh->instanceStyles.push_back(0);
+        }
         else if (const auto* instancer = static_cast<HdUlrInstancer*>(
                      sceneDelegate->GetRenderIndex().GetInstancer(GetInstancerId())))
-            for (GfMatrix4d const& instance : instancer->ComputeTransforms(id))
+        {
+            HdUlrInstances instances = instancer->ComputeInstances(id);
+            for (GfMatrix4d const& instance : instances.transforms)
                 _mesh->instances.push_back(transform * instance);
+            for (ulr::StyleBinding const& above : instances.styles)
+                _mesh->styles.push_back(_styles.over(above));
+            _mesh->instanceStyles = std::move(instances.instanceStyles);
+        }
     }
     _mesh->primId = GetPrimId();
     _mesh->renderTag = GetRenderTag();

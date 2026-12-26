@@ -1,0 +1,52 @@
+// Line styles in Hydra: LineStyle prims, and the prims that ask for them.
+#pragma once
+
+#include "core/style.h"
+
+#include <pxr/pxr.h>
+#include <pxr/base/tf/staticTokens.h>
+#include <pxr/base/vt/value.h>
+#include <pxr/imaging/hd/changeTracker.h>
+#include <pxr/imaging/hd/renderIndex.h>
+#include <pxr/imaging/hd/sprim.h>
+
+#include <functional>
+
+PXR_NAMESPACE_OPEN_SCOPE
+
+// lineStyle is the Hydra type of a LineStyle prim, whose attributes are in its container `line`.
+// Any prim may have a container `lineBinding` with the paths of the styles it asks for, each by the
+// name of the relationship without its "line:".
+#define HDULR_LINE_TOKENS                   \
+    (lineStyle)                             \
+    (line)                                  \
+    (lineBinding)                           \
+    (style)                                 \
+    ((hiddenStyle, "hidden:style"))         \
+    (show)                                  \
+    (width)                                 \
+    (color)                                 \
+    (opacity)                               \
+    (dashes)
+
+TF_DECLARE_PUBLIC_TOKENS(HdUlrLineTokens, HDULR_LINE_TOKENS);
+
+// The parts of a style that `get` has a value for, asked for by the names above. Dashes are an array
+// of numbers or a string of them.
+ulr::StyleEdits HdUlrReadStyle(std::function<VtValue(TfToken const&)> const& get);
+
+// The styles that a prim or one of its parents asks for. A native instance's parents end at the root
+// of what is instanced.
+ulr::StyleBinding HdUlrReadBinding(HdRenderIndex const& index, SdfPath const& id);
+
+class HdUlrLineStyle final : public HdSprim
+{
+public:
+    explicit HdUlrLineStyle(SdfPath const& id) : HdSprim(id) {}
+
+    HdDirtyBits GetInitialDirtyBitsMask() const override { return HdChangeTracker::AllDirty; }
+    void Sync(HdSceneDelegate* sceneDelegate, HdRenderParam* renderParam, HdDirtyBits* dirtyBits) override;
+    void Finalize(HdRenderParam* renderParam) override;
+};
+
+PXR_NAMESPACE_CLOSE_SCOPE

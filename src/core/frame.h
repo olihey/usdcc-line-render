@@ -1,11 +1,11 @@
 // What to render, and what comes out of it.
 #pragma once
 
+#include "core/style.h"
+
 #include <pxr/pxr.h>
 #include <pxr/base/gf/matrix4d.h>
 #include <pxr/base/gf/rect2i.h>
-#include <pxr/base/gf/vec2f.h>
-#include <pxr/base/gf/vec3f.h>
 #include <pxr/base/tf/token.h>
 
 #include <vector>
@@ -25,10 +25,12 @@ enum class Visibility
 
 struct Settings
 {
-    float width = 1.5f;                       // pixels
-    pxr::GfVec3f color = pxr::GfVec3f(0.0f);  // linear
-    float creaseAngle = 30.0f;                // degrees between two faces' normals
-    bool hideOccluded = true;                 // hidden line removal
+    StyleSettings styles;
+    float creaseAngle = 30.0f;  // degrees between two faces' normals
+    // Pixels that a curve may be off, where it is drawn by straight pieces.
+    float curveTolerance = 0.1f;
+    // Hidden line removal. Without it every line counts as visible.
+    bool hideOccluded = true;
     Visibility visibility = Visibility::kRounding;
 };
 
@@ -43,20 +45,13 @@ struct Frame
     Settings settings;
 };
 
-// A visible piece of a line, in pixels.
-struct Segment
-{
-    pxr::GfVec2f p[2];
-    float depth[2];  // 0 at the near plane, 1 at the far plane
-    int primId, instanceId, elementId;
-};
-
 // Rows from the bottom, as Hydra's buffers have them.
 struct Image
 {
     int width = 0, height = 0;
-    std::vector<float> coverage;
-    // Of the nearest line at a pixel; ids are -1 and the depth is 1 where there is none.
+    std::vector<float> color;  // four floats a pixel, premultiplied, linear
+    // Of the nearest line at a pixel; ids are -1 and the depth is 1 where there is none. A line is a
+    // little nearer than what it lies on.
     std::vector<float> depth;
     std::vector<int> primId, instanceId, elementId;
 
@@ -65,7 +60,7 @@ struct Image
         width = newWidth;
         height = newHeight;
         const size_t pixels = size_t(width) * size_t(height);
-        coverage.assign(pixels, 0.0f);
+        color.assign(pixels * 4, 0.0f);
         depth.assign(pixels, 1.0f);
         primId.assign(pixels, -1);
         instanceId.assign(pixels, -1);

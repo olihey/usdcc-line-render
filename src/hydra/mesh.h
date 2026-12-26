@@ -2,9 +2,12 @@
 #pragma once
 
 #include "core/mesh.h"
+#include "core/polygon.h"
+#include "core/subdivision.h"
 
 #include <pxr/pxr.h>
 #include <pxr/imaging/hd/mesh.h>
+#include <pxr/imaging/hd/meshTopology.h>
 
 #include <memory>
 
@@ -27,10 +30,16 @@ protected:
 
 private:
     void _SetTopology(HdSceneDelegate* sceneDelegate);
+    // Hands the pipeline the kind of geometry this is.
+    void _Build(HdSceneDelegate* sceneDelegate, bool sameTopology);
 
     std::shared_ptr<ulr::Mesh> _mesh = std::make_shared<ulr::Mesh>();
     // Kept, as Hydra only sends what changed.
     ulr::MeshInput _input;
+    HdMeshTopology _topology;
+    ulr::Polygons _polygons;  // its faces
+    std::shared_ptr<ulr::SubdivisionTopology> _subdivision;  // null unless it is one
+    ulr::StyleBinding _styles;  // of this prim and those above it, not of its instances
 };
 
 PXR_NAMESPACE_CLOSE_SCOPE

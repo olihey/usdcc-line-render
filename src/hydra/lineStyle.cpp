@@ -1,0 +1,140 @@
+#include "hydra/lineStyle.h"
+
+#include "hydra/renderParam.h"
+
+#include <pxr/base/tf/diagnostic.h>
+#include <pxr/base/vt/array.h>
+#include <pxr/imaging/hd/dataSource.h>
+#include <pxr/imaging/hd/sceneDelegate.h>
+#include <pxr/imaging/hd/sceneIndex.h>
+
+#include <algorithm>
+#include <locale>
+#include <sstream>
+#include <string>
+
+PXR_NAMESPACE_OPEN_SCOPE
+
+TF_DEFINE_PUBLIC_TOKENS(HdUlrLineTokens, HDULR_LINE_TOKENS);
+
+namespace {
+
+// Pixels. More covers any picture, and still counts in whole numbers.
+constexpr float kWidest = 1e5f;
+
+HdContainerDataSourceHandle ReadContainer(HdRenderIndex const& index, SdfPath const& id, TfToken const& name)
+{
+    const HdSceneIndexBaseRefPtr scene = index.GetTerminalSceneIndex();
+    if (!scene)
+        return nullptr;
+    HdContainerDataSourceHandle const prim = scene->GetPrim(id).dataSource;
+    return prim ? HdContainerDataSource::Cast(prim->Get(name)) : nullptr;
+}
+
+template <class T>
+std::optional<T> Read(VtValue const& value)
+{
+    const VtValue cast = VtValue::Cast<T>(value);
+    return cast.IsHolding<T>() ? std::optional<T>(cast.UncheckedGet<T>()) : std::nullopt;
+}
+
+// Numbers with spaces, commas or brackets between them.
+std::optional<std::vector<float>> ReadNumbers(std::string text)
+{
+    std::replace_if(text.begin(), text.end(), [](char c) { return c == ',' || c == '(' || c == ')'; }, ' ');
+    std::istringstream stream(text);
+    stream.imbue(std::locale::classic());
+    std::vector<float> numbers;
+    for (float number; stream >> number;)
+        numbers.push_back(number);
+    return stream.eof() ? std::make_optional(numbers) : std::nullopt;
+}
+
+std::optional<GfVec3f> ReadColor(VtValue const& value)
+{
+    if (!value.IsHolding<std::string>())
+        return Read<GfVec3f>(value);
+    std::string const& text = value.UncheckedGet<std::string>();
+    std::optional<std::vector<float>> const numbers = ReadNumbers(text);
+    if (numbers && numbers->size() == 3)
+        return GfVec3f(numbers->data());
+    if (!numbers || !numbers->empty())
+        TF_WARN("usdcc Line: '%s' is not a color: red, green and blue from 0 to 1", text.c_str());
+    return std::nullopt;
+}
+
+std::optional<std::vector<float>> ReadDashes(VtValue const& value)
+{
+    if (value.IsHolding<VtFloatArray>())
+    {
+        const VtFloatArray& dashes = value.UncheckedGet<VtFloatArray>();
+        return std::vector<float>(dashes.cbegin(), dashes.cend());
+    }
+    if (value.IsHolding<VtDoubleArray>())
+    {
+        const VtDoubleArray& dashes = value.UncheckedGet<VtDoubleArray>();
+        return std::vector<float>(dashes.cbegin(), dashes.cend());
+    }
+    const std::optional<std::string> written = Read<std::string>(value);
+    if (!written)
+        return std::nullopt;
+    std::optional<std::vector<float>> const dashes = ReadNumbers(*written);
+    if (!dashes)
+        TF_WARN("usdcc Line: '%s' is not a list of dashes and gaps", written->c_str());
+    return dashes;
+}
+
+}  // namespace
+
+ulr::StyleEdits HdUlrReadStyle(std::function<VtValue(TfToken const&)> const& get)
+{
+    ulr::StyleEdits style;
+    style.show = Read<bool>(get(HdUlrLineTokens->show));
+    style.width = Read<float>(get(HdUlrLineTokens->width));
+    if (style.width)
+        style.width = std::min(*style.width, kWidest);
+    style.color = ReadColor(get(HdUlrLineTokens->color));
+    style.opacity = Read<float>(get(HdUlrLineTokens->opacity));
+    if (style.opacity)
+        style.opacity = std::clamp(*style.opacity, 0.0f, 1.0f);
+    style.dashes = ReadDashes(get(HdUlrLineTokens->dashes));
+    return style;
+}
+
+ulr::StyleBinding HdUlrReadBinding(HdRenderIndex const& index, SdfPath const& id)
+{
+    ulr::StyleBinding binding;
+    HdContainerDataSourceHandle const container = ReadContainer(index, id, HdUlrLineTokens->lineBinding);
+    if (!container)
+        return binding;
+    const auto read = [&](TfToken const& name) {
+        auto const source = HdTypedSampledDataSource<VtArray<SdfPath>>::Cast(container->Get(name));
+        const VtArray<SdfPath> targets = source ? source->GetTypedValue(0.0f) : VtArray<SdfPath>();
+        // A relationship without a target asks for no style.
+        return !source ? SdfPath() : targets.empty() ? SdfPath::AbsoluteRootPath() : targets.cfront();
+    };
+    binding.all = read(HdUlrLineTokens->style);
+    binding.hidden = read(HdUlrLineTokens->hiddenStyle);
+    for (int t = 0; t < ulr::kLineTypeCount; ++t)
+        binding.types[size_t(t)] = read(TfToken(std::string(ulr::lineTypeName(ulr::LineType(t))) + ":style"));
+    return binding;
+}
+
+void HdUlrLineStyle::Sync(HdSceneDelegate* sceneDelegate, HdRenderParam* renderParam, HdDirtyBits* dirtyBits)
+{
+    HdContainerDataSourceHandle const container =
+        ReadContainer(sceneDelegate->GetRenderIndex(), GetId(), HdUlrLineTokens->line);
+    const ulr::StyleEdits style = HdUlrReadStyle([&](TfToken const& name) {
+        auto const source = container ? HdSampledDataSource::Cast(container->Get(name)) : nullptr;
+        return source ? source->GetValue(0.0f) : VtValue();
+    });
+    static_cast<HdUlrRenderParam*>(renderParam)->EditScene()->setStyle(GetId(), style);
+    *dirtyBits = HdChangeTracker::Clean;
+}
+
+void HdUlrLineStyle::Finalize(HdRenderParam* renderParam)
+{
+    static_cast<HdUlrRenderParam*>(renderParam)->EditScene()->removeStyle(GetId());
+}
+
+PXR_NAMESPACE_CLOSE_SCOPE

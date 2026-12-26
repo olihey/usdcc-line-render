@@ -52,7 +52,10 @@ their way to the near plane. It is in the table to show what the corpus found.
 | Visible pieces of 3000 bricks at 1000 pixels | 197,484 | 197,484 | 207,599 |
 | The same at 3000 pixels | 197,534 | 197,534 | 207,599 |
 
-The times are of whole frames in the oblique view, on an Apple M5 Pro with 18 cores. Made-up views get 3
+The times are of whole frames in the oblique view, on an Apple M5 Pro with 18 cores, from when the three
+were compared. `clip` has since learned to look at the nearest triangles first and to stop when nothing is
+left of a line: the bricks now take 420 ms at 1000 pixels and 170 ms at 3000, and `rounding` takes 56 and
+64 ms. Made-up views get 3
 pixels instead of 1, because of one close-up 15 meters from the origin: two lines of different parts
 run less than 0.7 pixels apart there, which is as near as `clip` can tell from touching, and it drops
 one of them for a few pixels.
@@ -62,7 +65,7 @@ Another 3400 views, from the same generator, had one failure for each method: th
 
 `clip` finds the same pieces at any resolution. The rays find about one in twenty fewer, most likely
 pieces shorter than their 3 pixels. The pictures pass all the same, but a vector file would lack them:
-`clip` is kept for SVG output, which does not exist yet.
+[SVG files](../../README.md#svg-files) are always made with `clip`.
 
 No fixed offset does as well. Before the contours were corrected, of the 228 views there were then, 19
 failed with an offset of 1e-4, 2 with 1e-5 and with 1e-6, 3 with 1e-7, 17 with 1e-8, and 177 with none.
@@ -77,7 +80,9 @@ still on the list.
 
 - Errors of less than about 2 pixels, such as a line that ends a little early. Also anything that falls
   on or beside another visible line: a gap narrower than that looks the same whatever is behind it.
-- Authored edges, and solids that run into each other where one can see it.
+- Authored edges, and lines where solids run into each other. Those are drawn, so every view shows that
+  there are none where solids only touch. In `lego_sideways` studs do run into each other, and there they
+  are off. [intersection_test.cpp](../intersection_test.cpp) has the rest.
 - Files whose parts miss each other by more than rounding, say by a thousandth of a unit: to both
   methods such a gap is a gap.
 - Which of several lines at one place was drawn. Priorities will need to know.

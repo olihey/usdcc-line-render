@@ -1,37 +1,174 @@
 #include "hydra/renderSettings.h"
 
+#include "hydra/lineStyle.h"
+
 #include <pxr/base/tf/diagnostic.h>
+#include <pxr/imaging/hd/sceneIndex.h>
+#include <pxr/imaging/hd/utils.h>
 
 #include <algorithm>
+#include <string>
 
 PXR_NAMESPACE_OPEN_SCOPE
 
 TF_DEFINE_PUBLIC_TOKENS(HdUlrSettingsTokens, HDULR_SETTINGS_TOKENS);
 
+namespace {
+
+// "line:width", or for one kind of line "line:outline:width".
+TfToken StyleSetting(std::string const& kind, TfToken const& name)
+{
+    return TfToken("line:" + (kind.empty() ? "" : kind + ":") + name.GetString());
+}
+
+// The active RenderSettings prim's data, or nothing.
+HdContainerDataSourceHandle FindActivePrim(HdRenderIndex const& index)
+{
+    HdSceneIndexBaseRefPtr const scene = index.GetTerminalSceneIndex();
+    SdfPath active;
+    return HdUtils::HasActiveRenderSettingsPrim(scene, &active) ? scene->GetPrim(active).dataSource : nullptr;
+}
+
+// Finds the value that counts for a setting.
+class SettingFinder
+{
+public:
+    SettingFinder(HdRenderDelegate const& delegate, VtDictionary const& stageSettings)
+        : _delegate(delegate), _stageSettings(stageSettings)
+    {
+    }
+
+    // Empty when nobody has set it, and it has no default.
+    VtValue find(TfToken const& key) const
+    {
+        const VtValue host = _delegate.GetRenderSetting(key);
+        if (_isChanged(key, host))
+            return host;
+        const auto own = _stageSettings.find(key.GetString());
+        if (own != _stageSettings.end())
+            return own->second;
+        // An empty text stands for a setting that is left out: a host's UI has no other way.
+        return _isEmptyText(host) ? VtValue() : host;
+    }
+
+    template <class T>
+    T find(TfToken const& key, T const& fallback) const
+    {
+        const VtValue value = find(key);
+        const VtValue cast = VtValue::Cast<T>(value);
+        if (!value.IsEmpty() && cast.IsEmpty())
+            TF_WARN("usdcc Line: '%s' can't be a %s; it is ignored", key.GetText(), value.GetTypeName().c_str());
+        return cast.GetWithDefault<T>(fallback);
+    }
+
+private:
+    static bool _isEmptyText(VtValue const& value)
+    {
+        return value.IsHolding<std::string>() && value.UncheckedGet<std::string>().empty();
+    }
+
+    // Hydra gives the delegate all defaults as if the host had set them. So one that a host really
+    // sets to the default can't be told from one it leaves alone.
+    static bool _isChanged(TfToken const& key, VtValue const& host)
+    {
+        if (host.IsEmpty() || _isEmptyText(host))
+            return false;
+        static const HdRenderSettingDescriptorList descriptors = HdUlrSettingDescriptors();
+        for (HdRenderSettingDescriptor const& descriptor : descriptors)
+            if (descriptor.key == key)
+                return VtValue::CastToTypeOf(host, descriptor.defaultValue) != descriptor.defaultValue;
+        return true;
+    }
+
+    HdRenderDelegate const& _delegate;
+    VtDictionary const& _stageSettings;
+};
+
+ulr::StyleEdits ReadStyle(SettingFinder const& settings, std::string const& kind)
+{
+    ulr::StyleEdits style =
+        HdUlrReadStyle([&](TfToken const& name) { return settings.find(StyleSetting(kind, name)); });
+    // But for the line itself, a width of 0 stands for one that is left out.
+    if (!kind.empty() && style.width && !(*style.width > 0.0f))
+        style.width.reset();
+    return style;
+}
+
+}  // namespace
+
 HdRenderSettingDescriptorList HdUlrSettingDescriptors()
 {
     const ulr::Settings defaults;
-    return {
-        {"Line Width", HdUlrSettingsTokens->width, VtValue(defaults.width)},
-        {"Line Color", HdUlrSettingsTokens->color, VtValue(defaults.color)},
-        {"Crease Angle", HdUlrSettingsTokens->creaseAngle, VtValue(defaults.creaseAngle)},
-        {"Hide Occluded Lines", HdUlrSettingsTokens->hideOccluded, VtValue(defaults.hideOccluded)},
-        {"Visibility (rounding, clip)", HdUlrSettingsTokens->visibility,
-         VtValue(HdUlrSettingsTokens->rounding)},
+    const ulr::LineStyle& line = defaults.styles.line;
+    const std::string solid;
+    // A text: OpenUSD's engine shows a host no settings of any other type but numbers and flags.
+    const std::string black = "0 0 0";
+    HdRenderSettingDescriptorList list = {
+        {"Line Width", StyleSetting("", HdUlrLineTokens->width), VtValue(line.width)},
+        {"Line Color (linear red, green, blue)", StyleSetting("", HdUlrLineTokens->color), VtValue(black)},
+        {"Line Opacity", StyleSetting("", HdUlrLineTokens->opacity), VtValue(line.opacity)},
+        {"Line Dashes", StyleSetting("", HdUlrLineTokens->dashes), VtValue(solid)},
     };
+    const std::pair<const char*, ulr::LineType> types[] = {{"Outline", ulr::kLineOutline},
+                                                           {"Crease", ulr::kLineCrease},
+                                                           {"Border", ulr::kLineBorder},
+                                                           {"Authored", ulr::kLineAuthored},
+                                                           {"Intersection", ulr::kLineIntersection}};
+    for (const auto& [label, type] : types)
+    {
+        const std::string kind = ulr::lineTypeName(type);
+        list.push_back({std::string("Show ") + label + " Lines", StyleSetting(kind, HdUlrLineTokens->show),
+                        VtValue(true)});
+        list.push_back({std::string(label) + " Width (0: Line Width)", StyleSetting(kind, HdUlrLineTokens->width),
+                        VtValue(0.0f)});
+    }
+    list.push_back({"Show Hidden Lines", StyleSetting("hidden", HdUlrLineTokens->show), VtValue(false)});
+    list.push_back({"Hidden Width (0: half the Line Width)", StyleSetting("hidden", HdUlrLineTokens->width),
+                    VtValue(0.0f)});
+    list.push_back({"Crease Angle", HdUlrSettingsTokens->creaseAngle, VtValue(defaults.creaseAngle)});
+    list.push_back({"Curve Tolerance (pixels)", HdUlrSettingsTokens->curveTolerance, VtValue(defaults.curveTolerance)});
+    list.push_back({"Hide Occluded Lines", HdUlrSettingsTokens->hideOccluded, VtValue(defaults.hideOccluded)});
+    list.push_back({"Visibility (rounding, clip)", HdUlrSettingsTokens->visibility,
+                    VtValue(HdUlrSettingsTokens->rounding)});
+    list.push_back({"File for Write SVG", HdUlrSettingsTokens->svgFile, VtValue(std::string())});
+    return list;
 }
 
-ulr::Settings HdUlrReadSettings(HdRenderDelegate const& delegate)
+HdRenderSettingsSchema HdUlrFindRenderSettings(HdRenderIndex const& index)
 {
+    HdContainerDataSourceHandle const prim = FindActivePrim(index);
+    return prim ? HdRenderSettingsSchema::GetFromParent(prim) : HdRenderSettingsSchema(nullptr);
+}
+
+VtDictionary HdUlrReadStageSettings(HdRenderIndex const& index)
+{
+    VtDictionary settings;
+    HdContainerDataSourceHandle const prim = FindActivePrim(index);
+    // The delegate's own adapter puts them there. Hydra has them too, but says 0 for one without a value.
+    auto const all = prim ? HdContainerDataSource::Cast(prim->Get(HdUlrLineTokens->line)) : nullptr;
+    if (!all)
+        return settings;
+    for (TfToken const& name : all->GetNames())
+        if (auto const source = HdSampledDataSource::Cast(all->Get(name)))
+            settings["line:" + name.GetString()] = source->GetValue(0.0f);
+    return settings;
+}
+
+ulr::Settings HdUlrReadSettings(HdRenderDelegate const& delegate, VtDictionary const& stageSettings)
+{
+    const SettingFinder finder(delegate, stageSettings);
     ulr::Settings settings;
-    settings.width = std::max(delegate.GetRenderSetting(HdUlrSettingsTokens->width, settings.width), 0.0f);
-    settings.color = delegate.GetRenderSetting(HdUlrSettingsTokens->color, settings.color);
+    ReadStyle(finder, "").apply(&settings.styles.line);
+    for (int t = 0; t < ulr::kLineTypeCount; ++t)
+        settings.styles.types[size_t(t)] = ReadStyle(finder, ulr::lineTypeName(ulr::LineType(t)));
+    settings.styles.hidden = ReadStyle(finder, "hidden");
     settings.creaseAngle =
-        std::clamp(delegate.GetRenderSetting(HdUlrSettingsTokens->creaseAngle, settings.creaseAngle), 0.0f, 180.0f);
-    settings.hideOccluded = delegate.GetRenderSetting(HdUlrSettingsTokens->hideOccluded, settings.hideOccluded);
-    // A host may hand a string over.
-    const VtValue visibility = VtValue::Cast<TfToken>(delegate.GetRenderSetting(HdUlrSettingsTokens->visibility));
-    const TfToken method = visibility.GetWithDefault<TfToken>(HdUlrSettingsTokens->rounding);
+        std::clamp(finder.find(HdUlrSettingsTokens->creaseAngle, settings.creaseAngle), 0.0f, 180.0f);
+    // Finer than this is not to be seen, and takes a long time.
+    settings.curveTolerance =
+        std::max(finder.find(HdUlrSettingsTokens->curveTolerance, settings.curveTolerance), 0.001f);
+    settings.hideOccluded = finder.find(HdUlrSettingsTokens->hideOccluded, settings.hideOccluded);
+    const TfToken method = finder.find(HdUlrSettingsTokens->visibility, HdUlrSettingsTokens->rounding);
     if (method == HdUlrSettingsTokens->clip)
         settings.visibility = ulr::Visibility::kClip;
     else if (method != HdUlrSettingsTokens->rounding)

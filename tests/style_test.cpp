@@ -1,0 +1,616 @@
+// Renders small scenes with line styles, from the renderer's settings and from LineStyle prims, and
+// checks the pixels.
+#include "viewport.h"
+
+#include <pxr/usd/sdf/types.h>
+#include <pxr/usd/usd/attribute.h>
+#include <pxr/usd/usd/prim.h>
+#include <pxr/usd/usd/references.h>
+#include <pxr/usd/usd/relationship.h>
+#include <pxr/usd/usdGeom/cube.h>
+#include <pxr/usd/usdGeom/pointInstancer.h>
+#include <pxr/usd/usdGeom/sphere.h>
+#include <pxr/usd/usdGeom/xform.h>
+#include <pxr/usd/usdRender/settings.h>
+
+#include <functional>
+#include <map>
+
+namespace {
+
+const SdfPath kCamera("/Camera");
+const GfVec3f kRed(1, 0, 0), kGreen(0, 1, 0), kBlue(0, 0, 1);
+
+float alpha(const Result& result, int x, int y) { return result.color[at(x, y) * 4 + 3]; }
+
+GfVec3f color(const Result& result, int x, int y)
+{
+    const float* c = &result.color[at(x, y) * 4];
+    return GfVec3f(c[0], c[1], c[2]);
+}
+
+// How wide the lines are that cross a row, in pixels: from `first` to `last`.
+float across(const Result& result, int first, int last, int y)
+{
+    float sum = 0.0f;
+    for (int x = first; x <= last; ++x)
+        sum += alpha(result, x, y);
+    return sum;
+}
+
+float down(const Result& result, int x, int first, int last)
+{
+    float sum = 0.0f;
+    for (int y = first; y <= last; ++y)
+        sum += alpha(result, x, y);
+    return sum;
+}
+
+bool isNear(float a, float b, float tolerance = 0.02f) { return std::abs(a - b) <= tolerance; }
+
+UsdPrim addStyle(const UsdStageRefPtr& stage, const char* path)
+{
+    return stage->DefinePrim(SdfPath(path), TfToken("LineStyle"));
+}
+
+void set(const UsdPrim& prim, const char* name, const SdfValueTypeName& type, const VtValue& value)
+{
+    prim.CreateAttribute(TfToken(name), type, true).Set(value);
+}
+void setWidth(const UsdPrim& prim, float width) { set(prim, "line:width", SdfValueTypeNames->Float, VtValue(width)); }
+void setColor(const UsdPrim& prim, const GfVec3f& c) { set(prim, "line:color", SdfValueTypeNames->Color3f, VtValue(c)); }
+void bind(const UsdPrim& prim, const char* name, const char* style)
+{
+    prim.CreateRelationship(TfToken(name), true).SetTargets({SdfPath(style)});
+}
+
+// One unit is 10 pixels wide here.
+UsdStageRefPtr wideStage()
+{
+    UsdStageRefPtr stage = newStage();
+    const UsdGeomCamera camera = UsdGeomCamera::Get(stage, kCamera);
+    camera.GetHorizontalApertureAttr().Set(200.0f);
+    camera.GetVerticalApertureAttr().Set(200.0f);
+    return stage;
+}
+
+// A panel's border is 60 pixels wide in the middle of the picture, from 70 to 130. Its middle edge,
+// at 100, is flat and so no line unless it is forced.
+UsdStageRefPtr panelStage()
+{
+    UsdStageRefPtr stage = wideStage();
+    setPairs(addPanel(stage, "/World/Panel", 3.0f, 0.0f), "line:forcedEdges", {1, 4});
+    return stage;
+}
+
+void testDefaults()
+{
+    std::printf("-- defaults\n");
+    Viewport viewport(panelStage(), kCamera);
+    const Result result = viewport.render();
+    check(isNear(across(result, 60, 80, 100), 1.5f) && isNear(across(result, 90, 110, 100), 1.5f),
+          "lines are 1.5 pixels wide");
+    check(color(result, 100, 100) == GfVec3f(0) && isNear(alpha(result, 100, 100), 0.75f), "and black");
+    check(result.strokes == 2,
+          "the border is one stroke, the middle edge another: " + std::to_string(result.strokes));
+}
+
+void testTypes()
+{
+    std::printf("-- types\n");
+    UsdStageRefPtr stage = panelStage();
+    // Its sides are seen edge-on: the front is a square of contours, from 140 to 160.
+    UsdGeomCube cube = UsdGeomCube::Define(stage, SdfPath("/Cube"));
+    cube.CreateSizeAttr().Set(1.0);
+    UsdGeomXformCommonAPI(cube).SetTranslate(GfVec3d(2.5 + 5.0, 0, 0));
+    UsdGeomXformCommonAPI(cube).SetRotate(GfVec3f(0, 45, 0));
+    Viewport viewport(stage, kCamera);
+    viewport.set("line:border:width", VtValue(4.0f));
+    viewport.set("line:border:color", VtValue(kRed));
+    viewport.set("line:authored:color", VtValue(kGreen));
+    viewport.set("line:crease:color", VtValue(kBlue));
+    viewport.set("line:crease:width", VtValue(2.0f));
+    viewport.set("line:outline:width", VtValue(6.0f));
+    Result result = viewport.render();
+    check(isNear(across(result, 60, 80, 90), 4.0f) && color(result, 70, 90) == kRed, "the border is red and 4 wide");
+    check(isNear(across(result, 90, 110, 100), 1.5f) && color(result, 99, 100)[1] > 0.7f, "the forced edge is green");
+    // The cube shows one edge towards the camera, between two contours.
+    int blue = 0, black = 0;
+    for (size_t p = 0; p < result.primId.size(); ++p)
+    {
+        const float* c = &result.color[p * 4];
+        blue += c[2] > 0.99f;
+        black += c[3] > 0.99f && c[0] + c[1] + c[2] < 0.01f;
+    }
+    check(blue > 4 && black > 50, "a crease and an outline: " + std::to_string(blue) + ", " + std::to_string(black));
+
+    // Where a border ends at a forced edge, the forced one is on top.
+    const GfVec3f crossing = color(result, 99, 70);
+    check(crossing[1] > 0.7f && crossing[0] < 0.3f, "authored lines lie over borders");
+
+    viewport.set("line:border:show", VtValue(false));
+    result = viewport.render();
+    check(across(result, 60, 80, 90) == 0.0f && result.primId[at(70, 90)] == -1, "a type can be off");
+    check(isNear(across(result, 90, 110, 100), 1.5f), "without the others");
+    viewport.set("line:border:show", VtValue(true));
+    viewport.set("line:border:width", VtValue(0.0f));
+    check(isNear(across(viewport.render(), 60, 80, 90), 1.5f), "a width of 0 is the line's width");
+}
+
+// A panel with a smaller one behind it, whose border is from 90 to 110.
+void testHidden()
+{
+    std::printf("-- hidden\n");
+    UsdStageRefPtr stage = wideStage();
+    addPanel(stage, "/Front", 3.0f, 1.0f);
+    addPanel(stage, "/Back", 1.0f, -1.0f);
+    Viewport viewport(stage, kCamera);
+    check(across(viewport.render(), 80, 120, 105) == 0.0f, "hidden lines are off");
+
+    viewport.set("line:hidden:show", VtValue(true));
+    viewport.set("line:hidden:width", VtValue(2.0f));
+    viewport.set("line:hidden:dashes", VtValue(std::string("1 0")));
+    viewport.set("line:hidden:color", VtValue(kRed));
+    Result result = viewport.render();
+    check(isNear(across(result, 85, 95, 105), 2.0f) && color(result, 89, 105) == kRed,
+          "they have a style of their own");
+    check(isNear(across(result, 60, 80, 105), 1.5f) && color(result, 70, 105) == GfVec3f(0),
+          "the visible ones keep theirs");
+    check(result.depth[at(89, 105)] > result.depth[at(70, 105)] && result.depth[at(89, 105)] < 1.0f,
+          "their depth is their own");
+    check(result.strokes == 2, "two borders, two strokes: " + std::to_string(result.strokes));
+
+    // By default they are dashed and half as wide.
+    Viewport plain(stage, kCamera);
+    plain.set("line:width", VtValue(4.0f));
+    plain.set("line:hidden:show", VtValue(true));
+    result = plain.render();
+    const float drawn = down(result, 89, 92, 107);
+    check(drawn > 4.0f && drawn < 13.0f, "dashed by default: " + std::to_string(drawn) + " of 16");
+
+    // A line that is hidden in the middle: 60 of its 160 pixels, from 70 to 130.
+    addPanel(stage, "/Long", 8.0f, -1.0f);
+    stage->RemovePrim(SdfPath("/Back"));
+    setPairs(UsdGeomMesh::Get(stage, SdfPath("/Long")), "line:forcedEdges", {1, 4});
+    result = viewport.render();
+
+             check(color(result, 99, 60) == GfVec3f(0) && color(result, 99, 90) == kRed && color(result, 99, 140) == GfVec3f(0),
+          "one line changes its style where it goes behind a surface");
+    float gaps = 0.0f;
+    for (int y = 25; y < 175; ++y)
+        gaps = std::max(gaps, 0.74f - alpha(result, 99, y));
+    check(gaps <= 0.02f, "and has no gap there");
+}
+
+void testDashes()
+{
+    std::printf("-- dashes\n");
+    Viewport viewport(panelStage(), kCamera);
+    viewport.set("line:width", VtValue(2.0f));
+    viewport.set("line:authored:dashes", VtValue(VtFloatArray{5, 5}));
+    Result result = viewport.render();
+    // From y 70 to 130: on for 10, off for 10.
+    check(isNear(down(result, 99, 75, 85), 5.0f) && isNear(down(result, 99, 72, 127), 28.0f, 3.0f),
+          "dashes of 10 pixels");
+    check(alpha(result, 99, 75) == 1.0f && alpha(result, 99, 85) == 0.0f && alpha(result, 99, 95) == 1.0f,
+          "and gaps between them");
+    check(isNear(alpha(result, 99, 79), 1.0f) && isNear(alpha(result, 99, 80), 0.0f), "with sharp ends");
+    check(result.primId[at(99, 85)] == -1 && result.primId[at(99, 95)] >= 0, "a gap is no line");
+    viewport.set("line:width", VtValue(1.0f));
+    check(alpha(viewport.render(), 99, 77) < 0.01f, "the pattern goes with the width");
+    viewport.set("line:authored:dashes", VtValue(std::string("5, 5")));
+    viewport.set("line:width", VtValue(2.0f));
+    check(viewport.render().color == result.color, "a text says the same");
+    viewport.set("line:authored:dashes", VtValue(std::string("")));
+    check(isNear(down(viewport.render(), 99, 75, 124), 50.0f), "an empty one is solid");
+}
+
+void testOpacity()
+{
+    std::printf("-- opacity\n");
+    Viewport viewport(panelStage(), kCamera);
+    viewport.set("line:width", VtValue(4.0f));
+    viewport.set("line:color", VtValue(kRed));
+    viewport.set("line:opacity", VtValue(0.5f));
+    Result result = viewport.render();
+    check(isNear(alpha(result, 70, 90), 0.5f) && color(result, 70, 90) == kRed * 0.5f, "half opaque, premultiplied");
+    float most = 0.0f;
+    for (size_t p = 0; p < result.primId.size(); ++p)
+        most = std::max(most, result.color[p * 4 + 3]);
+    check(isNear(most, 0.5f), "also where lines meet");
+    viewport.set("line:color", VtValue(std::string("(1, 0, 0)")));
+    check(viewport.render().color == result.color, "a color can be a text");
+    viewport.set("line:authored:color", VtValue(kGreen));
+    result = viewport.render();
+    check(isNear(alpha(result, 99, 70), 0.75f) && isNear(color(result, 99, 70)[0], 0.25f), "another color lies over it");
+    viewport.set("line:authored:opacity", VtValue(0.0f));
+    check(viewport.render().primId[at(99, 100)] == -1, "nothing is no line");
+}
+
+// Attributes without a value say nothing, and not 0.
+void testValues()
+{
+    std::printf("-- attributes without a value\n");
+    const UsdStageRefPtr stage = panelStage();
+    const UsdPrim style = addStyle(stage, "/Styles/One");
+    setWidth(style, 5.0f);
+    bind(stage->GetPrimAtPath(SdfPath("/World/Panel")), "line:authored:style", "/Styles/One");
+    Viewport viewport(stage, kCamera);
+    check(isNear(across(viewport.render(), 80, 120, 100), 5.0f), "one with a value");
+    style.GetAttribute(TfToken("line:width")).Block();
+    check(isNear(across(viewport.render(), 80, 120, 100), 1.5f), "one that is blocked");
+    style.CreateAttribute(TfToken("line:opacity"), SdfValueTypeNames->Float, true);
+    check(isNear(across(viewport.render(), 80, 120, 100), 1.5f), "one that never had a value");
+    setWidth(style, 4.0f);
+    check(isNear(across(viewport.render(), 80, 120, 100), 4.0f), "one that has a value again");
+}
+
+// A panel's settings from a RenderSettings prim, against the same ones from the host.
+void testStageSettings()
+{
+    std::printf("-- settings from the stage\n");
+    const UsdStageRefPtr stage = panelStage();
+    // Something behind the panel, for hidden lines.
+    addPanel(stage, "/World/Behind", 1.5f, -2.0f);
+    UsdPrim first = UsdRenderSettings::Define(stage, SdfPath("/Render/First")).GetPrim();
+    UsdPrim second = UsdRenderSettings::Define(stage, SdfPath("/Render/Second")).GetPrim();
+    setWidth(first, 6.0f);
+    setColor(first, kRed);
+    set(first, "line:authored:width", SdfValueTypeNames->Double, VtValue(3.0));
+    set(first, "line:authored:color", SdfValueTypeNames->Color3f, VtValue(kGreen));
+    set(first, "line:border:opacity", SdfValueTypeNames->Float, VtValue(0.5f));
+    set(first, "line:authored:dashes", SdfValueTypeNames->FloatArray, VtValue(VtFloatArray{5, 5}));
+    set(first, "line:hidden:show", SdfValueTypeNames->Bool, VtValue(true));
+    set(first, "line:hidden:dashes", SdfValueTypeNames->String, VtValue(std::string("3 2")));
+    setWidth(second, 2.0f);
+
+    Viewport viewport(stage, kCamera), host(stage, kCamera);
+    const std::vector<float> plain = host.render().color;
+    check(viewport.render().color == plain, "a prim that is not active changes nothing");
+    viewport.activate("/Render/First");
+    host.set("line:width", VtValue(6.0f));
+    host.set("line:color", VtValue(kRed));
+    host.set("line:authored:width", VtValue(3.0f));
+    host.set("line:authored:color", VtValue(kGreen));
+    host.set("line:border:opacity", VtValue(0.5f));
+    host.set("line:authored:dashes", VtValue(std::string("5 5")));
+    host.set("line:hidden:show", VtValue(true));
+    host.set("line:hidden:dashes", VtValue(std::string("3 2")));
+    const Result result = viewport.render();
+    check(result.color == host.render().color, "the active one does what a host's settings do");
+    check(result.color != plain && isNear(across(result, 80, 120, 76), 3.0f), "and it shows");
+
+    std::printf("-- the host's settings\n");
+    viewport.set("line:authored:width", VtValue(8.0f));
+    check(isNear(across(viewport.render(), 80, 120, 76), 8.0f), "win when they are changed");
+    viewport.set("line:authored:width", VtValue(0.0f));
+    check(viewport.render().color == result.color, "and leave it to the prim at their default");
+
+    std::printf("-- edits\n");
+    first.GetAttribute(TfToken("line:authored:width")).Set(5.0);
+    check(isNear(across(viewport.render(), 80, 120, 76), 5.0f), "are seen");
+    first.RemoveProperty(TfToken("line:authored:width"));
+    check(isNear(across(viewport.render(), 80, 120, 76), 6.0f), "also when a setting goes away");
+    first.GetAttribute(TfToken("line:width")).Block();
+    check(isNear(across(viewport.render(), 80, 120, 76), 1.5f), "or is blocked");
+    viewport.activate("/Render/Second");
+    check(isNear(across(viewport.render(), 80, 120, 76), 2.0f), "and when another prim is active");
+
+    std::printf("-- the other settings\n");
+    const auto segments = [&] { return viewport.render().segments; };
+    const int hidden = segments();
+    set(second, "line:hideOccluded", SdfValueTypeNames->Bool, VtValue(false));
+    check(segments() > hidden, "hideOccluded");
+    second.RemoveProperty(TfToken("line:hideOccluded"));
+    set(second, "line:hideOccluded", SdfValueTypeNames->Token, VtValue(TfToken("maybe")));
+    check(segments() == hidden, "one of the wrong type is ignored");
+    set(second, "line:authored:show", SdfValueTypeNames->Bool, VtValue(false));
+    check(viewport.render().primId[at(99, 100)] == -1, "a type that is not shown");
+}
+
+// Settings that change what the lines are, on a shape of its own.
+void testStageGeometry()
+{
+    std::printf("-- crease angle and curve tolerance from the stage\n");
+    const UsdStageRefPtr stage = wideStage();
+    UsdGeomMesh mesh = UsdGeomMesh::Define(stage, SdfPath("/World/Roof"));
+    // Two faces with an angle of about 53 degrees between their normals.
+    mesh.CreatePointsAttr().Set(VtVec3fArray{GfVec3f(-2, -2, -1), GfVec3f(0, -2, 0), GfVec3f(2, -2, -1),
+                                             GfVec3f(-2, 2, -1), GfVec3f(0, 2, 0), GfVec3f(2, 2, -1)});
+    mesh.CreateFaceVertexCountsAttr().Set(VtIntArray{4, 4});
+    mesh.CreateFaceVertexIndicesAttr().Set(VtIntArray{0, 1, 4, 3, 1, 2, 5, 4});
+    mesh.CreateSubdivisionSchemeAttr().Set(UsdGeomTokens->none);
+    const UsdPrim settings = UsdRenderSettings::Define(stage, SdfPath("/Render")).GetPrim();
+    Viewport viewport(stage, kCamera);
+    viewport.activate("/Render");
+    check(viewport.render().primId[at(100, 100)] >= 0, "a crease");
+    set(settings, "line:creaseAngle", SdfValueTypeNames->Float, VtValue(60.0f));
+    check(viewport.render().primId[at(100, 100)] == -1, "is none with a larger angle");
+    mesh.GetPrim().SetActive(false);
+    UsdGeomSphere::Define(stage, SdfPath("/World/Ball")).CreateRadiusAttr().Set(5.0);
+    const int fine = viewport.render().segments;
+    set(settings, "line:curveTolerance", SdfValueTypeNames->Float, VtValue(2.0f));
+    const int coarse = viewport.render().segments;
+    check(coarse > 0 && coarse < fine, "fewer pieces: " + std::to_string(coarse) + " of " + std::to_string(fine));
+}
+
+void testWidths()
+{
+    std::printf("-- widths\n");
+    for (const float width : {0.25f, 1.0f, 3.0f, 12.5f})
+    {
+        Viewport viewport(panelStage(), kCamera);
+        viewport.set("line:authored:width", VtValue(width));
+        check(isNear(across(viewport.render(), 80, 120, 100), width), std::to_string(width) + " pixels");
+    }
+    Viewport viewport(panelStage(), kCamera);
+    viewport.set("line:width", VtValue(0.0f));
+    check(viewport.render().linePixels() == 0, "a line width of 0 draws nothing");
+}
+
+void testPrims()
+{
+    std::printf("-- prims\n");
+    UsdStageRefPtr stage = panelStage();
+    const UsdPrim panel = stage->GetPrimAtPath(SdfPath("/World/Panel"));
+    const UsdPrim thick = addStyle(stage, "/Styles/Thick");
+    setWidth(thick, 5.0f);
+    const UsdPrim red = addStyle(stage, "/Styles/Red");
+    setColor(red, kRed);
+    set(red, "line:dashes", SdfValueTypeNames->FloatArray, VtValue(VtFloatArray{2, 2}));
+    bind(panel, "line:style", "/Styles/Thick");
+    bind(panel, "line:authored:style", "/Styles/Red");
+    Viewport viewport(stage, kCamera);
+    Result result = viewport.render();
+    check(isNear(across(result, 60, 80, 90), 5.0f) && color(result, 70, 90) == GfVec3f(0), "a style for all lines");
+    check(color(result, 99, 75) == kRed && alpha(result, 99, 85) == 0.0f, "one for the forced edges, on top of that");
+
+    viewport.set("line:width", VtValue(2.0f));
+    viewport.set("line:color", VtValue(kGreen));
+    result = viewport.render();
+    check(isNear(across(result, 60, 80, 90), 5.0f) && color(result, 70, 90) == kGreen,
+          "what a style leaves open is up to the settings");
+
+    // A style for hidden lines makes them visible.
+    addPanel(stage, "/World/Back", 1.0f, -1.0f);
+    const UsdPrim hidden = addStyle(stage, "/Styles/Hidden");
+    setColor(hidden, kBlue);
+    set(hidden, "line:dashes", SdfValueTypeNames->FloatArray, VtValue(VtFloatArray()));
+    bind(stage->GetPrimAtPath(SdfPath("/World/Back")), "line:hidden:style", "/Styles/Hidden");
+    result = viewport.render();
+    check(isNear(across(result, 85, 95, 105), 1.0f) && color(result, 89, 105)[2] > 0.4f,
+          "a style for hidden lines shows them");
+}
+
+void testInheritance()
+{
+    std::printf("-- inheritance\n");
+    UsdStageRefPtr stage = wideStage();
+    UsdGeomXform::Define(stage, SdfPath("/World"));
+    UsdGeomXform::Define(stage, SdfPath("/World/Group"));
+    addPanel(stage, "/World/Group/A", 3.0f, 0.0f);
+    addPanel(stage, "/World/B", 5.0f, 0.0f);
+    for (const auto& [name, width] : std::map<std::string, float>{{"Three", 3.0f}, {"Five", 5.0f}, {"Seven", 7.0f}})
+        setWidth(addStyle(stage, ("/Styles/" + name).c_str()), width);
+    bind(stage->GetPrimAtPath(SdfPath("/World")), "line:style", "/Styles/Three");
+    Viewport viewport(stage, kCamera);
+    const auto a = [&](const Result& r) { return across(r, 60, 80, 90); };
+    const auto b = [&](const Result& r) { return across(r, 40, 58, 90); };
+    Result result = viewport.render();
+    check(isNear(a(result), 3.0f) && isNear(b(result), 3.0f), "a style applies to all below");
+
+    // Each of these is an edit of a stage that is shown already.
+    bind(stage->GetPrimAtPath(SdfPath("/World/Group")), "line:style", "/Styles/Five");
+    result = viewport.render();
+    check(isNear(a(result), 5.0f) && isNear(b(result), 3.0f), "a nearer one wins");
+    bind(stage->GetPrimAtPath(SdfPath("/World/Group/A")), "line:border:style", "/Styles/Seven");
+    result = viewport.render();
+    check(isNear(a(result), 7.0f) && isNear(b(result), 3.0f), "one for a type adds to it");
+    bind(stage->GetPrimAtPath(SdfPath("/World")), "line:border:style", "/Styles/Five");
+    result = viewport.render();
+    check(isNear(a(result), 7.0f) && isNear(b(result), 5.0f), "also from further up");
+    stage->GetPrimAtPath(SdfPath("/World/Group/A")).RemoveProperty(TfToken("line:border:style"));
+    result = viewport.render();
+    check(isNear(a(result), 5.0f), "taking it away brings the parent's back");
+    stage->GetPrimAtPath(SdfPath("/World/Group")).CreateRelationship(TfToken("line:border:style"), true).SetTargets({});
+    stage->GetPrimAtPath(SdfPath("/World/Group")).GetRelationship(TfToken("line:style")).SetTargets({});
+    check(isNear(a(viewport.render()), 1.5f), "no targets is no style");
+}
+
+void testEdits()
+{
+    std::printf("-- edits\n");
+    UsdStageRefPtr stage = panelStage();
+    const UsdPrim panel = stage->GetPrimAtPath(SdfPath("/World/Panel"));
+    Viewport viewport(stage, kCamera);
+    const auto width = [&] { return across(viewport.render(), 60, 80, 90); };
+    bind(panel, "line:style", "/Styles/A");
+    check(isNear(width(), 1.5f), "a style that is not there changes nothing");
+    UsdPrim style = addStyle(stage, "/Styles/A");
+    check(isNear(width(), 1.5f), "nor does an empty one");
+    setWidth(style, 4.0f);
+    check(isNear(width(), 4.0f), "its first attribute");
+    setWidth(style, 6.0f);
+    check(isNear(width(), 6.0f), "an edit of it");
+    setColor(style, kRed);
+    check(color(viewport.render(), 70, 90) == kRed, "another attribute");
+    style.RemoveProperty(TfToken("line:width"));
+    check(isNear(width(), 1.5f), "taking one away");
+    set(style, "line:show", SdfValueTypeNames->Bool, VtValue(false));
+    check(viewport.render().linePixels() == 0, "a style can turn lines off");
+    stage->RemovePrim(SdfPath("/Styles/A"));
+    check(isNear(width(), 1.5f), "taking the style away");
+}
+
+void testInstances()
+{
+    std::printf("-- instances\n");
+    // A part that brings its styles along, placed twice by reference as instances.
+    UsdStageRefPtr stage = wideStage();
+    stage->CreateClassPrim(SdfPath("/Part"));
+    addPanel(stage, "/Part/Panel", 1.0f, 0.0f);
+    setWidth(addStyle(stage, "/Part/Styles/Thick"), 5.0f);
+    bind(stage->GetPrimAtPath(SdfPath("/Part/Panel")), "line:style", "/Part/Styles/Thick");
+    for (const auto& [name, x] : std::map<std::string, double>{{"One", -5.0}, {"Two", 5.0}})
+    {
+        UsdGeomXform placed = UsdGeomXform::Define(stage, SdfPath("/World/" + name));
+        placed.GetPrim().GetReferences().AddInternalReference(SdfPath("/Part"));
+        placed.GetPrim().SetInstanceable(true);
+        UsdGeomXformCommonAPI(placed).SetTranslate(GfVec3d(x, 0, 0));
+    }
+    Viewport viewport(stage, kCamera);
+    Result result = viewport.render();
+    check(stage->GetPrimAtPath(SdfPath("/World/One")).IsInstance(), "native instances");
+    check(isNear(across(result, 30, 48, 95), 5.0f) && isNear(across(result, 130, 148, 95), 5.0f),
+          "a style inside a part arrives: " + std::to_string(across(result, 30, 48, 95)));
+    setWidth(stage->GetPrimAtPath(SdfPath("/Part/Styles/Thick")), 3.0f);
+    result = viewport.render();
+    check(isNear(across(result, 30, 48, 95), 3.0f) && isNear(across(result, 130, 148, 95), 3.0f),
+          "and so does an edit of it");
+    // On an instance, and above both.
+    setWidth(addStyle(stage, "/Styles/Eight"), 8.0f);
+    setColor(addStyle(stage, "/Styles/Red"), kRed);
+    const auto one = [&](const Result& r) { return across(r, 25, 48, 95); };
+    const auto two = [&](const Result& r) { return across(r, 125, 148, 95); };
+    bind(stage->GetPrimAtPath(SdfPath("/World")), "line:style", "/Styles/Red");
+    result = viewport.render();
+    check(isNear(one(result), 3.0f) && color(result, 40, 95) == GfVec3f(0), "the part's own style wins over one from outside");
+    bind(stage->GetPrimAtPath(SdfPath("/World")), "line:border:style", "/Styles/Red");
+    result = viewport.render();
+    check(isNear(one(result), 3.0f) && color(result, 40, 95) == kRed && color(result, 140, 95) == kRed,
+          "one for a type adds to it, in both instances");
+    bind(stage->GetPrimAtPath(SdfPath("/World/One")), "line:border:style", "/Styles/Eight");
+    result = viewport.render();
+    check(isNear(one(result), 8.0f) && isNear(two(result), 3.0f) && color(result, 40, 95) == GfVec3f(0) &&
+              color(result, 140, 95) == kRed,
+          "one instance has another style than the other");
+    stage->GetPrimAtPath(SdfPath("/World/One")).RemoveProperty(TfToken("line:border:style"));
+    result = viewport.render();
+    check(isNear(one(result), 3.0f) && color(result, 40, 95) == kRed, "until that is taken away");
+
+    // A point instancer.
+    UsdStageRefPtr points = wideStage();
+    UsdGeomPointInstancer instancer = UsdGeomPointInstancer::Define(points, SdfPath("/World/Many"));
+    addPanel(points, "/World/Many/Protos/Panel", 1.0f, 0.0f);
+    instancer.CreatePrototypesRel().SetTargets({SdfPath("/World/Many/Protos/Panel")});
+    instancer.CreateProtoIndicesAttr().Set(VtIntArray{0, 0});
+    instancer.CreatePositionsAttr().Set(VtVec3fArray{GfVec3f(-5, 0, 0), GfVec3f(5, 0, 0)});
+    setWidth(addStyle(points, "/Styles/Wide"), 4.0f);
+    bind(points->GetPrimAtPath(SdfPath("/World/Many/Protos/Panel")), "line:style", "/Styles/Wide");
+    Viewport other(points, kCamera);
+    result = other.render();
+    check(isNear(across(result, 30, 48, 95), 4.0f) && isNear(across(result, 130, 148, 95), 4.0f),
+          "a point instancer's prototype has a style");
+    points->GetPrimAtPath(SdfPath("/World/Many/Protos/Panel")).RemoveProperty(TfToken("line:style"));
+    bind(points->GetPrimAtPath(SdfPath("/World/Many")), "line:style", "/Styles/Wide");
+    result = other.render();
+    check(isNear(across(result, 30, 48, 95), 4.0f), "also from the instancer");
+
+    // A prototype that is somewhere else.
+    addPanel(points, "/Elsewhere/Panel", 1.0f, 0.0f);
+    instancer.GetPrototypesRel().SetTargets({SdfPath("/Elsewhere/Panel")});
+    result = other.render();
+    check(isNear(across(result, 30, 48, 95), 1.5f), "a prototype elsewhere has none from the instancer");
+    setWidth(addStyle(points, "/Styles/Six"), 6.0f);
+    bind(points->GetPrimAtPath(SdfPath("/Elsewhere")), "line:style", "/Styles/Six");
+    result = other.render();
+    check(isNear(across(result, 30, 48, 95), 6.0f), "but the one from its own parent");
+}
+
+// Two models of two parts each, all of them native instances. The first model is on the left, and the
+// first part of each below the second.
+void testNested()
+{
+    std::printf("-- nested\n");
+    UsdStageRefPtr stage = wideStage();
+    stage->CreateClassPrim(SdfPath("/Part"));
+    addPanel(stage, "/Part/Panel", 1.0f, 0.0f);
+    stage->CreateClassPrim(SdfPath("/Model"));
+    const auto place = [&](const char* path, const char* what, const GfVec3d& where) {
+        UsdGeomXform placed = UsdGeomXform::Define(stage, SdfPath(path));
+        placed.GetPrim().GetReferences().AddInternalReference(SdfPath(what));
+        placed.GetPrim().SetInstanceable(true);
+        UsdGeomXformCommonAPI(placed).SetTranslate(where);
+    };
+    place("/Model/A", "/Part", GfVec3d(0, 0, 0));
+    place("/Model/B", "/Part", GfVec3d(0, 4, 0));
+    setWidth(addStyle(stage, "/Model/Styles/Seven"), 7.0f);
+    UsdGeomXform::Define(stage, SdfPath("/World"));
+    place("/World/One", "/Model", GfVec3d(-5, 0, 0));
+    place("/World/Two", "/Model", GfVec3d(5, 0, 0));
+    for (const auto& [name, width] : std::map<std::string, float>{{"Three", 3.0f}, {"Five", 5.0f}})
+        setWidth(addStyle(stage, ("/Styles/" + name).c_str()), width);
+
+    Viewport viewport(stage, kCamera);
+    const auto widths = [&](float oneA, float oneB, float twoA, float twoB, const std::string& what) {
+        const Result r = viewport.render();
+        const float found[] = {across(r, 25, 48, 95), across(r, 25, 48, 135), across(r, 125, 148, 95),
+                               across(r, 125, 148, 135)};
+        const bool ok = isNear(found[0], oneA) && isNear(found[1], oneB) && isNear(found[2], twoA) && isNear(found[3], twoB);
+        check(ok, what);
+        if (!ok)
+            std::printf("     found %g %g %g %g\n", found[0], found[1], found[2], found[3]);
+    };
+    const auto prim = [&](const char* path) { return stage->GetPrimAtPath(SdfPath(path)); };
+    widths(1.5f, 1.5f, 1.5f, 1.5f, "no styles");
+    bind(prim("/World"), "line:style", "/Styles/Three");
+    widths(3, 3, 3, 3, "from above both models, two levels down");
+    bind(prim("/World/One"), "line:style", "/Styles/Five");
+    widths(5, 5, 3, 3, "one model");
+    bind(prim("/Model/B"), "line:style", "/Model/Styles/Seven");
+    widths(5, 7, 3, 7, "one part of both");
+    prim("/Model/A").CreateRelationship(TfToken("line:style"), true).SetTargets({});
+    widths(1.5f, 7, 1.5f, 7, "no targets in a part keep the outer style away");
+    prim("/Model/A").RemoveProperty(TfToken("line:style"));
+    prim("/Model/B").RemoveProperty(TfToken("line:style"));
+    prim("/World/One").RemoveProperty(TfToken("line:style"));
+    widths(3, 3, 3, 3, "back to the one above");
+    setWidth(prim("/Styles/Three"), 4.0f);
+    widths(4, 4, 4, 4, "an edit of the style itself");
+    prim("/World/Two").SetActive(false);
+    bind(prim("/World/One"), "line:style", "/Styles/Five");
+    widths(5, 5, 0, 0, "one model gone");
+    prim("/World/Two").SetActive(true);
+    widths(5, 5, 4, 4, "and back again");
+
+    // A point instancer inside the part.
+    UsdGeomPointInstancer many = UsdGeomPointInstancer::Define(stage, SdfPath("/Part/Many"));
+    addPanel(stage, "/Part/Many/Protos/Panel", 1.0f, 0.0f);
+    many.CreatePrototypesRel().SetTargets({SdfPath("/Part/Many/Protos/Panel")});
+    many.CreateProtoIndicesAttr().Set(VtIntArray{0});
+    many.CreatePositionsAttr().Set(VtVec3fArray{GfVec3f(0, -5, 0)});
+    const Result below = viewport.render();
+    check(isNear(across(below, 25, 48, 45), 5.0f) && isNear(across(below, 125, 148, 45), 4.0f),
+          "a point instancer in a part has the styles of the part's places");
+
+    // The same as a stage that is new to the renderer.
+    Viewport fresh(stage, kCamera);
+    check(fresh.render().color == viewport.render().color, "ends in the picture a new renderer makes");
+}
+
+}  // namespace
+
+int main(int argc, char** argv)
+{
+    const std::string name = argc > 1 ? argv[1] : "";
+    if (argc > 2)
+        method = argv[2];
+    const std::map<std::string, std::function<void()>> cases = {
+        {"defaults", testDefaults}, {"types", testTypes},       {"hidden", testHidden},
+        {"dashes", testDashes},     {"opacity", testOpacity},   {"widths", testWidths},
+        {"prims", testPrims},       {"inheritance", testInheritance},
+        {"edits", testEdits},       {"instances", testInstances},
+        {"nested", testNested},     {"stage_settings", testStageSettings},
+        {"stage_geometry", testStageGeometry},
+        {"values", testValues},
+    };
+    const auto found = cases.find(name);
+    if (found == cases.end())
+    {
+        std::printf("no case named '%s'\n", name.c_str());
+        return 2;
+    }
+    found->second();
+    std::printf("%d failed\n", failures);
+    return failures == 0 ? 0 : 1;
+}
