@@ -57,7 +57,8 @@ constexpr float kInk = 0.4f;
 constexpr double kReach = 2.0;
 // Pixels of a line that may be missing or extra: less than one sees.
 constexpr double kAllowed = 1.0;
-// More for made-up views: close-ups far from the origin show the rounding of the points themselves.
+// More for made-up views: in close-ups far from the origin, lines less than a pixel apart may be
+// too close for rounding to tell whether their meshes touch.
 constexpr double kAllowedSweep = 3.0;
 
 int failures = 0;
@@ -252,7 +253,9 @@ std::vector<UsdGeomCamera> makeUp(const UsdStageRefPtr& stage, int count)
         const int kind = int(cameras.size()) % 4;
         // Small numbers make lines fall on each other, large ones all but do.
         const int limit = kind == 0 ? 2 : kind == 1 ? 9 : 100;
-        const GfVec3i towards(whole(limit), whole(limit), whole(limit));
+        // One after the other: compilers differ in the order they work out a call's arguments in.
+        const int x = whole(limit), y = whole(limit), z = whole(limit);
+        const GfVec3i towards(x, y, z);
         if (towards == GfVec3i(0))
             continue;
         const bool perspective = kind == 3;
@@ -266,8 +269,8 @@ std::vector<UsdGeomCamera> makeUp(const UsdStageRefPtr& stage, int count)
         if (perspective)
             for (int i = 0; i < 3; ++i)
                 eye[i] = std::round(eye[i] / grid) * grid;
-        const GfVec3d z = (eye - center).GetNormalized();
-        const GfVec3d up = std::abs(z[2]) > 0.99 ? GfVec3d(0, 1, 0) : GfVec3d(0, 0, 1);
+        const GfVec3d back = (eye - center).GetNormalized();
+        const GfVec3d up = std::abs(back[2]) > 0.99 ? GfVec3d(0, 1, 0) : GfVec3d(0, 0, 1);
 
         const std::string name = TfStringPrintf("Sweep_%03d", int(cameras.size()));
         UsdGeomCamera camera = UsdGeomCamera::Define(stage, SdfPath("/Cameras/" + name));

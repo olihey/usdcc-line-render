@@ -53,8 +53,12 @@ their way to the near plane. It is in the table to show what the corpus found.
 | The same at 3000 pixels | 197,534 | 197,534 | 207,599 |
 
 The times are of whole frames in the oblique view, on an Apple M5 Pro with 18 cores. Made-up views get 3
-pixels instead of 1, because of one close-up 15 meters from the origin, where the rounding of the
-points themselves is 3 pixels wide.
+pixels instead of 1, because of one close-up 15 meters from the origin: two lines of different parts
+run less than 0.7 pixels apart there, which is as near as `clip` can tell from touching, and it drops
+one of them for a few pixels.
+
+Another 3400 views, from the same generator, had one failure for each method: that place again for
+`clip`, and for `rounding` lines 2.4 pixels long, shorter than the distance between its rays.
 
 `clip` finds the same pieces at any resolution. The rays find about one in twenty fewer, most likely
 pieces shorter than their 3 pixels. The pictures pass all the same, but a vector file would lack them:
