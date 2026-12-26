@@ -41,7 +41,12 @@ PXR_NAMESPACE_OPEN_SCOPE
     (copies)                                \
     (seed)                                  \
     (flatEnds)                              \
-    (buildup)
+    (buildup)                               \
+    (medium)                                \
+    (ink)                                   \
+    (pencil)                                \
+    (touch)                                 \
+    (darkness)
 
 TF_DECLARE_PUBLIC_TOKENS(HdUlrLineTokens, HDULR_LINE_TOKENS);
 

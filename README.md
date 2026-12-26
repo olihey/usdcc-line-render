@@ -23,6 +23,7 @@ roadmap are in [the research report](reports/USD%20Hydra%20line%20render%20deleg
 - [Styles](#line-styles) by the type of a line and by object: width, color, opacity and dashes, also
   for hidden lines.
 - [Lines by hand](#lines-by-hand), as pen, brush or marker draws them, with six ink styles to start from.
+- [A pencil](#pencil) on paper with grain, with three styles.
 - Hidden line removal with Embree, and anti-aliased lines from a deterministic CPU rasterizer.
 - [SVG files](#svg-files) with the same lines as strokes, to enlarge, print and edit.
 - Point instancers, nested ones included.
@@ -49,6 +50,10 @@ a host has changed from the default wins over the prim. Styles of objects win ov
 | `line:hidden:width` | 0 | Pixels. 0 is half of `line:width` |
 | `line:hidden:color`, `:opacity`, `:dashes` | | As the visible line's, but dashed |
 | `line:creaseAngle` | 30 | Degrees between two faces' normals |
+| `line:medium`, `line:touch`, `line:darkness` | | See [Pencil](#pencil). For one type or for hidden lines too |
+| `line:grain:size` | 1.5 | The paper a pencil draws on: pixels from a bump to the next hollow |
+| `line:grain:anchor` | `paper` | Whether the grain stays in its place in the picture, or moves with the lines: `line` |
+| `line:grain:seed` | 0 | Another number gives another sheet |
 | `line:curveTolerance` | 0.1 | Pixels that a curved surface may be off, where straight pieces stand for it |
 | `line:hideOccluded` | true | Hidden line removal. Without it every line counts as visible |
 | `line:visibility` | `rounding` | `rounding`, or `clip`: slower, and the same at any resolution |
@@ -116,8 +121,8 @@ def Scope "Styles"
 ```
 
 - The attributes are `line:show`, `line:width`, `line:color`, `line:opacity`, `line:dashes` and those for
-  [lines by hand](#lines-by-hand). What a style leaves out comes from the next one of these: the style for the type, `line:style`, the
-  setting for the type, the setting for all lines.
+  [lines by hand](#lines-by-hand) and for the [pencil](#pencil). What a style leaves out comes from the next one
+  of these: the style for the type, `line:style`, the setting for the type, the setting for all lines.
 - `line:dashes` has the lengths of dashes and gaps in turn, as multiples of the line's width. A dash
   of length 0 is a round dot, so `[10, 3, 0, 3]` is a center line. In a setting it may also be a
   text, such as `"6 4"`.
@@ -180,6 +185,30 @@ lengths are multiples of the line's width: one number scales the whole look.
 - Where lines of two objects lie on each other or go on into each other they are one stroke, in the picture
   as in an [SVG file](#svg-files).
 
+## Pencil
+
+[styles/pencil.usda](styles/pencil.usda) has `Pencil`, `SoftPencil` and `PencilSketch`. They are used like the ink
+styles above, and lie in the same folder. A style of your own needs one attribute, and goes well with those for
+lines by hand:
+
+| Attribute | Default | |
+|---|---|---|
+| `line:medium` | `ink` | Or `pencil` |
+| `line:touch` | 0.6 | How hard the pencil is pressed: the part of the paper it touches in the middle of a line |
+| `line:darkness` | 0.88 | How dark one stroke gets at most. Less is a harder lead |
+
+- No texture lies over a line. The paper has a height, and the lead leaves something wherever that is high enough
+  for the pressure. So light lines are grainy and heavy ones nearly solid, and the hollows stay white.
+- Where a hand makes a line thinner, it is lighter too. Strokes that overlap get darker, up to a limit.
+- The paper is one for the whole picture, so its values are [settings](#settings) and not part of a style. Like widths
+  they are in pixels: for a picture twice as large, double both. The tone stays the same at any size.
+- A line of 3 pixels is mostly grey. The grain begins to show at about 5 pixels, and is clear at 8.
+- For a still, grain belongs on the paper. In motion, lines slide through it then. With `line:grain:anchor = "line"`
+  it moves with the lines, but more of the picture changes from frame to frame.
+- An [SVG file](#svg-files) has no grain. A line by a pencil has its mean tone there.
+- How fast the lead gets dark, and how its pressure falls to the sides, are not measured from real pencils yet.
+  [spikes/pencil](spikes/pencil/README.md) has the tool for that.
+
 ## SVG files
 
 An SVG file has the visible lines, and the hidden ones if they are shown, in their colors, widths and
@@ -239,7 +268,7 @@ a curve. For a large print, ask for a high resolution or a small tolerance.
 ## What is missing
 
 - No `LineSet` prims that choose lines by a collection.
-- No paper, bristles, washes or gradients: every line is an even tone with a sharp border. Lines do not get
+- No bristles, washes or gradients: every line in ink is an even tone with a sharp border. Lines do not get
   thinner with the distance or with the shape of a surface.
 - A thin line is not cut back beside a thick one, only drawn below it. In a picture, dashed lines
   of two objects at the same place fill each other's gaps. In an SVG file they do not.

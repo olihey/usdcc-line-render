@@ -20,7 +20,8 @@ namespace ulr {
 //
 // Each layer is a group, and in it each type of line with one width. A line is a path, however many
 // dashes it has. A second path has the round ends of a dashed line, and its dots: a path has one kind
-// of end only. A line whose width changes is a filled path along its border.
+// of end only. A line whose width changes is a filled path along its border. A line by a pencil has the
+// pencil's mean tone, and no grain.
 std::string toSvg(const Strokes& strokes, const StyleTable& styles, const pxr::GfRect2i& window,
                   double tolerance);
 

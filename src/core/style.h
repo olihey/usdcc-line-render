@@ -29,6 +29,32 @@ enum LineType : int
 // "outline", say: what settings, stages and files call it.
 const char* lineTypeName(LineType type);
 
+// What a line is drawn with.
+enum class Medium
+{
+    kInk,     // an even tone with a sharp border
+    kPencil,  // a lead that touches only a part of the paper
+};
+
+struct Pencil
+{
+    float touch = 0.6f;      // the part of the paper that the lead touches in the middle of a line
+    float darkness = 0.88f;  // how dark one stroke gets at most
+    // These wait for a comparison with real pencils (see spikes/pencil), and no attribute sets them.
+    float load = 2.2f;   // how fast a place gets dark the deeper the lead reaches there
+    float soft = 0.35f;  // how gradually the contact begins, as a part of the paper's roughness
+    float round = 2.5f;  // how the pressure falls to the sides: 2 is a parabola, more is flatter
+};
+
+// What the lines of a picture are drawn on. Only a pencil feels it.
+struct Paper
+{
+    float grain = 1.5f;     // pixels from a bump to the next hollow
+    float fine = 0.65f;     // how strong each finer layer of bumps is, as a part of the one before
+    int seed = 0;           // another sheet
+    bool isOnLines = false;  // whether the grain moves with the lines, or stays where it is in the picture
+};
+
 struct LineStyle
 {
     bool show = true;
@@ -37,6 +63,8 @@ struct LineStyle
     float opacity = 1.0f;
     // Lengths of dashes and gaps in turn, as multiples of the width. Empty for a solid line.
     std::vector<float> dashes;
+    Medium medium = Medium::kInk;
+    Pencil pencil;
 
     // What a hand does to a line. Lengths are multiples of the width too, so one number scales a look.
     float taper = 0.0f;         // the length on which an end that nothing hides becomes thin
@@ -54,9 +82,9 @@ struct LineStyle
     bool flatEnds = false;      // cut off square, not round
     bool buildup = false;       // strokes that are not opaque add up where they overlap
 
-    // Whether lines need more than to be as wide as they are, where they are.
+    // Whether lines need more than to be as wide as they are, where they are, in an even tone.
     bool isByHand() const;
-    // Whether two styles do the same to a line, but for its width, color and dashes.
+    // Whether two styles do the same to a line with the same medium, but for its width, color and dashes.
     bool hasHandOf(const LineStyle& other) const;
 };
 
@@ -71,6 +99,8 @@ struct StyleEdits
     std::optional<float> taper, tip, gap, extend, breakAngle, pressure, wobble, wobbleLength, nibAngle, nibContrast;
     std::optional<int> copies, seed;
     std::optional<bool> flatEnds, buildup;
+    std::optional<Medium> medium;
+    std::optional<float> touch, darkness;  // of the pencil
 
     void apply(LineStyle* style) const;
 };
@@ -94,6 +124,7 @@ struct StyleSettings
     LineStyle line;
     std::array<StyleEdits, kLineTypeCount> types;
     StyleEdits hidden;
+    Paper paper;
 };
 
 // Styles that are drawn as one, in one color: nothing goes between them.
@@ -101,7 +132,9 @@ struct StyleLayer
 {
     pxr::GfVec3f color;
     float opacity;
-    bool buildup;  // each line lies over the ones before it
+    bool buildup;  // each line lies over the ones before it, as with a pencil
+    Medium medium;
+    Pencil pencil;
     std::vector<int> styles;  // in the order they are drawn in
 };
 
@@ -125,6 +158,7 @@ public:
     static int drawOrder(int style) { return style % (2 * kLineTypeCount); }
 
     const std::vector<LineStyle>& styles() const { return _styles; }
+    const Paper& paper() const { return _settings.paper; }
     // Whether a line of this style leaves a mark.
     bool draws(int style) const
     {

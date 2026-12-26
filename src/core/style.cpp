@@ -16,6 +16,18 @@ const std::vector<float> kHiddenDashes = {6.0f, 4.0f};
 
 }  // namespace
 
+namespace {
+
+// Nothing for ink, which has no pencil.
+std::array<float, 6> pencilOf(const LineStyle& s)
+{
+    const Pencil& p = s.pencil;
+    return s.medium == Medium::kPencil ? std::array<float, 6>{1.0f, p.touch, p.darkness, p.load, p.soft, p.round}
+                                       : std::array<float, 6>{};
+}
+
+}  // namespace
+
 const char* lineTypeName(LineType type)
 {
     switch (type)
@@ -36,7 +48,7 @@ bool LineStyle::hasHandOf(const LineStyle& other) const
 {
     const auto hand = [](const LineStyle& s) {
         return std::make_tuple(s.taper, s.tip, s.gap, s.extend, s.breakAngle, s.pressure, s.wobble, s.nibContrast,
-                               s.copies, s.flatEnds, s.buildup);
+                               s.copies, s.flatEnds, s.buildup, pencilOf(s));
     };
     // These do nothing by themselves.
     const auto rest = [](const LineStyle& s) { return std::make_tuple(s.wobbleLength, s.nibAngle, s.seed); };
@@ -83,6 +95,12 @@ void StyleEdits::apply(LineStyle* style) const
         style->flatEnds = *flatEnds;
     if (buildup)
         style->buildup = *buildup;
+    if (medium)
+        style->medium = *medium;
+    if (touch)
+        style->pencil.touch = *touch;
+    if (darkness)
+        style->pencil.darkness = *darkness;
 }
 
 StyleBinding StyleBinding::over(const StyleBinding& above) const
@@ -163,7 +181,8 @@ std::vector<StyleLayer> StyleTable::layers() const
             order.push_back(int(i));
     const auto look = [&](int i) {
         const LineStyle& s = _styles[size_t(i)];
-        return std::make_tuple(s.color[0], s.color[1], s.color[2], s.opacity, s.buildup);
+        return std::make_tuple(s.color[0], s.color[1], s.color[2], s.opacity,
+                               s.buildup || s.medium == Medium::kPencil, pencilOf(s));
     };
     std::stable_sort(order.begin(), order.end(), [&](int x, int y) {
         const int orderX = drawOrder(x), orderY = drawOrder(y);
@@ -174,7 +193,8 @@ std::vector<StyleLayer> StyleTable::layers() const
     {
         const LineStyle& style = _styles[size_t(order[i])];
         if (i == 0 || look(order[i]) != look(order[i - 1]))
-            layers.push_back({style.color, std::min(style.opacity, 1.0f), style.buildup, {}});
+            layers.push_back({style.color, std::min(style.opacity, 1.0f),
+                              style.buildup || style.medium == Medium::kPencil, style.medium, style.pencil, {}});
         layers.back().styles.push_back(order[i]);
     }
     return layers;

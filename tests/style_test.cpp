@@ -309,6 +309,85 @@ void testHand()
     }
 }
 
+// A pencil, from each place that can ask for one, and the paper.
+void testPencil()
+{
+    std::printf("-- a pencil\n");
+    const UsdStageRefPtr stage = panelStage();
+    UsdPrim panel = stage->GetPrimAtPath(SdfPath("/World/Panel"));
+    Viewport viewport(stage, kCamera);
+    viewport.set("line:width", VtValue(8.0f));
+    const auto all = [](const Result& result) {
+        float sum = 0.0f;
+        for (size_t p = 3; p < result.color.size(); p += 4)
+            sum += result.color[p];
+        return sum;
+    };
+    const Result plain = viewport.render();
+    viewport.set("line:medium", VtValue(std::string("pencil")));
+    const Result drawn = viewport.render();
+    check(all(drawn) > 0.1f * all(plain) && all(drawn) < 0.7f * all(plain), "a setting asks for it");
+    check(viewport.render().color == drawn.color, "the same each time");
+    const UsdPrim style = addStyle(stage, "/Styles/Lead");
+    bind(panel, "line:style", "/Styles/Lead");
+    set(style, "line:medium", SdfValueTypeNames->Token, VtValue(TfToken("ink")));
+    check(viewport.render().color == plain.color, "a style wins over it");
+    set(style, "line:medium", SdfValueTypeNames->Token, VtValue(TfToken("crayon")));
+    check(viewport.render().color == drawn.color, "one that does not exist asks for nothing");
+    set(style, "line:touch", SdfValueTypeNames->Float, VtValue(0.2f));
+    const float light = all(viewport.render());
+    check(light < 0.6f * all(drawn), "a light touch");
+    set(style, "line:touch", SdfValueTypeNames->Float, VtValue(0.6f));
+    set(style, "line:darkness", SdfValueTypeNames->Float, VtValue(0.44f));
+    check(isNear(all(viewport.render()), 0.5f * all(drawn), 0.05f * all(drawn)), "a pale lead");
+    set(style, "line:darkness", SdfValueTypeNames->Float, VtValue(0.88f));
+
+    std::printf("-- the paper\n");
+    viewport.set("line:grain:size", VtValue(5.0f));
+    const Result coarse = viewport.render();
+    check(coarse.color != drawn.color, "a coarse one");
+    // The panel is small, so few of its bumps are under a line: one sheet says little.
+    float mean = 0.0f;
+    for (int seed = 1; seed <= 8; ++seed)
+    {
+        viewport.set("line:grain:seed", VtValue(seed));
+        mean += all(viewport.render()) / all(drawn) / 8.0f;
+    }
+    check(isNear(mean, 1.0f, 0.06f), "has the same tone: " + std::to_string(mean));
+    viewport.set("line:grain:seed", VtValue(4));
+    check(viewport.render().color != coarse.color, "another sheet");
+    viewport.set("line:grain:seed", VtValue(0));
+    check(viewport.render().color == coarse.color, "and back");
+    viewport.set("line:grain:anchor", VtValue(std::string("line")));
+    const Result anchored = viewport.render();
+    check(anchored.color != coarse.color && isNear(all(anchored), all(drawn), 0.2f * all(drawn)), "on the lines");
+    viewport.set("line:grain:anchor", VtValue(std::string("table")));
+    check(viewport.render().color == coarse.color, "an unknown place is the paper");
+    viewport.set("line:grain:anchor", VtValue(std::string("paper")));
+    const float nan = std::numeric_limits<float>::quiet_NaN(), infinite = std::numeric_limits<float>::infinity();
+    for (const float value : {nan, infinite, -infinite, -5.0f, 0.0f, 1e30f})
+    {
+        for (const char* const name : {"line:touch", "line:darkness"})
+            set(style, name, SdfValueTypeNames->Float, VtValue(value));
+        viewport.set("line:grain:size", VtValue(value));
+        check(std::isfinite(all(viewport.render())), "a picture all the same: " + std::to_string(value));
+    }
+    viewport.set("line:grain:size", VtValue(1.5f));
+
+    std::printf("-- the styles that come with the renderer\n");
+    panel.RemoveProperty(TfToken("line:style"));
+    viewport.set("line:medium", VtValue(std::string("ink")));
+    std::vector<float> sums;
+    for (const char* const name : {"Pencil", "SoftPencil", "PencilSketch"})
+    {
+        panel.GetReferences().SetReferences({SdfReference(ULR_STYLES_DIR "/pencil.usda", SdfPath("/" + std::string(name)))});
+        const Result result = viewport.render();
+        sums.push_back(all(result));
+        check(sums.back() > 0.0f && result.color != plain.color, name);
+    }
+    check(sums[1] > sums[0] && sums[1] > sums[2], "the soft one is the darkest");
+}
+
 // A panel's settings from a RenderSettings prim, against the same ones from the host.
 void testStageSettings()
 {
@@ -666,7 +745,7 @@ int main(int argc, char** argv)
         {"edits", testEdits},       {"instances", testInstances},
         {"nested", testNested},     {"stage_settings", testStageSettings},
         {"stage_geometry", testStageGeometry},
-        {"values", testValues},     {"hand", testHand},
+        {"values", testValues},     {"hand", testHand}, {"pencil", testPencil},
     };
     const auto found = cases.find(name);
     if (found == cases.end())
