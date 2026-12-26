@@ -550,13 +550,13 @@ private:
         std::vector<Pair> pairs;
         for (const End& end : _ends)
         {
-            const std::vector<size_t> near = _findNear(end);
-            if (near.empty() || near.size() > kMostEnds)
+            const std::vector<size_t> found = _findNear(end);
+            if (found.empty() || found.size() > kMostEnds)
                 continue;
             double length = 0.0;
             const GfVec2d direction = _direction(end.id, &length);
-            const bool isAlone = near.size() == 1;
-            for (const size_t other : near)
+            const bool isAlone = found.size() == 1;
+            for (const size_t other : found)
             {
                 if (other < end.id)
                     continue;
@@ -595,7 +595,7 @@ private:
     // The other ends that meet this one.
     std::vector<size_t> _findNear(const End& end) const
     {
-        std::vector<size_t> near;
+        std::vector<size_t> found;
         const GfVec2d place = _place(end.id);
         for (const double x : {-1.0, 0.0, 1.0})
         {
@@ -611,10 +611,10 @@ private:
                 if (to.cell < at->cell)
                     break;
                 if (at->id != end.id && (_place(at->id) - place).GetLength() <= _tolerance)
-                    near.push_back(at->id);
+                    found.push_back(at->id);
             }
         }
-        return near;
+        return found;
     }
 
     // The chain that starts at one end of a stroke.

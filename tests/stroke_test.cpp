@@ -28,7 +28,7 @@ void check(bool ok, const std::string& what)
         ++failures;
 }
 
-bool near(double a, double b) { return std::abs(a - b) < 1e-3; }
+bool isNear(double a, double b) { return std::abs(a - b) < 1e-3; }
 
 struct Corner
 {
@@ -82,11 +82,11 @@ void testJoining()
     Strokes s = join({segment(a, b), segment(c, b), segment(c, d)}, solid);
     check(s.strokes.size() == 1 && s.points.size() == 4 && !s.strokes[0].closed,
           "three edges in a row are one stroke");
-    check(near(length(s, s.strokes[0]), 30), "its distance adds up");
+    check(isNear(length(s, s.strokes[0]), 30), "its distance adds up");
 
     s = join({segment(a, b), segment(b, c), segment(c, d), segment(d, a)}, solid);
     check(s.strokes.size() == 1 && s.strokes[0].closed && s.points.size() == 5, "a square is one closed stroke");
-    check(s.points.front().p == s.points.back().p && near(length(s, s.strokes[0]), 40), "that ends where it began");
+    check(s.points.front().p == s.points.back().p && isNear(length(s, s.strokes[0]), 40), "that ends where it began");
 
     s = join({segment(a, b), segment({-1, 10, 0}, c)}, solid);
     check(s.strokes.size() == 2, "a cut end joins nothing, also at the same place");
@@ -136,12 +136,12 @@ void testDashes()
     if (s.strokes.size() == 2)
     {
         const Stroke first = s.strokes[0], second = s.strokes[1];
-        check(near(length(s, first), 8) && !first.flatStart && first.flatEnd,
+        check(isNear(length(s, first), 8) && !first.flatStart && first.flatEnd,
               "the first is round at the line's own end");
-        check(near(length(s, second), 8) && second.flatStart && !second.flatEnd, "the last one too");
-        check(near(s.points[second.begin].p[0], 10) && near(s.points[second.begin].p[1], 2),
+        check(isNear(length(s, second), 8) && second.flatStart && !second.flatEnd, "the last one too");
+        check(isNear(s.points[second.begin].p[0], 10) && isNear(s.points[second.begin].p[1], 2),
               "the pattern goes round the corner");
-        check(near(s.points[first.end - 1].depth, 0.08), "depth is that of the place");
+        check(isNear(s.points[first.end - 1].depth, 0.08), "depth is that of the place");
     }
 
     // 0-7, 10-17: the second starts right at the corner, and one of 0-12 goes round it.
@@ -150,7 +150,7 @@ void testDashes()
     cutDashes(styles, &s);
     check(s.strokes.size() == 2 && s.strokes[0].end - s.strokes[0].begin == 3, "a dash bends round a corner");
     if (s.strokes.size() == 2)
-        check(near(length(s, s.strokes[1]), 5) && !s.strokes[1].flatEnd, "the last dash is cut by the line's end");
+        check(isNear(length(s, s.strokes[1]), 5) && !s.strokes[1].flatEnd, "the last dash is cut by the line's end");
 
     styles = table({3});
     s = join(corner, styles);
@@ -178,7 +178,7 @@ void testDashes()
     double drawn = 0.0;
     for (const Stroke& stroke : s.strokes)
         drawn += length(s, stroke);
-    check(s.strokes.size() == 7 && near(drawn, 28), "a ring of 40 has seven dashes of 4");
+    check(s.strokes.size() == 7 && isNear(drawn, 28), "a ring of 40 has seven dashes of 4");
 
     // Only the style that is dashed.
     StyleSettings settings;
@@ -387,7 +387,7 @@ void testOverlap()
     removeCovered(styles, 0.1, &strokes);
     check(toText(strokes) == "0:12.5 0,20 0 | 0:31 0,40 0 | 1:0 0,12.5 0 | 2:20 0,31 0",
           "what is left: " + toText(strokes));
-    check(near(strokes.points[0].distance, 12.5) && near(strokes.points[0].depth, 0.125), "with its depth and place");
+    check(isNear(strokes.points[0].distance, 12.5) && isNear(strokes.points[0].depth, 0.125), "with its depth and place");
     cutDashes(styles, &strokes);
     check(toText(strokes) == "0:12.5 0,14 0 | 0:16 0,20 0 | 0:32 0,38 0 | 1:0 0,12.5 0 | 2:20 0,31 0",
           "its dashes: " + toText(strokes));
@@ -542,14 +542,14 @@ void testEnds()
     const StyleTable dashed = table({5, 2});
     strokes = strokesOf({{{0, 0}, {4, 0}}, {{10, 0}, {4, 0}}, {{10, 0}, {16, 0}}}, dashed);
     joinEnds(dashed, 0.1, &strokes);
-    check(strokes.strokes.size() == 1 && near(strokes.points[0].distance, 0.0) &&
-              near(strokes.points[3].distance, 16.0),
+    check(strokes.strokes.size() == 1 && isNear(strokes.points[0].distance, 0.0) &&
+              isNear(strokes.points[3].distance, 16.0),
           "a length of its own");
     check(strokes.points[0].primId == 0 && strokes.points[1].primId == 1 && strokes.points[2].primId == 2,
           "each piece knows whose it was");
     cutDashes(dashed, &strokes);
-    check(strokes.strokes.size() == 3 && near(strokes.points[strokes.strokes[1].begin].p[0], 7.0) &&
-              near(strokes.points[strokes.strokes[2].begin].p[0], 14.0),
+    check(strokes.strokes.size() == 3 && isNear(strokes.points[strokes.strokes[1].begin].p[0], 7.0) &&
+              isNear(strokes.points[strokes.strokes[2].begin].p[0], 14.0),
           "dashes run on");
 }
 

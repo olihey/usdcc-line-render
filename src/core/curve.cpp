@@ -187,9 +187,9 @@ double SmoothLine::_turn(size_t point) const
     };
     const auto canStep = [&](size_t i, bool ahead) { return _closed || i != (ahead ? last : 0); };
     size_t before = step(point, false), after = step(point, true);
-    const double near = angle(_points[point] - _points[before], _points[after] - _points[point]);
-    if (near > 0.5 * M_PI)
-        return near;
+    const double nearby = angle(_points[point] - _points[before], _points[after] - _points[point]);
+    if (nearby > 0.5 * M_PI)
+        return nearby;
     const double reach = kNear * _tolerance;
     for (const bool ahead : {false, true})
     {
@@ -201,7 +201,7 @@ double SmoothLine::_turn(size_t point) const
             at = step(at, ahead);
         }
     }
-    return std::min(near, angle(_points[point] - _points[before], _points[after] - _points[point]));
+    return std::min(nearby, angle(_points[point] - _points[before], _points[after] - _points[point]));
 }
 
 // Tells corners from points on a curve, and finds the straight pieces that a curve runs into, such as the
@@ -339,13 +339,13 @@ void SmoothLine::_smooth(size_t first, size_t last)
             tangent = out;
         _tangents[i] = tangent.GetNormalized();
     }
-    size_t near = first + 1;
-    while (near + 1 < last && (_points[near] - _points[first]).GetLength() < reach)
-        ++near;
-    size_t far = last - 1;
-    while (far > first + 1 && (_points[last] - _points[far]).GetLength() < reach)
-        --far;
-    const GfVec2d in = _direction(first, near), out = _direction(far, last);
+    size_t afterStart = first + 1;
+    while (afterStart + 1 < last && (_points[afterStart] - _points[first]).GetLength() < reach)
+        ++afterStart;
+    size_t beforeEnd = last - 1;
+    while (beforeEnd > first + 1 && (_points[last] - _points[beforeEnd]).GetLength() < reach)
+        --beforeEnd;
+    const GfVec2d in = _direction(first, afterStart), out = _direction(beforeEnd, last);
     if (last == first + 1)
     {
         _tangents[first] = start != GfVec2d(0.0) ? start : end != GfVec2d(0.0) ? mirror(end, in) : in;
@@ -354,8 +354,8 @@ void SmoothLine::_smooth(size_t first, size_t last)
     else
     {
         // Both before either is set: a piece of the line may be the first and the last one.
-        const GfVec2d atStart = start != GfVec2d(0.0) ? start : mirror(_tangents[near], in);
-        const GfVec2d atEnd = end != GfVec2d(0.0) ? end : mirror(_tangents[far], out);
+        const GfVec2d atStart = start != GfVec2d(0.0) ? start : mirror(_tangents[afterStart], in);
+        const GfVec2d atEnd = end != GfVec2d(0.0) ? end : mirror(_tangents[beforeEnd], out);
         _tangents[first] = atStart;
         _tangents[last] = atEnd;
     }

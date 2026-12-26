@@ -68,10 +68,10 @@ Cage sheet(int n, bool split, unsigned seed)
     for (int x = 0; x < n; ++x)
         for (int y = 0; y < n; ++y)
         {
-            const std::vector<int>& near = x == n / 2 ? right : left;
+            const std::vector<int>& side = x == n / 2 ? right : left;
             cage.counts.push_back(4);
-            for (const int index : {near[size_t(x * (n + 1) + y)], left[size_t((x + 1) * (n + 1) + y)],
-                                    left[size_t((x + 1) * (n + 1) + y + 1)], near[size_t(x * (n + 1) + y + 1)]})
+            for (const int index : {side[size_t(x * (n + 1) + y)], left[size_t((x + 1) * (n + 1) + y)],
+                                    left[size_t((x + 1) * (n + 1) + y + 1)], side[size_t(x * (n + 1) + y + 1)]})
                 cage.indices.push_back(index);
         }
     return cage;
@@ -298,7 +298,7 @@ GfVec4d box(const Result& result)
     return (GfVec4d(x0 + 0.75, y0 + 0.75, x1 - 0.75, y1 - 0.75) - GfVec4d(0.5 * kSize)) / 20.0;
 }
 
-bool near(const GfVec4d& a, const GfVec4d& b) { return (a - b).GetLength() < 0.06; }
+bool isNear(const GfVec4d& a, const GfVec4d& b) { return (a - b).GetLength() < 0.06; }
 
 void testShapes()
 {
@@ -320,11 +320,11 @@ void testShapes()
     cone.CreateHeightAttr().Set(6.0);
     cone.CreateAxisAttr().Set(UsdGeomTokens->y);
     result = viewport.render();
-    check(near(box(result), GfVec4d(-2, -3, 2, 3)), "a cone upright");
+    check(isNear(box(result), GfVec4d(-2, -3, 2, 3)), "a cone upright");
     check(result.primId[at(98, 155)] >= 0 && result.primId[at(65, 155)] == -1, "with its tip at the top");
     cone.GetAxisAttr().Set(UsdGeomTokens->x);
     result = viewport.render();
-    check(near(box(result), GfVec4d(-3, -2, 3, 2)) && result.primId[at(157, 100)] >= 0, "or to the right");
+    check(isNear(box(result), GfVec4d(-3, -2, 3, 2)) && result.primId[at(157, 100)] >= 0, "or to the right");
     cone.GetAxisAttr().Set(UsdGeomTokens->z);
     check(isCircle(viewport.render(), 40.0), "or towards the camera");
     stage->RemovePrim(SdfPath("/Cone"));
@@ -334,7 +334,7 @@ void testShapes()
     capsule.CreateHeightAttr().Set(4.0);
     capsule.CreateAxisAttr().Set(UsdGeomTokens->x);
     result = viewport.render();
-    check(near(box(result), GfVec4d(-3, -1, 3, 1)), "a capsule");
+    check(isNear(box(result), GfVec4d(-3, -1, 3, 1)), "a capsule");
     bool straight = true;
     for (int x = 65; x < 135; ++x)
         straight = straight && result.primId[at(x, 119)] >= 0 && result.primId[at(x, 80)] >= 0;
@@ -345,7 +345,7 @@ void testShapes()
     cylinder.CreateRadiusAttr().Set(2.0);
     cylinder.CreateHeightAttr().Set(3.0);
     cylinder.CreateAxisAttr().Set(UsdGeomTokens->y);
-    check(near(box(viewport.render()), GfVec4d(-2, -1.5, 2, 1.5)), "a cylinder");
+    check(isNear(box(viewport.render()), GfVec4d(-2, -1.5, 2, 1.5)), "a cylinder");
     cylinder.GetAxisAttr().Set(UsdGeomTokens->z);
     check(isCircle(viewport.render(), 40.0), "along the view");
 }
@@ -363,11 +363,11 @@ void testZoom()
         place.SetScale(GfVec3f(scale));
         return viewport.render();
     };
-    const Result small = scaled(0.2f), large = scaled(4.5f), again = scaled(0.2f);
+    const Result little = scaled(0.2f), large = scaled(4.5f), again = scaled(0.2f);
     check(isCircle(large, 90.0), "a small shape scaled up is still a circle");
-    check(small.segments > 4 && 4 * small.segments < large.segments,
-          "and a small one has fewer pieces: " + std::to_string(small.segments) + ", " + std::to_string(large.segments));
-    check(small.color == again.color, "the same view gives the same picture whatever was before");
+    check(little.segments > 4 && 4 * little.segments < large.segments,
+          "and a small one has fewer pieces: " + std::to_string(little.segments) + ", " + std::to_string(large.segments));
+    check(little.color == again.color, "the same view gives the same picture whatever was before");
     viewport.set("line:curveTolerance", VtValue(2.0f));
     check(4 * scaled(4.5f).segments < large.segments, "a tolerance makes it coarser");
     viewport.set("line:curveTolerance", VtValue(0.1f));
@@ -487,7 +487,7 @@ void testSubdivision()
             flat.push_back(GfVec3f(float(2 * x - 4), float(2 * y - 4), 0));
     plate.GetPointsAttr().Set(flat);
     result = viewport.render();
-    check(near(box(result), GfVec4d(-4, -4, 4, 4)) && result.color[at(22, 22) * 4 + 3] == 0.0f, "a sheet has round corners");
+    check(isNear(box(result), GfVec4d(-4, -4, 4, 4)) && result.color[at(22, 22) * 4 + 3] == 0.0f, "a sheet has round corners");
     plate.CreateInterpolateBoundaryAttr().Set(UsdGeomTokens->edgeAndCorner);
     check(viewport.render().color[at(20, 20) * 4 + 3] > 0.5f, "or sharp ones");
     result = viewport.render();

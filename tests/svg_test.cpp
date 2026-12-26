@@ -423,8 +423,8 @@ void testPicture()
                 float difference = compare(drawn, picture.color);
                 // Where a mesh has a polygon that is a circle but for the tolerance, the file has the circle.
                 const bool hasCurves = texts[isClip].find('C') != std::string::npos;
-                const float small = hasCurves ? 0.1f : 0.01f;
-                int others = countDifferences(drawn, picture.color, small);
+                const float allowed = hasCurves ? 0.1f : 0.01f;
+                int others = countDifferences(drawn, picture.color, allowed);
                 if (dashes)
                 {
                     // In the file dashes run on from one object to the next, and those of two lines do
@@ -437,12 +437,12 @@ void testPicture()
                     for (size_t p = 3; p < drawn.size(); p += 4)
                     {
                         difference = std::max(difference, drawn[p] - lines.color[p]);
-                        others += drawn[p] > lines.color[p] + small;
+                        others += drawn[p] > lines.color[p] + allowed;
                     }
                 }
                 check(difference < (dashes || hasCurves ? 0.25f : 0.12f) && others < kSize * kSize / (hasCurves ? 50 : 100),
                       "looks like the picture: at most " + std::to_string(difference) + " off, " +
-                          std::to_string(others) + " values by more than " + std::to_string(small));
+                          std::to_string(others) + " values by more than " + std::to_string(allowed));
                 hiddenLines += countOf(texts[isClip], "id=\"hidden-");
             }
             check(texts[0] == texts[1], "is the same whatever the viewport uses");

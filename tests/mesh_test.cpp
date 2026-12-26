@@ -123,10 +123,10 @@ void testWelding()
         input.points[size_t(2 * n + i)][1] -= 1e-4f;
     check(borders() == 2 * n + 2, "but a real gap has: " + std::to_string(borders()));
 
-    std::vector<GfVec3f> far;
+    std::vector<GfVec3f> points;
     for (int i = 0; i < 10; ++i)
-        far.push_back(GfVec3f(100000.0f + float(i) * 0.0625f, 0, 0));
-    const std::vector<int> weld = ulr::weldPoints(far.data(), far.size());
+        points.push_back(GfVec3f(100000.0f + float(i) * 0.0625f, 0, 0));
+    const std::vector<int> weld = ulr::weldPoints(points.data(), points.size());
     check(std::set<int>(weld.begin(), weld.end()).size() == 10, "a small mesh far away keeps its points");
     const std::vector<GfVec3f> same(5, GfVec3f(0));
     check(ulr::weldPoints(same.data(), 5) == std::vector<int>(5, 0), "points at the origin are one");

@@ -46,7 +46,7 @@ float down(const Result& result, int x, int first, int last)
     return sum;
 }
 
-bool near(float a, float b, float tolerance = 0.02f) { return std::abs(a - b) <= tolerance; }
+bool isNear(float a, float b, float tolerance = 0.02f) { return std::abs(a - b) <= tolerance; }
 
 UsdPrim addStyle(const UsdStageRefPtr& stage, const char* path)
 {
@@ -88,9 +88,9 @@ void testDefaults()
     std::printf("-- defaults\n");
     Viewport viewport(panelStage(), kCamera);
     const Result result = viewport.render();
-    check(near(across(result, 60, 80, 100), 1.5f) && near(across(result, 90, 110, 100), 1.5f),
+    check(isNear(across(result, 60, 80, 100), 1.5f) && isNear(across(result, 90, 110, 100), 1.5f),
           "lines are 1.5 pixels wide");
-    check(color(result, 100, 100) == GfVec3f(0) && near(alpha(result, 100, 100), 0.75f), "and black");
+    check(color(result, 100, 100) == GfVec3f(0) && isNear(alpha(result, 100, 100), 0.75f), "and black");
     check(result.strokes == 2,
           "the border is one stroke, the middle edge another: " + std::to_string(result.strokes));
 }
@@ -112,8 +112,8 @@ void testTypes()
     viewport.set("line:crease:width", VtValue(2.0f));
     viewport.set("line:outline:width", VtValue(6.0f));
     Result result = viewport.render();
-    check(near(across(result, 60, 80, 90), 4.0f) && color(result, 70, 90) == kRed, "the border is red and 4 wide");
-    check(near(across(result, 90, 110, 100), 1.5f) && color(result, 99, 100)[1] > 0.7f, "the forced edge is green");
+    check(isNear(across(result, 60, 80, 90), 4.0f) && color(result, 70, 90) == kRed, "the border is red and 4 wide");
+    check(isNear(across(result, 90, 110, 100), 1.5f) && color(result, 99, 100)[1] > 0.7f, "the forced edge is green");
     // The cube shows one edge towards the camera, between two contours.
     int blue = 0, black = 0;
     for (size_t p = 0; p < result.primId.size(); ++p)
@@ -131,10 +131,10 @@ void testTypes()
     viewport.set("line:border:show", VtValue(false));
     result = viewport.render();
     check(across(result, 60, 80, 90) == 0.0f && result.primId[at(70, 90)] == -1, "a type can be off");
-    check(near(across(result, 90, 110, 100), 1.5f), "without the others");
+    check(isNear(across(result, 90, 110, 100), 1.5f), "without the others");
     viewport.set("line:border:show", VtValue(true));
     viewport.set("line:border:width", VtValue(0.0f));
-    check(near(across(viewport.render(), 60, 80, 90), 1.5f), "a width of 0 is the line's width");
+    check(isNear(across(viewport.render(), 60, 80, 90), 1.5f), "a width of 0 is the line's width");
 }
 
 // A panel with a smaller one behind it, whose border is from 90 to 110.
@@ -152,9 +152,9 @@ void testHidden()
     viewport.set("line:hidden:dashes", VtValue(std::string("1 0")));
     viewport.set("line:hidden:color", VtValue(kRed));
     Result result = viewport.render();
-    check(near(across(result, 85, 95, 105), 2.0f) && color(result, 89, 105) == kRed,
+    check(isNear(across(result, 85, 95, 105), 2.0f) && color(result, 89, 105) == kRed,
           "they have a style of their own");
-    check(near(across(result, 60, 80, 105), 1.5f) && color(result, 70, 105) == GfVec3f(0),
+    check(isNear(across(result, 60, 80, 105), 1.5f) && color(result, 70, 105) == GfVec3f(0),
           "the visible ones keep theirs");
     check(result.depth[at(89, 105)] > result.depth[at(70, 105)] && result.depth[at(89, 105)] < 1.0f,
           "their depth is their own");
@@ -190,11 +190,11 @@ void testDashes()
     viewport.set("line:authored:dashes", VtValue(VtFloatArray{5, 5}));
     Result result = viewport.render();
     // From y 70 to 130: on for 10, off for 10.
-    check(near(down(result, 99, 75, 85), 5.0f) && near(down(result, 99, 72, 127), 28.0f, 3.0f),
+    check(isNear(down(result, 99, 75, 85), 5.0f) && isNear(down(result, 99, 72, 127), 28.0f, 3.0f),
           "dashes of 10 pixels");
     check(alpha(result, 99, 75) == 1.0f && alpha(result, 99, 85) == 0.0f && alpha(result, 99, 95) == 1.0f,
           "and gaps between them");
-    check(near(alpha(result, 99, 79), 1.0f) && near(alpha(result, 99, 80), 0.0f), "with sharp ends");
+    check(isNear(alpha(result, 99, 79), 1.0f) && isNear(alpha(result, 99, 80), 0.0f), "with sharp ends");
     check(result.primId[at(99, 85)] == -1 && result.primId[at(99, 95)] >= 0, "a gap is no line");
     viewport.set("line:width", VtValue(1.0f));
     check(alpha(viewport.render(), 99, 77) < 0.01f, "the pattern goes with the width");
@@ -202,7 +202,7 @@ void testDashes()
     viewport.set("line:width", VtValue(2.0f));
     check(viewport.render().color == result.color, "a text says the same");
     viewport.set("line:authored:dashes", VtValue(std::string("")));
-    check(near(down(viewport.render(), 99, 75, 124), 50.0f), "an empty one is solid");
+    check(isNear(down(viewport.render(), 99, 75, 124), 50.0f), "an empty one is solid");
 }
 
 void testOpacity()
@@ -213,16 +213,16 @@ void testOpacity()
     viewport.set("line:color", VtValue(kRed));
     viewport.set("line:opacity", VtValue(0.5f));
     Result result = viewport.render();
-    check(near(alpha(result, 70, 90), 0.5f) && color(result, 70, 90) == kRed * 0.5f, "half opaque, premultiplied");
+    check(isNear(alpha(result, 70, 90), 0.5f) && color(result, 70, 90) == kRed * 0.5f, "half opaque, premultiplied");
     float most = 0.0f;
     for (size_t p = 0; p < result.primId.size(); ++p)
         most = std::max(most, result.color[p * 4 + 3]);
-    check(near(most, 0.5f), "also where lines meet");
+    check(isNear(most, 0.5f), "also where lines meet");
     viewport.set("line:color", VtValue(std::string("(1, 0, 0)")));
     check(viewport.render().color == result.color, "a color can be a text");
     viewport.set("line:authored:color", VtValue(kGreen));
     result = viewport.render();
-    check(near(alpha(result, 99, 70), 0.75f) && near(color(result, 99, 70)[0], 0.25f), "another color lies over it");
+    check(isNear(alpha(result, 99, 70), 0.75f) && isNear(color(result, 99, 70)[0], 0.25f), "another color lies over it");
     viewport.set("line:authored:opacity", VtValue(0.0f));
     check(viewport.render().primId[at(99, 100)] == -1, "nothing is no line");
 }
@@ -236,13 +236,13 @@ void testValues()
     setWidth(style, 5.0f);
     bind(stage->GetPrimAtPath(SdfPath("/World/Panel")), "line:authored:style", "/Styles/One");
     Viewport viewport(stage, kCamera);
-    check(near(across(viewport.render(), 80, 120, 100), 5.0f), "one with a value");
+    check(isNear(across(viewport.render(), 80, 120, 100), 5.0f), "one with a value");
     style.GetAttribute(TfToken("line:width")).Block();
-    check(near(across(viewport.render(), 80, 120, 100), 1.5f), "one that is blocked");
+    check(isNear(across(viewport.render(), 80, 120, 100), 1.5f), "one that is blocked");
     style.CreateAttribute(TfToken("line:opacity"), SdfValueTypeNames->Float, true);
-    check(near(across(viewport.render(), 80, 120, 100), 1.5f), "one that never had a value");
+    check(isNear(across(viewport.render(), 80, 120, 100), 1.5f), "one that never had a value");
     setWidth(style, 4.0f);
-    check(near(across(viewport.render(), 80, 120, 100), 4.0f), "one that has a value again");
+    check(isNear(across(viewport.render(), 80, 120, 100), 4.0f), "one that has a value again");
 }
 
 // A panel's settings from a RenderSettings prim, against the same ones from the host.
@@ -278,23 +278,23 @@ void testStageSettings()
     host.set("line:hidden:dashes", VtValue(std::string("3 2")));
     const Result result = viewport.render();
     check(result.color == host.render().color, "the active one does what a host's settings do");
-    check(result.color != plain && near(across(result, 80, 120, 76), 3.0f), "and it shows");
+    check(result.color != plain && isNear(across(result, 80, 120, 76), 3.0f), "and it shows");
 
     std::printf("-- the host's settings\n");
     viewport.set("line:authored:width", VtValue(8.0f));
-    check(near(across(viewport.render(), 80, 120, 76), 8.0f), "win when they are changed");
+    check(isNear(across(viewport.render(), 80, 120, 76), 8.0f), "win when they are changed");
     viewport.set("line:authored:width", VtValue(0.0f));
     check(viewport.render().color == result.color, "and leave it to the prim at their default");
 
     std::printf("-- edits\n");
     first.GetAttribute(TfToken("line:authored:width")).Set(5.0);
-    check(near(across(viewport.render(), 80, 120, 76), 5.0f), "are seen");
+    check(isNear(across(viewport.render(), 80, 120, 76), 5.0f), "are seen");
     first.RemoveProperty(TfToken("line:authored:width"));
-    check(near(across(viewport.render(), 80, 120, 76), 6.0f), "also when a setting goes away");
+    check(isNear(across(viewport.render(), 80, 120, 76), 6.0f), "also when a setting goes away");
     first.GetAttribute(TfToken("line:width")).Block();
-    check(near(across(viewport.render(), 80, 120, 76), 1.5f), "or is blocked");
+    check(isNear(across(viewport.render(), 80, 120, 76), 1.5f), "or is blocked");
     viewport.activate("/Render/Second");
-    check(near(across(viewport.render(), 80, 120, 76), 2.0f), "and when another prim is active");
+    check(isNear(across(viewport.render(), 80, 120, 76), 2.0f), "and when another prim is active");
 
     std::printf("-- the other settings\n");
     const auto segments = [&] { return viewport.render().segments; };
@@ -341,7 +341,7 @@ void testWidths()
     {
         Viewport viewport(panelStage(), kCamera);
         viewport.set("line:authored:width", VtValue(width));
-        check(near(across(viewport.render(), 80, 120, 100), width), std::to_string(width) + " pixels");
+        check(isNear(across(viewport.render(), 80, 120, 100), width), std::to_string(width) + " pixels");
     }
     Viewport viewport(panelStage(), kCamera);
     viewport.set("line:width", VtValue(0.0f));
@@ -362,13 +362,13 @@ void testPrims()
     bind(panel, "line:authored:style", "/Styles/Red");
     Viewport viewport(stage, kCamera);
     Result result = viewport.render();
-    check(near(across(result, 60, 80, 90), 5.0f) && color(result, 70, 90) == GfVec3f(0), "a style for all lines");
+    check(isNear(across(result, 60, 80, 90), 5.0f) && color(result, 70, 90) == GfVec3f(0), "a style for all lines");
     check(color(result, 99, 75) == kRed && alpha(result, 99, 85) == 0.0f, "one for the forced edges, on top of that");
 
     viewport.set("line:width", VtValue(2.0f));
     viewport.set("line:color", VtValue(kGreen));
     result = viewport.render();
-    check(near(across(result, 60, 80, 90), 5.0f) && color(result, 70, 90) == kGreen,
+    check(isNear(across(result, 60, 80, 90), 5.0f) && color(result, 70, 90) == kGreen,
           "what a style leaves open is up to the settings");
 
     // A style for hidden lines makes them visible.
@@ -378,7 +378,7 @@ void testPrims()
     set(hidden, "line:dashes", SdfValueTypeNames->FloatArray, VtValue(VtFloatArray()));
     bind(stage->GetPrimAtPath(SdfPath("/World/Back")), "line:hidden:style", "/Styles/Hidden");
     result = viewport.render();
-    check(near(across(result, 85, 95, 105), 1.0f) && color(result, 89, 105)[2] > 0.4f,
+    check(isNear(across(result, 85, 95, 105), 1.0f) && color(result, 89, 105)[2] > 0.4f,
           "a style for hidden lines shows them");
 }
 
@@ -397,24 +397,24 @@ void testInheritance()
     const auto a = [&](const Result& r) { return across(r, 60, 80, 90); };
     const auto b = [&](const Result& r) { return across(r, 40, 58, 90); };
     Result result = viewport.render();
-    check(near(a(result), 3.0f) && near(b(result), 3.0f), "a style applies to all below");
+    check(isNear(a(result), 3.0f) && isNear(b(result), 3.0f), "a style applies to all below");
 
     // Each of these is an edit of a stage that is shown already.
     bind(stage->GetPrimAtPath(SdfPath("/World/Group")), "line:style", "/Styles/Five");
     result = viewport.render();
-    check(near(a(result), 5.0f) && near(b(result), 3.0f), "a nearer one wins");
+    check(isNear(a(result), 5.0f) && isNear(b(result), 3.0f), "a nearer one wins");
     bind(stage->GetPrimAtPath(SdfPath("/World/Group/A")), "line:border:style", "/Styles/Seven");
     result = viewport.render();
-    check(near(a(result), 7.0f) && near(b(result), 3.0f), "one for a type adds to it");
+    check(isNear(a(result), 7.0f) && isNear(b(result), 3.0f), "one for a type adds to it");
     bind(stage->GetPrimAtPath(SdfPath("/World")), "line:border:style", "/Styles/Five");
     result = viewport.render();
-    check(near(a(result), 7.0f) && near(b(result), 5.0f), "also from further up");
+    check(isNear(a(result), 7.0f) && isNear(b(result), 5.0f), "also from further up");
     stage->GetPrimAtPath(SdfPath("/World/Group/A")).RemoveProperty(TfToken("line:border:style"));
     result = viewport.render();
-    check(near(a(result), 5.0f), "taking it away brings the parent's back");
+    check(isNear(a(result), 5.0f), "taking it away brings the parent's back");
     stage->GetPrimAtPath(SdfPath("/World/Group")).CreateRelationship(TfToken("line:border:style"), true).SetTargets({});
     stage->GetPrimAtPath(SdfPath("/World/Group")).GetRelationship(TfToken("line:style")).SetTargets({});
-    check(near(a(viewport.render()), 1.5f), "no targets is no style");
+    check(isNear(a(viewport.render()), 1.5f), "no targets is no style");
 }
 
 void testEdits()
@@ -425,21 +425,21 @@ void testEdits()
     Viewport viewport(stage, kCamera);
     const auto width = [&] { return across(viewport.render(), 60, 80, 90); };
     bind(panel, "line:style", "/Styles/A");
-    check(near(width(), 1.5f), "a style that is not there changes nothing");
+    check(isNear(width(), 1.5f), "a style that is not there changes nothing");
     UsdPrim style = addStyle(stage, "/Styles/A");
-    check(near(width(), 1.5f), "nor does an empty one");
+    check(isNear(width(), 1.5f), "nor does an empty one");
     setWidth(style, 4.0f);
-    check(near(width(), 4.0f), "its first attribute");
+    check(isNear(width(), 4.0f), "its first attribute");
     setWidth(style, 6.0f);
-    check(near(width(), 6.0f), "an edit of it");
+    check(isNear(width(), 6.0f), "an edit of it");
     setColor(style, kRed);
     check(color(viewport.render(), 70, 90) == kRed, "another attribute");
     style.RemoveProperty(TfToken("line:width"));
-    check(near(width(), 1.5f), "taking one away");
+    check(isNear(width(), 1.5f), "taking one away");
     set(style, "line:show", SdfValueTypeNames->Bool, VtValue(false));
     check(viewport.render().linePixels() == 0, "a style can turn lines off");
     stage->RemovePrim(SdfPath("/Styles/A"));
-    check(near(width(), 1.5f), "taking the style away");
+    check(isNear(width(), 1.5f), "taking the style away");
 }
 
 void testInstances()
@@ -461,11 +461,11 @@ void testInstances()
     Viewport viewport(stage, kCamera);
     Result result = viewport.render();
     check(stage->GetPrimAtPath(SdfPath("/World/One")).IsInstance(), "native instances");
-    check(near(across(result, 30, 48, 95), 5.0f) && near(across(result, 130, 148, 95), 5.0f),
+    check(isNear(across(result, 30, 48, 95), 5.0f) && isNear(across(result, 130, 148, 95), 5.0f),
           "a style inside a part arrives: " + std::to_string(across(result, 30, 48, 95)));
     setWidth(stage->GetPrimAtPath(SdfPath("/Part/Styles/Thick")), 3.0f);
     result = viewport.render();
-    check(near(across(result, 30, 48, 95), 3.0f) && near(across(result, 130, 148, 95), 3.0f),
+    check(isNear(across(result, 30, 48, 95), 3.0f) && isNear(across(result, 130, 148, 95), 3.0f),
           "and so does an edit of it");
     // On an instance, and above both.
     setWidth(addStyle(stage, "/Styles/Eight"), 8.0f);
@@ -474,19 +474,19 @@ void testInstances()
     const auto two = [&](const Result& r) { return across(r, 125, 148, 95); };
     bind(stage->GetPrimAtPath(SdfPath("/World")), "line:style", "/Styles/Red");
     result = viewport.render();
-    check(near(one(result), 3.0f) && color(result, 40, 95) == GfVec3f(0), "the part's own style wins over one from outside");
+    check(isNear(one(result), 3.0f) && color(result, 40, 95) == GfVec3f(0), "the part's own style wins over one from outside");
     bind(stage->GetPrimAtPath(SdfPath("/World")), "line:border:style", "/Styles/Red");
     result = viewport.render();
-    check(near(one(result), 3.0f) && color(result, 40, 95) == kRed && color(result, 140, 95) == kRed,
+    check(isNear(one(result), 3.0f) && color(result, 40, 95) == kRed && color(result, 140, 95) == kRed,
           "one for a type adds to it, in both instances");
     bind(stage->GetPrimAtPath(SdfPath("/World/One")), "line:border:style", "/Styles/Eight");
     result = viewport.render();
-    check(near(one(result), 8.0f) && near(two(result), 3.0f) && color(result, 40, 95) == GfVec3f(0) &&
+    check(isNear(one(result), 8.0f) && isNear(two(result), 3.0f) && color(result, 40, 95) == GfVec3f(0) &&
               color(result, 140, 95) == kRed,
           "one instance has another style than the other");
     stage->GetPrimAtPath(SdfPath("/World/One")).RemoveProperty(TfToken("line:border:style"));
     result = viewport.render();
-    check(near(one(result), 3.0f) && color(result, 40, 95) == kRed, "until that is taken away");
+    check(isNear(one(result), 3.0f) && color(result, 40, 95) == kRed, "until that is taken away");
 
     // A point instancer.
     UsdStageRefPtr points = wideStage();
@@ -499,22 +499,22 @@ void testInstances()
     bind(points->GetPrimAtPath(SdfPath("/World/Many/Protos/Panel")), "line:style", "/Styles/Wide");
     Viewport other(points, kCamera);
     result = other.render();
-    check(near(across(result, 30, 48, 95), 4.0f) && near(across(result, 130, 148, 95), 4.0f),
+    check(isNear(across(result, 30, 48, 95), 4.0f) && isNear(across(result, 130, 148, 95), 4.0f),
           "a point instancer's prototype has a style");
     points->GetPrimAtPath(SdfPath("/World/Many/Protos/Panel")).RemoveProperty(TfToken("line:style"));
     bind(points->GetPrimAtPath(SdfPath("/World/Many")), "line:style", "/Styles/Wide");
     result = other.render();
-    check(near(across(result, 30, 48, 95), 4.0f), "also from the instancer");
+    check(isNear(across(result, 30, 48, 95), 4.0f), "also from the instancer");
 
     // A prototype that is somewhere else.
     addPanel(points, "/Elsewhere/Panel", 1.0f, 0.0f);
     instancer.GetPrototypesRel().SetTargets({SdfPath("/Elsewhere/Panel")});
     result = other.render();
-    check(near(across(result, 30, 48, 95), 1.5f), "a prototype elsewhere has none from the instancer");
+    check(isNear(across(result, 30, 48, 95), 1.5f), "a prototype elsewhere has none from the instancer");
     setWidth(addStyle(points, "/Styles/Six"), 6.0f);
     bind(points->GetPrimAtPath(SdfPath("/Elsewhere")), "line:style", "/Styles/Six");
     result = other.render();
-    check(near(across(result, 30, 48, 95), 6.0f), "but the one from its own parent");
+    check(isNear(across(result, 30, 48, 95), 6.0f), "but the one from its own parent");
 }
 
 // Two models of two parts each, all of them native instances. The first model is on the left, and the
@@ -546,7 +546,7 @@ void testNested()
         const Result r = viewport.render();
         const float found[] = {across(r, 25, 48, 95), across(r, 25, 48, 135), across(r, 125, 148, 95),
                                across(r, 125, 148, 135)};
-        const bool ok = near(found[0], oneA) && near(found[1], oneB) && near(found[2], twoA) && near(found[3], twoB);
+        const bool ok = isNear(found[0], oneA) && isNear(found[1], oneB) && isNear(found[2], twoA) && isNear(found[3], twoB);
         check(ok, what);
         if (!ok)
             std::printf("     found %g %g %g %g\n", found[0], found[1], found[2], found[3]);
@@ -580,7 +580,7 @@ void testNested()
     many.CreateProtoIndicesAttr().Set(VtIntArray{0});
     many.CreatePositionsAttr().Set(VtVec3fArray{GfVec3f(0, -5, 0)});
     const Result below = viewport.render();
-    check(near(across(below, 25, 48, 45), 5.0f) && near(across(below, 125, 148, 45), 4.0f),
+    check(isNear(across(below, 25, 48, 45), 5.0f) && isNear(across(below, 125, 148, 45), 4.0f),
           "a point instancer in a part has the styles of the part's places");
 
     // The same as a stage that is new to the renderer.

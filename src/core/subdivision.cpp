@@ -86,8 +86,8 @@ double errorOf(const Far::TopologyLevel& level, const std::vector<Point>& points
             const int a = across(edges[i], v), b = across(edges[(i + count / 2) % count], v);
             const GfVec3d second = at(a) + at(b) - 2.0 * at(v);
             // Between two points it counts for both, and the surface may have turned by then.
-            for (const int near : {v, a, b})
-                bend = std::max(bend, std::abs(GfDot(second, normals[size_t(near)])));
+            for (const int point : {v, a, b})
+                bend = std::max(bend, std::abs(GfDot(second, normals[size_t(point)])));
         }
     }
     // Two triangles for a quad that is not flat.
