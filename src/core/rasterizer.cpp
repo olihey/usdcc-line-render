@@ -1,9 +1,12 @@
 #include "core/rasterizer.h"
 
+#include "core/pencil.h"
+
 #include <pxr/base/work/loops.h>
 
 #include <algorithm>
 #include <cmath>
+#include <memory>
 #include <utility>
 
 using namespace pxr;
@@ -30,6 +33,7 @@ struct Piece
     // the first one, or before the last one.
     const StrokePoint* start = nullptr;
     const StrokePoint* end = nullptr;
+    float usual = 0.0f;  // the width of its style
 };
 
 // How much of a pixel is on the near side of a square end.
@@ -38,11 +42,19 @@ float insideEnd(const GfVec2f& pixel, const GfVec2f& end, const GfVec2f& inner)
     return std::clamp(GfDot(pixel - end, (inner - end).GetNormalized()) + 0.5f, 0.0f, 1.0f);
 }
 
-// The coverage of one layer in one band of rows.
+// Where on a stroke a pixel gets its pencil from.
+struct Mark
+{
+    const StrokePoint* a = nullptr;
+    float t = 0.0f, side = 0.0f;  // part of the way to the next point, and pixels to the side
+};
+
+// The coverage of one layer in one band of rows. For a pencil it is the part of the paper that is touched.
 struct Coverage
 {
     Bounds all;
     std::vector<float> values;
+    std::vector<Mark> marks;  // empty unless a layer needs them
     Bounds touched;
 
     explicit Coverage(const Bounds& bounds) : all(bounds), values(size_t(columns()) * size_t(all.maxY - all.minY + 1))
@@ -50,11 +62,13 @@ struct Coverage
         clear();
     }
     int columns() const { return all.maxX - all.minX + 1; }
-    float& at(int x, int y) { return values[size_t(y - all.minY) * size_t(columns()) + size_t(x - all.minX)]; }
+    size_t index(int x, int y) const { return size_t(y - all.minY) * size_t(columns()) + size_t(x - all.minX); }
+    float& at(int x, int y) { return values[index(x, y)]; }
     void clear() { touched = {all.maxX + 1, all.maxY + 1, all.minX - 1, all.minY - 1}; }
 };
 
-void drawPiece(const Piece& piece, Coverage* layer, Image* image)
+// With ink if there is no pencil.
+void drawPiece(const Piece& piece, const Pencil* pencil, Coverage* layer, Image* image)
 {
     const Bounds& bounds = layer->all;
     const GfVec2f a = piece.a->p, along = piece.b->p - a;
@@ -112,7 +126,9 @@ void drawPiece(const Piece& piece, Coverage* layer, Image* image)
             const float halfWidth = 0.5f * (piece.a->width + (piece.b->width - piece.a->width) * t);
             // How much of a pixel's width, across the line, lies inside it.
             const float across = std::min(distance + 0.5f, halfWidth) - std::max(distance - 0.5f, -halfWidth);
-            float coverage = std::min(across, 1.0f) * inside;
+            float coverage = pencil ? float(touchAt(*pencil, double(distance), 2.0 * double(halfWidth), double(piece.usual)))
+                                    : std::min(across, 1.0f);
+            coverage *= inside;
             if (piece.start)
                 coverage *= insideEnd(a + offset, piece.start->p, piece.start[1].p);
             if (piece.end)
@@ -120,6 +136,11 @@ void drawPiece(const Piece& piece, Coverage* layer, Image* image)
             if (coverage <= 0.0f)
                 continue;
             float& covered = layer->at(x, y);
+            if (pencil && coverage > covered)
+            {
+                const float side = length > 0.0f ? (along[0] * offset[1] - along[1] * offset[0]) / length : 0.0f;
+                layer->marks[layer->index(x, y)] = {piece.a, t, side};
+            }
             covered = std::max(covered, coverage);
             const size_t pixel = size_t(y) * size_t(image->width) + size_t(x);
             const float depth = piece.a->depth + (piece.b->depth - piece.a->depth) * t;
@@ -134,8 +155,28 @@ void drawPiece(const Piece& piece, Coverage* layer, Image* image)
     }
 }
 
+// What a pencil draws on.
+struct Ground
+{
+    const Paper* paper = nullptr;
+    std::shared_ptr<const Sheet> sheet;
+    std::vector<GrainAnchor> anchors;  // one for each point, if the grain stays on the lines
+    const StrokePoint* points = nullptr;
+
+    Height at(int x, int y, const Mark& mark) const
+    {
+        if (!anchors.empty())
+        {
+            const size_t a = size_t(mark.a - points);
+            if (anchors[a].isSet && anchors[a + 1].isSet)
+                return heightOnLine(anchors[a], anchors[a + 1], double(mark.t), double(mark.side), *paper);
+        }
+        return sheet->at(x, y);
+    }
+};
+
 // Lays what was drawn over the image, and makes the coverage empty again.
-void blend(const StyleLayer& layer, Coverage* coverage, Image* image)
+void blend(const StyleLayer& layer, const Ground& ground, Coverage* coverage, Image* image)
 {
     const Bounds touched = coverage->touched;
     for (int y = touched.minY; y <= touched.maxY; ++y)
@@ -144,8 +185,15 @@ void blend(const StyleLayer& layer, Coverage* coverage, Image* image)
             float& covered = coverage->at(x, y);
             if (covered == 0.0f)
                 continue;
-            const float alpha = covered * layer.opacity;
             float* color = &image->color[4 * (size_t(y) * size_t(image->width) + size_t(x))];
+            float alpha = covered * layer.opacity;
+            if (layer.medium == Medium::kPencil)
+            {
+                const Height height = ground.at(x, y, coverage->marks[coverage->index(x, y)]);
+                const double before = double(color[3]);
+                const double after = addCoat(before, coatAt(layer.pencil, double(covered), height) * layer.opacity);
+                alpha = before < 1.0 ? float((after - before) / (1.0 - before)) : 0.0f;
+            }
             for (int i = 0; i < 3; ++i)
                 color[i] = layer.color[i] * alpha + color[i] * (1.0f - alpha);
             color[3] = alpha + color[3] * (1.0f - alpha);
@@ -171,6 +219,15 @@ void rasterize(const Strokes& strokes, const StyleTable& styles, const GfRect2i&
     for (size_t i = 0; i < strokes.strokes.size(); ++i)
         if (layerOf[size_t(strokes.strokes[i].style)] >= 0)
             strokesOf[size_t(layerOf[size_t(strokes.strokes[i].style)])].push_back(uint32_t(i));
+
+    Ground ground{&styles.paper(), nullptr, {}, strokes.points.data()};
+    const auto isPencil = [](const StyleLayer& layer) { return layer.medium == Medium::kPencil; };
+    if (std::any_of(layers.begin(), layers.end(), isPencil))
+    {
+        ground.sheet = findSheet(styles.paper());
+        if (styles.paper().isOnLines)
+            ground.anchors = findGrainAnchors(strokes, styles);
+    }
 
     // Bands of rows, each drawn by one task, so that no two write to one pixel. A band has its
     // pieces in the order of the layers.
@@ -200,6 +257,7 @@ void rasterize(const Strokes& strokes, const StyleTable& styles, const GfRect2i&
             {
                 Piece piece{&strokes.points[i], &strokes.points[i + 1], stroke.flatStart && i == stroke.begin,
                             stroke.flatEnd && i + 2 == stroke.end};
+                piece.usual = styles.styles()[size_t(stroke.style)].width;
                 const float width = std::max(piece.a->width, piece.b->width);
                 if (stroke.flatStart && !piece.flatStart && piece.a->distance - first.distance < width)
                     piece.start = &first;
@@ -235,9 +293,13 @@ void rasterize(const Strokes& strokes, const StyleTable& styles, const GfRect2i&
                 {
                     if (i == last)
                         continue;
+                    const StyleLayer& look = layers[size_t(layer)];
+                    const Pencil* const pencil = isPencil(look) ? &look.pencil : nullptr;
+                    if (pencil && coverage.marks.empty())
+                        coverage.marks.resize(coverage.values.size());
                     for (; i < last; ++i)
-                        drawPiece(band.pieces[i], &coverage, image);
-                    blend(layers[size_t(layer)], &coverage, image);
+                        drawPiece(band.pieces[i], pencil, &coverage, image);
+                    blend(look, ground, &coverage, image);
                 }
             }
         },

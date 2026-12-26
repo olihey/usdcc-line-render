@@ -1,6 +1,7 @@
 #include "core/svg.h"
 
 #include "core/curve.h"
+#include "core/pencil.h"
 #include "core/ribbon.h"
 
 #include <pxr/base/work/loops.h>
@@ -384,7 +385,10 @@ std::string toSvg(const Strokes& strokes, const StyleTable& styles, const GfRect
         }
 
         const std::string color = toHex(layer.color);
-        const std::string opacity = layer.opacity < 1.0f ? " opacity=\"" + toText(layer.opacity) + "\"" : "";
+        // A file has no grain, so a pencil's line has its mean tone.
+        const double tone =
+            double(layer.opacity) * (layer.medium == Medium::kPencil ? pencilTone(layer.pencil) : 1.0);
+        const std::string opacity = tone < 1.0 ? " opacity=\"" + toText(tone) + "\"" : "";
         std::string content;
         for (const Group& group : groups)
         {
