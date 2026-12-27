@@ -7,6 +7,7 @@
 #include <pxr/pxr.h>
 #include <pxr/base/gf/vec2f.h>
 #include <pxr/base/gf/vec3f.h>
+#include <pxr/base/gf/vec3i.h>
 #include <pxr/base/gf/vec4d.h>
 
 #include <cstddef>
@@ -38,6 +39,7 @@ struct Segment
     Turn turn;
     // Of the faces on both sides of it, in the world and one long. 0 where there is none.
     pxr::GfVec3f normal[2] = {pxr::GfVec3f(0.0f), pxr::GfVec3f(0.0f)};
+    pxr::GfVec3i mirror = pxr::GfVec3i(-1);  // see StrokePoint
 };
 
 // Whether a line is meant to go round at a point where its pieces turn: the surface beside it does so too, and
@@ -66,6 +68,8 @@ struct StrokePoint
     Turn turn = {};  // of the same piece as the ids
     bool isSoft = false;  // whether that piece is the outline of a surface without a crease there
     Round round = kRoundNot;
+    // Of a line in a mirror: the ids of the mirror, which is what there is to pick. -1 for any other.
+    pxr::GfVec3i mirror = pxr::GfVec3i(-1);
 };
 
 // A point of the piece from a to b, from 0 at a to 1 at b.

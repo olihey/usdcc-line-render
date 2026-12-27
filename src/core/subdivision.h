@@ -77,6 +77,8 @@ public:
     // Level 0 is the cage itself. On all others the points lie on the surface.
     bool adapts() const override { return true; }
     MeshInput tessellate(int level, double tolerance = 0.0) const override;
+    // Those that all faces around them are in one plane with: only then do they stay in it.
+    MeshInput flatFaces() const override;
 
 private:
     std::shared_ptr<SubdivisionTopology> _topology;

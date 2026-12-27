@@ -46,6 +46,8 @@ struct Settings
     Visibility visibility = Visibility::kRounding;
     // Whether lines are as blurred as the frame's lens makes what they are on.
     bool depthOfField = false;
+    // The most mirrors that show lines: the largest ones.
+    int mirrors = 8;
 };
 
 // Of the camera, in the scene's unit.
@@ -67,6 +69,8 @@ struct Frame
     pxr::GfRect2i window;
     pxr::TfTokenVector renderTags;
     Lens lens;
+    // Whether the image is wanted in two parts as well, for a host that lays them over a picture in its own way.
+    bool inParts = false;
     Settings settings;
 };
 
@@ -85,6 +89,9 @@ struct Image
     // little nearer than what it lies on.
     std::vector<float> depth;
     std::vector<int> primId, instanceId, elementId;
+    // Only if the frame asks for them, and as `color` is, but always without the sheet of paper: the lines in
+    // mirrors, whole where others lie over them, and all the others.
+    std::vector<float> reflected, direct;
 
     void reset(int newWidth, int newHeight)
     {
@@ -96,6 +103,8 @@ struct Image
         primId.assign(pixels, -1);
         instanceId.assign(pixels, -1);
         elementId.assign(pixels, -1);
+        reflected.clear();
+        direct.clear();
     }
 };
 

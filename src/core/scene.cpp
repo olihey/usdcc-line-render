@@ -103,6 +103,14 @@ struct LastHit
     }
 };
 
+// Whether a face mirrors, by what _mirrorParts() says of the parts.
+bool isMirrorFace(const MirrorSource& source, const std::vector<char>& parts, int face)
+{
+    const bool isPart = source.faceParts && face >= 0 && size_t(face) < source.faceParts->size();
+    const size_t part = isPart ? size_t((*source.faceParts)[size_t(face)] + 1) : 0;
+    return part < parts.size() && parts[part];
+}
+
 // Meshes to build between two looks at `cancelled`.
 constexpr size_t kMeshesPerRound = 64;
 
@@ -113,21 +121,19 @@ struct Fineness
     double tolerance = 0.0;  // in the surface's own space
 };
 
-// The coarsest level of a mesh's surface that is good enough wherever the frame shows it, and how far off
-// the surface may be there. It depends on nothing but the frame, so a view looks the same whatever was
-// seen before.
-Fineness finenessFor(const Mesh& mesh, const Frame& frame)
+// The most pixels on screen for a unit of a surface's space, wherever a camera shows it. `low` and `high` are what
+// of the picture counts, and with a mirror it is the mirrored camera.
+double pixelsFor(const Mesh& mesh, const Frame& frame, const GfVec2d& low, const GfVec2d& high, const Mirror* mirror)
 {
-    const Surface& surface = *mesh.surface();
-    const GfRange3d bounds = surface.bounds();
+    const GfRange3d bounds = mesh.surface()->bounds();
     const bool parallel = frame.projection[3][3] != 0.0;
     // The distance of the near plane, before which nothing is seen.
     const GfVec4d nearest = GfVec4d(0.0, 0.0, -1.0, 1.0) * frame.projection.GetInverse();
-    const double nearDistance = parallel ? 1.0 : std::abs(nearest[2] / nearest[3]);
+    const double toNear = parallel ? 1.0 : std::abs(nearest[2] / nearest[3]);
+    const double nearDistance = mirror ? std::max(toNear, mirror->nearest()) : toNear;
     const double pixels = 0.5 * std::max(std::abs(frame.projection[0][0]) * frame.window.GetWidth(),
                                          std::abs(frame.projection[1][1]) * frame.window.GetHeight());
-    Fineness result;
-    double most = 0.0;  // pixels for a unit of the surface's space
+    double most = 0.0;
     for (const GfMatrix4d& instance : mesh.placement.instances)
     {
         const GfMatrix4d toClip = instance * frame.view * frame.projection;
@@ -137,9 +143,12 @@ Fineness finenessFor(const Mesh& mesh, const Frame& frame)
         {
             const GfVec3d corner = bounds.GetCorner(i);
             const GfVec4d p = GfVec4d(corner[0], corner[1], corner[2], 1.0) * toClip;
-            int beyond = 0;
-            for (int axis = 0; axis < 3; ++axis)
-                beyond |= (p[axis] < -p[3] ? 1 << (2 * axis) : 0) | (p[axis] > p[3] ? 2 << (2 * axis) : 0);
+            int beyond = p[2] < -p[3] ? 1 : 0;
+            // Nothing is too far away for a mirror, only behind it.
+            beyond |= (mirror ? mirror->height(instance.Transform(corner)) < 0.0 : p[2] > p[3]) ? 2 : 0;
+            for (int axis = 0; axis < 2; ++axis)
+                beyond |= (p[axis] < low[axis] * p[3] ? 4 << (2 * axis) : 0) |
+                          (p[axis] > high[axis] * p[3] ? 8 << (2 * axis) : 0);
             outside &= beyond;
             closest = std::min(closest, p[3]);
         }
@@ -151,6 +160,19 @@ Fineness finenessFor(const Mesh& mesh, const Frame& frame)
             scale = std::max(scale, GfVec3d(instance[row][0], instance[row][1], instance[row][2]).GetLength());
         most = std::max(most, scale * pixels / std::max(closest, nearDistance));
     }
+    return most;
+}
+
+// The coarsest level of a mesh's surface that is good enough wherever the frame shows it, in a mirror too, and how
+// far off the surface may be there. It depends on nothing but the frame, so a view looks the same whatever was
+// seen before.
+Fineness finenessFor(const Mesh& mesh, const Frame& frame, const std::vector<Mirror>& mirrors)
+{
+    const Surface& surface = *mesh.surface();
+    double most = pixelsFor(mesh, frame, GfVec2d(-1.0), GfVec2d(1.0), nullptr);
+    for (const Mirror& mirror : mirrors)
+        most = std::max(most, pixelsFor(mesh, mirror.reflect(frame), mirror.low(), mirror.high(), &mirror));
+    Fineness result;
     int& level = result.level;
     while (level < surface.finestLevel() && surface.error(level) * most > frame.settings.curveTolerance)
         ++level;
@@ -189,11 +211,17 @@ RTCRay rayBetween(const GfVec3d& from, const GfVec3d& to)
 // Points and most translations and instancer positions are floats.
 double roundingOf(const Mesh& mesh, const GfMatrix4d& transform)
 {
+    return roundingOf(GfRange3d(-mesh.extent(), mesh.extent()), transform);
+}
+
+double roundingOf(const GfRange3d& bounds, const GfMatrix4d& transform)
+{
     GfVec3d error(0.0);
     for (int column = 0; column < 3; ++column)
     {
         for (int row = 0; row < 3; ++row)
-            error[column] += std::abs(transform[row][column]) * mesh.extent()[row];
+            error[column] += std::abs(transform[row][column]) *
+                             std::max(std::abs(bounds.GetMin()[row]), std::abs(bounds.GetMax()[row]));
         error[column] += std::abs(transform[3][column]);
     }
     return error.GetLength() * 0x1p-24;
@@ -243,6 +271,12 @@ void Scene::removeStyle(const SdfPath& id)
     _styleEdits[id] = std::nullopt;
 }
 
+void Scene::setMirrorMaterial(const SdfPath& id, bool isMirror)
+{
+    std::lock_guard<std::mutex> lock(_editMutex);
+    _materialEdits[id] = isMirror;
+}
+
 void Scene::applyEdits()
 {
     std::lock_guard<std::mutex> lock(_editMutex);
@@ -254,6 +288,7 @@ void Scene::applyEdits()
         if (edit.mesh)
         {
             Entry& entry = _meshes[id];
+            entry.id = id;
             // Often it is the same mesh, whose placement is still the one from before.
             if (!entry.mesh || entry.order != edit.placement.order)
                 sameOrder = false;
@@ -279,6 +314,12 @@ void Scene::applyEdits()
         else
             _styles.erase(id);
     _styleEdits.clear();
+    for (const auto& [id, isMirror] : _materialEdits)
+        if (isMirror)
+            _mirrorMaterials.insert(id);
+        else
+            _mirrorMaterials.erase(id);
+    _materialEdits.clear();
 }
 
 const StyleEdits* Scene::findStyle(const SdfPath& id) const
@@ -341,11 +382,86 @@ void Scene::_buildMesh(Entry& entry)
     rtcReleaseGeometry(geometry);
 }
 
+std::vector<char> Scene::_mirrorParts(const Placement& placement) const
+{
+    const MirrorSource& source = placement.mirror;
+    const auto isMirror = [&](const SdfPath& material) {
+        return source.isMirror ? *source.isMirror : _mirrorMaterials.count(material) > 0;
+    };
+    std::vector<char> parts = {isMirror(source.material)};
+    for (const SdfPath& material : source.partMaterials)
+        parts.push_back(isMirror(material));
+    if (std::none_of(parts.begin(), parts.end(), [](char part) { return part; }))
+        parts.clear();
+    return parts;
+}
+
+void Scene::_findMirrors(const std::vector<Entry*>& shown, const Frame& frame)
+{
+    // Some object may ask for it by itself.
+    const auto isAsked = [&] {
+        for (const Entry* const entry : shown)
+            for (const StyleBinding& binding : entry->mesh->placement.styles)
+                if (!binding.reflection.IsEmpty())
+                    return true;
+        return false;
+    };
+    if (frame.settings.mirrors <= 0 || (!frame.settings.styles.reflection.show.value_or(false) && !isAsked()))
+        return;
+    std::vector<MirrorPart> parts;
+    std::vector<const Entry*> entries;  // of each part
+    int count = 0;
+    for (Entry* const entry : shown)
+    {
+        const Placement& placement = entry->mesh->placement;
+        const int first = count;
+        count += int(placement.instances.size());
+        std::vector<char> wanted = _mirrorParts(placement);
+        if (wanted.empty())
+            continue;
+        if (entry->flatsOf != entry->mesh || entry->flatParts != wanted)
+        {
+            entry->flats = findFlats(*entry->mesh, [&](int face) { return isMirrorFace(placement.mirror, wanted, face); });
+            entry->flatsOf = entry->mesh;
+            entry->flatParts = std::move(wanted);
+        }
+        GfRange3d bounds;  // the mesh itself may not be built yet
+        for (const Flat& flat : entry->flats)
+            for (const GfVec3f& corner : flat.corners)
+                bounds.UnionWith(GfVec3d(corner));
+        for (size_t i = 0; i < placement.instances.size() && !entry->flats.empty(); ++i)
+        {
+            const double rounding = roundingOf(bounds, placement.instances[i]);
+            for (const Flat& flat : entry->flats)
+            {
+                parts.push_back(placeFlat(flat, first + int(i), placement.instances[i], rounding,
+                                          placement.mirror.isDoubleSided));
+                entries.push_back(entry);
+            }
+        }
+    }
+    const std::vector<MirrorPlane> planes = findPlanes(parts);
+    const size_t most = size_t(frame.settings.mirrors);
+    for (size_t i = 0; i < std::min(planes.size(), most); ++i)
+        if (Mirror mirror; mirror.look(planes[i], parts, frame, kGuard))
+            _mirrors.push_back(std::move(mirror));
+    if (planes.size() <= most)
+        return;
+    const auto nameOf = [&](const MirrorPlane& plane) {
+        const Entry& entry = *entries[plane.parts.front()];
+        return "<" + (entry.order.empty() ? entry.id : entry.order[0]).GetString() + ">";
+    };
+    _leftOutMirrors = std::to_string(planes.size()) + " mirrors are more than the " + std::to_string(most) +
+                      " largest that show lines. The first one left out is on " + nameOf(planes[most]);
+}
+
 bool Scene::commit(const Frame& frame, const std::function<bool()>& cancelled)
 {
     static std::atomic<uint64_t> commits{0};
     _commit = ++commits;
     _instances.clear();
+    _mirrors.clear();
+    _leftOutMirrors.clear();
     std::vector<Entry*> shown;
     std::vector<std::pair<Entry*, Fineness>> outdated;  // with what to build
     for (Entry* const entry : _sorted)
@@ -357,13 +473,14 @@ bool Scene::commit(const Frame& frame, const std::function<bool()>& cancelled)
             continue;
         shown.push_back(entry);
     }
+    _findMirrors(shown, frame);
     std::vector<Fineness> fineness(shown.size());
     WorkParallelForN(
         shown.size(),
         [&](size_t begin, size_t end) {
             for (size_t i = begin; i < end; ++i)
                 if (shown[i]->mesh->surface())
-                    fineness[i] = finenessFor(*shown[i]->mesh, frame);
+                    fineness[i] = finenessFor(*shown[i]->mesh, frame, _mirrors);
         },
         16);
     for (size_t i = 0; i < shown.size(); ++i)
@@ -419,6 +536,17 @@ bool Scene::commit(const Frame& frame, const std::function<bool()>& cancelled)
     }
     if (_top)
         rtcCommitScene(_top);
+
+    std::map<const Mesh*, std::vector<char>> wanted;
+    if (!_mirrors.empty())
+        for (const Entry* const entry : shown)
+            wanted[entry->mesh.get()] = _mirrorParts(entry->mesh->placement);
+    const auto isWanted = [&](const Instance& instance, int face) {
+        return isMirrorFace(instance.mesh->placement.mirror, wanted[instance.mesh], face);
+    };
+    _mirrors.erase(std::remove_if(_mirrors.begin(), _mirrors.end(),
+                                  [&](Mirror& mirror) { return !mirror.addTriangles(_instances, isWanted); }),
+                   _mirrors.end());
     return true;
 }
 

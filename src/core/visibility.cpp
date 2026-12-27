@@ -30,9 +30,6 @@ constexpr int kMaxSamples = 4096;
 // Edges or crossings to one task, and triangles.
 constexpr size_t kEdgesPerTask = 1024;
 constexpr size_t kTrianglesPerTask = 8192;
-// How far outside the window lines are followed, as a part of its size: what is cut off there must
-// not show.
-constexpr double kGuard = 1.1;
 // Pixels below which a visible piece of a partly hidden line is dropped: its round ends would make
 // a dot of it. Rounding leaves such pieces where a line ends at a face.
 constexpr double kShortest = 1.0 / 16.0;
@@ -46,6 +43,9 @@ constexpr size_t kMostAround = 64;
 constexpr int kMostBetween = 4;
 // How many times the curve tolerance the triangles of a curved surface may reach over its outline.
 constexpr double kFold = 4.0;
+// How many times the rounding of an object a line of it has to be above a mirror. Those that lie on it, such as where
+// a post stands on a polished floor, are there already.
+constexpr double kOnMirror = 4.0;
 
 GfVec4d homogeneous(const GfVec3d& p) { return GfVec4d(p[0], p[1], p[2], 1.0); }
 
@@ -58,11 +58,15 @@ struct View
     GfRect2i window;
     double creaseAngle, cosCrease;
     double pixel1;  // the size of a pixel at a distance of 1
+    // Set if this is what the camera sees in it. The view is the one of the mirrored camera then.
+    const Mirror* mirror;
+    GfVec2d low, high;  // of the part of the picture where lines are followed
 
-    explicit View(const Frame& frame)
+    explicit View(const Frame& frame, const Mirror* seenIn = nullptr)
         : worldToClip(frame.view * frame.projection), clipToWorld(worldToClip.GetInverse()), window(frame.window),
           creaseAngle(GfDegreesToRadians(double(frame.settings.creaseAngle))), cosCrease(std::cos(creaseAngle)),
-          pixel1(pixelSize(frame))
+          pixel1(pixelSize(frame)), mirror(seenIn), low(seenIn ? seenIn->low() : GfVec2d(-kGuard)),
+          high(seenIn ? seenIn->high() : GfVec2d(kGuard))
     {
         const GfMatrix4d viewToWorld = frame.view.GetInverse();
         const bool parallel = frame.projection[3][3] != 0.0;
@@ -82,15 +86,16 @@ struct View
 };
 
 // Cuts a line to where the camera sees: from *t0 to *t1 of the way from `a` to `b`.
-bool clip(const GfVec4d& a, const GfVec4d& b, double* t0, double* t1)
+bool clip(const View& view, const GfVec4d& a, const GfVec4d& b, double* t0, double* t1)
 {
-    const auto distances = [](const GfVec4d& p, double out[6]) {
+    const auto distances = [&](const GfVec4d& p, double out[6]) {
         out[0] = p[3] + p[2];
-        out[1] = p[3] - p[2];
-        out[2] = kGuard * p[3] + p[0];
-        out[3] = kGuard * p[3] - p[0];
-        out[4] = kGuard * p[3] + p[1];
-        out[5] = kGuard * p[3] - p[1];
+        // The way by a mirror may be longer than to the far plane, which often is just behind the scene.
+        out[1] = view.mirror ? 1.0 : p[3] - p[2];
+        out[2] = p[0] - view.low[0] * p[3];
+        out[3] = view.high[0] * p[3] - p[0];
+        out[4] = p[1] - view.low[1] * p[3];
+        out[5] = view.high[1] * p[3] - p[1];
     };
     double da[6], db[6];
     distances(a, da);
@@ -117,6 +122,7 @@ struct Shown
     GfMatrix4d toPlace;         // from the world to a StrokePoint's place
     GfVec4d eye;                // of the view, in the mesh's own space
     std::vector<int8_t> sides;  // facing(), for each triangle
+    bool isOutside = false;     // no line of it is in the mirror whose view this is
 };
 
 // 1 when the camera is on the side of a triangle its normal points to, -1 on the other, and 0 when
@@ -471,7 +477,32 @@ struct Context
     const std::vector<int>& styleBases;
     const Shadows* shadows;
     const std::vector<Shown>& shown;  // the scene's instances
+    // What the camera itself sees, as mirrors are seen by it.
+    const View& direct;
+    const Shadows* directShadows;
+
+    // The style of an instance's lines, or -1 for one that never is in this view.
+    int styleOf(int instance, LineType type, bool isHidden) const
+    {
+        const int style = styleBases[size_t(instance)] + StyleTable::index(type, isHidden);
+        return !view.mirror ? style : isHidden ? -1 : StyleTable::reflectionOf(style);
+    }
 };
+
+// What two lists of parts of the same way have in common. Both are in order.
+void intersect(const std::vector<std::pair<double, double>>& other, std::vector<std::pair<double, double>>* parts)
+{
+    thread_local std::vector<std::pair<double, double>> common;
+    common.clear();
+    for (size_t i = 0, k = 0; i < parts->size() && k < other.size();)
+    {
+        const auto &a = (*parts)[i], &b = other[k];
+        if (std::max(a.first, b.first) < std::min(a.second, b.second))
+            common.push_back({std::max(a.first, b.first), std::min(a.second, b.second)});
+        (a.second < b.second ? i : k) += 1;
+    }
+    parts->swap(common);
+}
 
 // A straight line, before anything hides it.
 struct Line
@@ -501,13 +532,16 @@ public:
         const View& view = context.view;
         const GfVec4d fullA = homogeneous(source.a) * view.worldToClip;
         const GfVec4d fullB = homogeneous(source.b) * view.worldToClip;
-        if (!clip(fullA, fullB, &_t0, &_t1))
+        if (!clip(view, fullA, fullB, &_t0, &_t1) || !_clipToMirror())
             return;
         _line.clipA = fullA * (1.0 - _t0) + fullB * _t0;
         _line.clipB = fullA * (1.0 - _t1) + fullB * _t1;
         _line.wA = _line.clipA[3];
         _line.wB = _line.clipB[3];
         _isSeen = _line.wA > 0.0 && _line.wB > 0.0;
+        if (!view.mirror || !_isSeen)
+            return;
+        _trace = _traceOf(_pointAt(0.0), _pointAt(1.0));
     }
 
     // Nothing else may be asked if it is outside of what the camera sees.
@@ -528,7 +562,13 @@ public:
     // The parts that no triangle hides, in space.
     void findVisible(std::vector<std::pair<double, double>>* parts) const
     {
-        _context.shadows->visible(_pointAt(0.0), _pointAt(1.0), _source.faces, parts);
+        _findVisible(_pointAt(0.0), _pointAt(1.0), parts);
+    }
+
+    // In a mirror: the parts whose image is on it and in the picture, in space.
+    void findReflected(std::vector<std::pair<double, double>>* parts) const
+    {
+        _findReflected(_pointAt(0.0), _pointAt(1.0), false, parts);
     }
 
     // Whether a hidden part of an outline would be visible a little to one side or the other.
@@ -543,7 +583,7 @@ public:
             for (const double side : {1.0, -1.0})
             {
                 const GfVec2d moved = aside * side;
-                _context.shadows->visible(_moved(0.0, moved), _moved(1.0, moved), _source.faces, &parts);
+                _findVisible(_moved(0.0, moved), _moved(1.0, moved), &parts);
                 if (std::any_of(parts.begin(), parts.end(), [&](const std::pair<double, double>& part) {
                         return part.first <= middle && middle <= part.second;
                     }))
@@ -597,6 +637,17 @@ public:
         segment.primId = instance.mesh->placement.primId;
         segment.instanceId = instance.index;
         segment.elementId = _source.triangle >= 0 ? instance.mesh->triangleFaces()[size_t(_source.triangle)] : -1;
+        if (const Mirror* const mirror = view.mirror)
+        {
+            // It is where the mirror is, for all that looks for something there.
+            segment.depth[0] = float(_trace.ndc(from)[2] * 0.5 + 0.5);
+            segment.depth[1] = float(_trace.ndc(to)[2] * 0.5 + 0.5);
+            const Mirror::Face& face = mirror->face(
+                std::max(mirror->find(mirror->trace(_pointAt(0.5 * (from + to)), view.eye, mirror->margin())), 0));
+            const Instance& seen = _context.scene.instances()[size_t(face.instance)];
+            segment.mirror = GfVec3i(seen.mesh->placement.primId, seen.index,
+                                     seen.mesh->triangleFaces()[size_t(face.triangle)]);
+        }
         return segment;
     }
 
@@ -608,6 +659,116 @@ public:
     }
 
 private:
+    // Cuts off what is behind the mirror or on it.
+    bool _clipToMirror()
+    {
+        const Mirror* const mirror = _context.view.mirror;
+        if (!mirror)
+            return true;
+        const double least = 2.0 * mirror->margin() + kOnMirror * _shown.instance->rounding;
+        const double a = mirror->height(_source.a) - least, b = mirror->height(_source.b) - least;
+        if (a <= 0.0 && b <= 0.0)
+            return false;
+        if (a < 0.0)
+            _t0 = std::max(_t0, a / (a - b));
+        else if (b < 0.0)
+            _t1 = std::min(_t1, a / (a - b));
+        return _t0 < _t1;
+    }
+
+    // The image of a line between two points, which is on the mirror, as the camera sees it. It is where the line is
+    // in this view.
+    Projected _traceOf(const GfVec3d& a, const GfVec3d& b) const
+    {
+        const View& view = _context.view;
+        Projected trace;
+        trace.clipA = homogeneous(view.mirror->trace(a, view.eye, view.mirror->margin())) * _context.direct.worldToClip;
+        trace.clipB = homogeneous(view.mirror->trace(b, view.eye, view.mirror->margin())) * _context.direct.worldToClip;
+        trace.wA = trace.clipA[3];
+        trace.wB = trace.clipB[3];
+        return trace;
+    }
+
+    // Those of the mirror, for the way from it to the camera.
+    Faces _mirrorFaces(int triangle) const
+    {
+        const Mirror::Face& face = _context.view.mirror->face(triangle);
+        return {{face.instance, face.instance}, {face.triangle, face.triangle}};
+    }
+
+    // The parts of the way between two points in this view that nothing hides.
+    void _findVisible(const GfVec3d& a, const GfVec3d& b, std::vector<std::pair<double, double>>* parts) const
+    {
+        if (!_context.view.mirror)
+        {
+            _context.shadows->visible(a, b, _source.faces, parts);
+            return;
+        }
+        thread_local std::vector<std::pair<double, double>> reflected;
+        _findReflected(a, b, true, &reflected);
+        parts->clear();
+        if (reflected.empty())
+            return;
+        _context.shadows->visible(a, b, _source.faces, parts);
+        intersect(reflected, parts);
+    }
+
+    // The parts whose image is on the mirror and in the picture, and if `isSeen` those where nothing hides it from
+    // the camera.
+    void _findReflected(const GfVec3d& a, const GfVec3d& b, bool isSeen,
+                        std::vector<std::pair<double, double>>* parts) const
+    {
+        const View& view = _context.view;
+        const Mirror& mirror = *view.mirror;
+        const GfVec3d from = mirror.trace(a, view.eye, mirror.margin()), to = mirror.trace(b, view.eye, mirror.margin());
+        const Projected trace = _traceOf(a, b);
+        mirror.cover(from, to, parts);
+        double t0, t1;
+        if (parts->empty() || !clip(_context.direct, trace.clipA, trace.clipB, &t0, &t1))
+        {
+            parts->clear();
+            return;
+        }
+        thread_local std::vector<std::pair<double, double>> seen;
+        seen.assign(1, {0.0, 1.0});
+        if (isSeen)
+            _context.directShadows->visible(from * (1.0 - t0) + to * t0, from * (1.0 - t1) + to * t1, _mirrorFaces(0),
+                                            &seen);
+        for (auto& part : seen)
+            part = {part.first == 0.0 ? t0 : t0 + (t1 - t0) * part.first,
+                    part.second == 1.0 ? t1 : t0 + (t1 - t0) * part.second};
+        intersect(seen, parts);
+        // From the way of the image to that of the line. On screen they are the same.
+        const auto toLine = [&](double t) { return t == 0.0 || t == 1.0 ? t : _line.toSpace(trace.toScreen(t)); };
+        for (auto& part : *parts)
+            part = {toLine(part.first), toLine(part.second)};
+    }
+
+    // Whether a point is to be seen in the mirror.
+    bool _isReflected(const GfVec3d& point) const
+    {
+        const View& view = _context.view;
+        const Mirror& mirror = *view.mirror;
+        if (mirror.height(point) <= mirror.margin())
+            return false;
+        const GfVec3d image = mirror.trace(point, view.eye, mirror.margin());
+        const int triangle = mirror.find(image);
+        if (triangle < 0)
+            return false;
+        const GfVec4d clipped = homogeneous(image) * _context.direct.worldToClip;
+        if (!(clipped[3] > 0.0) || std::abs(clipped[2]) > clipped[3])
+            return false;
+        // To the mirror first. A ray is made of floats, and must not reach the mirror itself.
+        const double reach = std::abs(point[0]) + std::abs(point[1]) + std::abs(point[2]) + std::abs(image[0]) +
+                             std::abs(image[1]) + std::abs(image[2]);
+        const GfVec3d before = mirror.trace(point, view.eye, mirror.margin() + 4.0 * 0x1p-24 * reach);
+        if (_context.scene.occluded(point, before, _source.faces))
+            return false;
+        const GfVec3d end =
+            project(GfVec4d(clipped[0] / clipped[3], clipped[1] / clipped[3], -1.0, 1.0) * _context.direct.clipToWorld);
+        return !_context.scene.occluded(image, end, _mirrorFaces(triangle));
+    }
+
     GfVec3d _pointAt(double s) const
     {
         const double t = s == 0.0 ? _t0 : s == 1.0 ? _t1 : _t0 + (_t1 - _t0) * _line.toSpace(s);
@@ -623,6 +784,8 @@ private:
     {
         const GfVec3d ndc = _line.ndc(s) + GfVec3d(aside[0], aside[1], 0.0);
         const GfVec3d point = aside == GfVec2d(0.0) ? _pointAt(s) : _moved(s, aside);
+        if (_context.view.mirror)
+            return _isReflected(point);
         // Towards the camera, and no further than the near plane.
         const GfVec3d end = project(GfVec4d(ndc[0], ndc[1], -1.0, 1.0) * _context.view.clipToWorld);
         return !_context.scene.occluded(point, end, _source.faces);
@@ -640,6 +803,7 @@ private:
     const Line& _source;
     const Shown& _shown;
     Projected _line;
+    Projected _trace;  // in a mirror: see _traceOf()
     double _t0 = 0.0, _t1 = 1.0;
     bool _isSeen = false;
     Turn _turn;
@@ -660,7 +824,13 @@ void findParts(const Context& context, const Traced& traced, bool needsAll, std:
     parts->clear();
     if (!context.settings.hideOccluded)
     {
-        parts->push_back({0.0, 1.0, true, false});
+        // A line in a mirror still ends with it.
+        thread_local std::vector<std::pair<double, double>> visible;
+        visible.assign(1, {0.0, 1.0});
+        if (context.view.mirror)
+            traced.findReflected(&visible);
+        for (const auto& [from, to] : visible)
+            parts->push_back({traced.line().toScreen(from), traced.line().toScreen(to), true, false});
         return;
     }
     if (context.shadows)
@@ -744,7 +914,7 @@ void addEdge(const Context& context, const Line& line, Found* out)
 bool followsShape(const Context& context, int style)
 {
     const auto follows = [&](int i) {
-        return context.styles.draws(i) && context.styles.styles()[size_t(i)].shapeWeight != 0.0f;
+        return isDrawn(context, i) && context.styles.styles()[size_t(i)].shapeWeight != 0.0f;
     };
     return follows(style) || (StyleTable::isVisible(style) && follows(StyleTable::underOf(style)));
 }
@@ -773,8 +943,8 @@ bool findLine(const Context& context, int instanceIndex, const Edge& edge, Line*
     line->point[1] = edge.b;
     line->group = line->instance = instanceIndex;
     line->faces = {{instanceIndex, instanceIndex}, {edge.tri[0], edge.tri[1]}};
-    line->visibleStyle = context.styleBases[size_t(instanceIndex)] + StyleTable::index(type, false);
-    line->hiddenStyle = context.styleBases[size_t(instanceIndex)] + StyleTable::index(type, true);
+    line->visibleStyle = context.styleOf(instanceIndex, type, false);
+    line->hiddenStyle = context.styleOf(instanceIndex, type, true);
     if (type == kLineOutline && isSmooth(mesh, edge))
         line->outline = &edge;
     if (followsShape(context, line->visibleStyle) || followsShape(context, line->hiddenStyle))
@@ -794,7 +964,7 @@ public:
         : _context(context), _meeting(meeting), _group(group)
     {
         const auto styleOf = [&](int i, bool hidden) {
-            return context.styleBases[size_t(meeting.instance[i])] + StyleTable::index(kLineIntersection, hidden);
+            return context.styleOf(meeting.instance[i], kLineIntersection, hidden);
         };
         const auto wider = [&](bool hidden) {
             return _widthOf(styleOf(1, hidden)) > _widthOf(styleOf(0, hidden)) ? 1 : 0;
@@ -805,8 +975,7 @@ public:
         _hiddenStyle = styleOf(wider(true), true);
         for (int i = 0; i < 2; ++i)
         {
-            const size_t index = size_t(meeting.instance[i]);
-            _outlines[i] = context.styleBases[index] + StyleTable::index(kLineOutline, false);
+            _outlines[i] = context.styleOf(meeting.instance[i], kLineOutline, false);
             _hasOutline[i] =
                 context.styles.draws(_outlines[i]) && _widthOf(_outlines[i]) >= _widthOf(_visibleStyle);
         }
@@ -1073,18 +1242,32 @@ void findCovers(const Context& context, const std::vector<Meeting>& meetings, co
         covers->insert(covers->end(), of.begin(), of.end());
 }
 
-}  // namespace
-
-bool findSegments(const Scene& scene, const Frame& frame, const StyleTable& styles,
-                  const std::vector<int>& styleBases, const std::function<bool()>& cancelled,
-                  std::vector<Segment>* segments)
+// Whether an instance has no line in a mirror for sure: all of it is behind it, or beside its image.
+bool isOutside(const Instance& instance, const View& view)
 {
-    segments->clear();
-    const View view(frame);
-    std::unique_ptr<Shadows> shadows;
-    if (frame.settings.hideOccluded && frame.settings.visibility == Visibility::kClip)
-        shadows = std::make_unique<Shadows>(scene, frame, kGuard);
+    if (!view.mirror)
+        return false;
+    const GfMatrix4d toClip = instance.transform * view.worldToClip;
+    int outside = ~0;  // a bit for each plane that all corners are beyond
+    for (size_t i = 0; i < 8; ++i)
+    {
+        const GfVec3d corner = instance.mesh->bounds().GetCorner(i);
+        const GfVec4d p = homogeneous(corner) * toClip;
+        int beyond = view.mirror->height(instance.transform.Transform(corner)) <= view.mirror->margin() ? 1 : 0;
+        beyond |= p[2] < -p[3] ? 2 : 0;
+        for (int axis = 0; axis < 2; ++axis)
+            beyond |= (p[axis] < view.low[axis] * p[3] ? 4 << (2 * axis) : 0) |
+                      (p[axis] > view.high[axis] * p[3] ? 8 << (2 * axis) : 0);
+        outside &= beyond;
+    }
+    return outside != 0;
+}
 
+// What the camera sees, or what it sees in a mirror if the view is that of one.
+bool findInView(const Scene& scene, const Settings& settings, const StyleTable& styles,
+                const std::vector<int>& styleBases, const View& view, const Shadows* shadows, const View& direct,
+                const Shadows* directShadows, const std::function<bool()>& cancelled, std::vector<Segment>* segments)
+{
     struct Task
     {
         int group;  // an instance, or one of the meetings that come after them
@@ -1106,11 +1289,15 @@ bool findSegments(const Scene& scene, const Frame& frame, const StyleTable& styl
         const GfVec3d scale(lengthOf(0), lengthOf(1), lengthOf(2));
         shown[i] = {&instances[i], inverse, inverse * GfMatrix4d().SetScale(scale), view.eye * inverse, {}};
         shown[i].sides.resize(mesh.triangles().size());
+        shown[i].isOutside = isOutside(instances[i], view);
+        if (shown[i].isOutside)
+            continue;
         addTasks(i, mesh.triangles().size(), kTrianglesPerTask, &sideTasks);
         addTasks(i, mesh.edges().size(), kEdgesPerTask, &tasks);
     }
     for (size_t i = 0; i < meetings.size(); ++i)
-        addTasks(instances.size() + i, meetings[i].crossings->pieces.size(), kEdgesPerTask, &tasks);
+        if (!shown[size_t(meetings[i].instance[0])].isOutside && !shown[size_t(meetings[i].instance[1])].isOutside)
+            addTasks(instances.size() + i, meetings[i].crossings->pieces.size(), kEdgesPerTask, &tasks);
     if (cancelled())
         return false;
     // Each triangle is asked for by all of its edges, and more.
@@ -1122,7 +1309,7 @@ bool findSegments(const Scene& scene, const Frame& frame, const StyleTable& styl
                 of.sides[t] = int8_t(facing(of, int(t), view));
         }
     });
-    const Context context{scene, view, frame.settings, styles, styleBases, shadows.get(), shown};
+    const Context context{scene, view, settings, styles, styleBases, shadows, shown, direct, directShadows};
 
     // Every thread takes the next task when it is done with one, as some take much longer than others. Only this
     // thread may ask whether to stop, and it does so before each of its own.
@@ -1185,7 +1372,7 @@ bool findSegments(const Scene& scene, const Frame& frame, const StyleTable& styl
         segments->insert(segments->end(), group.segments.begin(), group.segments.end());
     }
     if (!covers.empty())
-        coverOutlines(outlines, &covers, kFold * frame.settings.curveTolerance, segments);
+        coverOutlines(outlines, &covers, kFold * settings.curveTolerance, segments);
     if (!outlines.empty())
         segments->erase(std::remove_if(segments->begin(), segments->end(),
                                        [&](const Segment& segment) {
@@ -1193,6 +1380,45 @@ bool findSegments(const Scene& scene, const Frame& frame, const StyleTable& styl
                                        }),
                         segments->end());
     return !cancelled();
+}
+
+}  // namespace
+
+bool findSegments(const Scene& scene, const Frame& frame, const StyleTable& styles,
+                  const std::vector<int>& styleBases, const std::function<bool()>& cancelled,
+                  std::vector<Segment>* segments)
+{
+    segments->clear();
+    const bool isClipped = frame.settings.hideOccluded && frame.settings.visibility == Visibility::kClip;
+    const View direct(frame);
+    std::unique_ptr<Shadows> directShadows;
+    if (isClipped)
+        directShadows = std::make_unique<Shadows>(scene, frame, kGuard);
+    if (!findInView(scene, frame.settings, styles, styleBases, direct, directShadows.get(), direct,
+                    directShadows.get(), cancelled, segments))
+        return false;
+    if (scene.mirrors().empty() || !styles.drawsReflections())
+        return true;
+
+    const int groups = int(scene.instances().size() + scene.meetings().size());
+    for (size_t i = 0; i < scene.mirrors().size(); ++i)
+    {
+        const Mirror& mirror = scene.mirrors()[i];
+        const Frame reflected = mirror.reflect(frame);
+        const View view(reflected, &mirror);
+        std::unique_ptr<Shadows> shadows;
+        if (isClipped)
+            shadows = std::make_unique<Shadows>(scene, reflected, kGuard, &mirror);
+        std::vector<Segment> found;
+        if (!findInView(scene, frame.settings, styles, styleBases, view, shadows.get(), direct, directShadows.get(),
+                        cancelled, &found))
+            return false;
+        // No line goes on into its own reflection, or into one in another mirror.
+        for (Segment& segment : found)
+            segment.group += int(i + 1) * groups;
+        segments->insert(segments->end(), found.begin(), found.end());
+    }
+    return true;
 }
 
 }  // namespace ulr

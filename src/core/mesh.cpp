@@ -221,6 +221,9 @@ void Mesh::_build(const MeshInput& input)
     const GfVec3f* points = input.points.cdata();
     _points.assign(points, points + pointCount);
     _extent = GfVec3d(0.0);
+    _bounds = GfRange3d();
+    for (const GfVec3f& p : _points)
+        _bounds.UnionWith(GfVec3d(p));
     for (const GfVec3f& p : _points)
         for (int i = 0; i < 3; ++i)
             _extent[i] = std::max(_extent[i], double(std::abs(p[i])));

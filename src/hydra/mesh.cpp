@@ -26,7 +26,9 @@ PXR_NAMESPACE_OPEN_SCOPE
 TF_DEFINE_PRIVATE_TOKENS(_tokens,
                          ((forcedEdges, "line:forcedEdges"))
                          ((conditionalEdges, "line:conditionalEdges"))
-                         ((suppressedEdges, "line:suppressedEdges")));
+                         ((suppressedEdges, "line:suppressedEdges"))
+                         // Whether its flat faces are mirrors, whatever its materials are.
+                         ((mirror, "line:mirror")));
 
 namespace {
 
@@ -126,7 +128,8 @@ HdDirtyBits HdUlrMesh::GetInitialDirtyBitsMask() const
     return HdChangeTracker::Clean | HdChangeTracker::InitRepr | HdChangeTracker::DirtyPoints |
            HdChangeTracker::DirtyTopology | HdChangeTracker::DirtyTransform | HdChangeTracker::DirtyVisibility |
            HdChangeTracker::DirtyPrimvar | HdChangeTracker::DirtySubdivTags | HdChangeTracker::DirtyInstancer |
-           HdChangeTracker::DirtyInstanceIndex | HdChangeTracker::DirtyPrimID | HdChangeTracker::DirtyRenderTag;
+           HdChangeTracker::DirtyInstanceIndex | HdChangeTracker::DirtyPrimID | HdChangeTracker::DirtyRenderTag |
+           HdChangeTracker::DirtyMaterialId | HdChangeTracker::DirtyDoubleSided;
 }
 
 void HdUlrMesh::_InitRepr(TfToken const&, HdDirtyBits*) {}
@@ -157,6 +160,21 @@ bool HdUlrMesh::_SetTopology(HdSceneDelegate* sceneDelegate)
         for (const int face : subsets[s].indices)
             if (face >= 0 && size_t(face) < _input.faceParts.size())
                 _input.faceParts[size_t(face)] = int(s);
+    // Only some of the subsets may have a material of their own.
+    std::vector<int> withMaterial(_input.faceParts.size(), -1);
+    _mirror.partMaterials.clear();
+    for (HdGeomSubset const& subset : subsets)
+    {
+        if (subset.materialId.IsEmpty())
+            continue;
+        for (const int face : subset.indices)
+            if (face >= 0 && size_t(face) < withMaterial.size())
+                withMaterial[size_t(face)] = int(_mirror.partMaterials.size());
+        _mirror.partMaterials.push_back(subset.materialId);
+    }
+    _mirror.faceParts = _mirror.partMaterials.empty()
+                            ? nullptr
+                            : std::make_shared<const std::vector<int>>(std::move(withMaterial));
 
     const TfToken scheme = topology.GetScheme();
     _input.smooth = scheme == PxOsdOpenSubdivTokens->catmullClark || scheme == PxOsdOpenSubdivTokens->loop;
@@ -235,11 +253,25 @@ void HdUlrMesh::_SyncGeometry(HdSceneDelegate* sceneDelegate, HdDirtyBits dirtyB
     _isBuilt = true;
 }
 
+void HdUlrMesh::_SyncMirror(HdSceneDelegate* sceneDelegate, HdDirtyBits dirtyBits)
+{
+    SdfPath const& id = GetId();
+    if (dirtyBits & HdChangeTracker::DirtyMaterialId)
+        _mirror.material = sceneDelegate->GetMaterialId(id);
+    if (HdChangeTracker::IsDoubleSidedDirty(dirtyBits, id))
+        _mirror.isDoubleSided = sceneDelegate->GetDoubleSided(id);
+    if (!HdChangeTracker::IsPrimvarDirty(dirtyBits, id, _tokens->mirror))
+        return;
+    const VtValue value = VtValue::Cast<bool>(sceneDelegate->Get(id, _tokens->mirror));
+    _mirror.isMirror = value.IsHolding<bool>() ? std::optional<bool>(value.UncheckedGet<bool>()) : std::nullopt;
+}
+
 void HdUlrMesh::Sync(HdSceneDelegate* sceneDelegate, HdRenderParam* renderParam, HdDirtyBits* dirtyBits,
                      TfToken const&)
 {
     SdfPath const& id = GetId();
     _SyncGeometry(sceneDelegate, *dirtyBits);
+    _SyncMirror(sceneDelegate, *dirtyBits);
 
     _UpdateVisibility(sceneDelegate, dirtyBits);
     _UpdateInstancer(sceneDelegate, dirtyBits);
@@ -271,6 +303,7 @@ void HdUlrMesh::Sync(HdSceneDelegate* sceneDelegate, HdRenderParam* renderParam,
     }
     _placement.primId = GetPrimId();
     _placement.renderTag = GetRenderTag();
+    _placement.mirror = _mirror;
     static_cast<HdUlrRenderParam*>(renderParam)->EditScene()->setMesh(id, _mesh, _placement);
 
     *dirtyBits &= HdChangeTracker::Varying;
