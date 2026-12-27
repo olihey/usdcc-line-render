@@ -19,6 +19,7 @@ add_library(ulr_core STATIC
     core/stroke.cpp
     core/rasterizer.cpp
     core/svg.cpp
+    core/weight.cpp
     core/renderer.cpp
 )
 target_include_directories(ulr_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")

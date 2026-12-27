@@ -66,10 +66,17 @@ bool findStrokes(Scene& scene, const Frame& frame, const std::function<bool()>& 
     return !cancelled();
 }
 
-// See drawByHand().
-double pixelSize(const Frame& frame)
+// See weighLine().
+double middleDistance(const Scene& scene, const Frame& frame)
 {
-    return 2.0 / std::max(std::abs(frame.projection[1][1]) * frame.window.GetHeight(), 1e-30);
+    const GfRange3d box = scene.bounds();
+    if (frame.projection[3][3] != 0.0 || box.IsEmpty())
+        return 0.0;
+    const GfVec3d eye = frame.view.GetInverse().ExtractTranslation();
+    // From within the scene its middle may be anywhere, even at the camera: a quarter of the size is the least.
+    // Turning the camera changes nothing.
+    const double least = 0.25 * box.GetSize().GetLength();
+    return std::sqrt((box.GetMidpoint() - eye).GetLengthSq() + least * least);
 }
 
 // How many pixels a line lies before its place. It is as wide as its pixels are, but has the depth of
@@ -113,7 +120,7 @@ bool render(Scene& scene, const Frame& frame, const std::function<bool()>& cance
         // Two plain lines at one place look like one. By hand they would be two that wobble apart.
         removeCovered(styles, frame.settings.curveTolerance, &strokes);
         joinEnds(styles, frame.settings.curveTolerance, &strokes);
-        drawByHand(styles, pixelSize(frame), &strokes);
+        drawByHand(styles, pixelSize(frame), middleDistance(scene, frame), &strokes);
     }
     cutDashes(styles, &strokes);
     rasterize(strokes, styles, frame.window, image);
@@ -134,7 +141,7 @@ bool renderSvg(Scene& scene, const Frame& frame, const std::function<bool()>& ca
     // Curves that are the same can be this far from each other, as they are made of different pieces.
     removeCovered(styles, clipped.settings.curveTolerance, &strokes);
     joinEnds(styles, clipped.settings.curveTolerance, &strokes);
-    drawByHand(styles, pixelSize(frame), &strokes);
+    drawByHand(styles, pixelSize(frame), middleDistance(scene, frame), &strokes);
     *svg = toSvg(strokes, styles, clipped.window, clipped.settings.curveTolerance);
     return true;
 }

@@ -156,7 +156,8 @@ private:
             const int to = 1 - from;
             const auto add = [&](int at) {
                 _out->points.push_back(
-                    {s.p[at], s.depth[at], width, float(distance), s.primId, s.instanceId, s.elementId, s.place[at]});
+                    {s.p[at], s.depth[at], width, float(distance), s.primId, s.instanceId, s.elementId, s.place[at],
+                     s.turn});
             };
             add(from);
             distance += (s.p[to] - s.p[from]).GetLength();
@@ -235,6 +236,17 @@ void append(const Strokes& part, Strokes* all)
 }
 
 }  // namespace
+
+StrokePoint mix(const StrokePoint& a, const StrokePoint& b, double t)
+{
+    StrokePoint point = a;
+    point.p = a.p + (b.p - a.p) * float(t);
+    point.depth = a.depth + (b.depth - a.depth) * float(t);
+    point.width = a.width + (b.width - a.width) * float(t);
+    point.distance = a.distance + (b.distance - a.distance) * float(t);
+    point.place = a.place + (b.place - a.place) * t;
+    return point;
+}
 
 std::vector<double> dashPattern(const LineStyle& style)
 {

@@ -46,11 +46,13 @@ struct View
     GfMatrix4d worldToClip, clipToWorld;
     GfVec4d eye;  // a point, or for parallel rays the direction to the camera with w 0
     GfRect2i window;
-    double cosCrease;
+    double creaseAngle, cosCrease;
+    double pixel1;  // the size of a pixel at a distance of 1
 
     explicit View(const Frame& frame)
         : worldToClip(frame.view * frame.projection), clipToWorld(worldToClip.GetInverse()), window(frame.window),
-          cosCrease(std::cos(GfDegreesToRadians(double(frame.settings.creaseAngle))))
+          creaseAngle(GfDegreesToRadians(double(frame.settings.creaseAngle))), cosCrease(std::cos(creaseAngle)),
+          pixel1(pixelSize(frame))
     {
         const GfMatrix4d viewToWorld = frame.view.GetInverse();
         const bool parallel = frame.projection[3][3] != 0.0;
@@ -211,6 +213,75 @@ bool isSmooth(const Mesh& mesh, const Edge& edge)
            !(edge.kinds & (kEdgeBorder | kEdgeNonManifold | kEdgeSharp | kEdgeAngled));
 }
 
+// Whether two triangles meet at an edge as parts of one curved surface, or of a flat one.
+bool isWithinSurface(const Edge& edge, const View& view)
+{
+    return edge.tri[1] >= 0 && !(edge.kinds & (kEdgeBorder | kEdgeNonManifold | kEdgeSharp)) &&
+           !((edge.kinds & kEdgeAngled) && edge.cosAngle < view.cosCrease);
+}
+
+// How much a triangle turns away from the camera, as 1 over the radius: the curvature of its surface along
+// `toward`, positive where that bulges. Every edge that a triangle shares with a neighbour bends the surface
+// across the edge, by the angle between the two, and the triangle has half of each bend.
+double curvatureOf(const Instance& instance, int triangle, const GfVec3d& toward, const View& view)
+{
+    const Mesh& mesh = *instance.mesh;
+    const auto cornersOf = [&](int t, GfVec3d p[3]) {
+        const GfVec3i& v = mesh.triangles()[size_t(t)];
+        for (int i = 0; i < 3; ++i)
+            p[i] = instance.transform.Transform(GfVec3d(mesh.points()[size_t(v[i])]));
+        return GfCross(p[1] - p[0], p[2] - p[0]);
+    };
+    GfVec3d p[3], other[3];
+    GfVec3d normal = cornersOf(triangle, p);
+    const double area = normal.Normalize();
+    const GfVec3d along = (toward - normal * GfDot(normal, toward)).GetNormalized();
+    const GfVec3i& v = mesh.triangles()[size_t(triangle)];
+    double sum = 0.0;
+    for (int side = 0; side < 3; ++side)
+    {
+        const int found = mesh.findEdge(v[side], v[(side + 1) % 3]);
+        if (found < 0)
+            continue;
+        const Edge& edge = mesh.edges()[size_t(found)];
+        if (!isWithinSurface(edge, view))
+            continue;
+        const int neighbour = edge.tri[edge.tri[0] == triangle ? 1 : 0];
+        const GfVec3d next = cornersOf(neighbour, other).GetNormalized() * (edge.flipped ? -1.0 : 1.0);
+        GfVec3d outwards = GfCross(p[(side + 1) % 3] - p[side], normal);
+        const double length = outwards.Normalize();
+        const double part = GfDot(outwards, along);
+        sum += std::atan2(GfDot(next, outwards), GfDot(next, normal)) * length * part * part;
+    }
+    return area > 0.0 ? sum / area : 0.0;
+}
+
+// See Turn. The edge is a line of this type.
+Turn turnAt(const Instance& instance, const Edge& edge, LineType type, const View& view)
+{
+    Turn turn;
+    if (type == kLineCrease && !(edge.kinds & kEdgeNonManifold))
+    {
+        const double angle = std::acos(std::clamp(double(edge.cosAngle), -1.0, 1.0));
+        const double range = 0.5 * M_PI - view.creaseAngle;
+        turn.sharpness = range > 0.0 ? float(std::clamp((angle - view.creaseAngle) / range, 0.0, 1.0)) : 1.0f;
+    }
+    if (type != kLineOutline || !isWithinSurface(edge, view))
+        return turn;
+    const Mesh& mesh = *instance.mesh;
+    const GfVec3d middle = instance.transform.Transform(
+        GfVec3d(mesh.points()[size_t(edge.a)] + mesh.points()[size_t(edge.b)]) * 0.5);
+    const GfVec3d toward(view.eye[0] - view.eye[3] * middle[0], view.eye[1] - view.eye[3] * middle[1],
+                         view.eye[2] - view.eye[3] * middle[2]);
+    // The one side bulges where the other one is hollow, and only the bulging one has an outline to see.
+    const double curvature = 0.5 * std::abs(curvatureOf(instance, edge.tri[0], toward, view) +
+                                            curvatureOf(instance, edge.tri[1], toward, view) * (edge.flipped ? -1 : 1));
+    const double distance = (homogeneous(middle) * view.worldToClip)[3];
+    const double least = curvature * view.pixel1 * std::max(distance, 0.0);
+    turn.radius = float(std::clamp(1.0 / std::max(least, 1e-9), 1e-3, 1e9));
+    return turn;
+}
+
 // What all lines of a frame have in common.
 struct Context
 {
@@ -236,6 +307,9 @@ struct Line
     int instance, triangle;
     // The edge of a curved surface whose outline this is, or null.
     const Edge* outline = nullptr;
+    // The edge and its type if the style needs to know its Turn, or null.
+    const Edge* shape = nullptr;
+    LineType type = kLineOutline;
 };
 
 // Finds the visible and the hidden parts of a line.
@@ -288,6 +362,9 @@ void addLine(const Context& context, const Line& source, Found* out)
         return GfVec4d(place[0], place[1], place[2], 1.0) / w;
     };
     const size_t first = out->segments.size();
+    // Most lines are hidden, so only one that may leave a mark is measured.
+    Turn turn;
+    bool isMeasured = !source.shape;
     // From one part of the way on screen to another. `folded` is whether only the very
     // rim of something hides it.
     const auto emit = [&](double from, double to, bool isVisible, bool folded) {
@@ -305,6 +382,12 @@ void addLine(const Context& context, const Line& source, Found* out)
         segment.isCut[1] = to == 1.0 && t1 < 1.0;
         segment.place[0] = placeAt(from);
         segment.place[1] = placeAt(to);
+        if (!isMeasured && (isVisible || folded || drawsHidden))
+        {
+            turn = turnAt(instance, *source.shape, source.type, view);
+            isMeasured = true;
+        }
+        segment.turn = turn;
         segment.group = source.group;
         segment.style = isVisible ? source.visibleStyle : source.hiddenStyle;
         segment.primId = instance.mesh->primId;
@@ -413,6 +496,14 @@ void addEdge(const Context& context, int instanceIndex, const Edge& edge, Found*
     line.hiddenStyle = context.styleBases[size_t(instanceIndex)] + StyleTable::index(type, true);
     if (type == kLineOutline && isSmooth(mesh, edge))
         line.outline = &edge;
+    const auto followsShape = [&](int style) {
+        return context.styles.draws(style) && context.styles.styles()[size_t(style)].shapeWeight != 0.0f;
+    };
+    if (followsShape(line.visibleStyle) || followsShape(line.hiddenStyle))
+    {
+        line.shape = &edge;
+        line.type = type;
+    }
     addLine(context, line, out);
 }
 

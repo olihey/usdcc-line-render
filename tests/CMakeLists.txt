@@ -111,6 +111,20 @@ set_target_properties(hand_test PROPERTIES BUILD_RPATH "${ULR_PXR_ROOT}/lib")
 add_test(NAME hand COMMAND hand_test)
 ulr_test_env(hand)
 
+# Widths that follow the distance and the shape, by themselves and in pictures.
+add_executable(weight_test weight_test.cpp)
+target_link_libraries(weight_test PRIVATE ulr_core usdImagingGL cameraUtil usdGeom usd hd)
+set_target_properties(weight_test PROPERTIES BUILD_RPATH "${ULR_PXR_ROOT}/lib")
+add_dependencies(weight_test hdUlr)
+foreach(case radius widths)
+    add_test(NAME weight.${case} COMMAND weight_test ${case})
+    ulr_test_env(weight.${case})
+endforeach()
+foreach(method rounding clip)
+    add_test(NAME weight.picture.${method} COMMAND weight_test picture ${method})
+    ulr_test_env(weight.picture.${method})
+endforeach()
+
 # The pencil and its paper, without Hydra.
 add_executable(pencil_test pencil_test.cpp)
 target_link_libraries(pencil_test PRIVATE ulr_core)

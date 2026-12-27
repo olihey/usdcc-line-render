@@ -298,6 +298,15 @@ bool Scene::commit(const Frame& frame, const std::function<bool()>& cancelled)
     return true;
 }
 
+GfRange3d Scene::bounds() const
+{
+    if (!_top || _instances.empty())
+        return GfRange3d();
+    RTCBounds box;
+    rtcGetSceneBounds(_top, &box);
+    return GfRange3d(GfVec3d(box.lower_x, box.lower_y, box.lower_z), GfVec3d(box.upper_x, box.upper_y, box.upper_z));
+}
+
 bool Scene::occluded(const GfVec3d& from, const GfVec3d& to, const Faces& faces) const
 {
     if (!_top)
