@@ -36,6 +36,9 @@ enum class Medium
     kPencil,  // a lead that touches only a part of the paper
     kOil,     // paint with a body, from a brush with hairs
     kWatercolor,  // pigment in water, which flows and dries on the paper
+    kPastel,  // a soft stick of pigment, which hides what it covers
+    kCrayon,  // a stick of wax, which has a body and lets some of what is under it through
+    kAirbrush,  // paint in the air, which leaves soft borders and drops
 };
 
 struct Pencil
@@ -46,6 +49,20 @@ struct Pencil
     float load = 2.2f;   // how fast a place gets dark the deeper the lead reaches there
     float soft = 0.35f;  // how gradually the contact begins, as a part of the paper's roughness
     float round = 2.5f;  // how the pressure falls to the sides: 2 is a parabola, more is flatter
+};
+
+// What a finger does to the dust of a pencil or a pastel after it is drawn.
+struct Smudge
+{
+    float amount = 0.0f;  // the part of the dust that is loose and spreads
+    float length = 1.0f;  // how far, as a multiple of the line's width
+};
+
+// The wax of a crayon.
+struct Wax
+{
+    float relief = 1.0f;  // how high it stands, for the light that falls on it. 0 lies flat
+    float gloss = 0.3f;   // how much it shines
 };
 
 // Paint as a brush leaves it. Lengths are multiples of the line's width.
@@ -66,8 +83,17 @@ struct Watercolor
 {
     float load = 1.0f;         // how wet the brush is: with less it leaves the hollows of the paper dry
     float runOut = 0.0f;       // how much of that is gone at the end of a stroke
+    float bristles = 0.0f;     // how much the hairs of the brush part, and hold more or less pigment
     float granulation = 0.5f;  // how much the pigment settles in the hollows of the paper
     bool wetInWet = false;     // laid while the watercolor before it is still wet, so the two run into each other
+};
+
+// Paint from an airbrush or a spray can.
+struct Spray
+{
+    float load = 1.0f;      // how much paint arrives
+    float softness = 0.8f;  // the part of the width on which it gets thinner: 0 is a sharp border
+    float speckle = 0.1f;   // how much of it comes in drops
 };
 
 // What a sheet is made of.
@@ -102,8 +128,15 @@ struct LineStyle
     std::vector<float> dashes;
     Medium medium = Medium::kInk;
     Pencil pencil;
+    Pencil pastel = {0.75f, 0.97f, 3.5f, 0.5f, 4.0f};  // softer, and as broad at its sides as in the middle
+    Smudge smudge;
+    // Hard and smooth: it touches the bumps of the paper and nothing else, but leaves a lot there.
+    Pencil crayon = {0.6f, 0.97f, 6.0f, 0.12f, 3.0f};
+    Wax wax;
     Oil oil;
     Watercolor watercolor;
+    Spray spray;
+    float bleed = 0.0f;  // how far ink runs out of a line at most, as a multiple of the width
 
     // What a hand does to a line. Lengths are multiples of the width too, so one number scales a look.
     float taper = 0.0f;         // the length on which an end that nothing hides becomes thin
@@ -148,11 +181,14 @@ struct StyleEdits
     std::optional<int> copies, seed;
     std::optional<bool> flatEnds, buildup;
     std::optional<Medium> medium;
-    std::optional<float> touch, darkness;  // of the pencil
-    std::optional<float> load, runOut, bristles, relief, gloss, mix;  // of the paint
+    std::optional<float> touch, darkness;  // of the pencil, the pastel or the crayon
+    std::optional<float> smudge, smudgeLength;
+    std::optional<float> load, runOut, bristles, relief, gloss, mix;  // of the paint, and two of the wax
     std::optional<pxr::GfVec3f> mixColor;
     std::optional<float> granulation;  // of the watercolor
     std::optional<bool> wetInWet;
+    std::optional<float> softness, speckle;  // of the spray
+    std::optional<float> bleed;              // of the ink
 
     void apply(LineStyle* style) const;
 };
@@ -161,7 +197,7 @@ struct StyleEdits
 // root path, which no style has, asks for none whatever those say.
 struct StyleBinding
 {
-    pxr::SdfPath all, hidden;
+    pxr::SdfPath all, hidden, under;
     std::array<pxr::SdfPath, kLineTypeCount> types;
 
     // This one, completed by what `above` says.
@@ -175,7 +211,7 @@ struct StyleSettings
 {
     LineStyle line;
     std::array<StyleEdits, kLineTypeCount> types;
-    StyleEdits hidden;
+    StyleEdits hidden, under;
     Paper paper;
 };
 
@@ -187,29 +223,73 @@ struct StyleLayer
     bool buildup;  // each line lies over the ones before it, as with a pencil or with paint
     Medium medium;
     Pencil pencil;
+    Pencil pastel;
+    Smudge smudge;
+    Pencil crayon;
+    Wax wax;
     Oil oil;
     Watercolor watercolor;
+    Spray spray;
+    float bleed;
     std::vector<int> styles;  // in the order they are drawn in
 };
+
+// The dry stick that a style or a layer is drawn with, or null if it is something else.
+template <class Look>
+const Pencil* stickOf(const Look& look)
+{
+    switch (look.medium)
+    {
+    case Medium::kPencil: return &look.pencil;
+    case Medium::kPastel: return &look.pastel;
+    case Medium::kCrayon: return &look.crayon;
+    default: return nullptr;
+    }
+}
+
+// Whether a finger can rub it. Wax sticks to the paper.
+template <class Look>
+bool isDust(const Look& look)
+{
+    return look.medium == Medium::kPencil || look.medium == Medium::kPastel;
+}
+
+// Whether it stands on the picture, and light falls on it.
+template <class Look>
+bool hasBody(const Look& look)
+{
+    return look.medium == Medium::kOil || look.medium == Medium::kCrayon;
+}
 
 // The finished styles of one frame.
 class StyleTable
 {
 public:
-    // For each binding: a style for every type of visible lines, and one for every type of hidden
-    // ones. A later step wins: the settings, the settings for the type, the prim's style, the prim's
+    // For each binding: a style for every type of hidden lines, one for every type of visible ones, and one for
+    // what is drawn under each of these. A later step wins: the settings, the settings for the type, the prim's style, the prim's
     // style for the type.
     //
     // A hidden line has the color and the opacity of the visible line of its type. Unless something
     // asks for more it is not shown; if it is, it is dashed and half as wide as `settings.line`.
+    //
+    // Under a visible line there may be another one at the same place, such as a wash under ink. It is as the
+    // visible one but for what is said about it, and is not shown unless something asks for it.
     using Find = std::function<const StyleEdits*(const pxr::SdfPath&)>;
     StyleTable(const StyleSettings& settings, Find find);
 
     // The index of the binding's first style. Add an index() to it.
     int add(const StyleBinding& binding);
     static int index(LineType type, bool hidden) { return (hidden ? 0 : kLineTypeCount) + type; }
-    // Hidden lines first, then the types in their order.
-    static int drawOrder(int style) { return style % (2 * kLineTypeCount); }
+    // Of what goes under a visible line.
+    static int underOf(int visibleStyle) { return visibleStyle + kLineTypeCount; }
+    static bool isVisible(int style) { return style % kPerBinding / kLineTypeCount == 1; }
+    // Hidden lines first, then what lies under all visible ones, then these. Of each, the types in their order.
+    static int drawOrder(int style)
+    {
+        const int i = style % kPerBinding;
+        return i < kLineTypeCount ? i : i < 2 * kLineTypeCount ? i + kLineTypeCount : i - kLineTypeCount;
+    }
+    static bool isUnder(int style) { return style % kPerBinding >= 2 * kLineTypeCount; }
 
     const std::vector<LineStyle>& styles() const { return _styles; }
     const Paper& paper() const { return _settings.paper; }
@@ -225,6 +305,8 @@ public:
     std::vector<StyleLayer> layers() const;
 
 private:
+    static constexpr int kPerBinding = 3 * kLineTypeCount;
+
     StyleSettings _settings;
     Find _find;
     std::map<StyleBinding, int> _known;

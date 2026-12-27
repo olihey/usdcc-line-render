@@ -190,3 +190,34 @@ def "FeltMarker" (
         }
     }
 }
+
+def "BleedingInk" (
+    doc = "A fountain pen on cheap paper that soaks up the ink: the borders fray."
+)
+{
+    rel line:style = <LineStyles/Line>
+    rel line:outline:style = <LineStyles/Outline>
+
+    def Scope "LineStyles"
+    {
+        def LineStyle "Line"
+        {
+            color3f line:color = (0.012, 0.012, 0.03)
+            float line:width = 3.2
+            float line:bleed = 1.6
+            float line:extend = 0.5
+            float line:breakAngle = 50
+            float line:taper = 3
+            float line:tip = 0.6
+            float line:pressure = 0.35
+            float line:wobble = 0.3
+            float line:wobbleLength = 40
+        }
+        def LineStyle "Outline" (
+            inherits = <../Line>
+        )
+        {
+            float line:width = 5
+        }
+    }
+}

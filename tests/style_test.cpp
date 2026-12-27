@@ -335,7 +335,7 @@ void testPencil()
     bind(panel, "line:style", "/Styles/Lead");
     set(style, "line:medium", SdfValueTypeNames->Token, VtValue(TfToken("ink")));
     check(viewport.render().color == plain.color, "a style wins over it");
-    set(style, "line:medium", SdfValueTypeNames->Token, VtValue(TfToken("crayon")));
+    set(style, "line:medium", SdfValueTypeNames->Token, VtValue(TfToken("quill")));
     check(viewport.render().color == drawn.color, "one that does not exist asks for nothing");
     set(style, "line:touch", SdfValueTypeNames->Float, VtValue(0.2f));
     const float light = all(viewport.render());
@@ -389,12 +389,168 @@ void testPencil()
         check(sums.back() > 0.0f && result.color != plain.color, name);
     }
     check(sums[1] > sums[0] && sums[1] > sums[2], "the soft one is the darkest");
-    for (const char* const name : {"Charcoal", "Chalk", "ColoredPencil"})
+    for (const char* const name : {"Charcoal", "Chalk", "ColoredPencil", "SmudgedCharcoal", "Pastel", "WaxCrayon"})
     {
         panel.GetReferences().SetReferences({SdfReference(ULR_STYLES_DIR "/drymedia.usda", SdfPath("/" + std::string(name)))});
         const Result result = viewport.render();
         check(all(result) > 0.0f && result.color != plain.color, name);
     }
+}
+
+// A medium that a setting or a style can ask for, and attributes of it that change the picture, each with a value
+// that no default is. No number may make a picture that can't be shown.
+void testMedium(const std::string& medium, const std::vector<std::pair<const char*, float>>& numbers)
+{
+    std::printf("-- %s\n", medium.c_str());
+    const UsdStageRefPtr stage = panelStage();
+    UsdPrim panel = stage->GetPrimAtPath(SdfPath("/World/Panel"));
+    Viewport viewport(stage, kCamera);
+    viewport.set("line:width", VtValue(14.0f));
+    viewport.set("line:grain:size", VtValue(4.0f));
+    const Result plain = viewport.render();
+    viewport.set("line:medium", VtValue(medium));
+    const Result drawn = viewport.render();
+    check(drawn.color != plain.color, "a setting asks for it");
+    check(viewport.render().color == drawn.color, "the same each time");
+    UsdPrim style = addStyle(stage, "/Styles/Own");
+    bind(panel, "line:style", "/Styles/Own");
+    set(style, "line:medium", SdfValueTypeNames->Token, VtValue(TfToken("ink")));
+    check(viewport.render().color == plain.color, "a style wins over it");
+    set(style, "line:medium", SdfValueTypeNames->Token, VtValue(TfToken(medium)));
+    check(viewport.render().color == drawn.color, "and asks for it too");
+    for (const auto& [name, value] : numbers)
+    {
+        set(style, name, SdfValueTypeNames->Float, VtValue(value));
+        check(viewport.render().color != drawn.color, name);
+        style.RemoveProperty(TfToken(name));
+    }
+    const float nan = std::numeric_limits<float>::quiet_NaN(), infinite = std::numeric_limits<float>::infinity();
+    for (const float value : {nan, infinite, -infinite, -5.0f, 0.0f, 1e30f})
+    {
+        for (const auto& [name, usual] : numbers)
+            set(style, name, SdfValueTypeNames->Float, VtValue(value));
+        const Result result = viewport.render();
+        const bool isPicture =
+            std::all_of(result.color.begin(), result.color.end(), [](float c) { return c >= 0.0f && c <= 1.0f; });
+        check(isPicture, "a picture all the same: " + std::to_string(value));
+    }
+}
+
+void testSticks()
+{
+    testMedium("pencil", {{"line:touch", 0.9f}, {"line:darkness", 0.5f}, {"line:smudge", 0.5f}});
+    testMedium("pastel", {{"line:touch", 0.4f}, {"line:darkness", 0.5f}, {"line:smudge", 0.5f}});
+    testMedium("crayon", {{"line:touch", 0.9f}, {"line:darkness", 0.5f}, {"line:relief", 2.0f}, {"line:gloss", 0.9f}});
+}
+
+void testSpray()
+{
+    testMedium("airbrush", {{"line:load", 0.3f}, {"line:softness", 0.1f}, {"line:speckle", 0.9f}});
+    std::printf("-- the styles that come with the renderer\n");
+    const UsdStageRefPtr stage = panelStage();
+    Viewport viewport(stage, kCamera);
+    const Result plain = viewport.render();
+    for (const char* const name : {"Airbrush", "SprayCan"})
+    {
+        stage->GetPrimAtPath(SdfPath("/World/Panel")).GetReferences().SetReferences(
+            {SdfReference(ULR_STYLES_DIR "/spray.usda", SdfPath("/" + std::string(name)))});
+        check(viewport.render().color != plain.color, name);
+    }
+}
+
+// Another line under each one, from each place that can ask for it.
+void testUnder()
+{
+    std::printf("-- a line under a line\n");
+    const UsdStageRefPtr stage = panelStage();
+    UsdPrim panel = stage->GetPrimAtPath(SdfPath("/World/Panel"));
+    Viewport viewport(stage, kCamera);
+    viewport.set("line:width", VtValue(2.0f));
+    const Result plain = viewport.render();
+    viewport.set("line:under:width", VtValue(10.0f));
+    viewport.set("line:under:color", VtValue(kRed));
+    check(viewport.render().color == plain.color, "nothing until it is to be seen");
+    viewport.set("line:under:show", VtValue(true));
+    const Result under = viewport.render();
+    check(isNear(across(under, 80, 120, 100), 10.0f), "as wide as it should be: " +
+                                                           std::to_string(across(under, 80, 120, 100)));
+    check(color(under, 99, 100) == GfVec3f(0) && color(under, 96, 100)[0] == 1.0f, "under the line, in its own color");
+    check(under.strokes == plain.strokes, "and no more edges are found");
+
+    UsdPrim top = addStyle(stage, "/Styles/Top"), below = addStyle(stage, "/Styles/Below");
+    bind(stage->GetPrimAtPath(SdfPath("/World")), "line:under:style", "/Styles/Below");
+    set(below, "line:color", SdfValueTypeNames->Color3f, VtValue(kGreen));
+    check(color(viewport.render(), 96, 100)[1] == 1.0f, "a style wins over the setting, from a prim above");
+    viewport.set("line:under:show", VtValue(false));
+    check(color(viewport.render(), 96, 100)[1] == 1.0f, "and shows it, whatever that says");
+    panel.CreateRelationship(TfToken("line:under:style"), true).SetTargets({});
+    check(viewport.render().color == plain.color, "a relationship without a target asks for none");
+    panel.RemoveProperty(TfToken("line:under:style"));
+
+    // What it leaves out comes from the line above it.
+    bind(panel, "line:style", "/Styles/Top");
+    set(top, "line:opacity", SdfValueTypeNames->Float, VtValue(0.5f));
+    set(below, "line:width", SdfValueTypeNames->Float, VtValue(10.0f));
+    check(isNear(alpha(viewport.render(), 96, 100), 0.5f), "it is like the line but for what is said about it");
+    set(top, "line:show", SdfValueTypeNames->Bool, VtValue(false));
+    const Result gone = viewport.render();
+    check(std::all_of(gone.color.begin(), gone.color.end(), [](float c) { return c == 0.0f; }),
+          "there is none without a line");
+    top.RemoveProperty(TfToken("line:show"));
+    top.RemoveProperty(TfToken("line:opacity"));
+    viewport.set("line:width", VtValue(2.0f));
+    set(below, "line:medium", SdfValueTypeNames->Token, VtValue(TfToken("watercolor")));
+    const Result washed = viewport.render();
+    check(alpha(washed, 96, 100) > 0.1f && color(washed, 99, 100) == GfVec3f(0), "watercolor under ink");
+    // By hand the line stays where it was.
+    set(below, "line:wobble", SdfValueTypeNames->Float, VtValue(0.3f));
+    check(color(viewport.render(), 99, 100) == GfVec3f(0), "a wash that wobbles leaves the line in its place");
+
+    std::printf("-- the styles that come with the renderer\n");
+    stage->GetPrimAtPath(SdfPath("/World")).RemoveProperty(TfToken("line:under:style"));
+    panel.RemoveProperty(TfToken("line:style"));
+    for (const char* const name : {"LineAndWash", "PencilAndWash"})
+    {
+        panel.GetReferences().SetReferences(
+            {SdfReference(ULR_STYLES_DIR "/linewash.usda", SdfPath("/" + std::string(name)))});
+        const Result result = viewport.render();
+        check(across(result, 75, 125, 100) > 5.0f && result.color != plain.color, name);
+    }
+}
+
+// Ink that runs out of its lines, from each place that can ask for it.
+void testBleed()
+{
+    std::printf("-- ink that bleeds\n");
+    const UsdStageRefPtr stage = panelStage();
+    UsdPrim panel = stage->GetPrimAtPath(SdfPath("/World/Panel"));
+    Viewport viewport(stage, kCamera);
+    viewport.set("line:width", VtValue(4.0f));
+    const Result plain = viewport.render();
+    viewport.set("line:bleed", VtValue(1.5f));
+    const Result frayed = viewport.render();
+    check(across(frayed, 80, 120, 100) > across(plain, 80, 120, 100), "a setting asks for it");
+    check(frayed.primId == plain.primId, "and picking finds the line where it was");
+    UsdPrim style = addStyle(stage, "/Styles/Own");
+    bind(panel, "line:style", "/Styles/Own");
+    for (const float value : {0.0f, -3.0f})
+    {
+        set(style, "line:bleed", SdfValueTypeNames->Float, VtValue(value));
+        check(viewport.render().color == plain.color, "a style wins over it, with " + std::to_string(value));
+    }
+    for (const float value : {std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity(), 1e30f})
+    {
+        set(style, "line:bleed", SdfValueTypeNames->Float, VtValue(value));
+        const Result result = viewport.render();
+        check(std::all_of(result.color.begin(), result.color.end(), [](float c) { return c >= 0.0f && c <= 1.0f; }),
+              "a picture with " + std::to_string(value));
+    }
+    panel.RemoveProperty(TfToken("line:style"));
+    viewport.set("line:bleed", VtValue(0.0f));
+    viewport.set("line:width", VtValue(1.5f));
+    std::printf("-- the style that comes with the renderer\n");
+    panel.GetReferences().SetReferences({SdfReference(ULR_STYLES_DIR "/ink.usda", SdfPath("/BleedingInk"))});
+    check(across(viewport.render(), 80, 120, 100) > 5.0f, "BleedingInk");
 }
 
 // Paint, from each place that can ask for it, and the sheet under the picture.
@@ -547,7 +703,7 @@ void testWatercolor()
     const float dry = all(viewport.render());
     check(dry < 0.8f * all(washed), "a brush with little water: " + std::to_string(dry / all(washed)));
     style.RemoveProperty(TfToken("line:load"));
-    for (const char* const name : {"line:runOut", "line:granulation"})
+    for (const char* const name : {"line:runOut", "line:granulation", "line:bristles"})
     {
         // No default is this.
         set(style, name, SdfValueTypeNames->Float, VtValue(0.95f));
@@ -578,14 +734,14 @@ void testWatercolor()
     const float nan = std::numeric_limits<float>::quiet_NaN(), infinite = std::numeric_limits<float>::infinity();
     for (const float value : {nan, infinite, -infinite, -5.0f, 0.0f, 1e30f})
     {
-        for (const char* const name : {"line:load", "line:runOut", "line:granulation"})
+        for (const char* const name : {"line:load", "line:runOut", "line:granulation", "line:bristles"})
             set(style, name, SdfValueTypeNames->Float, VtValue(value));
         set(style, "line:color", SdfValueTypeNames->Color3f, VtValue(GfVec3f(value)));
         const Result result = viewport.render();
         const bool isFinite = std::all_of(result.color.begin(), result.color.end(), [](float c) { return std::isfinite(c); });
         check(isFinite && isPicture(result), "a picture all the same: " + std::to_string(value));
     }
-    for (const char* const name : {"line:load", "line:runOut", "line:granulation", "line:color"})
+    for (const char* const name : {"line:load", "line:runOut", "line:granulation", "line:bristles", "line:color"})
         style.RemoveProperty(TfToken(name));
     panel.RemoveProperty(TfToken("line:border:style"));
 
@@ -607,7 +763,7 @@ void testWatercolor()
     std::printf("-- the styles that come with the renderer\n");
     panel.RemoveProperty(TfToken("line:style"));
     viewport.set("line:medium", VtValue(std::string("ink")));
-    for (const char* const name : {"Watercolor", "WatercolorWet", "WatercolorDryBrush", "InkWash"})
+    for (const char* const name : {"Watercolor", "WatercolorWet", "WatercolorDryBrush", "InkWash", "SumiE"})
     {
         panel.GetReferences().SetReferences(
             {SdfReference(ULR_STYLES_DIR "/watercolor.usda", SdfPath("/" + std::string(name)))});
@@ -1077,6 +1233,10 @@ int main(int argc, char** argv)
         {"nested", testNested},     {"stage_settings", testStageSettings},
         {"stage_geometry", testStageGeometry},
         {"values", testValues},     {"hand", testHand}, {"pencil", testPencil},
+        {"sticks", testSticks},
+        {"spray", testSpray},
+        {"under", testUnder},
+        {"bleed", testBleed},
         {"paint", testPaint},
         {"watercolor", testWatercolor},
         {"swap", testSwap},

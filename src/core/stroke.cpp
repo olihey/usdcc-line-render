@@ -248,6 +248,34 @@ StrokePoint mix(const StrokePoint& a, const StrokePoint& b, double t)
     return point;
 }
 
+void addUnderlines(const StyleTable& styles, Strokes* strokes)
+{
+    size_t lines = 0;
+    for (const Stroke& stroke : strokes->strokes)
+        lines = std::max(lines, stroke.line + 1);
+    for (size_t i = 0, count = strokes->strokes.size(); i < count; ++i)
+    {
+        Stroke stroke = strokes->strokes[i];
+        if (!StyleTable::isVisible(stroke.style))
+            continue;
+        const int style = StyleTable::underOf(stroke.style);
+        if (!styles.draws(style))
+            continue;
+        const size_t begin = strokes->points.size();
+        for (size_t p = stroke.begin; p < stroke.end; ++p)
+        {
+            StrokePoint point = strokes->points[p];
+            point.width = styles.styles()[size_t(style)].width;
+            strokes->points.push_back(point);
+        }
+        stroke.begin = begin;
+        stroke.end = strokes->points.size();
+        stroke.style = style;
+        stroke.line += lines;
+        strokes->strokes.push_back(stroke);
+    }
+}
+
 std::vector<double> dashPattern(const LineStyle& style)
 {
     std::vector<double> lengths;

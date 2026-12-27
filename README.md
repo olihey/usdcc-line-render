@@ -8,6 +8,16 @@ transparent everywhere else, so it can lie over the picture of another renderer,
 The renderer is young: every stage of the pipeline is there in a simple form. The design and the
 roadmap are in [the research report](reports/USD%20Hydra%20line%20render%20delegate.md).
 
+## Styles
+
+![One scene in each of the 29 styles that come with the renderer](docs/styles.jpg)
+
+These come with the renderer, in [styles](styles), and an object asks for one by a reference. See
+[Lines by hand](#lines-by-hand) for the ink, and [Pencil](#pencil), [Pastel and smudging](#pastel-and-smudging),
+[Wax crayon](#wax-crayon), [Paint](#paint), [Watercolor](#watercolor), [Line and wash](#line-and-wash) and
+[Airbrush](#airbrush) for the others, with the [paper](#paper) that suits them. The picture shows
+[tests/scenes/ink.usda](tests/scenes/ink.usda) with `line:paper:show`.
+
 ## What works
 
 - Lines from meshes, and from cubes, spheres, cones, cylinders, capsules and planes: borders,
@@ -23,12 +33,16 @@ roadmap are in [the research report](reports/USD%20Hydra%20line%20render%20deleg
   - `primvars:line:suppressedEdges`: never drawn, whatever else applies.
 - [Styles](#line-styles) by the type of a line and by object: width, color, opacity and dashes, also
   for hidden lines.
-- [Lines by hand](#lines-by-hand), as pen, brush or marker draws them, with six ink styles to start from.
-- [A pencil](#pencil) on paper with grain, with three styles, and three more for charcoal, chalk and colored pencil.
+- [Line and wash](#line-and-wash): two media over each other from one line.
+- [Lines by hand](#lines-by-hand), as pen, brush or marker draws them, with seven ink styles to start from,
+  one of them with ink that [runs into the paper](#ink-that-bleeds).
+- [A pencil](#pencil) on paper with grain, with three styles, and more for charcoal, chalk, colored pencil,
+  [pastel](#pastel-and-smudging), which a finger can smudge, and [wax crayon](#wax-crayon).
 - [Oil paint](#paint) from a brush with hairs, which stands on the picture and is lit, with three styles,
   and a flat one for gouache.
 - [Watercolor](#watercolor) that flows before it dries: dark borders, pigment in the hollows of the paper, and
-  colors that run into each other, with three styles, and one for ink washes.
+  colors that run into each other, with three styles, and two for ink washes and sumi-e.
+- [An airbrush and a spray can](#airbrush), with soft borders and drops.
 - [Paper](#paper) of five kinds, canvas among them, that pencil and paint feel, and that can be drawn too.
 - Hidden line removal with Embree, and anti-aliased lines from a deterministic CPU rasterizer.
 - [SVG files](#svg-files) with the same lines as strokes, to enlarge, print and edit.
@@ -57,10 +71,15 @@ a host has changed from the default wins over the prim. Styles of objects win ov
 | `line:hidden:show` | false | Draws hidden lines too |
 | `line:hidden:width` | 0 | Pixels. 0 is half of `line:width` |
 | `line:hidden:color`, `:opacity`, `:dashes` | | As the visible line's, but dashed |
+| `line:under:show` | false | Draws another line under each visible one. See [Line and wash](#line-and-wash) |
+| `line:under:width`, `:color`, `:medium` and others | | As the visible line's |
 | `line:creaseAngle` | 30 | Degrees between two faces' normals |
 | `line:medium`, `line:touch`, `line:darkness` | | See [Pencil](#pencil). For one type or for hidden lines too |
+| `line:smudge`, `line:smudgeLength` | | See [Pastel](#pastel-and-smudging). For one type or for hidden lines too |
 | `line:load`, `line:runOut`, `line:bristles`, `line:relief`, `line:gloss`, `line:mix`, `line:mixColor` | | See [Paint](#paint). For one type or for hidden lines too |
 | `line:granulation`, `line:wetInWet` | | See [Watercolor](#watercolor). For one type or for hidden lines too |
+| `line:bleed` | 0 | See [Ink that bleeds](#ink-that-bleeds). For one type or for hidden lines too |
+| `line:softness`, `line:speckle` | | See [Airbrush](#airbrush). For one type or for hidden lines too |
 | `line:paper:kind` | `plain` | What pencil and paint lie on: `plain`, `coldPressed`, `rough`, `laid` or `canvas`. See [Paper](#paper) |
 | `line:paper:show` | false | Draws the sheet under the lines. The picture is opaque then |
 | `line:paper:color` | `0.93 0.92 0.87` | Of the sheet, linear |
@@ -133,27 +152,52 @@ def Scope "Styles"
 }
 ```
 
-- The attributes are `line:show`, `line:width`, `line:color`, `line:opacity`, `line:dashes` and those for
-  [lines by hand](#lines-by-hand), for the [pencil](#pencil) and for [paint](#paint). What a style leaves out comes from the next one
-  of these: the style for the type, `line:style`, the setting for the type, the setting for all lines.
+- The attributes are `line:show`, `line:width`, `line:color`, `line:opacity`, `line:dashes` and those for [lines by
+  hand](#lines-by-hand), for the [pencil](#pencil) and for [paint](#paint). What a style leaves out comes from the
+  next one of these: the style for the type, `line:style`, the setting for the type, the setting for all lines.
 - `line:dashes` has the lengths of dashes and gaps in turn, as multiples of the line's width. A dash
   of length 0 is a round dot, so `[10, 3, 0, 3]` is a center line. In a setting it may also be a
   text, such as `"6 4"`.
 - A relationship without a target asks for no style, whatever the prims above say.
 - A style on a native instance, or above it, goes for the prims inside it too, unless those have
   one of their own. A point instancer hands nothing to prototypes that are elsewhere in the stage.
-- A style for hidden lines shows them, whatever `line:hidden:show` says.
+- A style for hidden lines shows them, whatever `line:hidden:show` says. The same goes for `line:under:style`.
 - An `intersection` line belongs to both objects. The wider of their two styles is drawn, or nothing if
   one of them shows none.
 - Edges that meet are joined into strokes, and dashes run on around their corners.
 
 [tests/scenes/styles.usda](tests/scenes/styles.usda) uses all of this.
 
+## Line and wash
+
+A line can have another one under it, at the same place but with a look of its own. `line:under:style` asks for it:
+
+```usda
+def Xform "World"
+{
+    rel line:style = </Styles/Pen>
+    rel line:under:style = </Styles/Wash>
+}
+```
+
+[styles/linewash.usda](styles/linewash.usda) has `LineAndWash`, a pen over watercolor, and `PencilAndWash`. They want
+[paper](#paper) that is `coldPressed` with a `line:grain:size` of 5 to 6.
+
+- Any two media go together, and two inks too: a wide pale line under a thin dark one is a halo.
+- What the style leaves out comes from the settings `line:under:*` and then from the visible line. So a wash
+  under a line that tapers does the same unless its style says otherwise. Mind that lengths are multiples of
+  its own width.
+- One style goes for all types of lines of a prim. Hidden lines have nothing under them.
+- What lies under lines is drawn before all visible lines, so no wash covers the pen of another object.
+- A wobble is by width, so a wash strays from its line in its own way. That is how it looks by hand.
+- Picking finds a line in all of the width of what lies under it.
+- In an [SVG file](#svg-files) these lines have groups of their own, such as `under-outline`.
+
 ## Lines by hand
 
-[styles/ink.usda](styles/ink.usda) has six styles: `TechnicalPen`, `GPen`, `CalligraphyNib`, `BrushPen`,
-`ArchitectSketch` and `FeltMarker`. It is installed in `plugin/usd/hdUlr/resources/styles`. Reference one on
-the prim whose lines it is for:
+[styles/ink.usda](styles/ink.usda) has seven styles: `TechnicalPen`, `GPen`, `CalligraphyNib`, `BrushPen`,
+`ArchitectSketch`, `FeltMarker` and `BleedingInk`. It is installed in `plugin/usd/hdUlr/resources/styles`. Reference
+one on the prim whose lines it is for:
 
 ```usda
 def Xform "World" (
@@ -206,10 +250,23 @@ lengths are multiples of the line's width: one number scales the whole look.
   weight, and edges keep theirs. Each [type](#line-styles) of line can have its own value.
 - What counts as gentle depends on the picture: half of the effect is at a radius of 8 widths of the line. So
   the outline of a thing that is further away has less weight below 0.
-- `GPen`, `BrushPen` and the three pencils use both weights: lines get lighter with distance, outlines have more weight
-  on large forms, and shallow creases have less. For the same look at any distance set both to 0.
+- `GPen`, `BrushPen` and the three pencils use both weights: lines get lighter with distance, outlines have more
+  weight on large forms, and shallow creases have less. For the same look at any distance set both to 0.
 - Where lines of two objects lie on each other or go on into each other they are one stroke, in the picture
   as in an [SVG file](#svg-files).
+
+## Ink that bleeds
+
+`line:bleed` lets ink run out of a line, as a fountain pen does on cheap paper. It is how far at most, as a multiple
+of `line:width`, up to 4. The border frays: wide bulges with thin threads that run out of them, paler further out.
+`BleedingInk` in [styles/ink.usda](styles/ink.usda) has it.
+
+- The line itself stays as it is, so picking finds it where it was.
+- Nothing is simulated, and the [paper](#paper) makes no difference. The fraying belongs to a stroke and to the place
+  in the picture, so it changes when an object moves.
+- It is for the medium `ink` only. Watercolor has its own way to [flow](#watercolor).
+- A line with `line:flatEnds` runs out at its sides, but not at its ends.
+- An [SVG file](#svg-files) has the line without it.
 
 ## Pencil
 
@@ -219,19 +276,21 @@ lines by hand:
 
 | Attribute | Default | |
 |---|---|---|
-| `line:medium` | `ink` | Or `pencil` |
+| `line:medium` | `ink` | `pencil` |
 | `line:touch` | 0.6 | How hard the pencil is pressed: the part of the paper it touches in the middle of a line |
 | `line:darkness` | 0.88 | How dark one stroke gets at most. Less is a harder lead |
 
 [styles/drymedia.usda](styles/drymedia.usda) has `Charcoal`, `Chalk` and `ColoredPencil`: the same medium with wider
-lines, more pressure and other colors. They want these [settings](#settings), and `line:paper:show` draws the ground
-too:
+lines, more pressure and other colors. It has `SmudgedCharcoal`, `Pastel` and `WaxCrayon` too, see
+[below](#pastel-and-smudging). They want these [settings](#settings), and `line:paper:show` draws the ground too:
 
 | Style | `line:paper:kind` | `line:grain:size` | `line:paper:color` |
 |---|---|---|---|
-| `Charcoal` | `rough` | 3.5 | |
+| `Charcoal`, `SmudgedCharcoal` | `rough` | 3.5 | |
 | `Chalk` | `plain` | 2.5 | `0.045 0.085 0.065`, or another dark one |
 | `ColoredPencil` | `coldPressed` | 2.5 | |
+| `Pastel` | `coldPressed` | 3.5 | `0.42 0.36 0.3`, or another in the middle |
+| `WaxCrayon` | `plain` | 3.5 | |
 
 - No texture lies over a line. The paper has a height, and the lead leaves something wherever that is high enough
   for the pressure. So light lines are grainy and heavy ones nearly solid, and the hollows stay white.
@@ -245,6 +304,48 @@ too:
 - How fast the lead gets dark, and how its pressure falls to the sides, are not measured from real pencils yet.
   [spikes/pencil](spikes/pencil/README.md) has the tool for that.
 
+## Pastel and smudging
+
+A pastel is a soft stick of nearly pure pigment. It works as a [pencil](#pencil) does, with these differences:
+
+- `line:medium = "pastel"`. `line:touch` is 0.75 and `line:darkness` 0.97 unless a style says otherwise.
+- It hides what it covers: a light color shows on a dark one, where a pencil finds no place any more.
+- It presses as hard at its sides as in the middle, and grains in the stick leave streaks along a stroke.
+
+What a pencil or a pastel left can be rubbed with a finger:
+
+| Attribute | Default | |
+|---|---|---|
+| `line:smudge` | 0 | How much of the dust is loose and spreads, from 0 to 1 |
+| `line:smudgeLength` | 1 | How far most of it gets, as a multiple of the line's width |
+
+- What spreads is dust and not opacity. A line that looks solid holds more than it needs to, so it stays dark while a
+  haze appears beside it. The haze fills hollows that the stick did not reach.
+- Lines that are rubbed as much as each other, and are drawn after each other, are rubbed at once: their colors run
+  into each other. What lies under them stays as it is.
+- The haze has no depth and no id: picking finds the line.
+- It spreads evenly to all sides. There is no finger that goes one way.
+- An [SVG file](#svg-files) has no haze.
+
+## Wax crayon
+
+`line:medium = "crayon"` is a hard stick that leaves a layer of wax:
+
+| Attribute | Default | |
+|---|---|---|
+| `line:touch` | 0.6 | How hard it is pressed: the part of the paper it touches |
+| `line:darkness` | 0.97 | How much of the paper the wax hides where it touches |
+| `line:relief` | 1 | How high the wax stands, up to 4. 0 lies flat, and no light falls on it |
+| `line:gloss` | 0.3 | How much it shines where it faces the light |
+
+- It touches the bumps of the paper and nothing else, so a line is bright wax with holes in it. Their borders
+  are sharper than the grain of a pencil.
+- Wax fills the hollows. Where strokes cross, the next one finds more to stick to and leaves fewer holes.
+- A color over another lets a little of it through. It takes the wax under it for that, not the paper: on a dark
+  sheet a crayon has the color it has on a white one.
+- Wax stands in lumps, which are lit as [paint](#paint) is.
+- A finger does not smudge it, and a crayon does not push the wax that is there around or pick it up.
+
 ## Paint
 
 [styles/paint.usda](styles/paint.usda) has `Oil`, `OilDryBrush`, `Impasto` and `Gouache`, which is the same paint
@@ -256,7 +357,7 @@ hand:
 | `line:medium` | `ink` | Or `oil`. For `watercolor` see [below](#watercolor) |
 | `line:load` | 1 | How much paint the brush holds, up to 4. Below about 0.8 it leaves the hollows of the ground open |
 | `line:runOut` | 0 | How much of the paint is gone at the end of a stroke. At 1 most hairs give out before it |
-| `line:bristles` | 0.5 | How unevenly the hairs hold paint, which makes the streaks along a stroke. 0 is an even coat |
+| `line:bristles` | 0.5 (0 for watercolor) | How unevenly the hairs hold paint, which makes the streaks along a stroke. 0 is an even coat |
 | `line:relief` | 1 | How high the paint stands, up to 4. 0 lies flat, and no light falls on it |
 | `line:gloss` | 0.15 | How much it shines where it faces the light |
 | `line:mixColor`, `line:mix` | white, 0 | A second color on the brush that is not mixed through, and how much of it |
@@ -280,8 +381,9 @@ hand:
 
 ## Watercolor
 
-[styles/watercolor.usda](styles/watercolor.usda) has `Watercolor`, `WatercolorWet`, `WatercolorDryBrush` and
-`InkWash`, black ink from a pointed brush. A style of your own:
+[styles/watercolor.usda](styles/watercolor.usda) has `Watercolor`, `WatercolorWet`, `WatercolorDryBrush`,
+`InkWash`, black ink from a pointed brush, and `SumiE`, black ink from a round brush whose hairs part as it gets dry.
+A style of your own:
 
 | Attribute | Default | |
 |---|---|---|
@@ -290,6 +392,7 @@ hand:
 | `line:opacity` | 1 | How much pigment is in the water. Less is a paler wash, not a clearer one |
 | `line:load` | 1 | How wet the brush is. Below 1 it skips the hollows of the paper, the more the drier it is |
 | `line:runOut` | 0 | How much of the water is gone at the end of a stroke |
+| `line:bristles` | 0 | How much the hairs of the brush part where it gets dry, and how unevenly they hold pigment |
 | `line:granulation` | 0.5 | How much of the pigment sinks into the hollows of the paper. 0 stains it evenly |
 | `line:wetInWet` | false | Laid while the watercolor before it is still wet, so that the two run into each other |
 
@@ -299,6 +402,9 @@ hand:
 - A coat is what is wet at one time: the lines of one style, which do not build up where they cross, and of the
   styles after it that have `line:wetInWet`. A coat dries before the next one is laid, and the next one does not move
   it. Up to 8 pigments can be wet at one time; a ninth starts a new coat.
+- With `line:bristles` the brush leaves streaks of bare paper along a stroke, the more the drier it is: so it goes
+  with a `line:load` below 1 or with `line:runOut`. The lines of such a style do build up where they cross, or the
+  bare streaks of one would show in another. `SumiE` wants `plain` paper with a `line:grain:size` of about 2.
 - Dry pigment is a filter over the paper, not a cover: two coats give the color that both let through, yellow over
   blue a green. Each pigment absorbs and scatters light after Kubelka and Munk, with numbers that follow from
   `line:color`.
@@ -311,8 +417,8 @@ hand:
 - It is slower than everything else here, and takes as long as the paper is wet. 60 lines of 1300 by 16 pixels
   take 1.8 s, where oil takes 0.03 s, and a sheet that is wet all over about 5 s for a coat at 1400 by 1400.
   A viewport stops a coat when the scene changes.
-- It takes memory: 72 bytes for every pixel of the picture with one pigment, and 16 more for each further pigment
-  that is wet at the same time. That is 140 MB at 1400 by 1400.
+- It takes memory: 68 bytes for every pixel of the picture with one pigment, and 16 more for each further pigment
+  that is wet at the same time. That is 130 MB at 1400 by 1400.
 - All lengths in the water are pixels, so the same scene at twice the resolution has borders half as wide for its
   strokes.
 - The same picture comes out each time, with any number of threads. Like paint it is for stills: where something
@@ -320,6 +426,26 @@ hand:
 - An [SVG file](#svg-files) has no water. A line there has its color, with `line:opacity` as its opacity.
 - A coat does not lift the dry ones under it, there are no back-runs to speak of, and nothing is measured from
   real pigments.
+
+## Airbrush
+
+[styles/spray.usda](styles/spray.usda) has `Airbrush` and `SprayCan`. A style of your own:
+
+| Attribute | Default | |
+|---|---|---|
+| `line:medium` | `ink` | `airbrush` |
+| `line:load` | 1 | How much paint arrives, up to 4 |
+| `line:softness` | 0.8 | The part of the width on which it gets thinner to the sides. 0 is a sharp border |
+| `line:speckle` | 0.1 | How much of the paint comes in drops |
+
+- Nothing touches the [paper](#paper), so its grain does not show. The sheet is drawn under it all the same.
+- No paint gets further than half of `line:width` from the middle of a line, and little gets that far: lines look
+  thinner than they are. Give them about twice the width they would have in ink.
+- Each stroke adds to the ones before it, so corners and crossings are denser.
+- Drops are about 2 pixels apart, or 9 % of a wide line's width. They belong to a stroke, not to an object: paint
+  is for stills.
+- Picking finds a line in all of its width.
+- An [SVG file](#svg-files) has no soft border. A line has its mean tone there, in all of its width.
 
 ## Paper
 
@@ -501,9 +627,9 @@ renders a product with `line:productType = "svg"` as one more picture.
   surfaces, `visibility` turns edges into visible and hidden segments, `shadows` is its variant without
   rays, `outline` closes the gaps that triangles leave in the outline of a curved surface, `stroke` joins
   the segments and cuts the dashes, `style` says how they look and `rasterizer` draws them, with the paper and
-  the lead from `pencil`, the brush from `paint` and the water from `wash`. For a file,
-  `overlap` makes one line of those that lie on each other or meet, `curve` makes them smooth and `svg`
-  writes them.
+  the sticks from `pencil`, the finger from `smudge`, the drops from `spray`, the frayed borders from `feather`, the
+  brush from `paint` and the water from `wash`. For a file, `overlap` makes one line of those that lie on each
+  other or meet, `curve` makes them smooth and `svg` writes them.
 - `src/hydra`: the render delegate around it.
 - `tests`: renders small scenes through `UsdImagingGLEngine`, as a host does.
 - `tools/ci`: what the release workflow runs.

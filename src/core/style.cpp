@@ -21,25 +21,42 @@ namespace {
 // What a line is drawn with, and the values of that. Nothing for ink, which has none.
 std::array<float, 11> mediumOf(const LineStyle& s)
 {
-    const Pencil& p = s.pencil;
     const Oil& o = s.oil;
     const Watercolor& w = s.watercolor;
     switch (s.medium)
     {
-    case Medium::kInk: break;
-    case Medium::kPencil: return {1.0f, p.touch, p.darkness, p.load, p.soft, p.round};
+    case Medium::kInk:
+        if (s.bleed > 0.0f)
+            return {7.0f, s.bleed};
+        break;
+    case Medium::kPencil:
+    case Medium::kPastel:
+    {
+        const Pencil& p = *stickOf(s);
+        const bool isSmudged = s.smudge.amount > 0.0f;
+        return {s.medium == Medium::kPencil ? 1.0f : 4.0f, p.touch, p.darkness, p.load, p.soft, p.round,
+                s.smudge.amount, isSmudged ? s.smudge.length : 0.0f};
+    }
+    case Medium::kCrayon:
+    {
+        const Pencil& p = s.crayon;
+        return {5.0f, p.touch, p.darkness, p.load, p.soft, p.round, s.wax.relief, s.wax.gloss};
+    }
+    case Medium::kAirbrush: return {6.0f, s.spray.load, s.spray.softness, s.spray.speckle};
     case Medium::kOil:
         return {2.0f,  o.load, o.runOut,      o.bristles,    o.relief,
                 o.gloss, o.mix,  o.mixColor[0], o.mixColor[1], o.mixColor[2]};
-    case Medium::kWatercolor: return {3.0f, w.load, w.runOut, w.granulation, w.wetInWet ? 1.0f : 0.0f};
+    case Medium::kWatercolor: return {3.0f, w.load, w.runOut, w.granulation, w.wetInWet ? 1.0f : 0.0f, w.bristles};
     }
     return {};
 }
 
-// Whether each line lies over the ones before it, not all of them as one. Watercolor that is wet runs together.
+// Whether each line lies over the ones before it, not all of them as one. Watercolor that is wet runs together, but
+// a brush whose hairs part must not leave its bare streaks in another line.
 bool buildsUp(const LineStyle& s)
 {
-    return s.buildup || s.medium == Medium::kPencil || s.medium == Medium::kOil;
+    return s.buildup || stickOf(s) || s.medium == Medium::kOil || s.medium == Medium::kAirbrush ||
+           (s.medium == Medium::kWatercolor && s.watercolor.bristles > 0.0f);
 }
 
 }  // namespace
@@ -121,25 +138,36 @@ void StyleEdits::apply(LineStyle* style) const
         style->buildup = *buildup;
     if (medium)
         style->medium = *medium;
+    // Of whatever stick it is.
     if (touch)
-        style->pencil.touch = *touch;
+        style->pencil.touch = style->pastel.touch = style->crayon.touch = *touch;
     if (darkness)
-        style->pencil.darkness = *darkness;
+        style->pencil.darkness = style->pastel.darkness = style->crayon.darkness = *darkness;
+    if (smudge)
+        style->smudge.amount = *smudge;
+    if (smudgeLength)
+        style->smudge.length = *smudgeLength;
     // Of whatever brush it is.
     if (load)
-        style->oil.load = style->watercolor.load = *load;
+        style->oil.load = style->watercolor.load = style->spray.load = *load;
     if (runOut)
         style->oil.runOut = style->watercolor.runOut = *runOut;
     if (granulation)
         style->watercolor.granulation = *granulation;
     if (wetInWet)
         style->watercolor.wetInWet = *wetInWet;
+    if (softness)
+        style->spray.softness = *softness;
+    if (speckle)
+        style->spray.speckle = *speckle;
+    if (bleed)
+        style->bleed = *bleed;
     if (bristles)
-        style->oil.bristles = *bristles;
+        style->oil.bristles = style->watercolor.bristles = *bristles;
     if (relief)
-        style->oil.relief = *relief;
+        style->oil.relief = style->wax.relief = *relief;
     if (gloss)
-        style->oil.gloss = *gloss;
+        style->oil.gloss = style->wax.gloss = *gloss;
     if (mix)
         style->oil.mix = *mix;
     if (mixColor)
@@ -152,6 +180,7 @@ StyleBinding StyleBinding::over(const StyleBinding& above) const
     StyleBinding result;
     result.all = choose(all, above.all);
     result.hidden = choose(hidden, above.hidden);
+    result.under = choose(under, above.under);
     for (size_t t = 0; t < types.size(); ++t)
         result.types[t] = choose(types[t], above.types[t]);
     return result;
@@ -164,6 +193,8 @@ bool StyleBinding::operator<(const StyleBinding& other) const
         return less(all, other.all);
     if (hidden != other.hidden)
         return less(hidden, other.hidden);
+    if (under != other.under)
+        return less(under, other.under);
     return std::lexicographical_compare(types.begin(), types.end(), other.types.begin(), other.types.end(), less);
 }
 
@@ -181,7 +212,8 @@ int StyleTable::add(const StyleBinding& binding)
     const auto edits = [&](const SdfPath& path) { return path.IsEmpty() ? nullptr : _find(path); };
     const StyleEdits* const all = edits(binding.all);
     const StyleEdits* const hiddenEdits = edits(binding.hidden);
-    _styles.resize(_styles.size() + 2 * kLineTypeCount);
+    const StyleEdits* const underEdits = edits(binding.under);
+    _styles.resize(_styles.size() + size_t(kPerBinding));
     for (int t = 0; t < kLineTypeCount; ++t)
     {
         LineStyle visible = _settings.line;
@@ -202,6 +234,15 @@ int StyleTable::add(const StyleBinding& binding)
         // Nothing shows the hidden lines of a type whose visible ones are not wanted.
         hidden.show = hidden.show && visible.show;
 
+        LineStyle under = visible;
+        _settings.under.apply(&under);
+        // The same goes for what lies under a line.
+        under.show = underEdits ? true : _settings.under.show.value_or(false);
+        if (underEdits)
+            underEdits->apply(&under);
+        under.show = under.show && visible.show;
+
+        _styles[size_t(known->second + underOf(index(LineType(t), false)))] = std::move(under);
         _styles[size_t(known->second + index(LineType(t), false))] = std::move(visible);
         _styles[size_t(known->second + index(LineType(t), true))] = std::move(hidden);
     }
@@ -236,7 +277,8 @@ std::vector<StyleLayer> StyleTable::layers() const
         const LineStyle& style = _styles[size_t(order[i])];
         if (i == 0 || look(order[i]) != look(order[i - 1]))
             layers.push_back({style.color, std::min(style.opacity, 1.0f), buildsUp(style), style.medium,
-                              style.pencil, style.oil, style.watercolor, {}});
+                              style.pencil, style.pastel, style.smudge, style.crayon, style.wax, style.oil, style.watercolor, style.spray,
+                              style.bleed, {}});
         layers.back().styles.push_back(order[i]);
     }
     return layers;

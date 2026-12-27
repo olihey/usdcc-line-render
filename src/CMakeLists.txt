@@ -12,6 +12,9 @@ add_library(ulr_core STATIC
     core/pencil.cpp
     core/ribbon.cpp
     core/scene.cpp
+    core/smudge.cpp
+    core/feather.cpp
+    core/spray.cpp
     core/shadows.cpp
     core/visibility.cpp
     core/style.cpp

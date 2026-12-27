@@ -648,9 +648,13 @@ void addLine(const Context& context, const Line& source, Found* out)
     emit(start, 1.0, wasVisible, folded);
 }
 
+// Whether a line in this style, or what lies under it, has a width that follows its surface.
 bool followsShape(const Context& context, int style)
 {
-    return context.styles.draws(style) && context.styles.styles()[size_t(style)].shapeWeight != 0.0f;
+    const auto follows = [&](int i) {
+        return context.styles.draws(i) && context.styles.styles()[size_t(i)].shapeWeight != 0.0f;
+    };
+    return follows(style) || (StyleTable::isVisible(style) && follows(StyleTable::underOf(style)));
 }
 
 void addEdge(const Context& context, int instanceIndex, const Edge& edge, Found* out)
