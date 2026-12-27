@@ -11,6 +11,7 @@
 #include <pxr/usd/usdGeom/cylinder.h>
 #include <pxr/usd/usdGeom/pointInstancer.h>
 #include <pxr/usd/usdGeom/sphere.h>
+#include <pxr/usd/usdGeom/xform.h>
 
 #include <functional>
 #include <map>
@@ -335,12 +336,23 @@ void testAdaptive()
                   "and has no gaps: " + std::to_string(rings) + " rings");
         }
     }
-    // The others bend everywhere, or are small where they don't.
-    for (const Cage& cage : {uneven, triangulated(uneven)})
-    {
+    // The others bend everywhere, or are small where they don't. The inside of the ring is a saddle, which gets
+    // more triangles. The egg has none, so it needs hardly more than it would without that.
+    Cage egg = heldBox(1.0, 0.6);
+    for (GfVec3f& p : egg.points)
+        p[0] *= p[0] < 0.0f ? 8.0f : 1.0f;
+    const auto shareOf = [](const Cage& cage) {
         const auto surface = subdivide(cage);
-        check(2 * surface->tessellate(4, surface->error(4)).triangles.size() < surface->tessellate(4).triangles.size(),
-              "a ring that is tight on one side needs less than half the triangles");
+        return double(surface->tessellate(4, surface->error(4)).triangles.size()) /
+               double(surface->tessellate(4).triangles.size());
+    };
+    for (const auto& [name, cage, most] :
+         {std::tuple{"a ring", uneven, 0.75}, {"a ring (loop)", triangulated(uneven), 0.5}, {"an egg", egg, 0.75},
+          {"an egg (loop)", triangulated(egg), 0.6}})
+    {
+        const double share = shareOf(cage);
+        check(share < most, std::string(name) + " that is tight on one side needs a part of the triangles: " +
+                                std::to_string(share));
     }
 
     // Authored edges are still edges of triangles.
@@ -659,6 +671,89 @@ void testShallow()
     check(pixels == 0, "no part of it turns away, so it has no line:" + numbers);
 }
 
+// Two round blocks side by side. Where they meet is next to an outline, and which of the two there is to see
+// changes as they turn.
+void testMeeting()
+{
+    std::printf("-- an outline next to where two surfaces meet\n");
+    UsdStageRefPtr stage = newStage();
+    const UsdGeomXform both = UsdGeomXform::Define(stage, SdfPath("/Both"));
+    addCage(stage, "/Both/Left", heldBox(1.5, 0.5));
+    const UsdGeomXformCommonAPI right(addCage(stage, "/Both/Right", heldBox(1.5, 0.5)));
+    Viewport viewport(stage, kCamera);
+    viewport.set("line:outline:width", VtValue(5.0f));
+    const auto renderAt = [&](double angle, float tolerance) {
+        UsdGeomXformCommonAPI(both).SetRotate(GfVec3f(25, float(angle), 0));
+        viewport.set("line:curveTolerance", VtValue(tolerance));
+        return viewport.render();
+    };
+    struct Case
+    {
+        double distance, first, step;
+        int count;
+        const char* what;
+    };
+    for (const Case& c : {Case{2.92, 9.0, 0.5, 30, "an outline in front"},
+                          Case{2.89, 11.0, 1.0, 16, "one that only the triangles have in front"},
+                          Case{2.83, 20.0, 1.5, 16, "one just behind"}})
+    {
+        right.SetTranslate(GfVec3d(c.distance, 0, 0));
+        int most = 0;
+        std::string numbers;
+        for (int i = 0; i < c.count; ++i)
+        {
+            const double angle = c.first + c.step * i;
+            const Result fine = renderAt(angle, 0.01f), result = renderAt(angle, 0.1f);
+            int missing = 0, extra = 0;
+            for (size_t p = 3; p < fine.color.size(); p += 4)
+            {
+                missing += fine.color[p] - result.color[p] > 0.5f;
+                extra += result.color[p] - fine.color[p] > 0.5f;
+            }
+            numbers += " " + std::to_string(missing) + "/" + std::to_string(extra);
+            most = std::max({most, missing, extra});
+        }
+        // It starts and ends a little early or late. One that is wrong from end to end is more than 60.
+        check(most <= 40, std::string(c.what) + " is as with far smaller triangles:" + numbers);
+    }
+}
+
+// An outline that ends in the middle of a surface, as at the inside of a ring.
+void testFolds()
+{
+    std::printf("-- outlines that end in a fold\n");
+    UsdStageRefPtr stage = newStage();
+    Cage cage = torus(24, 12);
+    for (size_t i = 0; i < cage.points.size(); ++i)
+    {
+        const double a = 2.0 * M_PI * double(i / 12) / 24.0;
+        cage.points[i] = GfVec3f(cage.points[i] * float(2.4 + 0.3 * std::sin(5.0 * a)));
+    }
+    const UsdGeomXformCommonAPI ring(addCage(stage, "/Ring", cage));
+    Viewport viewport(stage, kCamera);
+    viewport.set("line:outline:width", VtValue(4.0f));
+    int wrong = 0;
+    std::string numbers;
+    for (int i = 0; i < 24; ++i)
+    {
+        ring.SetRotate(GfVec3f(float(-40.0 - 1.5 * i), float(3 * i), 0));
+        viewport.set("line:curveTolerance", VtValue(0.005f));
+        const Result fine = viewport.render();
+        viewport.set("line:curveTolerance", VtValue(0.1f));
+        const Result result = viewport.render();
+        int missing = 0, extra = 0;
+        for (size_t p = 3; p < fine.color.size(); p += 4)
+        {
+            missing += fine.color[p] - result.color[p] > 0.5f;
+            extra += result.color[p] - fine.color[p] > 0.5f;
+        }
+        numbers += " " + std::to_string(missing) + "/" + std::to_string(extra);
+        wrong += missing + extra;
+    }
+    // Twice as many if the triangles there are no finer than elsewhere.
+    check(wrong <= 40, "they end where they do with far smaller triangles:" + numbers);
+}
+
 // What subdivision needs beside the triangles is kept only for a mesh that changes its shape.
 void testReshape()
 {
@@ -694,7 +789,8 @@ int main(int argc, char** argv)
         method = argv[2];
     const std::map<std::string, std::function<void()>> cases = {
         {"error", testError}, {"edges", testEdges}, {"adaptive", testAdaptive}, {"shapes", testShapes}, {"zoom", testZoom},
-        {"subdivision", testSubdivision}, {"reshape", testReshape}, {"shallow", testShallow},
+        {"subdivision", testSubdivision}, {"reshape", testReshape}, {"shallow", testShallow}, {"meeting", testMeeting},
+        {"folds", testFolds},
     };
     const auto found = cases.find(name);
     if (found == cases.end())

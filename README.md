@@ -8,6 +8,16 @@ transparent everywhere else, so it can lie over the picture of another renderer,
 The renderer is young: every stage of the pipeline is there in a simple form. The design and the
 roadmap are in [the research report](reports/USD%20Hydra%20line%20render%20delegate.md).
 
+## Styles
+
+![One scene in each of the 29 styles that come with the renderer](docs/styles.jpg)
+
+These come with the renderer, in [styles](styles), and an object asks for one by a reference. See
+[Lines by hand](#lines-by-hand) for the ink, and [Pencil](#pencil), [Pastel and smudging](#pastel-and-smudging),
+[Wax crayon](#wax-crayon), [Paint](#paint), [Watercolor](#watercolor), [Line and wash](#line-and-wash) and
+[Airbrush](#airbrush) for the others, with the [paper](#paper) that suits them. The picture shows
+[tests/scenes/ink.usda](tests/scenes/ink.usda) with `line:paper:show`.
+
 ## What works
 
 - Lines from meshes, and from cubes, spheres, cones, cylinders, capsules and planes: borders,
@@ -142,9 +152,9 @@ def Scope "Styles"
 }
 ```
 
-- The attributes are `line:show`, `line:width`, `line:color`, `line:opacity`, `line:dashes` and those for
-  [lines by hand](#lines-by-hand), for the [pencil](#pencil) and for [paint](#paint). What a style leaves out comes from the next one
-  of these: the style for the type, `line:style`, the setting for the type, the setting for all lines.
+- The attributes are `line:show`, `line:width`, `line:color`, `line:opacity`, `line:dashes` and those for [lines by
+  hand](#lines-by-hand), for the [pencil](#pencil) and for [paint](#paint). What a style leaves out comes from the
+  next one of these: the style for the type, `line:style`, the setting for the type, the setting for all lines.
 - `line:dashes` has the lengths of dashes and gaps in turn, as multiples of the line's width. A dash
   of length 0 is a round dot, so `[10, 3, 0, 3]` is a center line. In a setting it may also be a
   text, such as `"6 4"`.
@@ -186,8 +196,8 @@ def Xform "World"
 ## Lines by hand
 
 [styles/ink.usda](styles/ink.usda) has seven styles: `TechnicalPen`, `GPen`, `CalligraphyNib`, `BrushPen`,
-`ArchitectSketch`, `FeltMarker` and `BleedingInk`. It is installed in `plugin/usd/hdUlr/resources/styles`. Reference one on
-the prim whose lines it is for:
+`ArchitectSketch`, `FeltMarker` and `BleedingInk`. It is installed in `plugin/usd/hdUlr/resources/styles`. Reference
+one on the prim whose lines it is for:
 
 ```usda
 def Xform "World" (
@@ -240,15 +250,15 @@ lengths are multiples of the line's width: one number scales the whole look.
   weight, and edges keep theirs. Each [type](#line-styles) of line can have its own value.
 - What counts as gentle depends on the picture: half of the effect is at a radius of 8 widths of the line. So
   the outline of a thing that is further away has less weight below 0.
-- `GPen`, `BrushPen` and the three pencils use both weights: lines get lighter with distance, outlines have more weight
-  on large forms, and shallow creases have less. For the same look at any distance set both to 0.
+- `GPen`, `BrushPen` and the three pencils use both weights: lines get lighter with distance, outlines have more
+  weight on large forms, and shallow creases have less. For the same look at any distance set both to 0.
 - Where lines of two objects lie on each other or go on into each other they are one stroke, in the picture
   as in an [SVG file](#svg-files).
 
 ## Ink that bleeds
 
-`line:bleed` lets ink run out of a line, as a fountain pen does on cheap paper. It is how far at most, as a
-multiple of `line:width`, up to 4. The border frays: wide bulges with thin threads that run out of them, paler further out.
+`line:bleed` lets ink run out of a line, as a fountain pen does on cheap paper. It is how far at most, as a multiple
+of `line:width`, up to 4. The border frays: wide bulges with thin threads that run out of them, paler further out.
 `BleedingInk` in [styles/ink.usda](styles/ink.usda) has it.
 
 - The line itself stays as it is, so picking finds it where it was.
@@ -271,9 +281,8 @@ lines by hand:
 | `line:darkness` | 0.88 | How dark one stroke gets at most. Less is a harder lead |
 
 [styles/drymedia.usda](styles/drymedia.usda) has `Charcoal`, `Chalk` and `ColoredPencil`: the same medium with wider
-lines, more pressure and other colors. It has `SmudgedCharcoal`, `Pastel` and
-`WaxCrayon` too, see [below](#pastel-and-smudging). They want these [settings](#settings), and `line:paper:show` draws the ground
-too:
+lines, more pressure and other colors. It has `SmudgedCharcoal`, `Pastel` and `WaxCrayon` too, see
+[below](#pastel-and-smudging). They want these [settings](#settings), and `line:paper:show` draws the ground too:
 
 | Style | `line:paper:kind` | `line:grain:size` | `line:paper:color` |
 |---|---|---|---|
