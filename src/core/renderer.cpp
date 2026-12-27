@@ -41,7 +41,7 @@ bool findStrokes(Scene& scene, const Frame& frame, const std::function<bool()>& 
         {
             mesh = instance.mesh;
             ofMesh.clear();
-            for (const StyleBinding& binding : mesh->styles)
+            for (const StyleBinding& binding : mesh->placement.styles)
                 ofMesh.push_back(styles.add(binding));
         }
         styleBases.push_back(ofMesh[size_t(instance.styles)]);

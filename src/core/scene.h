@@ -15,6 +15,7 @@
 #include <map>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <vector>
 
 namespace ulr {
@@ -53,11 +54,15 @@ public:
     Scene(const Scene&) = delete;
     Scene& operator=(const Scene&) = delete;
 
-    // From any thread. The caller changes a mesh or the scene only while nothing renders.
-    void setMesh(const pxr::SdfPath& id, std::shared_ptr<Mesh> mesh);
+    // From any thread, also while the scene is drawn: nothing changes before applyEdits(). From then on
+    // the mesh is the scene's. The caller makes a new one to change its geometry, and gives the same one
+    // again to place it anew.
+    void setMesh(const pxr::SdfPath& id, std::shared_ptr<Mesh> mesh, Placement placement);
     void removeMesh(const pxr::SdfPath& id);
     void setStyle(const pxr::SdfPath& id, const StyleEdits& style);
     void removeStyle(const pxr::SdfPath& id);
+    // Only while nothing draws the scene.
+    void applyEdits();
 
     // Brings the instances and the ray tracing structure up to date: meshes with one of the frame's
     // render tags, or all of them when it has none, and curved surfaces as fine as the frame needs.
@@ -95,11 +100,19 @@ private:
         uint64_t builtVersion = 0;
     };
 
+    struct MeshEdit
+    {
+        std::shared_ptr<Mesh> mesh;  // null to remove it
+        Placement placement;
+    };
+
     void _buildMesh(Entry& entry);
 
     RTCDevice _device = nullptr;
     RTCScene _top = nullptr;
-    std::mutex _mutex;
+    std::mutex _editMutex;
+    std::map<pxr::SdfPath, MeshEdit> _meshEdits;
+    std::map<pxr::SdfPath, std::optional<StyleEdits>> _styleEdits;  // none to remove it
     std::map<pxr::SdfPath, Entry> _meshes;
     std::map<pxr::SdfPath, StyleEdits> _styles;
     std::vector<Instance> _instances;

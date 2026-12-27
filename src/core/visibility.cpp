@@ -556,7 +556,7 @@ void addLine(const Context& context, const Line& source, Found* out)
         segment.turn = turn;
         segment.group = source.group;
         segment.style = isVisible ? source.visibleStyle : source.hiddenStyle;
-        segment.primId = instance.mesh->primId;
+        segment.primId = instance.mesh->placement.primId;
         segment.instanceId = instance.index;
         segment.elementId = source.triangle >= 0 ? instance.mesh->triangleFaces()[size_t(source.triangle)] : -1;
         if (repair)

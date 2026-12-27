@@ -74,6 +74,10 @@ public:
     // One step of a viewport, whether or not the last render is done.
     void step() { _engine.Render(_stage->GetPseudoRoot(), _params); }
 
+    // What there is to see after a step.
+    std::vector<float> color() { return _read<float>(HdAovTokens->color, 4); }
+    bool isConverged() const { return _engine.IsConverged(); }
+
     void set(const char* setting, const VtValue& value) { _engine.SetRendererSetting(TfToken(setting), value); }
 
     void setFrame(double frame) { _params.frame = UsdTimeCode(frame); }

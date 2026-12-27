@@ -168,6 +168,8 @@ bool HdUlrMesh::_SetTopology(HdSceneDelegate* sceneDelegate)
 
 void HdUlrMesh::_Build(bool sameTopology)
 {
+    // The one before may be at work in a frame that is still being drawn.
+    _mesh = std::make_shared<ulr::Mesh>();
     if (_shape)
     {
         _mesh->setSurface(_shape);
@@ -237,7 +239,6 @@ void HdUlrMesh::Sync(HdSceneDelegate* sceneDelegate, HdRenderParam* renderParam,
                      TfToken const&)
 {
     SdfPath const& id = GetId();
-    ulr::Scene* scene = static_cast<HdUlrRenderParam*>(renderParam)->EditScene();
     _SyncGeometry(sceneDelegate, *dirtyBits);
 
     _UpdateVisibility(sceneDelegate, dirtyBits);
@@ -247,31 +248,29 @@ void HdUlrMesh::Sync(HdSceneDelegate* sceneDelegate, HdRenderParam* renderParam,
     // The scene index reports a change of the styles as one of a primvar.
     if (HdChangeTracker::IsPrimvarDirty(*dirtyBits, id, HdUlrLineTokens->lineBinding))
         _styles = HdUlrReadBinding(sceneDelegate->GetRenderIndex(), id);
-    _mesh->instances.clear();
-    _mesh->styles.clear();
-    _mesh->instanceStyles.clear();
+    _placement = {};
     if (IsVisible())
     {
         if (GetInstancerId().IsEmpty())
         {
-            _mesh->instances.push_back(transform);
-            _mesh->styles.push_back(_styles);
-            _mesh->instanceStyles.push_back(0);
+            _placement.instances.push_back(transform);
+            _placement.styles.push_back(_styles);
+            _placement.instanceStyles.push_back(0);
         }
         else if (const auto* instancer = static_cast<HdUlrInstancer*>(
                      sceneDelegate->GetRenderIndex().GetInstancer(GetInstancerId())))
         {
             HdUlrInstances instances = instancer->ComputeInstances(id);
             for (GfMatrix4d const& instance : instances.transforms)
-                _mesh->instances.push_back(transform * instance);
+                _placement.instances.push_back(transform * instance);
             for (ulr::StyleBinding const& above : instances.styles)
-                _mesh->styles.push_back(_styles.over(above));
-            _mesh->instanceStyles = std::move(instances.instanceStyles);
+                _placement.styles.push_back(_styles.over(above));
+            _placement.instanceStyles = std::move(instances.instanceStyles);
         }
     }
-    _mesh->primId = GetPrimId();
-    _mesh->renderTag = GetRenderTag();
-    scene->setMesh(id, _mesh);
+    _placement.primId = GetPrimId();
+    _placement.renderTag = GetRenderTag();
+    static_cast<HdUlrRenderParam*>(renderParam)->EditScene()->setMesh(id, _mesh, _placement);
 
     *dirtyBits &= HdChangeTracker::Varying;
 }
@@ -279,10 +278,11 @@ void HdUlrMesh::Sync(HdSceneDelegate* sceneDelegate, HdRenderParam* renderParam,
 void HdUlrMesh::UpdateRenderTag(HdSceneDelegate* sceneDelegate, HdRenderParam* renderParam)
 {
     HdRprim::UpdateRenderTag(sceneDelegate, renderParam);
-    if (GetRenderTag() == _mesh->renderTag)
+    // The first Sync() reads it too.
+    if (!_isBuilt || GetRenderTag() == _placement.renderTag)
         return;
-    static_cast<HdUlrRenderParam*>(renderParam)->EditScene();
-    _mesh->renderTag = GetRenderTag();
+    _placement.renderTag = GetRenderTag();
+    static_cast<HdUlrRenderParam*>(renderParam)->EditScene()->setMesh(GetId(), _mesh, _placement);
 }
 
 void HdUlrMesh::Finalize(HdRenderParam* renderParam)

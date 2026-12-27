@@ -83,7 +83,7 @@ Fineness finenessFor(const Mesh& mesh, const Frame& frame)
                                          std::abs(frame.projection[1][1]) * frame.window.GetHeight());
     Fineness result;
     double most = 0.0;  // pixels for a unit of the surface's space
-    for (const GfMatrix4d& instance : mesh.instances)
+    for (const GfMatrix4d& instance : mesh.placement.instances)
     {
         const GfMatrix4d toClip = instance * frame.view * frame.projection;
         int outside = ~0;  // a bit for each plane that all corners are beyond
@@ -155,34 +155,57 @@ Scene::~Scene()
         rtcReleaseDevice(_device);
 }
 
-void Scene::setMesh(const SdfPath& id, std::shared_ptr<Mesh> mesh)
+void Scene::setMesh(const SdfPath& id, std::shared_ptr<Mesh> mesh, Placement placement)
 {
-    std::lock_guard<std::mutex> lock(_mutex);
-    _meshes[id].mesh = std::move(mesh);
+    std::lock_guard<std::mutex> lock(_editMutex);
+    _meshEdits[id] = {std::move(mesh), std::move(placement)};
 }
 
 void Scene::removeMesh(const SdfPath& id)
 {
-    std::lock_guard<std::mutex> lock(_mutex);
-    const auto found = _meshes.find(id);
-    if (found == _meshes.end())
-        return;
-    if (found->second.bvh)
-        rtcReleaseScene(found->second.bvh);
-    _meshes.erase(found);
-    _instances.clear();  // they point into the mesh
+    std::lock_guard<std::mutex> lock(_editMutex);
+    _meshEdits[id] = {};
 }
 
 void Scene::setStyle(const SdfPath& id, const StyleEdits& style)
 {
-    std::lock_guard<std::mutex> lock(_mutex);
-    _styles[id] = style;
+    std::lock_guard<std::mutex> lock(_editMutex);
+    _styleEdits[id] = style;
 }
 
 void Scene::removeStyle(const SdfPath& id)
 {
-    std::lock_guard<std::mutex> lock(_mutex);
-    _styles.erase(id);
+    std::lock_guard<std::mutex> lock(_editMutex);
+    _styleEdits[id] = std::nullopt;
+}
+
+void Scene::applyEdits()
+{
+    std::lock_guard<std::mutex> lock(_editMutex);
+    if (!_meshEdits.empty())
+        _instances.clear();  // they point into the meshes
+    for (auto& [id, edit] : _meshEdits)
+    {
+        if (edit.mesh)
+        {
+            edit.mesh->placement = std::move(edit.placement);
+            _meshes[id].mesh = std::move(edit.mesh);
+            continue;
+        }
+        const auto found = _meshes.find(id);
+        if (found == _meshes.end())
+            continue;
+        if (found->second.bvh)
+            rtcReleaseScene(found->second.bvh);
+        _meshes.erase(found);
+    }
+    _meshEdits.clear();
+    for (const auto& [id, style] : _styleEdits)
+        if (style)
+            _styles[id] = *style;
+        else
+            _styles.erase(id);
+    _styleEdits.clear();
 }
 
 const StyleEdits* Scene::findStyle(const SdfPath& id) const
@@ -222,7 +245,6 @@ void Scene::_buildMesh(Entry& entry)
 
 bool Scene::commit(const Frame& frame, const std::function<bool()>& cancelled)
 {
-    std::lock_guard<std::mutex> lock(_mutex);
     _instances.clear();
     std::vector<Entry*> shown;
     std::vector<std::pair<Entry*, Fineness>> outdated;  // with what to build
@@ -230,8 +252,8 @@ bool Scene::commit(const Frame& frame, const std::function<bool()>& cancelled)
     {
         const Mesh& mesh = *entry.mesh;
         const TfTokenVector& tags = frame.renderTags;
-        if (mesh.instances.empty() ||
-            (!tags.empty() && std::find(tags.begin(), tags.end(), mesh.renderTag) == tags.end()))
+        if (mesh.placement.instances.empty() ||
+            (!tags.empty() && std::find(tags.begin(), tags.end(), mesh.placement.renderTag) == tags.end()))
             continue;
         shown.push_back(&entry);
     }
@@ -276,17 +298,19 @@ bool Scene::commit(const Frame& frame, const std::function<bool()>& cancelled)
     for (Entry* const entry : shown)
     {
         const Mesh& mesh = *entry->mesh;
-        for (size_t i = 0; i < mesh.instances.size(); ++i)
+        const Placement& placement = mesh.placement;
+        for (size_t i = 0; i < placement.instances.size(); ++i)
         {
+            const GfMatrix4d& instance = placement.instances[i];
             const unsigned index = unsigned(_instances.size());
             _instances.push_back(
-                {&mesh, mesh.instances[i], int(i), roundingOf(mesh, mesh.instances[i]), mesh.instanceStyles[i]});
+                {&mesh, instance, int(i), roundingOf(mesh, instance), placement.instanceStyles[i]});
             if (!entry->bvh)
                 continue;
             RTCGeometry geometry = rtcNewGeometry(_device, RTC_GEOMETRY_TYPE_INSTANCE);
             rtcSetGeometryInstancedScene(geometry, entry->bvh);
             // Gf's rows are Embree's columns.
-            const GfMatrix4f transform(mesh.instances[i]);
+            const GfMatrix4f transform(instance);
             rtcSetGeometryTransform(geometry, 0, RTC_FORMAT_FLOAT4X4_COLUMN_MAJOR, transform.data());
             rtcCommitGeometry(geometry);
             rtcAttachGeometryByID(_top, geometry, index);
