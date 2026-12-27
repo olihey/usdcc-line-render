@@ -9,6 +9,7 @@
 
 #include <algorithm>
 #include <array>
+#include <chrono>
 #include <cmath>
 #include <memory>
 #include <utility>
@@ -24,9 +25,14 @@ namespace {
 constexpr double kSampleSpacing = 3.0;
 constexpr int kBisections = 6;
 constexpr int kMaxSamples = 4096;
-// Edges or crossings to one task, and tasks between two looks at `cancelled`.
+// Edges or crossings to one task.
 constexpr size_t kEdgesPerTask = 1024;
-constexpr size_t kTasksPerRound = 64;
+// Tasks between two looks at `cancelled`: as many as take about this long, since every round waits for its
+// threads to start and for its last task to end. Never fewer than the first round has, nor more than four
+// times the round before or the most.
+constexpr double kRoundSeconds = 0.004;
+constexpr size_t kFirstRound = 64;
+constexpr size_t kMostTasksPerRound = 8192;
 // How far outside the window lines are followed, as a part of its size: what is cut off there must
 // not show.
 constexpr double kGuard = 1.1;
@@ -807,12 +813,16 @@ bool findSegments(const Scene& scene, const Frame& frame, const StyleTable& styl
 
     std::vector<OutlinePiece> outlines;
     std::vector<Cover> covers;
-    std::vector<Found> found(kTasksPerRound);
-    for (size_t round = 0; round < tasks.size(); round += kTasksPerRound)
+    std::vector<Found> found;
+    size_t tasksPerRound = kFirstRound;
+    for (size_t round = 0; round < tasks.size();)
     {
         if (cancelled())
             return false;
-        const size_t count = std::min(kTasksPerRound, tasks.size() - round);
+        const auto started = std::chrono::steady_clock::now();
+        const size_t count = std::min(tasksPerRound, tasks.size() - round);
+        if (found.size() < count)
+            found.resize(count);
         WorkParallelForN(
             count,
             [&](size_t begin, size_t end) {
@@ -846,6 +856,12 @@ bool findSegments(const Scene& scene, const Frame& frame, const StyleTable& styl
             covers.insert(covers.end(), found[i].covers.begin(), found[i].covers.end());
             segments->insert(segments->end(), found[i].segments.begin(), found[i].segments.end());
         }
+        round += count;
+        // What a round finds is the same however many tasks it has: only when `cancelled` is asked changes.
+        const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - started).count();
+        const double wanted = double(count) * kRoundSeconds / std::max(seconds, 1e-6);
+        const size_t most = std::max(kFirstRound, std::min(4 * count, kMostTasksPerRound));
+        tasksPerRound = size_t(std::clamp(wanted, double(kFirstRound), double(most)));
     }
     if (!outlines.empty())
     {
