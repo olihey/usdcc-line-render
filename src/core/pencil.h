@@ -1,5 +1,6 @@
 // A pencil on paper, as a contact between the two: the lead leaves something wherever the paper is high enough
-// for the pressure. No texture lies over a line, and nothing remembers what the paper already holds.
+// for the pressure. No texture lies over a line, and nothing remembers what the paper already holds. The paper is
+// here too, for whatever else is drawn on it.
 #pragma once
 
 #include "core/stroke.h"
@@ -21,14 +22,19 @@ struct Height
     double lost = 1.0;
 };
 
-// The paper of a picture, for grain that stays on it.
+// The paper of a picture, for grain that stays on it. Whatever it is made of, its heights are spread as a normal
+// distribution's are: what touches a part of it touches that part of any sheet.
 class Sheet
 {
 public:
     explicit Sheet(const Paper& paper);
     Height at(int x, int y) const;
+    int size() const { return _size; }  // pixels until the sheet repeats, or 0 if it is all the same
 
 private:
+    // A sheet with a shape of its own, not the plain one.
+    void _shape(const Paper& paper);
+
     int _size = 0;  // pixels until the sheet repeats
     double _lost = 1.0;
     std::vector<float> _heights;
@@ -52,6 +58,10 @@ std::vector<GrainAnchor> findGrainAnchors(const Strokes& strokes, const StyleTab
 
 // The paper at a part `t` of the way between two points of a stroke, and `side` pixels to its side.
 Height heightOnLine(const GrainAnchor& a, const GrainAnchor& b, double t, double side, const Paper& paper);
+
+// The part of a pixel's paper that is touched by what leaves the lowest part `open` of a whole sheet alone.
+// `soft` is how gradually the contact begins, as a part of the paper's roughness.
+double touchedPart(const Height& height, double open, double soft);
 
 // The part of the paper that the lead touches in a pixel at some distance from the middle of a line. The line is
 // `width` pixels wide there, and `usual` where nothing makes it thinner: a thinner line presses less.

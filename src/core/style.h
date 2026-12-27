@@ -34,6 +34,7 @@ enum class Medium
 {
     kInk,     // an even tone with a sharp border
     kPencil,  // a lead that touches only a part of the paper
+    kOil,     // paint with a body, from a brush with hairs
 };
 
 struct Pencil
@@ -46,13 +47,38 @@ struct Pencil
     float round = 2.5f;  // how the pressure falls to the sides: 2 is a parabola, more is flatter
 };
 
-// What the lines of a picture are drawn on. Only a pencil feels it.
+// Paint as a brush leaves it. Lengths are multiples of the line's width.
+struct Oil
+{
+    float load = 1.0f;      // how much paint the brush holds: with less it leaves the hollows of the ground open
+    float runOut = 0.0f;    // how much of that is gone at the end of a stroke: at 1 many hairs give out before it
+    float bristles = 0.5f;  // how unevenly the hairs hold paint, which makes the streaks along a stroke
+    float relief = 1.0f;    // how high the paint stands, for the light that falls on it. 0 lies flat
+    float gloss = 0.15f;    // how much it shines
+    float mix = 0.0f;       // how much of a second color is on the brush, not mixed through
+    pxr::GfVec3f mixColor = pxr::GfVec3f(1.0f);  // linear
+};
+
+// What a sheet is made of.
+enum class PaperKind
+{
+    kPlain,        // even grain without a direction
+    kColdPressed,  // rounded bumps with creases between them, as of a watercolor sheet
+    kRough,        // the same with deep pits
+    kLaid,         // fine ribs, and a wider line across them now and then
+    kCanvas,       // threads that go over and under each other
+};
+
+// What the lines of a picture are drawn on. Ink does not feel it.
 struct Paper
 {
-    float grain = 1.5f;     // pixels from a bump to the next hollow
+    float grain = 1.5f;     // pixels from a bump to the next hollow, or from one thread or rib to the next
     float fine = 0.65f;     // how strong each finer layer of bumps is, as a part of the one before
     int seed = 0;           // another sheet
     bool isOnLines = false;  // whether the grain moves with the lines, or stays where it is in the picture
+    PaperKind kind = PaperKind::kPlain;
+    bool show = false;  // whether the sheet is drawn too, under the lines: the picture is opaque then
+    pxr::GfVec3f color = pxr::GfVec3f(0.93f, 0.92f, 0.87f);  // linear
 };
 
 struct LineStyle
@@ -65,6 +91,7 @@ struct LineStyle
     std::vector<float> dashes;
     Medium medium = Medium::kInk;
     Pencil pencil;
+    Oil oil;
 
     // What a hand does to a line. Lengths are multiples of the width too, so one number scales a look.
     float taper = 0.0f;         // the length on which an end that nothing hides becomes thin
@@ -110,6 +137,8 @@ struct StyleEdits
     std::optional<bool> flatEnds, buildup;
     std::optional<Medium> medium;
     std::optional<float> touch, darkness;  // of the pencil
+    std::optional<float> load, runOut, bristles, relief, gloss, mix;  // of the paint
+    std::optional<pxr::GfVec3f> mixColor;
 
     void apply(LineStyle* style) const;
 };
@@ -141,9 +170,10 @@ struct StyleLayer
 {
     pxr::GfVec3f color;
     float opacity;
-    bool buildup;  // each line lies over the ones before it, as with a pencil
+    bool buildup;  // each line lies over the ones before it, as with a pencil or with paint
     Medium medium;
     Pencil pencil;
+    Oil oil;
     std::vector<int> styles;  // in the order they are drawn in
 };
 

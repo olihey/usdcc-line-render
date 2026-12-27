@@ -391,6 +391,116 @@ void testPencil()
     check(sums[1] > sums[0] && sums[1] > sums[2], "the soft one is the darkest");
 }
 
+// Paint, from each place that can ask for it, and the sheet under the picture.
+void testPaint()
+{
+    std::printf("-- paint\n");
+    const UsdStageRefPtr stage = panelStage();
+    UsdPrim panel = stage->GetPrimAtPath(SdfPath("/World/Panel"));
+    Viewport viewport(stage, kCamera);
+    viewport.set("line:width", VtValue(12.0f));
+    const auto all = [](const Result& result) {
+        float sum = 0.0f;
+        for (size_t p = 3; p < result.color.size(); p += 4)
+            sum += result.color[p];
+        return sum;
+    };
+    const Result plain = viewport.render();
+    viewport.set("line:medium", VtValue(std::string("oil")));
+    const Result painted = viewport.render();
+    check(painted.color != plain.color && all(painted) > 0.5f * all(plain), "a setting asks for it");
+    check(viewport.render().color == painted.color, "the same each time");
+    UsdPrim style = addStyle(stage, "/Styles/Brush");
+    bind(panel, "line:style", "/Styles/Brush");
+    set(style, "line:medium", SdfValueTypeNames->Token, VtValue(TfToken("ink")));
+    check(viewport.render().color == plain.color, "a style wins over it");
+    set(style, "line:medium", SdfValueTypeNames->Token, VtValue(TfToken("oil")));
+    check(viewport.render().color == painted.color, "and asks for it too");
+    set(style, "line:load", SdfValueTypeNames->Float, VtValue(0.3f));
+    const float dry = all(viewport.render());
+    check(dry < 0.8f * all(painted), "a brush with little paint: " + std::to_string(dry / all(painted)));
+    set(style, "line:load", SdfValueTypeNames->Float, VtValue(1.0f));
+    for (const char* const name : {"line:runOut", "line:bristles", "line:relief", "line:gloss"})
+    {
+        // No default is this.
+        set(style, name, SdfValueTypeNames->Float, VtValue(0.9f));
+        check(viewport.render().color != painted.color, name);
+        style.RemoveProperty(TfToken(name));
+    }
+    set(style, "line:mix", SdfValueTypeNames->Float, VtValue(1.0f));
+    set(style, "line:mixColor", SdfValueTypeNames->Color3f, VtValue(GfVec3f(1.0f, 0.0f, 0.0f)));
+    const Result mixed = viewport.render();
+    float red = 0.0f;
+    for (size_t p = 0; p < mixed.color.size(); p += 4)
+        red = std::max(red, mixed.color[p]);
+    check(red > 0.5f, "a second color on the brush: " + std::to_string(red));
+    const float nan = std::numeric_limits<float>::quiet_NaN(), infinite = std::numeric_limits<float>::infinity();
+    for (const float value : {nan, infinite, -infinite, -5.0f, 0.0f, 1e30f})
+    {
+        for (const char* const name : {"line:load", "line:runOut", "line:bristles", "line:relief", "line:gloss", "line:mix"})
+            set(style, name, SdfValueTypeNames->Float, VtValue(value));
+        set(style, "line:mixColor", SdfValueTypeNames->Color3f, VtValue(GfVec3f(value)));
+        const Result result = viewport.render();
+        const bool isFinite = std::all_of(result.color.begin(), result.color.end(), [](float c) { return std::isfinite(c); });
+        check(isFinite, "a picture all the same: " + std::to_string(value));
+    }
+    for (const char* const name : {"line:load", "line:runOut", "line:bristles", "line:relief", "line:gloss", "line:mix",
+                                   "line:mixColor"})
+        style.RemoveProperty(TfToken(name));
+
+    std::printf("-- the sheet\n");
+    viewport.set("line:grain:size", VtValue(6.0f));
+    const Result onPlain = viewport.render();
+    viewport.set("line:paper:kind", VtValue(std::string("canvas")));
+    const Result onCanvas = viewport.render();
+    check(onCanvas.color != onPlain.color, "another kind of paper");
+    viewport.set("line:paper:kind", VtValue(std::string("slate")));
+    check(viewport.render().color == onPlain.color, "one that does not exist is the plain one");
+    viewport.set("line:paper:kind", VtValue(std::string("canvas")));
+    check(onCanvas.color[4 * at(5, 5) + 3] == 0.0f, "a picture is clear around its lines");
+    viewport.set("line:paper:show", VtValue(true));
+    const Result shown = viewport.render();
+    const auto isOpaque = [](const Result& result) {
+        for (size_t p = 3; p < result.color.size(); p += 4)
+            if (result.color[p] != 1.0f)
+                return false;
+        return true;
+    };
+    const float* const corner = &shown.color[4 * at(5, 5)];
+    check(isOpaque(shown), "unless the sheet is drawn too");
+    check(isNear(corner[0], 0.93f, 0.15f) && corner[0] > corner[2], "in its own color");
+    check(shown.primId[at(5, 5)] == -1 && shown.depth == onCanvas.depth, "which is nothing to pick");
+    viewport.set("line:paper:color", VtValue(std::string("0.2 0.5 0.9")));
+    const Result blue = viewport.render();
+    check(isNear(blue.color[4 * at(5, 5)], 0.2f, 0.05f) && isNear(blue.color[4 * at(5, 5) + 2], 0.9f, 0.1f),
+          "or in another");
+    for (const char* const text : {"red", "1 2", "nan nan nan", "-4 9 1e30"})
+    {
+        viewport.set("line:paper:color", VtValue(std::string(text)));
+        const Result result = viewport.render();
+        const bool isColor =
+            std::all_of(result.color.begin(), result.color.end(), [](float c) { return c >= 0.0f && c <= 1.0f; });
+        check(isOpaque(result) && isColor, "a picture all the same: " + std::string(text));
+    }
+    viewport.set("line:paper:color", VtValue(std::string()));
+    viewport.set("line:medium", VtValue(std::string("ink")));
+    panel.RemoveProperty(TfToken("line:style"));
+    const Result inked = viewport.render();
+    check(isOpaque(inked) && inked.color[4 * at(70, 100)] < 0.1f, "under lines of ink too");
+    viewport.set("line:paper:show", VtValue(false));
+    viewport.set("line:paper:kind", VtValue(std::string("plain")));
+    viewport.set("line:grain:size", VtValue(1.5f));
+    check(viewport.render().color == plain.color, "and back");
+
+    std::printf("-- the styles that come with the renderer\n");
+    for (const char* const name : {"Oil", "OilDryBrush", "Impasto"})
+    {
+        panel.GetReferences().SetReferences({SdfReference(ULR_STYLES_DIR "/paint.usda", SdfPath("/" + std::string(name)))});
+        const Result result = viewport.render();
+        check(all(result) > 0.0f && result.color != plain.color, name);
+    }
+}
+
 // Another style by reference composes everything below again. Shapes that stay the same are not built
 // again, but any change of one still is.
 void testSwap()
@@ -852,6 +962,7 @@ int main(int argc, char** argv)
         {"nested", testNested},     {"stage_settings", testStageSettings},
         {"stage_geometry", testStageGeometry},
         {"values", testValues},     {"hand", testHand}, {"pencil", testPencil},
+        {"paint", testPaint},
         {"swap", testSwap},
     };
     const auto found = cases.find(name);

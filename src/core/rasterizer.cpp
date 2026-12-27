@@ -1,11 +1,14 @@
 #include "core/rasterizer.h"
 
+#include "core/noise.h"
+#include "core/paint.h"
 #include "core/pencil.h"
 
 #include <pxr/base/work/loops.h>
 
 #include <algorithm>
 #include <cmath>
+#include <map>
 #include <memory>
 #include <utility>
 
@@ -34,6 +37,9 @@ struct Piece
     const StrokePoint* start = nullptr;
     const StrokePoint* end = nullptr;
     float usual = 0.0f;  // the width of its style
+    // Of its stroke, for paint: the distance of its first point, its length, and what tells its brush from others.
+    float from = 0.0f, length = 0.0f;
+    uint32_t key = 0;
 };
 
 // How much of a pixel is on the near side of a square end.
@@ -42,11 +48,14 @@ float insideEnd(const GfVec2f& pixel, const GfVec2f& end, const GfVec2f& inner)
     return std::clamp(GfDot(pixel - end, (inner - end).GetNormalized()) + 0.5f, 0.0f, 1.0f);
 }
 
-// Where on a stroke a pixel gets its pencil from.
+// Where on a stroke a pixel gets its pencil or its paint from.
 struct Mark
 {
     const StrokePoint* a = nullptr;
     float t = 0.0f, side = 0.0f;  // part of the way to the next point, and pixels to the side
+    // For paint: the piece, and how far its middle is.
+    const Piece* piece = nullptr;
+    float distance = 0.0f;
 };
 
 // The coverage of one layer in one band of rows. For a pencil it is the part of the paper that is touched.
@@ -67,9 +76,21 @@ struct Coverage
     void clear() { touched = {all.maxX + 1, all.maxY + 1, all.minX - 1, all.minY - 1}; }
 };
 
-// With ink if there is no pencil.
-void drawPiece(const Piece& piece, const Pencil* pencil, Coverage* layer, Image* image)
+// Paint that lies on a picture, for the light that falls on it at the end. Nothing here if there is no paint.
+struct Relief
 {
+    std::vector<float> height;  // pixels
+    std::vector<float> body;    // how thick it is, whatever its height
+    std::vector<float> share;   // how much of the pixel is paint that nothing lies over
+    std::vector<float> gloss;
+
+    bool isSet() const { return !height.empty(); }
+};
+
+void drawPiece(const Piece& piece, const StyleLayer& look, Coverage* layer, Image* image)
+{
+    const Pencil* const pencil = look.medium == Medium::kPencil ? &look.pencil : nullptr;
+    const bool isPaint = look.medium == Medium::kOil;
     const Bounds& bounds = layer->all;
     const GfVec2f a = piece.a->p, along = piece.b->p - a;
     const float lengthSquared = along.GetLengthSq();
@@ -136,10 +157,12 @@ void drawPiece(const Piece& piece, const Pencil* pencil, Coverage* layer, Image*
             if (coverage <= 0.0f)
                 continue;
             float& covered = layer->at(x, y);
-            if (pencil && coverage > covered)
+            // A pencil is where it presses most. Paint covers all of its width alike: it is from the nearest piece.
+            Mark* const mark = pencil || isPaint ? &layer->marks[layer->index(x, y)] : nullptr;
+            if (pencil ? coverage > covered : isPaint && (covered == 0.0f || distance < mark->distance))
             {
                 const float side = length > 0.0f ? (along[0] * offset[1] - along[1] * offset[0]) / length : 0.0f;
-                layer->marks[layer->index(x, y)] = {piece.a, t, side};
+                *mark = {piece.a, t, side, &piece, distance};
             }
             covered = std::max(covered, coverage);
             const size_t pixel = size_t(y) * size_t(image->width) + size_t(x);
@@ -155,7 +178,7 @@ void drawPiece(const Piece& piece, const Pencil* pencil, Coverage* layer, Image*
     }
 }
 
-// What a pencil draws on.
+// What a pencil or a brush draws on.
 struct Ground
 {
     const Paper* paper = nullptr;
@@ -176,7 +199,7 @@ struct Ground
 };
 
 // Lays what was drawn over the image, and makes the coverage empty again.
-void blend(const StyleLayer& layer, const Ground& ground, Coverage* coverage, Image* image)
+void blend(const StyleLayer& layer, const Ground& ground, Coverage* coverage, Image* image, Relief* relief)
 {
     const Bounds touched = coverage->touched;
     for (int y = touched.minY; y <= touched.maxY; ++y)
@@ -185,8 +208,10 @@ void blend(const StyleLayer& layer, const Ground& ground, Coverage* coverage, Im
             float& covered = coverage->at(x, y);
             if (covered == 0.0f)
                 continue;
-            float* color = &image->color[4 * (size_t(y) * size_t(image->width) + size_t(x))];
+            const size_t pixel = size_t(y) * size_t(image->width) + size_t(x);
+            float* color = &image->color[4 * pixel];
             float alpha = covered * layer.opacity;
+            GfVec3f paint = layer.color;
             if (layer.medium == Medium::kPencil)
             {
                 const Height height = ground.at(x, y, coverage->marks[coverage->index(x, y)]);
@@ -194,12 +219,90 @@ void blend(const StyleLayer& layer, const Ground& ground, Coverage* coverage, Im
                 const double after = addCoat(before, coatAt(layer.pencil, double(covered), height) * layer.opacity);
                 alpha = before < 1.0 ? float((after - before) / (1.0 - before)) : 0.0f;
             }
+            else if (layer.medium == Medium::kOil)
+            {
+                const Mark& mark = coverage->marks[coverage->index(x, y)];
+                const Piece& piece = *mark.piece;
+                BrushPlace place;
+                place.along = double(mark.a->distance + (mark.a[1].distance - mark.a->distance) * mark.t - piece.from);
+                place.length = double(piece.length);
+                place.side = double(mark.side);
+                place.half = 0.5 * double(mark.a->width + (mark.a[1].width - mark.a->width) * mark.t);
+                place.usual = double(piece.usual);
+                place.key = piece.key;
+                const Dab dab = oilAt(layer.oil, place, ground.at(x, y, mark), double(covered));
+                alpha = float(dab.cover) * layer.opacity;
+                paint = oilColor(layer.oil, layer.color, dab);
+                // A coat lies on the one below, which it presses down where it covers it.
+                const float thick = float(dab.thick) * layer.opacity;
+                relief->height[pixel] = relief->height[pixel] * (1.0f - 0.5f * alpha) +
+                                        float(reliefOf(layer.oil, double(thick), double(piece.usual)));
+                relief->body[pixel] = relief->body[pixel] * (1.0f - 0.5f * alpha) + thick;
+                relief->gloss[pixel] += (layer.oil.gloss - relief->gloss[pixel]) * alpha;
+                relief->share[pixel] += (1.0f - relief->share[pixel]) * alpha;
+            }
+            if (layer.medium != Medium::kOil && relief->isSet())
+                relief->share[pixel] *= 1.0f - alpha;
             for (int i = 0; i < 3; ++i)
-                color[i] = layer.color[i] * alpha + color[i] * (1.0f - alpha);
+                color[i] = paint[i] * alpha + color[i] * (1.0f - alpha);
             color[3] = alpha + color[3] * (1.0f - alpha);
             covered = 0.0f;
         }
     coverage->clear();
+}
+
+// Where the light comes from: the upper left, in front of the picture. Rows count from the bottom.
+const GfVec3f kLight = GfVec3f(-0.55f, 0.62f, 0.56f).GetNormalized();
+// Halfway between that and the eye, for what shines.
+const GfVec3f kShine = (kLight + GfVec3f(0.0f, 0.0f, 1.0f)).GetNormalized();
+// How deep the bumps of a sheet are, as a part of their size, and how thick the paint is that buries them.
+constexpr float kSheetDepth = 0.02f, kBuried = 2.5f;
+// How much of the light comes from that side, and not from everywhere, and how small what shines is.
+constexpr float kDirect = 0.5f, kShineSize = 30.0f;
+
+// How bright a surface is that rises by `slope` for each pixel, where a flat one is 1, and how much more it
+// shines than a flat one.
+float lightOn(const GfVec2f& slope, float* shine)
+{
+    const GfVec3f normal = GfVec3f(-slope[0], -slope[1], 1.0f).GetNormalized();
+    if (shine)
+        *shine = std::max(std::pow(std::max(GfDot(normal, kShine), 0.0f), kShineSize) -
+                              std::pow(kShine[2], kShineSize), 0.0f);
+    return 1.0f + kDirect * (std::max(GfDot(normal, kLight), 0.0f) / kLight[2] - 1.0f);
+}
+
+// Lights the paint: it stands on the picture, and what stands shows by its bright and dark sides.
+void light(const Relief& relief, const Ground& ground, const Bounds& all, Image* image)
+{
+    const size_t width = size_t(image->width);
+    const float depth = kSheetDepth * ground.paper->grain;
+    WorkParallelForN(size_t(all.maxY - all.minY + 1), [&](size_t begin, size_t end) {
+        for (int y = all.minY + int(begin); y < all.minY + int(end); ++y)
+            for (int x = all.minX; x <= all.maxX; ++x)
+            {
+                const size_t pixel = size_t(y) * width + size_t(x);
+                float* color = &image->color[4 * pixel];
+                const float share = relief.share[pixel];
+                if (share <= 0.0f || color[3] <= 0.0f)
+                    continue;
+                // The paint's surface, on a ground that thin paint still shows.
+                const auto surface = [&](int column, int row) {
+                    const size_t at = size_t(std::clamp(row, 0, image->height - 1)) * width +
+                                      size_t(std::clamp(column, 0, image->width - 1));
+                    return relief.height[at] +
+                           depth * ground.sheet->at(column, row).height * std::exp(-kBuried * relief.body[at]);
+                };
+                const GfVec2f slope(0.5f * (surface(x + 1, y) - surface(x - 1, y)),
+                                    0.5f * (surface(x, y + 1) - surface(x, y - 1)));
+                float shine = 0.0f;
+                const float bright = lightOn(slope, &shine);
+                // Only the paint, not what lies over it or shows beside it.
+                const float part = std::min(share / color[3], 1.0f);
+                for (int i = 0; i < 3; ++i)
+                    color[i] = std::clamp(
+                        color[i] * (1.0f + part * (bright - 1.0f)) + share * relief.gloss[pixel] * shine, 0.0f, color[3]);
+            }
+    });
 }
 
 }  // namespace
@@ -221,13 +324,26 @@ void rasterize(const Strokes& strokes, const StyleTable& styles, const GfRect2i&
             strokesOf[size_t(layerOf[size_t(strokes.strokes[i].style)])].push_back(uint32_t(i));
 
     Ground ground{&styles.paper(), nullptr, {}, strokes.points.data()};
-    const auto isPencil = [](const StyleLayer& layer) { return layer.medium == Medium::kPencil; };
-    if (std::any_of(layers.begin(), layers.end(), isPencil))
+    // What feels the paper, and of that what has a body.
+    const auto hasMarks = [](const StyleLayer& layer) { return layer.medium != Medium::kInk; };
+    const auto isPaint = [](const StyleLayer& layer) { return layer.medium == Medium::kOil; };
+    if (std::any_of(layers.begin(), layers.end(), hasMarks))
     {
         ground.sheet = findSheet(styles.paper());
         if (styles.paper().isOnLines)
             ground.anchors = findGrainAnchors(strokes, styles);
     }
+    Relief relief;
+    if (std::any_of(layers.begin(), layers.end(), isPaint))
+    {
+        const size_t pixels = size_t(image->width) * size_t(image->height);
+        relief.height.assign(pixels, 0.0f);
+        relief.body.assign(pixels, 0.0f);
+        relief.share.assign(pixels, 0.0f);
+        relief.gloss.assign(pixels, 0.0f);
+    }
+    // A brush for each stroke, the same one whenever the stroke begins on the same edge of the same shape.
+    std::map<uint32_t, uint32_t> brushes;
 
     // Bands of rows, each drawn by one task, so that no two write to one pixel. A band has its
     // pieces in the order of the layers.
@@ -253,11 +369,23 @@ void rasterize(const Strokes& strokes, const StyleTable& styles, const GfRect2i&
             if (layers[layer].buildup && stroke.line != line)
                 endLayer(int(layer));
             line = stroke.line;
+            const LineStyle& style = styles.styles()[size_t(stroke.style)];
+            uint32_t key = 0;
+            if (isPaint(layers[layer]))
+            {
+                key = scramble(scramble(scramble(uint32_t(first.primId)) + uint32_t(first.instanceId)) +
+                               uint32_t(first.elementId)) +
+                      uint32_t(style.seed) * 0x2545f491u;
+                key += brushes[key]++ * 0x9e3779b9u;
+            }
             for (size_t i = stroke.begin; i + 1 < stroke.end; ++i)
             {
                 Piece piece{&strokes.points[i], &strokes.points[i + 1], stroke.flatStart && i == stroke.begin,
                             stroke.flatEnd && i + 2 == stroke.end};
-                piece.usual = styles.styles()[size_t(stroke.style)].width;
+                piece.usual = style.width;
+                piece.from = first.distance;
+                piece.length = last.distance - first.distance;
+                piece.key = key;
                 const float width = std::max(piece.a->width, piece.b->width);
                 if (stroke.flatStart && !piece.flatStart && piece.a->distance - first.distance < width)
                     piece.start = &first;
@@ -294,16 +422,43 @@ void rasterize(const Strokes& strokes, const StyleTable& styles, const GfRect2i&
                     if (i == last)
                         continue;
                     const StyleLayer& look = layers[size_t(layer)];
-                    const Pencil* const pencil = isPencil(look) ? &look.pencil : nullptr;
-                    if (pencil && coverage.marks.empty())
+                    if (hasMarks(look) && coverage.marks.empty())
                         coverage.marks.resize(coverage.values.size());
                     for (; i < last; ++i)
-                        drawPiece(band.pieces[i], pencil, &coverage, image);
-                    blend(look, ground, &coverage, image);
+                        drawPiece(band.pieces[i], look, &coverage, image);
+                    blend(look, ground, &coverage, image, &relief);
                 }
             }
         },
         1);
+    if (relief.isSet())
+        light(relief, ground, all, image);
+}
+
+void laySheet(const Paper& paper, const GfRect2i& window, Image* image)
+{
+    const Bounds all{std::max(window.GetMinX(), 0), std::max(window.GetMinY(), 0),
+                     std::min(window.GetMaxX(), image->width - 1), std::min(window.GetMaxY(), image->height - 1)};
+    if (all.minX > all.maxX || all.minY > all.maxY)
+        return;
+    const std::shared_ptr<const Sheet> sheet = findSheet(paper);
+    const float depth = kSheetDepth * paper.grain;
+    WorkParallelForN(size_t(all.maxY - all.minY + 1), [&](size_t begin, size_t end) {
+        for (int y = all.minY + int(begin); y < all.minY + int(end); ++y)
+            for (int x = all.minX; x <= all.maxX; ++x)
+            {
+                float* color = &image->color[4 * (size_t(y) * size_t(image->width) + size_t(x))];
+                const float open = 1.0f - color[3];
+                if (open <= 0.0f)
+                    continue;
+                const GfVec2f slope(0.5f * depth * float(sheet->at(x + 1, y).height - sheet->at(x - 1, y).height),
+                                    0.5f * depth * float(sheet->at(x, y + 1).height - sheet->at(x, y - 1).height));
+                const float bright = lightOn(slope, nullptr);
+                for (int i = 0; i < 3; ++i)
+                    color[i] += open * std::clamp(paper.color[i] * bright, 0.0f, 1.0f);
+                color[3] = 1.0f;
+            }
+    });
 }
 
 }  // namespace ulr

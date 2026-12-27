@@ -11,6 +11,7 @@
 #include <pxr/imaging/hd/sprim.h>
 
 #include <functional>
+#include <optional>
 
 PXR_NAMESPACE_OPEN_SCOPE
 
@@ -48,10 +49,21 @@ PXR_NAMESPACE_OPEN_SCOPE
     (medium)                                \
     (ink)                                   \
     (pencil)                                \
+    (oil)                                   \
     (touch)                                 \
-    (darkness)
+    (darkness)                              \
+    (load)                                  \
+    (runOut)                                \
+    (bristles)                              \
+    (relief)                                \
+    (gloss)                                 \
+    (mix)                                   \
+    (mixColor)
 
 TF_DECLARE_PUBLIC_TOKENS(HdUlrLineTokens, HDULR_LINE_TOKENS);
+
+// A color as three numbers, or as a text of them: a host's UI may have no other way.
+std::optional<GfVec3f> HdUlrReadColor(VtValue const& value);
 
 // The parts of a style that `get` has a value for, asked for by the names above. Dashes are an array
 // of numbers or a string of them.

@@ -124,6 +124,8 @@ bool render(Scene& scene, const Frame& frame, const std::function<bool()>& cance
     }
     cutDashes(styles, &strokes);
     rasterize(strokes, styles, frame.window, image);
+    if (styles.paper().show)
+        laySheet(styles.paper(), frame.window, image);
     liftLines(frame, image);
     stats->seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
     return true;

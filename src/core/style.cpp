@@ -18,13 +18,24 @@ const std::vector<float> kHiddenDashes = {6.0f, 4.0f};
 
 namespace {
 
-// Nothing for ink, which has no pencil.
-std::array<float, 6> pencilOf(const LineStyle& s)
+// What a line is drawn with, and the values of that. Nothing for ink, which has none.
+std::array<float, 11> mediumOf(const LineStyle& s)
 {
     const Pencil& p = s.pencil;
-    return s.medium == Medium::kPencil ? std::array<float, 6>{1.0f, p.touch, p.darkness, p.load, p.soft, p.round}
-                                       : std::array<float, 6>{};
+    const Oil& o = s.oil;
+    switch (s.medium)
+    {
+    case Medium::kInk: break;
+    case Medium::kPencil: return {1.0f, p.touch, p.darkness, p.load, p.soft, p.round};
+    case Medium::kOil:
+        return {2.0f,  o.load, o.runOut,      o.bristles,    o.relief,
+                o.gloss, o.mix,  o.mixColor[0], o.mixColor[1], o.mixColor[2]};
+    }
+    return {};
 }
+
+// Whether each line lies over the ones before it, not all of them as one.
+bool buildsUp(const LineStyle& s) { return s.buildup || s.medium != Medium::kInk; }
 
 }  // namespace
 
@@ -48,7 +59,7 @@ bool LineStyle::hasHandOf(const LineStyle& other) const
 {
     const auto hand = [](const LineStyle& s) {
         return std::make_tuple(s.taper, s.tip, s.gap, s.extend, s.breakAngle, s.pressure, s.wobble, s.nibContrast,
-                               s.distanceWeight, s.shapeWeight, s.copies, s.flatEnds, s.buildup, pencilOf(s));
+                               s.distanceWeight, s.shapeWeight, s.copies, s.flatEnds, s.buildup, mediumOf(s));
     };
     // These do nothing by themselves.
     const auto rest = [](const LineStyle& s) {
@@ -109,6 +120,20 @@ void StyleEdits::apply(LineStyle* style) const
         style->pencil.touch = *touch;
     if (darkness)
         style->pencil.darkness = *darkness;
+    if (load)
+        style->oil.load = *load;
+    if (runOut)
+        style->oil.runOut = *runOut;
+    if (bristles)
+        style->oil.bristles = *bristles;
+    if (relief)
+        style->oil.relief = *relief;
+    if (gloss)
+        style->oil.gloss = *gloss;
+    if (mix)
+        style->oil.mix = *mix;
+    if (mixColor)
+        style->oil.mixColor = *mixColor;
 }
 
 StyleBinding StyleBinding::over(const StyleBinding& above) const
@@ -189,8 +214,7 @@ std::vector<StyleLayer> StyleTable::layers() const
             order.push_back(int(i));
     const auto look = [&](int i) {
         const LineStyle& s = _styles[size_t(i)];
-        return std::make_tuple(s.color[0], s.color[1], s.color[2], s.opacity,
-                               s.buildup || s.medium == Medium::kPencil, pencilOf(s));
+        return std::make_tuple(s.color[0], s.color[1], s.color[2], s.opacity, buildsUp(s), mediumOf(s));
     };
     std::stable_sort(order.begin(), order.end(), [&](int x, int y) {
         const int orderX = drawOrder(x), orderY = drawOrder(y);
@@ -201,8 +225,8 @@ std::vector<StyleLayer> StyleTable::layers() const
     {
         const LineStyle& style = _styles[size_t(order[i])];
         if (i == 0 || look(order[i]) != look(order[i - 1]))
-            layers.push_back({style.color, std::min(style.opacity, 1.0f),
-                              style.buildup || style.medium == Medium::kPencil, style.medium, style.pencil, {}});
+            layers.push_back({style.color, std::min(style.opacity, 1.0f), buildsUp(style), style.medium,
+                              style.pencil, style.oil, {}});
         layers.back().styles.push_back(order[i]);
     }
     return layers;

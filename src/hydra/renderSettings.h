@@ -21,6 +21,14 @@ PXR_NAMESPACE_OPEN_SCOPE
     ((grainSize, "line:grain:size"))          \
     ((grainAnchor, "line:grain:anchor"))      \
     ((grainSeed, "line:grain:seed"))          \
+    ((paperKind, "line:paper:kind"))          \
+    ((paperShow, "line:paper:show"))          \
+    ((paperColor, "line:paper:color"))        \
+    (plain)                                   \
+    (coldPressed)                             \
+    (rough)                                   \
+    (laid)                                    \
+    (canvas)                                  \
     (rounding)                                \
     (clip)                                    \
     (paper)                                   \

@@ -1,6 +1,7 @@
 #include "core/svg.h"
 
 #include "core/curve.h"
+#include "core/paint.h"
 #include "core/pencil.h"
 #include "core/ribbon.h"
 
@@ -384,8 +385,9 @@ std::string toSvg(const Strokes& strokes, const StyleTable& styles, const GfRect
             lines.insert(lines.end(), linesOf[size_t(style)].begin(), linesOf[size_t(style)].end());
         }
 
-        const std::string color = toHex(layer.color);
-        // A file has no grain, so a pencil's line has its mean tone.
+        // A file has no grain and no hairs, so a pencil's line has its mean tone, and paint its mean color.
+        const std::string color =
+            toHex(layer.medium == Medium::kOil ? oilTone(layer.oil, layer.color) : layer.color);
         const double tone =
             double(layer.opacity) * (layer.medium == Medium::kPencil ? pencilTone(layer.pencil) : 1.0);
         const std::string opacity = tone < 1.0 ? " opacity=\"" + toText(tone) + "\"" : "";

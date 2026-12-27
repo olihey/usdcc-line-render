@@ -8,6 +8,7 @@ add_library(ulr_core STATIC
     core/outline.cpp
     core/overlap.cpp
     core/polygon.cpp
+    core/paint.cpp
     core/pencil.cpp
     core/ribbon.cpp
     core/scene.cpp

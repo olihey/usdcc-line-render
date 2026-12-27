@@ -1,0 +1,119 @@
+#usda 1.0
+(
+    doc = """Line styles drawn with a brush and oil paint. Reference one on the prim whose lines it is for:
+
+    def Xform "World" (
+        prepend references = @paint.usda@</Oil>
+    )
+
+All lengths but the width are multiples of the width, so the width alone scales a look. A brush shows its hairs
+from about 10 pixels of width on. The ground is one for the whole picture: canvas with threads 5 to 8 pixels
+apart suits these (the settings line:paper:kind and line:grain:size), and line:paper:show draws it too."""
+)
+
+def "Oil" (
+    doc = "A full brush: one stroke for each edge, with the streaks of its hairs and a ridge along its borders."
+)
+{
+    rel line:style = <LineStyles/Line>
+    rel line:outline:style = <LineStyles/Outline>
+
+    def Scope "LineStyles"
+    {
+        def LineStyle "Line"
+        {
+            token line:medium = "oil"
+            color3f line:color = (0.05, 0.09, 0.22)
+            float line:width = 14
+            float line:load = 1
+            float line:runOut = 0.25
+            float line:bristles = 0.5
+            float line:extend = 0.4
+            float line:breakAngle = 50
+            float line:taper = 1.2
+            float line:tip = 0.7
+            float line:pressure = 0.2
+            float line:wobble = 0.12
+            float line:wobbleLength = 14
+        }
+        def LineStyle "Outline" (
+            inherits = <../Line>
+        )
+        {
+            float line:width = 20
+        }
+    }
+}
+
+def "OilDryBrush" (
+    doc = "A brush with little paint, which stays on the threads of the ground and gives out along a stroke."
+)
+{
+    rel line:style = <LineStyles/Line>
+    rel line:outline:style = <LineStyles/Outline>
+
+    def Scope "LineStyles"
+    {
+        def LineStyle "Line"
+        {
+            token line:medium = "oil"
+            color3f line:color = (0.2, 0.06, 0.03)
+            float line:width = 16
+            float line:load = 0.45
+            float line:runOut = 0.8
+            float line:bristles = 0.8
+            float line:relief = 0.5
+            float line:extend = 0.6
+            float line:breakAngle = 50
+            float line:taper = 1
+            float line:tip = 0.8
+            float line:pressure = 0.25
+            float line:wobble = 0.15
+            float line:wobbleLength = 12
+        }
+        def LineStyle "Outline" (
+            inherits = <../Line>
+        )
+        {
+            float line:width = 22
+            float line:load = 0.55
+        }
+    }
+}
+
+def "Impasto" (
+    doc = "Thick paint in two colors that are not mixed through, which stands high and shines."
+)
+{
+    rel line:style = <LineStyles/Line>
+    rel line:outline:style = <LineStyles/Outline>
+
+    def Scope "LineStyles"
+    {
+        def LineStyle "Line"
+        {
+            token line:medium = "oil"
+            color3f line:color = (0.5, 0.07, 0.03)
+            color3f line:mixColor = (0.85, 0.5, 0.08)
+            float line:mix = 0.8
+            float line:width = 18
+            float line:load = 1.6
+            float line:bristles = 0.7
+            float line:relief = 1.5
+            float line:gloss = 0.3
+            float line:extend = 0.3
+            float line:breakAngle = 50
+            float line:taper = 0.8
+            float line:tip = 0.8
+            float line:pressure = 0.15
+            float line:wobble = 0.1
+            float line:wobbleLength = 14
+        }
+        def LineStyle "Outline" (
+            inherits = <../Line>
+        )
+        {
+            float line:width = 26
+        }
+    }
+}
