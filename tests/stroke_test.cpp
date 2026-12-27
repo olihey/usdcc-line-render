@@ -624,7 +624,7 @@ void testGaps()
         for (int i = 0; i < 4; ++i)
         {
             segments.push_back(segment(corners[i], corners[(i + 1) % 4], 0, i == 1 ? hidden : visible));
-            pieces.push_back({size_t(i), visible, i != 1, i != 1 || folded, false});
+            pieces.push_back({size_t(i), i, visible, i != 1, i != 1 || folded, false});
         }
         closeGaps(pieces, &segments);
         check(segments[1].style == (folded ? visible : hidden),
@@ -632,6 +632,37 @@ void testGaps()
         check(segments[0].style == visible && segments[2].style == visible && segments[3].style == visible,
               "and the others stay");
     }
+}
+
+void testCovers()
+{
+    std::printf("-- outlines under another surface\n");
+    const int outline = StyleTable::index(kLineOutline, false), meeting = StyleTable::index(kLineIntersection, false);
+    const auto coveredBy = [&](std::vector<Cover> covers) {
+        std::vector<Segment> segments = {segment({0, 0, 0}, {1, 100, 0}, 0, outline)};
+        coverOutlines({{0, 7, outline, true, false, false}}, &covers, 0.4, &segments);
+        std::sort(segments.begin(), segments.end(),
+                  [](const Segment& x, const Segment& y) { return x.p[0][0] < y.p[0][0]; });
+        return segments;
+    };
+    // The second one goes on where the first one ends, and the other way.
+    const std::vector<Segment> parts = coveredBy(
+        {{0, 7, {GfVec2d(20, 0.2), GfVec2d(40, 0.2)}, meeting},
+         {0, 7, {GfVec2d(60, 0.1), GfVec2d(40.3, 0.2)}, meeting}});
+    check(parts.size() == 3 && parts[0].style == outline && parts[1].style == meeting && parts[2].style == outline,
+          "only the part next to the line changes");
+    check(parts.size() == 3 && parts[0].p[1] == parts[1].p[0] && parts[1].p[1] == parts[2].p[0] &&
+              std::abs(parts[1].p[0][0] - 20.0f) < 1e-3f && std::abs(parts[1].p[1][0] - 60.0f) < 1e-3f,
+          "and the parts leave no gap");
+    check(parts.size() == 3 && parts[0].point[0] == 0 && parts[0].point[1] == -1 && parts[1].point[0] == -1 &&
+              parts[1].point[1] == -1 && parts[2].point[1] == 1,
+          "only its ends are still points");
+    const std::vector<Segment> whole = coveredBy({{0, 7, {GfVec2d(-5, 0), GfVec2d(99.8, 0)}, meeting}});
+    check(whole.size() == 1 && whole[0].style == meeting && whole[0].point[1] == 1, "a whole one stays one");
+    const std::vector<Segment> away = coveredBy({{0, 7, {GfVec2d(20, 0.2), GfVec2d(40, 5)}, meeting},
+                                                 {0, 6, {GfVec2d(20, 0), GfVec2d(40, 0)}, meeting},
+                                                 {1, 7, {GfVec2d(20, 0), GfVec2d(40, 0)}, meeting}});
+    check(away.size() == 1 && away[0].style == outline, "one that leads away, or is next to another edge, does not count");
 }
 
 }  // namespace
@@ -646,6 +677,7 @@ int main()
     testEndsOfMany();
     testStyles();
     testGaps();
+    testCovers();
     std::printf("%d failed\n", failures);
     return failures == 0 ? 0 : 1;
 }
