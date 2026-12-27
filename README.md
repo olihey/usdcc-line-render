@@ -23,6 +23,7 @@ roadmap are in [the research report](reports/USD%20Hydra%20line%20render%20deleg
   - `primvars:line:suppressedEdges`: never drawn, whatever else applies.
 - [Styles](#line-styles) by the type of a line and by object: width, color, opacity and dashes, also
   for hidden lines.
+- [Line and wash](#line-and-wash): two media over each other from one line.
 - [Lines by hand](#lines-by-hand), as pen, brush or marker draws them, with six ink styles to start from.
 - [A pencil](#pencil) on paper with grain, with three styles, and more for charcoal, chalk, colored pencil,
   [pastel](#pastel-and-smudging), which a finger can smudge, and [wax crayon](#wax-crayon).
@@ -59,6 +60,8 @@ a host has changed from the default wins over the prim. Styles of objects win ov
 | `line:hidden:show` | false | Draws hidden lines too |
 | `line:hidden:width` | 0 | Pixels. 0 is half of `line:width` |
 | `line:hidden:color`, `:opacity`, `:dashes` | | As the visible line's, but dashed |
+| `line:under:show` | false | Draws another line under each visible one. See [Line and wash](#line-and-wash) |
+| `line:under:width`, `:color`, `:medium` and others | | As the visible line's |
 | `line:creaseAngle` | 30 | Degrees between two faces' normals |
 | `line:medium`, `line:touch`, `line:darkness` | | See [Pencil](#pencil). For one type or for hidden lines too |
 | `line:smudge`, `line:smudgeLength` | | See [Pastel](#pastel-and-smudging). For one type or for hidden lines too |
@@ -146,12 +149,37 @@ def Scope "Styles"
 - A relationship without a target asks for no style, whatever the prims above say.
 - A style on a native instance, or above it, goes for the prims inside it too, unless those have
   one of their own. A point instancer hands nothing to prototypes that are elsewhere in the stage.
-- A style for hidden lines shows them, whatever `line:hidden:show` says.
+- A style for hidden lines shows them, whatever `line:hidden:show` says. The same goes for `line:under:style`.
 - An `intersection` line belongs to both objects. The wider of their two styles is drawn, or nothing if
   one of them shows none.
 - Edges that meet are joined into strokes, and dashes run on around their corners.
 
 [tests/scenes/styles.usda](tests/scenes/styles.usda) uses all of this.
+
+## Line and wash
+
+A line can have another one under it, at the same place but with a look of its own. `line:under:style` asks for it:
+
+```usda
+def Xform "World"
+{
+    rel line:style = </Styles/Pen>
+    rel line:under:style = </Styles/Wash>
+}
+```
+
+[styles/linewash.usda](styles/linewash.usda) has `LineAndWash`, a pen over watercolor, and `PencilAndWash`. They want
+[paper](#paper) that is `coldPressed` with a `line:grain:size` of 5 to 6.
+
+- Any two media go together, and two inks too: a wide pale line under a thin dark one is a halo.
+- What the style leaves out comes from the settings `line:under:*` and then from the visible line. So a wash
+  under a line that tapers does the same unless its style says otherwise. Mind that lengths are multiples of
+  its own width.
+- One style goes for all types of lines of a prim. Hidden lines have nothing under them.
+- What lies under lines is drawn before all visible lines, so no wash covers the pen of another object.
+- A wobble is by width, so a wash strays from its line in its own way. That is how it looks by hand.
+- Picking finds a line in all of the width of what lies under it.
+- In an [SVG file](#svg-files) these lines have groups of their own, such as `under-outline`.
 
 ## Lines by hand
 

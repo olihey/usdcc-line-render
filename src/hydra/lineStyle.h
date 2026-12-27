@@ -24,6 +24,7 @@ PXR_NAMESPACE_OPEN_SCOPE
     (lineBinding)                           \
     (style)                                 \
     ((hiddenStyle, "hidden:style"))         \
+    ((underStyle, "under:style"))           \
     (show)                                  \
     (width)                                 \
     (color)                                 \

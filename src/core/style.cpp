@@ -173,6 +173,7 @@ StyleBinding StyleBinding::over(const StyleBinding& above) const
     StyleBinding result;
     result.all = choose(all, above.all);
     result.hidden = choose(hidden, above.hidden);
+    result.under = choose(under, above.under);
     for (size_t t = 0; t < types.size(); ++t)
         result.types[t] = choose(types[t], above.types[t]);
     return result;
@@ -185,6 +186,8 @@ bool StyleBinding::operator<(const StyleBinding& other) const
         return less(all, other.all);
     if (hidden != other.hidden)
         return less(hidden, other.hidden);
+    if (under != other.under)
+        return less(under, other.under);
     return std::lexicographical_compare(types.begin(), types.end(), other.types.begin(), other.types.end(), less);
 }
 
@@ -202,7 +205,8 @@ int StyleTable::add(const StyleBinding& binding)
     const auto edits = [&](const SdfPath& path) { return path.IsEmpty() ? nullptr : _find(path); };
     const StyleEdits* const all = edits(binding.all);
     const StyleEdits* const hiddenEdits = edits(binding.hidden);
-    _styles.resize(_styles.size() + 2 * kLineTypeCount);
+    const StyleEdits* const underEdits = edits(binding.under);
+    _styles.resize(_styles.size() + size_t(kPerBinding));
     for (int t = 0; t < kLineTypeCount; ++t)
     {
         LineStyle visible = _settings.line;
@@ -223,6 +227,15 @@ int StyleTable::add(const StyleBinding& binding)
         // Nothing shows the hidden lines of a type whose visible ones are not wanted.
         hidden.show = hidden.show && visible.show;
 
+        LineStyle under = visible;
+        _settings.under.apply(&under);
+        // The same goes for what lies under a line.
+        under.show = underEdits ? true : _settings.under.show.value_or(false);
+        if (underEdits)
+            underEdits->apply(&under);
+        under.show = under.show && visible.show;
+
+        _styles[size_t(known->second + underOf(index(LineType(t), false)))] = std::move(under);
         _styles[size_t(known->second + index(LineType(t), false))] = std::move(visible);
         _styles[size_t(known->second + index(LineType(t), true))] = std::move(hidden);
     }

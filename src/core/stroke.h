@@ -85,6 +85,9 @@ struct Strokes
 // meet, the straightest pairs go on into each other. The segments of a group follow each other.
 void joinSegments(const std::vector<Segment>& segments, const StyleTable& styles, Strokes* strokes);
 
+// Lays another stroke under each visible one whose style has something there, at the same place.
+void addUnderlines(const StyleTable& styles, Strokes* strokes);
+
 // The lengths of a style's dashes and gaps in turn, in pixels, and an even number of them. Nothing for
 // a solid line, or one that looks like it.
 std::vector<double> dashPattern(const LineStyle& style);

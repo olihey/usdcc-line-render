@@ -458,6 +458,66 @@ void testSpray()
     }
 }
 
+// Another line under each one, from each place that can ask for it.
+void testUnder()
+{
+    std::printf("-- a line under a line\n");
+    const UsdStageRefPtr stage = panelStage();
+    UsdPrim panel = stage->GetPrimAtPath(SdfPath("/World/Panel"));
+    Viewport viewport(stage, kCamera);
+    viewport.set("line:width", VtValue(2.0f));
+    const Result plain = viewport.render();
+    viewport.set("line:under:width", VtValue(10.0f));
+    viewport.set("line:under:color", VtValue(kRed));
+    check(viewport.render().color == plain.color, "nothing until it is to be seen");
+    viewport.set("line:under:show", VtValue(true));
+    const Result under = viewport.render();
+    check(isNear(across(under, 80, 120, 100), 10.0f), "as wide as it should be: " +
+                                                           std::to_string(across(under, 80, 120, 100)));
+    check(color(under, 99, 100) == GfVec3f(0) && color(under, 96, 100)[0] == 1.0f, "under the line, in its own color");
+    check(under.strokes == plain.strokes, "and no more edges are found");
+
+    UsdPrim top = addStyle(stage, "/Styles/Top"), below = addStyle(stage, "/Styles/Below");
+    bind(stage->GetPrimAtPath(SdfPath("/World")), "line:under:style", "/Styles/Below");
+    set(below, "line:color", SdfValueTypeNames->Color3f, VtValue(kGreen));
+    check(color(viewport.render(), 96, 100)[1] == 1.0f, "a style wins over the setting, from a prim above");
+    viewport.set("line:under:show", VtValue(false));
+    check(color(viewport.render(), 96, 100)[1] == 1.0f, "and shows it, whatever that says");
+    panel.CreateRelationship(TfToken("line:under:style"), true).SetTargets({});
+    check(viewport.render().color == plain.color, "a relationship without a target asks for none");
+    panel.RemoveProperty(TfToken("line:under:style"));
+
+    // What it leaves out comes from the line above it.
+    bind(panel, "line:style", "/Styles/Top");
+    set(top, "line:opacity", SdfValueTypeNames->Float, VtValue(0.5f));
+    set(below, "line:width", SdfValueTypeNames->Float, VtValue(10.0f));
+    check(isNear(alpha(viewport.render(), 96, 100), 0.5f), "it is like the line but for what is said about it");
+    set(top, "line:show", SdfValueTypeNames->Bool, VtValue(false));
+    const Result gone = viewport.render();
+    check(std::all_of(gone.color.begin(), gone.color.end(), [](float c) { return c == 0.0f; }),
+          "there is none without a line");
+    top.RemoveProperty(TfToken("line:show"));
+    top.RemoveProperty(TfToken("line:opacity"));
+    viewport.set("line:width", VtValue(2.0f));
+    set(below, "line:medium", SdfValueTypeNames->Token, VtValue(TfToken("watercolor")));
+    const Result washed = viewport.render();
+    check(alpha(washed, 96, 100) > 0.1f && color(washed, 99, 100) == GfVec3f(0), "watercolor under ink");
+    // By hand the line stays where it was.
+    set(below, "line:wobble", SdfValueTypeNames->Float, VtValue(0.3f));
+    check(color(viewport.render(), 99, 100) == GfVec3f(0), "a wash that wobbles leaves the line in its place");
+
+    std::printf("-- the styles that come with the renderer\n");
+    stage->GetPrimAtPath(SdfPath("/World")).RemoveProperty(TfToken("line:under:style"));
+    panel.RemoveProperty(TfToken("line:style"));
+    for (const char* const name : {"LineAndWash", "PencilAndWash"})
+    {
+        panel.GetReferences().SetReferences(
+            {SdfReference(ULR_STYLES_DIR "/linewash.usda", SdfPath("/" + std::string(name)))});
+        const Result result = viewport.render();
+        check(across(result, 75, 125, 100) > 5.0f && result.color != plain.color, name);
+    }
+}
+
 // Paint, from each place that can ask for it, and the sheet under the picture.
 void testPaint()
 {
@@ -1140,6 +1200,7 @@ int main(int argc, char** argv)
         {"values", testValues},     {"hand", testHand}, {"pencil", testPencil},
         {"sticks", testSticks},
         {"spray", testSpray},
+        {"under", testUnder},
         {"paint", testPaint},
         {"watercolor", testWatercolor},
         {"swap", testSwap},

@@ -339,12 +339,46 @@ void testAirbrush()
           "a file has its tone: " + std::to_string(inFile));
 }
 
+void testUnder()
+{
+    StyleSettings settings;
+    settings.line.width = 3.0f;
+    settings.under.show = true;
+    settings.under.width = 20.0f;
+    settings.under.color = GfVec3f(1.0f, 0.0f, 0.0f);
+    const StyleTable styles = table(settings);
+    Strokes strokes;
+    add(GfVec2d(40, 150), GfVec2d(600, 150), 3.0f, &strokes);
+    add(GfVec2d(320, 30), GfVec2d(320, 270), 3.0f, &strokes, kOutline);
+    add(GfVec2d(40, 40), GfVec2d(200, 40), 3.0f, &strokes, StyleTable::index(kLineCrease, true));
+    addUnderlines(styles, &strokes);
+    check(strokes.strokes.size() == 5, "one under each visible line, and none under a hidden one");
+    check(strokes.strokes[3].line != strokes.strokes[0].line && strokes.strokes[4].line != strokes.strokes[3].line &&
+              strokes.points[strokes.strokes[3].begin].width == 20.0f,
+          "each a line of its own");
+    bool isOrdered = true;
+    for (const int type : {kCrease, kOutline})
+        isOrdered = isOrdered && StyleTable::drawOrder(StyleTable::underOf(type)) < StyleTable::drawOrder(kCrease) &&
+                    StyleTable::drawOrder(StyleTable::underOf(type)) >
+                        StyleTable::drawOrder(StyleTable::index(kLineOutline, true));
+    check(isOrdered, "below all visible lines, and above the hidden ones");
+    const Image image = draw(strokes, settings);
+    check(at(image, 320, 150)[0] == 0.0f && at(image, 312, 220)[0] == 1.0f && at(image, 315, 150)[0] == 0.0f,
+          "no line is under another's wash");
+    const std::string svg = toSvg(strokes, styles, kWindow, 0.1);
+    const size_t under = svg.find("under-crease"), top = svg.find("\"crease\"");
+    check(under != std::string::npos && top != std::string::npos && under < top &&
+              svg.find("under-outline") != std::string::npos,
+          "a file has groups for them, which come first");
+}
+
 }  // namespace
 
 int main(int argc, char** argv)
 {
     const std::map<std::string, std::function<void()>> cases = {
-        {"pastel", testPastel}, {"smudge", testSmudge}, {"crayon", testCrayon}, {"airbrush", testAirbrush}};
+        {"pastel", testPastel}, {"smudge", testSmudge}, {"crayon", testCrayon}, {"airbrush", testAirbrush},
+        {"under", testUnder}};
     const auto found = argc > 1 ? cases.find(argv[1]) : cases.end();
     if (found == cases.end())
     {

@@ -569,7 +569,8 @@ void addEdge(const Context& context, int instanceIndex, const Edge& edge, Found*
     const auto followsShape = [&](int style) {
         return context.styles.draws(style) && context.styles.styles()[size_t(style)].shapeWeight != 0.0f;
     };
-    if (followsShape(line.visibleStyle) || followsShape(line.hiddenStyle))
+    if (followsShape(line.visibleStyle) || followsShape(line.hiddenStyle) ||
+        followsShape(StyleTable::underOf(line.visibleStyle)))
     {
         line.shape = &edge;
         line.type = type;
