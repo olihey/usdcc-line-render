@@ -277,6 +277,23 @@ void testCorners()
     }
     check(most < 0.002 && bent > 12, "round corners between straight sides: " + std::to_string(most) + " off");
 
+    // One in curved glass: its sides bend a little too, which does not make the line leave them before a corner.
+    std::vector<GfVec3d> window;
+    for (const double x : {-1.5, -0.5, 0.5, 1.5})
+        window.push_back(GfVec3d(x, -0.8 - 0.035 * (2.25 - x * x), 0.0));
+    for (const double x : {1.9, 2.1})
+        window.push_back(GfVec3d(x, x < 2.0 ? -0.6 : -0.25, 0.0));
+    for (const double x : {2.1, -2.1})
+        window.push_back(GfVec3d(x, 0.8, 0.0));
+    for (const double x : {-2.1, -1.9})
+        window.push_back(GfVec3d(x, x > -2.0 ? -0.6 : -0.25, 0.0));
+    const Strokes glass = roundOff(rim(window));
+    double lowest = 0.0;
+    for (const StrokePoint& point : glass.points)
+        if (const GfVec3d p = inSpace(point); std::abs(p[0]) > 0.5 && std::abs(p[0]) < 1.9)
+            lowest = std::max(lowest, -0.8 - 0.035 * (2.25 - p[0] * p[0]) - p[1]);
+    check(lowest < 0.02, "no bulge where a bent side meets a corner: " + std::to_string(lowest) + " out");
+
     // Lines that say nothing about the faces beside them stay as they are.
     std::vector<Segment> bare = rim(polygon(16));
     for (Segment& s : bare)
