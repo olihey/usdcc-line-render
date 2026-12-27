@@ -124,7 +124,8 @@ jobs:
     # such as a self-hosted Mac's, as in olihey/usdcc (its docs/CI.md §9). Never for a pull request
     # from a fork.
     runs-on: ${{ matrix.platform == 'macos-arm64' && !github.event.pull_request.head.repo.fork && vars.MACOS_RUNNER || matrix.runner }}
-    timeout-minutes: 60
+    # That Mac runs one job at a time for every repository it serves, and the wait for a turn counts.
+    timeout-minutes: ${{ matrix.platform == 'macos-arm64' && vars.MACOS_RUNNER && 120 || 60 }}
     defaults:
       run:
         shell: bash
