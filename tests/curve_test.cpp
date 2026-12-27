@@ -336,12 +336,23 @@ void testAdaptive()
                   "and has no gaps: " + std::to_string(rings) + " rings");
         }
     }
-    // The others bend everywhere, or are small where they don't.
-    for (const Cage& cage : {uneven, triangulated(uneven)})
-    {
+    // The others bend everywhere, or are small where they don't. The inside of the ring is a saddle, which gets
+    // more triangles. The egg has none, so it needs hardly more than it would without that.
+    Cage egg = heldBox(1.0, 0.6);
+    for (GfVec3f& p : egg.points)
+        p[0] *= p[0] < 0.0f ? 8.0f : 1.0f;
+    const auto shareOf = [](const Cage& cage) {
         const auto surface = subdivide(cage);
-        check(2 * surface->tessellate(4, surface->error(4)).triangles.size() < surface->tessellate(4).triangles.size(),
-              "a ring that is tight on one side needs less than half the triangles");
+        return double(surface->tessellate(4, surface->error(4)).triangles.size()) /
+               double(surface->tessellate(4).triangles.size());
+    };
+    for (const auto& [name, cage, most] :
+         {std::tuple{"a ring", uneven, 0.75}, {"a ring (loop)", triangulated(uneven), 0.5}, {"an egg", egg, 0.75},
+          {"an egg (loop)", triangulated(egg), 0.6}})
+    {
+        const double share = shareOf(cage);
+        check(share < most, std::string(name) + " that is tight on one side needs a part of the triangles: " +
+                                std::to_string(share));
     }
 
     // Authored edges are still edges of triangles.
@@ -707,6 +718,42 @@ void testMeeting()
     }
 }
 
+// An outline that ends in the middle of a surface, as at the inside of a ring.
+void testFolds()
+{
+    std::printf("-- outlines that end in a fold\n");
+    UsdStageRefPtr stage = newStage();
+    Cage cage = torus(24, 12);
+    for (size_t i = 0; i < cage.points.size(); ++i)
+    {
+        const double a = 2.0 * M_PI * double(i / 12) / 24.0;
+        cage.points[i] = GfVec3f(cage.points[i] * float(2.4 + 0.3 * std::sin(5.0 * a)));
+    }
+    const UsdGeomXformCommonAPI ring(addCage(stage, "/Ring", cage));
+    Viewport viewport(stage, kCamera);
+    viewport.set("line:outline:width", VtValue(4.0f));
+    int wrong = 0;
+    std::string numbers;
+    for (int i = 0; i < 24; ++i)
+    {
+        ring.SetRotate(GfVec3f(float(-40.0 - 1.5 * i), float(3 * i), 0));
+        viewport.set("line:curveTolerance", VtValue(0.005f));
+        const Result fine = viewport.render();
+        viewport.set("line:curveTolerance", VtValue(0.1f));
+        const Result result = viewport.render();
+        int missing = 0, extra = 0;
+        for (size_t p = 3; p < fine.color.size(); p += 4)
+        {
+            missing += fine.color[p] - result.color[p] > 0.5f;
+            extra += result.color[p] - fine.color[p] > 0.5f;
+        }
+        numbers += " " + std::to_string(missing) + "/" + std::to_string(extra);
+        wrong += missing + extra;
+    }
+    // Twice as many if the triangles there are no finer than elsewhere.
+    check(wrong <= 40, "they end where they do with far smaller triangles:" + numbers);
+}
+
 // What subdivision needs beside the triangles is kept only for a mesh that changes its shape.
 void testReshape()
 {
@@ -743,6 +790,7 @@ int main(int argc, char** argv)
     const std::map<std::string, std::function<void()>> cases = {
         {"error", testError}, {"edges", testEdges}, {"adaptive", testAdaptive}, {"shapes", testShapes}, {"zoom", testZoom},
         {"subdivision", testSubdivision}, {"reshape", testReshape}, {"shallow", testShallow}, {"meeting", testMeeting},
+        {"folds", testFolds},
     };
     const auto found = cases.find(name);
     if (found == cases.end())

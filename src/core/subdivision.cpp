@@ -23,6 +23,10 @@ constexpr int kFinestLevel = 6;
 constexpr int kMeasuredLevels = 2;
 // Triangles beyond which a mesh is not refined further, however large it is in the picture.
 constexpr double kMostTriangles = 4e6;
+// How many times nearer to the surface the triangles are where it is a saddle. An outline can only end in
+// the middle of a surface there. It does so where one looks along the surface, and there a small error of
+// the triangles moves its end by many times as much.
+constexpr double kNearerAtSaddles = 4.0;
 // An edge or a point this sharp stays so on every level.
 constexpr float kInfinitelySharp = 10.0f;
 
@@ -37,7 +41,8 @@ struct Point
 };
 
 // How far the triangles between the limits of a level's points may be from the surface: all of them, and
-// those of each face.
+// those of each face. A face that is a saddle counts as further off, so that it becomes finer than others.
+// That is not in the error of them all: no level is added for it, as that is work for the whole mesh.
 double errorOf(const Far::TopologyLevel& level, const std::vector<Point>& points, std::vector<double>* ofFaces)
 {
     const auto at = [&](int v) -> const GfVec3d& { return points[size_t(v)].p; };
@@ -98,16 +103,21 @@ double errorOf(const Far::TopologyLevel& level, const std::vector<Point>& points
     for (int face = 0; face < level.GetNumFaces(); ++face)
     {
         const Far::ConstIndexArray v = level.GetFaceVertices(face);
+        const bool isQuad = v.size() == 4;
+        // What crosses the face both ways, for its points and for their normals.
+        const auto cross = [&](const auto& of) {
+            return GfCross(of(v[isQuad ? 2 : 1]) - of(v[0]), of(v[isQuad ? 3 : 2]) - of(v[isQuad ? 1 : 0]));
+        };
+        const GfVec3d normal = cross(at).GetNormalized();
         double bend = 0.0, twist = 0.0;
         for (int i = 0; i < v.size(); ++i)
             bend = std::max(bend, bends[size_t(v[i])]);
         // Two triangles for a quad that is not flat.
-        if (v.size() == 4)
-        {
-            const GfVec3d normal = GfCross(at(v[2]) - at(v[0]), at(v[3]) - at(v[1])).GetNormalized();
+        if (isQuad)
             twist = std::abs(GfDot(at(v[0]) - at(v[1]) + at(v[2]) - at(v[3]), normal));
-        }
-        (*ofFaces)[size_t(face)] = bend / 4.0 + twist / 4.0;
+        // On a saddle the normals go around the other way than the points they belong to.
+        const bool isSaddle = GfDot(cross([&](int p) { return normals[size_t(p)]; }), normal) < 0.0;
+        (*ofFaces)[size_t(face)] = (bend / 4.0 + twist / 4.0) * (isSaddle ? kNearerAtSaddles : 1.0);
         mostBend = std::max(mostBend, bend);
         mostTwist = std::max(mostTwist, twist);
     }
