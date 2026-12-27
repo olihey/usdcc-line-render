@@ -31,7 +31,7 @@ set_target_properties(style_test PROPERTIES BUILD_RPATH "${ULR_PXR_ROOT}/lib")
 add_dependencies(style_test hdUlr)
 target_compile_definitions(style_test PRIVATE ULR_STYLES_DIR="${PROJECT_SOURCE_DIR}/styles")
 foreach(case defaults types hidden dashes opacity widths prims inheritance edits instances nested
-        values stage_settings stage_geometry hand pencil paint watercolor swap)
+        values stage_settings stage_geometry hand pencil sticks paint watercolor swap)
     foreach(method rounding clip)
         add_test(NAME style.${case}.${method} COMMAND style_test ${case} ${method})
         ulr_test_env(style.${case}.${method})
@@ -138,6 +138,15 @@ target_link_libraries(paint_test PRIVATE ulr_core)
 set_target_properties(paint_test PROPERTIES BUILD_RPATH "${ULR_PXR_ROOT}/lib")
 add_test(NAME paint COMMAND paint_test)
 ulr_test_env(paint)
+
+# Sticks of pigment, and what rubs them, without Hydra.
+add_executable(media_test media_test.cpp)
+target_link_libraries(media_test PRIVATE ulr_core)
+set_target_properties(media_test PROPERTIES BUILD_RPATH "${ULR_PXR_ROOT}/lib")
+foreach(case pastel smudge)
+    add_test(NAME media.${case} COMMAND media_test ${case})
+    ulr_test_env(media.${case})
+endforeach()
 
 # Watercolor: the pigments, the water that carries them, and washes under a picture, without Hydra.
 add_executable(wash_test wash_test.cpp)

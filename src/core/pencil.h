@@ -77,6 +77,10 @@ double coatAt(const Pencil& pencil, double touch, const Height& height);
 // What a pixel is covered by after another coat: the more there is, the less sticks.
 double addCoat(double before, double coat);
 
+// How much harder a pastel presses at a place than elsewhere, `across` from -1 to 1 between its borders: the same
+// for all of a stroke with that key. Its mean is 1.
+double streakAt(double along, double across, uint32_t key);
+
 // The mean opacity over the width of a line, for a file that can't have grain.
 double pencilTone(const Pencil& pencil);
 

@@ -90,7 +90,9 @@ std::optional<ulr::Medium> ReadMedium(VtValue const& value)
         return ulr::Medium::kOil;
     if (*name == HdUlrLineTokens->watercolor)
         return ulr::Medium::kWatercolor;
-    TF_WARN("usdcc Line: no medium '%s'; there are 'ink', 'pencil', 'oil' and 'watercolor'", name->GetText());
+    if (*name == HdUlrLineTokens->pastel)
+        return ulr::Medium::kPastel;
+    TF_WARN("usdcc Line: no medium '%s'; there are 'ink', 'pencil', 'pastel', 'oil' and 'watercolor'", name->GetText());
     return std::nullopt;
 }
 
@@ -149,6 +151,8 @@ ulr::StyleEdits HdUlrReadStyle(std::function<VtValue(TfToken const&)> const& get
     style.medium = ReadMedium(get(HdUlrLineTokens->medium));
     style.touch = number(HdUlrLineTokens->touch, 0.0f, 1.0f);
     style.darkness = number(HdUlrLineTokens->darkness, 0.0f, 1.0f);
+    style.smudge = number(HdUlrLineTokens->smudge, 0.0f, 1.0f);
+    style.smudgeLength = number(HdUlrLineTokens->smudgeLength, 0.0f, 20.0f);
     style.load = number(HdUlrLineTokens->load, 0.0f, 4.0f);
     style.runOut = number(HdUlrLineTokens->runOut, 0.0f, 1.0f);
     style.bristles = number(HdUlrLineTokens->bristles, 0.0f, 1.0f);

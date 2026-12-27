@@ -302,8 +302,8 @@ std::vector<GrainAnchor> findGrainAnchors(const Strokes& strokes, const StyleTab
         for (size_t s = begin; s < end; ++s)
         {
             const Stroke& stroke = strokes.strokes[s];
-            const Medium medium = styles.styles()[size_t(stroke.style)].medium;
-            if (medium == Medium::kPencil || medium == Medium::kOil)
+            const LineStyle& style = styles.styles()[size_t(stroke.style)];
+            if (stickOf(style) || style.medium == Medium::kOil)
                 for (size_t i = stroke.begin; i < stroke.end; ++i)
                     findAnchor(stroke, i);
         }
@@ -373,6 +373,14 @@ double coatAt(const Pencil& pencil, double touch, const Height& height)
 }
 
 double addCoat(double before, double coat) { return before + coat * std::max(1.0 - before / kDarkest, 0.0); }
+
+double streakAt(double along, double across, uint32_t key)
+{
+    // Grains in the stick are harder or softer than the rest, for a while.
+    const double fine = flatNoise(5.0 * across + 40.0, along / 45.0, key + 11u);
+    const double broad = flatNoise(1.6 * across + 80.0, along / 90.0, key + 12u);
+    return 1.0 + 0.3 * (fine - 0.5) + 0.3 * (broad - 0.5);
+}
 
 double pencilTone(const Pencil& pencil)
 {

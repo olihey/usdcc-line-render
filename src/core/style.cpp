@@ -21,13 +21,19 @@ namespace {
 // What a line is drawn with, and the values of that. Nothing for ink, which has none.
 std::array<float, 11> mediumOf(const LineStyle& s)
 {
-    const Pencil& p = s.pencil;
     const Oil& o = s.oil;
     const Watercolor& w = s.watercolor;
     switch (s.medium)
     {
     case Medium::kInk: break;
-    case Medium::kPencil: return {1.0f, p.touch, p.darkness, p.load, p.soft, p.round};
+    case Medium::kPencil:
+    case Medium::kPastel:
+    {
+        const Pencil& p = *stickOf(s);
+        const bool isSmudged = s.smudge.amount > 0.0f;
+        return {s.medium == Medium::kPencil ? 1.0f : 4.0f, p.touch, p.darkness, p.load, p.soft, p.round,
+                s.smudge.amount, isSmudged ? s.smudge.length : 0.0f};
+    }
     case Medium::kOil:
         return {2.0f,  o.load, o.runOut,      o.bristles,    o.relief,
                 o.gloss, o.mix,  o.mixColor[0], o.mixColor[1], o.mixColor[2]};
@@ -39,7 +45,7 @@ std::array<float, 11> mediumOf(const LineStyle& s)
 // Whether each line lies over the ones before it, not all of them as one. Watercolor that is wet runs together.
 bool buildsUp(const LineStyle& s)
 {
-    return s.buildup || s.medium == Medium::kPencil || s.medium == Medium::kOil;
+    return s.buildup || stickOf(s) || s.medium == Medium::kOil;
 }
 
 }  // namespace
@@ -121,10 +127,15 @@ void StyleEdits::apply(LineStyle* style) const
         style->buildup = *buildup;
     if (medium)
         style->medium = *medium;
+    // Of whatever stick it is.
     if (touch)
-        style->pencil.touch = *touch;
+        style->pencil.touch = style->pastel.touch = *touch;
     if (darkness)
-        style->pencil.darkness = *darkness;
+        style->pencil.darkness = style->pastel.darkness = *darkness;
+    if (smudge)
+        style->smudge.amount = *smudge;
+    if (smudgeLength)
+        style->smudge.length = *smudgeLength;
     // Of whatever brush it is.
     if (load)
         style->oil.load = style->watercolor.load = *load;
@@ -236,7 +247,7 @@ std::vector<StyleLayer> StyleTable::layers() const
         const LineStyle& style = _styles[size_t(order[i])];
         if (i == 0 || look(order[i]) != look(order[i - 1]))
             layers.push_back({style.color, std::min(style.opacity, 1.0f), buildsUp(style), style.medium,
-                              style.pencil, style.oil, style.watercolor, {}});
+                              style.pencil, style.pastel, style.smudge, style.oil, style.watercolor, {}});
         layers.back().styles.push_back(order[i]);
     }
     return layers;
