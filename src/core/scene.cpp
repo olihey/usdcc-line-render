@@ -8,7 +8,9 @@
 #include <pxr/base/work/loops.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
+#include <limits>
 #include <utility>
 
 using namespace pxr;
@@ -28,6 +30,7 @@ struct OcclusionContext
     double rounding;  // of the point
     const std::vector<Instance>* instances;
     GfVec3d from;
+    int hitInstance = -1, hitTriangle = -1;  // what hides the point
 };
 
 bool liesOn(const OcclusionContext& context, unsigned instanceIndex, unsigned triangle)
@@ -43,7 +46,7 @@ bool liesOn(const OcclusionContext& context, unsigned instanceIndex, unsigned tr
 
 void ignoreFaces(const RTCFilterFunctionNArguments* args)
 {
-    const auto* context = reinterpret_cast<const OcclusionContext*>(args->context);
+    auto* context = reinterpret_cast<OcclusionContext*>(args->context);
     for (unsigned i = 0; i < args->N; ++i)
     {
         if (args->valid[i] == 0)
@@ -55,8 +58,50 @@ void ignoreFaces(const RTCFilterFunctionNArguments* args)
             (int(instance) == faces.instance[1] && int(triangle) == faces.triangle[1]) ||
             liesOn(*context, instance, triangle))
             args->valid[i] = 0;
+        else
+        {
+            context->hitInstance = int(instance);
+            context->hitTriangle = int(triangle);
+        }
     }
 }
+
+// How many times the rounding of floats a ray has to be clear of the sides of a triangle, for LastHit. Once was
+// enough in four million rays.
+constexpr double kDoubt = 16.0;
+
+// The triangle that hid the last point a thread has asked for. Lines next to each other are often behind the same
+// one, and most lines are hidden.
+struct LastHit
+{
+    uint64_t commit = 0;  // of the scene: a triangle may be another one after the next
+    int instance = -1, triangle = -1;
+    GfVec3d a, ab, ac, normal;  // in the world
+    double area2 = 0.0, longest = 0.0;  // twice its area, as long as the normal, and its longest side
+    double rounding = 0.0;
+
+    // Whether it hides a point beyond doubt. Embree has to give the same answer, or a picture would depend on what
+    // a thread has done before, and Embree calculates with floats: so not close to a side of the triangle, and
+    // even less so where the ray meets it at a flat angle.
+    bool hides(const GfVec3d& from, const GfVec3d& to, const Faces& faces, double roundingOfPoint) const
+    {
+        if ((instance == faces.instance[0] && triangle == faces.triangle[0]) ||
+            (instance == faces.instance[1] && triangle == faces.triangle[1]))
+            return false;
+        const GfVec3d way = to - from, start = from - a;
+        const double toward = GfDot(normal, way), above = GfDot(normal, start), length = way.GetLength();
+        const double error = kDoubt * (rounding + roundingOfPoint + std::numeric_limits<float>::epsilon() * length);
+        // On different sides of its plane, and neither of them on it.
+        if (above * (above + toward) >= 0.0 || std::abs(above) <= error * area2 ||
+            std::abs(above + toward) <= error * area2)
+            return false;
+        const GfVec3d across = GfCross(start, way);
+        const double u = GfDot(ac, across) / -toward, v = GfDot(ab, across) / toward;
+        // The error along the plane, as a part of the triangle's height over its longest side.
+        const double least = error * length * longest / std::abs(toward);
+        return u > least && v > least && 1.0 - u - v > least;
+    }
+};
 
 // Meshes to build between two looks at `cancelled`.
 constexpr size_t kMeshesPerRound = 64;
@@ -264,6 +309,8 @@ void Scene::_buildMesh(Entry& entry)
 
 bool Scene::commit(const Frame& frame, const std::function<bool()>& cancelled)
 {
+    static std::atomic<uint64_t> commits{0};
+    _commit = ++commits;
     _instances.clear();
     std::vector<Entry*> shown;
     std::vector<std::pair<Entry*, Fineness>> outdated;  // with what to build
@@ -354,13 +401,17 @@ bool Scene::occluded(const GfVec3d& from, const GfVec3d& to, const Faces& faces)
 {
     if (!_top)
         return false;
+    const double rounding = std::max(_instances[size_t(faces.instance[0])].rounding,
+                                     _instances[size_t(faces.instance[1])].rounding);
+    thread_local LastHit last;
+    if (last.commit == _commit && last.hides(from, to, faces, rounding))
+        return true;
     RTCRay ray = rayBetween(from, to);
 
     OcclusionContext context;
     rtcInitRayQueryContext(&context.base);
     context.faces = faces;
-    context.rounding = std::max(_instances[size_t(faces.instance[0])].rounding,
-                                _instances[size_t(faces.instance[1])].rounding);
+    context.rounding = rounding;
     context.instances = &_instances;
     context.from = from;
     RTCOccludedArguments args;
@@ -369,7 +420,24 @@ bool Scene::occluded(const GfVec3d& from, const GfVec3d& to, const Faces& faces)
     args.context = &context.base;
     args.filter = ignoreFaces;
     rtcOccluded1(_top, &ray, &args);
-    return ray.tfar < 0.0f;  // Embree's sign for a hit
+    if (!(ray.tfar < 0.0f))  // Embree's sign for a hit
+        return false;
+    const Instance& instance = _instances[size_t(context.hitInstance)];
+    const GfVec3i& v = instance.mesh->triangles()[size_t(context.hitTriangle)];
+    const auto point = [&](int k) {
+        return instance.transform.Transform(GfVec3d(instance.mesh->points()[size_t(v[k])]));
+    };
+    last.commit = _commit;
+    last.instance = context.hitInstance;
+    last.triangle = context.hitTriangle;
+    last.a = point(0);
+    last.ab = point(1) - last.a;
+    last.ac = point(2) - last.a;
+    last.normal = GfCross(last.ab, last.ac);
+    last.area2 = last.normal.GetLength();
+    last.longest = std::max({last.ab.GetLength(), last.ac.GetLength(), (last.ac - last.ab).GetLength()});
+    last.rounding = instance.rounding;
+    return true;
 }
 
 double Scene::firstHit(const GfVec3d& from, const GfVec3d& to) const

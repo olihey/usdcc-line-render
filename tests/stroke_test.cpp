@@ -614,23 +614,25 @@ void testEndsOfMany()
 void testGaps()
 {
     std::printf("-- gaps in outlines\n");
-    const int visible = StyleTable::index(kLineOutline, false), hidden = StyleTable::index(kLineOutline, true);
-    // A closed one of four, of which even the visible pieces look folded, as they may.
-    const Corner corners[4] = {{0, 0, 0}, {1, 10, 0}, {2, 10, 10}, {3, 0, 10}};
+    const int visible = StyleTable::index(kLineOutline, false);
+    // A closed one of four.
     for (const bool folded : {true, false})
     {
-        std::vector<Segment> segments;
         std::vector<OutlinePiece> pieces;
         for (int i = 0; i < 4; ++i)
-        {
-            segments.push_back(segment(corners[i], corners[(i + 1) % 4], 0, i == 1 ? hidden : visible));
-            pieces.push_back({size_t(i), i, visible, i != 1, i != 1 || folded, false});
-        }
-        closeGaps(pieces, &segments);
-        check(segments[1].style == (folded ? visible : hidden),
+            pieces.push_back({size_t(i), true, 0, i, {i, (i + 1) % 4}, visible, i != 1, false, 0.0, 1.0});
+        // A piece that is hidden and next to no visible one is not worth a question.
+        pieces.push_back({4, false, 0, 4, {8, 9}, visible, false, false, 0.0, 1.0});
+        std::vector<int> asked;
+        closeGaps(&pieces, [&](const OutlinePiece& piece) {
+            asked.push_back(piece.edge);
+            return folded;
+        });
+        check(pieces[1].visible == folded,
               folded ? "one that only a rim hides is closed" : "one that something else hides is not");
-        check(segments[0].style == visible && segments[2].style == visible && segments[3].style == visible,
-              "and the others stay");
+        check(pieces[0].visible && pieces[2].visible && pieces[3].visible && !pieces[4].visible, "and the others stay");
+        check(!asked.empty() && std::all_of(asked.begin(), asked.end(), [](int edge) { return edge == 1; }),
+              "only the one between visible ones is looked at");
     }
 }
 
@@ -640,7 +642,7 @@ void testCovers()
     const int outline = StyleTable::index(kLineOutline, false), meeting = StyleTable::index(kLineIntersection, false);
     const auto coveredBy = [&](std::vector<Cover> covers) {
         std::vector<Segment> segments = {segment({0, 0, 0}, {1, 100, 0}, 0, outline)};
-        coverOutlines({{0, 7, outline, true, false, false}}, &covers, 0.4, &segments);
+        coverOutlines({{0, true, 0, 7, {0, 1}, outline, true, false, 0.0, 1.0}}, &covers, 0.4, &segments);
         std::sort(segments.begin(), segments.end(),
                   [](const Segment& x, const Segment& y) { return x.p[0][0] < y.p[0][0]; });
         return segments;

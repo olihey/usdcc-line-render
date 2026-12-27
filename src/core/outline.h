@@ -8,24 +8,34 @@
 #include <pxr/base/gf/vec2d.h>
 
 #include <cstddef>
+#include <functional>
 #include <vector>
 
 namespace ulr {
 
-// What only the outline of a curved surface needs to know about one of its segments.
+// A visible or hidden part of an edge that is an outline of a curved surface.
 struct OutlinePiece
 {
+    // Its segment, if it has one, or else the first one that comes after it.
     size_t segment;
-    int edge;  // of the mesh
+    bool hasSegment;
+    int group, edge;      // the instance, and the edge of its mesh
+    int point[2];         // as in Segment
     int visibleStyle;
     bool visible;
-    bool folded;     // hidden, and only by the very rim of something
-    bool continues;  // the piece before is the part of the same edge that ends where this one starts
+    bool continues;       // the piece before is the part of the same edge that ends where this one starts
+    double from, to;      // the parts of the way along what the camera sees of the edge, on screen
+    bool folded = false;  // hidden, and known to be so by the very rim of something only
 };
 
-// Makes hidden pieces visible where something hides an outline by its very rim only, between two
-// visible parts. The pieces of an instance follow each other, and those of an edge do so in order.
-void closeGaps(const std::vector<OutlinePiece>& pieces, std::vector<Segment>* segments);
+// Makes hidden pieces of an instance visible where something hides an outline by its very rim only, between two
+// visible parts. The pieces of an edge follow each other in order. Most hidden ones are nowhere near a visible
+// one, so `isFolded` is only asked where it matters.
+void closeGaps(std::vector<OutlinePiece>* pieces, const std::function<bool(const OutlinePiece&)>& isFolded);
+
+// Makes the parts of an edge that look the same one segment again. Those left over get a style of -1. All
+// pieces have a segment.
+void mergePieces(const std::vector<OutlinePiece>& pieces, std::vector<Segment>* segments);
 
 // Where another surface covers the outline of a curved one, though the triangles or closeGaps() show it: a
 // straight line on screen along which the two surfaces meet, and an edge of the outline that is close.
@@ -37,7 +47,7 @@ struct Cover
 };
 
 // Gives the visible pieces of an outline the style of such lines, as far as these are no more than
-// `most` pixels away. The pieces are as closeGaps() has left them.
+// `most` pixels away. The pieces are as closeGaps() has left them, and all have a segment.
 void coverOutlines(const std::vector<OutlinePiece>& pieces, std::vector<Cover>* covers, double most,
                    std::vector<Segment>* segments);
 

@@ -119,6 +119,7 @@ private:
     std::map<pxr::SdfPath, StyleEdits> _styles;
     std::vector<Instance> _instances;
     size_t _builtCount = 0;
+    uint64_t _commit = 0;  // different for every commit of any scene
     Intersections _intersections;
 };
 
