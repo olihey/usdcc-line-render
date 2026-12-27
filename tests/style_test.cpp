@@ -389,6 +389,12 @@ void testPencil()
         check(sums.back() > 0.0f && result.color != plain.color, name);
     }
     check(sums[1] > sums[0] && sums[1] > sums[2], "the soft one is the darkest");
+    for (const char* const name : {"Charcoal", "Chalk", "ColoredPencil"})
+    {
+        panel.GetReferences().SetReferences({SdfReference(ULR_STYLES_DIR "/drymedia.usda", SdfPath("/" + std::string(name)))});
+        const Result result = viewport.render();
+        check(all(result) > 0.0f && result.color != plain.color, name);
+    }
 }
 
 // Paint, from each place that can ask for it, and the sheet under the picture.
@@ -493,7 +499,7 @@ void testPaint()
     check(viewport.render().color == plain.color, "and back");
 
     std::printf("-- the styles that come with the renderer\n");
-    for (const char* const name : {"Oil", "OilDryBrush", "Impasto"})
+    for (const char* const name : {"Oil", "OilDryBrush", "Impasto", "Gouache"})
     {
         panel.GetReferences().SetReferences({SdfReference(ULR_STYLES_DIR "/paint.usda", SdfPath("/" + std::string(name)))});
         const Result result = viewport.render();
@@ -601,7 +607,7 @@ void testWatercolor()
     std::printf("-- the styles that come with the renderer\n");
     panel.RemoveProperty(TfToken("line:style"));
     viewport.set("line:medium", VtValue(std::string("ink")));
-    for (const char* const name : {"Watercolor", "WatercolorWet", "WatercolorDryBrush"})
+    for (const char* const name : {"Watercolor", "WatercolorWet", "WatercolorDryBrush", "InkWash"})
     {
         panel.GetReferences().SetReferences(
             {SdfReference(ULR_STYLES_DIR "/watercolor.usda", SdfPath("/" + std::string(name)))});
