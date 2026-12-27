@@ -16,6 +16,7 @@ PXR_NAMESPACE_OPEN_SCOPE
 #define HDULR_SETTINGS_TOKENS                 \
     ((creaseAngle, "line:creaseAngle"))       \
     ((curveTolerance, "line:curveTolerance")) \
+    ((roundMeshes, "line:roundMeshes"))       \
     ((hideOccluded, "line:hideOccluded"))     \
     ((visibility, "line:visibility"))         \
     ((depthOfField, "line:depthOfField"))     \
@@ -33,6 +34,9 @@ PXR_NAMESPACE_OPEN_SCOPE
     (canvas)                                  \
     (rounding)                                \
     (clip)                                    \
+    (svg)                                     \
+    (always)                                  \
+    (never)                                   \
     (paper)                                   \
     (line)
 

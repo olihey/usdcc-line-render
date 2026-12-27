@@ -88,6 +88,7 @@ a host has changed from the default wins over the prim. Styles of objects win ov
 | `line:grain:anchor` | `paper` | Whether the grain stays in its place in the picture, or moves with the lines: `line` |
 | `line:grain:seed` | 0 | Another number gives another sheet |
 | `line:curveTolerance` | 0.1 | Pixels that a curved surface may be off, where straight pieces stand for it |
+| `line:roundMeshes` | `svg` | Where lines are round that a coarse mesh stands for: `svg` files only, `always` or `never`. See [Coarse meshes](#coarse-meshes) |
 | `line:hideOccluded` | true | Hidden line removal. Without it every line counts as visible |
 | `line:visibility` | `rounding` | `rounding`, or `clip`: slower, and the same at any resolution |
 | `line:depthOfField` | false | Blurs lines as the camera's lens does. See [Depth of field](#depth-of-field) |
@@ -111,6 +112,20 @@ def RenderSettings "Settings"
 
 The active prim is the one in the stage's metadata `renderSettingsPrimPath`, or the one a host chooses, such
 as `usdrecord` with `--renderSettingsPrimPath`. `line:svgFile` is a setting for hosts only.
+
+## Coarse meshes
+
+A stud with 16 sides stands for a round one, and an SVG file has it round. Pictures keep the lines on the mesh
+unless `line:roundMeshes` is `always`: its faces stay as they are, and where another renderer shades them under
+the lines, a round line is beside their border, by several pixels where few sides make a large circle. With
+`never` files have the lines of the mesh too.
+
+A line goes round where the surface beside it bends without a crease, so `line:creaseAngle` decides: at 30
+degrees a cylinder with 16 sides gets round rims, and a hexagonal nut keeps its corners. The rim of a hole in a
+flat sheet has nothing beside it that bends, and is round if it has 11 sides or more.
+
+A curve goes through the points of the mesh, and those of an outline move by a fraction of a pixel to make it
+bend evenly. A line that ends at such a curve, as it goes on behind it, ends where the curve is.
 
 ## Line styles
 
@@ -527,10 +542,7 @@ dashes, over nothing. One unit is one pixel. There are two ways to get one:
 An existing file is replaced, and a folder that is not there is made.
 
 Round lines are smooth: the file has Bézier curves in place of the straight pieces of a picture, for
-outlines and for edges alike. Corners stay sharp and straight lines straight. A polygon counts as a curve
-only where the two are about `line:curveTolerance` apart or less, so a small part with many sides comes
-out round, and a large one keeps its sides. The curves are no more than twice the tolerance from the
-straight pieces.
+outlines and for edges alike. Corners stay sharp and straight lines straight.
 
 In the file every type of line has a group with a name, such as `outline` or `hidden-crease`, and is split
 further only where colors or widths differ. A line is one path. If its width changes it is a filled path
@@ -653,7 +665,7 @@ renders a product with `line:productType = "svg"` as one more picture.
   each other, with a tree of boxes from `boxtree`, `surface` and `subdivision` make triangles of curved
   surfaces, `visibility` turns edges into visible and hidden segments, `shadows` is its variant without
   rays, `outline` closes the gaps that triangles leave in the outline of a curved surface, `stroke` joins
-  the segments and cuts the dashes, `style` says how they look and `rasterizer` draws them, with the paper and
+  the segments and cuts the dashes, `round` bends them where a coarse mesh stands for something round, `style` says how they look and `rasterizer` draws them, with the paper and
   the sticks from `pencil`, the finger from `smudge`, the drops from `spray`, the frayed borders from `feather`, the
   brush from `paint` and the water from `wash`. For a file, `overlap` makes one line of those that lie on each
   other or meet, `curve` makes them smooth and `svg` writes them.

@@ -1,5 +1,7 @@
 #include "core/stroke.h"
 
+#include <pxr/base/arch/math.h>
+#include <pxr/base/gf/vec3d.h>
 #include <pxr/base/work/loops.h>
 
 #include <algorithm>
@@ -38,11 +40,74 @@ GfVec2f direction(const Segment& segment, int side)
     return (segment.p[1 - side] - segment.p[side]).GetNormalized();
 }
 
+double angleBetween(const GfVec3d& a, const GfVec3d& b)
+{
+    return std::atan2(GfCross(a, b).GetLength(), GfDot(a, b));
+}
+
+GfVec3d placeOf(const GfVec4d& place)
+{
+    return GfVec3d(place[0], place[1], place[2]) / place[3];
+}
+
+// A little more than a crease's angle is no crease yet, as rounding decides there.
+double limitOf(double crease)
+{
+    return crease + 0.5 * M_PI / 180.0;
+}
+
+// Whether a line is at an edge of a surface that has no crease there, and so is its outline.
+bool isSoft(const Segment& s, double crease)
+{
+    return s.normal[0] != GfVec3f(0.0f) && s.normal[1] != GfVec3f(0.0f) &&
+           angleBetween(GfVec3d(s.normal[0]), GfVec3d(s.normal[1])) <= limitOf(crease);
+}
+
+// Whether a line goes round where it leaves `x` at one side and goes on into `y`.
+Round roundAt(const Segment& x, int sideX, const Segment& y, int sideY, double crease)
+{
+    // How much the surface has to turn, as a part of what the line does. A flat cone does so little.
+    constexpr double kLeastBend = 0.15;
+    constexpr double kMostTurn = 40.0 * M_PI / 180.0;  // of a line that turns much more than the surface
+    constexpr double kMostFlatTurn = 35.0 * M_PI / 180.0;
+    constexpr double kStraight = 0.1 * M_PI / 180.0;
+    constexpr double kSame = 1e-3;
+    const auto isThere = [](const Segment& s, int i) { return s.normal[i] != GfVec3f(0.0f); };
+    const auto bend = [&](int i, int k) {
+        return isThere(x, i) && isThere(y, k) ? angleBetween(GfVec3d(x.normal[i]), GfVec3d(y.normal[k])) : 0.0;
+    };
+    // Each face with the one on the same side, which is the more similar one. No face is like none.
+    const auto differ = [&](int i, int k) { return isThere(x, i) == isThere(y, k) ? bend(i, k) : M_PI; };
+    const bool isCrossed = differ(0, 1) + differ(1, 0) < differ(0, 0) + differ(1, 1);
+    const double bends[2] = {bend(0, isCrossed ? 1 : 0), bend(1, isCrossed ? 0 : 1)};
+    // The outline of a round surface goes from edge to edge, and may leave out one.
+    const bool isOutline = isSoft(x, crease) && isSoft(y, crease);
+    const double most = std::max(bends[0], bends[1]);
+    if (most > (isOutline ? 2.0 : 1.0) * limitOf(crease))
+        return kRoundNot;
+    if (isOutline)
+        return kRoundOutline;
+
+    if (x.place[0][3] <= 0.0 || y.place[0][3] <= 0.0)
+        return kRoundNot;
+    const GfVec3d a = placeOf(x.place[1 - sideX]), b = placeOf(x.place[sideX]);
+    const GfVec3d c = placeOf(y.place[sideY]), d = placeOf(y.place[1 - sideY]);
+    // Named after two objects, they have two places.
+    if ((c - b).GetLength() > kSame * ((b - a).GetLength() + (d - c).GetLength()))
+        return kRoundNot;
+    const double turn = angleBetween(b - a, d - c);
+    if (most < kStraight && turn < kStraight)
+        return kRoundStraight;
+    if (most >= kLeastBend * turn && (turn <= kMostTurn || most >= 0.5 * turn))
+        return kRoundEdge;
+    return turn <= kMostFlatTurn ? kRoundMaybe : kRoundNot;
+}
+
 class Joiner
 {
 public:
-    Joiner(const Segment* segments, size_t count, const StyleTable& styles, Strokes* out)
-        : _segments(segments), _count(count), _styles(styles), _out(out)
+    Joiner(const Segment* segments, size_t count, const StyleTable& styles, double crease, Strokes* out)
+        : _segments(segments), _count(count), _styles(styles), _crease(crease), _out(out)
     {
     }
 
@@ -149,28 +214,35 @@ private:
         stroke.ends[0] = endOf(first, side);
         double distance = 0.0;
         int segment = first, from = side;
+        Round roundHere = kRoundNot;
         for (;;)
         {
             const Segment& s = _segments[size_t(segment)];
             (*used)[size_t(segment)] = 1;
             const int to = 1 - from;
+            const bool soft = isSoft(s, _crease);
             const auto add = [&](int at) {
                 _out->points.push_back(
                     {s.p[at], s.depth[at], width, float(distance), s.primId, s.instanceId, s.elementId, s.place[at],
-                     s.turn});
+                     s.turn, soft});
             };
             add(from);
+            _out->points.back().round = roundHere;
             distance += (s.p[to] - s.p[from]).GetLength();
             const int next = _next[size_t(2 * segment + to)];
+            const Round round =
+                next < 0 ? kRoundNot : roundAt(s, to, _segments[size_t(next / 2)], next % 2, _crease);
             if (next < 0 || (*used)[size_t(next / 2)])
             {
                 add(to);
+                _out->points.back().round = _out->points[stroke.begin].round = round;
                 stroke.closed = next >= 0;
                 stroke.ends[1] = endOf(segment, to);
                 break;
             }
             segment = next / 2;
             from = next % 2;
+            roundHere = round;
         }
         stroke.end = _out->points.size();
         _out->strokes.push_back(stroke);
@@ -179,6 +251,7 @@ private:
     const Segment* _segments;
     size_t _count;
     const StyleTable& _styles;
+    double _crease;
     Strokes* _out;
     std::vector<int> _next;
 };
@@ -188,6 +261,7 @@ StrokePoint between(const StrokePoint& a, const StrokePoint& b, double distance)
     const float length = b.distance - a.distance;
     const float t = length > 0.0f ? std::clamp(float(distance - a.distance) / length, 0.0f, 1.0f) : 0.0f;
     StrokePoint point = a;
+    point.round = kRoundNot;
     point.p = a.p + (b.p - a.p) * t;
     point.depth = a.depth + (b.depth - a.depth) * t;
     point.width = a.width + (b.width - a.width) * t;
@@ -240,6 +314,7 @@ void append(const Strokes& part, Strokes* all)
 StrokePoint mix(const StrokePoint& a, const StrokePoint& b, double t)
 {
     StrokePoint point = a;
+    point.round = kRoundNot;
     point.p = a.p + (b.p - a.p) * float(t);
     point.depth = a.depth + (b.depth - a.depth) * float(t);
     point.width = a.width + (b.width - a.width) * float(t);
@@ -320,7 +395,8 @@ std::vector<Dash> findDashes(const std::vector<double>& pattern, double first, d
     }
 }
 
-void joinSegments(const std::vector<Segment>& segments, const StyleTable& styles, Strokes* strokes)
+void joinSegments(const std::vector<Segment>& segments, const StyleTable& styles, Strokes* strokes,
+                  double creaseAngle)
 {
     strokes->points.clear();
     strokes->strokes.clear();
@@ -337,7 +413,9 @@ void joinSegments(const std::vector<Segment>& segments, const StyleTable& styles
             for (size_t i = begin; i < end; ++i)
             {
                 const size_t last = i + 1 < starts.size() ? starts[i + 1] : segments.size();
-                Joiner(segments.data() + starts[i], last - starts[i], styles, &parts[i]).run();
+                Joiner(segments.data() + starts[i], last - starts[i], styles,
+                       creaseAngle * M_PI / 180.0, &parts[i])
+                    .run();
             }
         },
         1);

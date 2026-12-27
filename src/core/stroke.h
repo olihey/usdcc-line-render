@@ -6,6 +6,7 @@
 
 #include <pxr/pxr.h>
 #include <pxr/base/gf/vec2f.h>
+#include <pxr/base/gf/vec3f.h>
 #include <pxr/base/gf/vec4d.h>
 
 #include <cstddef>
@@ -35,6 +36,19 @@ struct Segment
     bool isCut[2];  // whether an end that is no point is where the camera stops seeing the edge
     pxr::GfVec4d place[2];  // see StrokePoint
     Turn turn;
+    // Of the faces on both sides of it, in the world and one long. 0 where there is none.
+    pxr::GfVec3f normal[2] = {pxr::GfVec3f(0.0f), pxr::GfVec3f(0.0f)};
+};
+
+// Whether a line is meant to go round at a point where its pieces turn: the surface beside it does so too, and
+// has no crease there.
+enum Round : char
+{
+    kRoundNot,
+    kRoundEdge,      // along an edge, as the rim of a cylinder
+    kRoundOutline,   // where a surface turns away from the camera
+    kRoundMaybe,     // a gentle turn beside flat faces, which say nothing: it takes several to make a curve
+    kRoundStraight,  // no turn at all, only another triangle of the same face
 };
 
 struct StrokePoint
@@ -50,6 +64,8 @@ struct StrokePoint
     // distance from the camera, or by 1 without a perspective, so they change evenly along a piece on screen.
     pxr::GfVec4d place = pxr::GfVec4d(0.0);
     Turn turn = {};  // of the same piece as the ids
+    bool isSoft = false;  // whether that piece is the outline of a surface without a crease there
+    Round round = kRoundNot;
 };
 
 // A point of the piece from a to b, from 0 at a to 1 at b.
@@ -82,8 +98,10 @@ struct Strokes
 };
 
 // Joins the segments that meet at a point of one group and have one style. Where more than two
-// meet, the straightest pairs go on into each other. The segments of a group follow each other.
-void joinSegments(const std::vector<Segment>& segments, const StyleTable& styles, Strokes* strokes);
+// meet, the straightest pairs go on into each other. The segments of a group follow each other. Faces that
+// turn by more than `creaseAngle` have a crease between them.
+void joinSegments(const std::vector<Segment>& segments, const StyleTable& styles, Strokes* strokes,
+                  double creaseAngle = 30.0);
 
 // Lays another stroke under each visible one whose style has something there, at the same place.
 void addUnderlines(const StyleTable& styles, Strokes* strokes);
