@@ -43,6 +43,8 @@ constexpr int kRounds = 60;
 constexpr double kOverBlack = 0.1;
 // How far the border of a stroke goes back where the paper is low, in pixels.
 constexpr double kRagged = 0.8;
+// Hairs of a brush that parts: pixels from one to the next, and how few and how many there are.
+constexpr double kHairWidth = 2.4, kFewestHairs = 6.0, kMostHairs = 30.0;
 
 constexpr int kNext[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
 
@@ -165,12 +167,25 @@ float Wash::lay(int x, int y, size_t pigment, const Watercolor& look, double str
         touched = double(between(float(level - 0.07), float(level + 0.07), float(height)));
     }
     const double across = std::clamp(touch.side / std::max(touch.half, 0.5), -1.0, 1.0);
+    // Its hairs part where it gets dry, and leave streaks of bare paper that run along the stroke. They stick
+    // together in bundles, some with more pigment in them than others.
+    double tone = 1.0;
+    if (look.bristles > 0.0f)
+    {
+        const double bristles = double(look.bristles), usual = std::max(touch.usual, 1.0);
+        const double hair = 0.5 * (across + 1.0) * std::clamp(usual / kHairWidth, kFewestHairs, kMostHairs);
+        const double bundle = flatNoise(hair / 3.7, along / (7.0 * usual), touch.key + 13u);
+        const double single = flatNoise(hair, along / (3.0 * usual), touch.key + 14u);
+        const double level = bristles * (0.2 + 1.1 * std::clamp(1.0 - load, 0.0, 1.0));
+        touched *= double(between(float(level - 0.1), float(level + 0.1), float(0.55 * bundle + 0.45 * single + 0.1)));
+        tone = 1.0 + 1.3 * bristles * (flatNoise(hair / 5.0, along / (12.0 * usual), touch.key + 15u) - 0.5);
+    }
     const double amount = cover * touched * (1.0 - 0.35 * across * across);
     if (amount <= 0.0)
         return 0.0f;
     const double wet = std::clamp(load, 0.0, 1.5);
     _water[_now][at] = std::min(_water[_now][at] + float(amount * wet), kDeepest);
-    const float left = float(amount * strength * (0.85 + 0.3 * layers(along / 40.0, 0.1, touch.key + 9u, 2)));
+    const float left = float(amount * strength * tone * (0.85 + 0.3 * layers(along / 40.0, 0.1, touch.key + 9u, 2)));
     _afloat[_now][pigment][at] += left;
     _damp[_now][at] = std::max(_damp[_now][at], float(0.6 * double(capacityOf(float(height))) * touched));
     return left;

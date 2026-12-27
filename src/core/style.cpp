@@ -46,15 +46,17 @@ std::array<float, 11> mediumOf(const LineStyle& s)
     case Medium::kOil:
         return {2.0f,  o.load, o.runOut,      o.bristles,    o.relief,
                 o.gloss, o.mix,  o.mixColor[0], o.mixColor[1], o.mixColor[2]};
-    case Medium::kWatercolor: return {3.0f, w.load, w.runOut, w.granulation, w.wetInWet ? 1.0f : 0.0f};
+    case Medium::kWatercolor: return {3.0f, w.load, w.runOut, w.granulation, w.wetInWet ? 1.0f : 0.0f, w.bristles};
     }
     return {};
 }
 
-// Whether each line lies over the ones before it, not all of them as one. Watercolor that is wet runs together.
+// Whether each line lies over the ones before it, not all of them as one. Watercolor that is wet runs together, but
+// a brush whose hairs part must not leave its bare streaks in another line.
 bool buildsUp(const LineStyle& s)
 {
-    return s.buildup || stickOf(s) || s.medium == Medium::kOil || s.medium == Medium::kAirbrush;
+    return s.buildup || stickOf(s) || s.medium == Medium::kOil || s.medium == Medium::kAirbrush ||
+           (s.medium == Medium::kWatercolor && s.watercolor.bristles > 0.0f);
 }
 
 }  // namespace
@@ -161,7 +163,7 @@ void StyleEdits::apply(LineStyle* style) const
     if (bleed)
         style->bleed = *bleed;
     if (bristles)
-        style->oil.bristles = *bristles;
+        style->oil.bristles = style->watercolor.bristles = *bristles;
     if (relief)
         style->oil.relief = style->wax.relief = *relief;
     if (gloss)

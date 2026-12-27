@@ -31,7 +31,7 @@ roadmap are in [the research report](reports/USD%20Hydra%20line%20render%20deleg
 - [Oil paint](#paint) from a brush with hairs, which stands on the picture and is lit, with three styles,
   and a flat one for gouache.
 - [Watercolor](#watercolor) that flows before it dries: dark borders, pigment in the hollows of the paper, and
-  colors that run into each other, with three styles, and one for ink washes.
+  colors that run into each other, with three styles, and two for ink washes and sumi-e.
 - [An airbrush and a spray can](#airbrush), with soft borders and drops.
 - [Paper](#paper) of five kinds, canvas among them, that pencil and paint feel, and that can be drawn too.
 - Hidden line removal with Embree, and anti-aliased lines from a deterministic CPU rasterizer.
@@ -348,7 +348,7 @@ hand:
 | `line:medium` | `ink` | Or `oil`. For `watercolor` see [below](#watercolor) |
 | `line:load` | 1 | How much paint the brush holds, up to 4. Below about 0.8 it leaves the hollows of the ground open |
 | `line:runOut` | 0 | How much of the paint is gone at the end of a stroke. At 1 most hairs give out before it |
-| `line:bristles` | 0.5 | How unevenly the hairs hold paint, which makes the streaks along a stroke. 0 is an even coat |
+| `line:bristles` | 0.5 (0 for watercolor) | How unevenly the hairs hold paint, which makes the streaks along a stroke. 0 is an even coat |
 | `line:relief` | 1 | How high the paint stands, up to 4. 0 lies flat, and no light falls on it |
 | `line:gloss` | 0.15 | How much it shines where it faces the light |
 | `line:mixColor`, `line:mix` | white, 0 | A second color on the brush that is not mixed through, and how much of it |
@@ -372,8 +372,9 @@ hand:
 
 ## Watercolor
 
-[styles/watercolor.usda](styles/watercolor.usda) has `Watercolor`, `WatercolorWet`, `WatercolorDryBrush` and
-`InkWash`, black ink from a pointed brush. A style of your own:
+[styles/watercolor.usda](styles/watercolor.usda) has `Watercolor`, `WatercolorWet`, `WatercolorDryBrush`,
+`InkWash`, black ink from a pointed brush, and `SumiE`, black ink from a round brush whose hairs part as it gets dry.
+A style of your own:
 
 | Attribute | Default | |
 |---|---|---|
@@ -382,6 +383,7 @@ hand:
 | `line:opacity` | 1 | How much pigment is in the water. Less is a paler wash, not a clearer one |
 | `line:load` | 1 | How wet the brush is. Below 1 it skips the hollows of the paper, the more the drier it is |
 | `line:runOut` | 0 | How much of the water is gone at the end of a stroke |
+| `line:bristles` | 0 | How much the hairs of the brush part where it gets dry, and how unevenly they hold pigment |
 | `line:granulation` | 0.5 | How much of the pigment sinks into the hollows of the paper. 0 stains it evenly |
 | `line:wetInWet` | false | Laid while the watercolor before it is still wet, so that the two run into each other |
 
@@ -391,6 +393,9 @@ hand:
 - A coat is what is wet at one time: the lines of one style, which do not build up where they cross, and of the
   styles after it that have `line:wetInWet`. A coat dries before the next one is laid, and the next one does not move
   it. Up to 8 pigments can be wet at one time; a ninth starts a new coat.
+- With `line:bristles` the brush leaves streaks of bare paper along a stroke, the more the drier it is: so it goes
+  with a `line:load` below 1 or with `line:runOut`. The lines of such a style do build up where they cross, or the
+  bare streaks of one would show in another. `SumiE` wants `plain` paper with a `line:grain:size` of about 2.
 - Dry pigment is a filter over the paper, not a cover: two coats give the color that both let through, yellow over
   blue a green. Each pigment absorbs and scatters light after Kubelka and Munk, with numbers that follow from
   `line:color`.

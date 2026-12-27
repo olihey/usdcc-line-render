@@ -703,7 +703,7 @@ void testWatercolor()
     const float dry = all(viewport.render());
     check(dry < 0.8f * all(washed), "a brush with little water: " + std::to_string(dry / all(washed)));
     style.RemoveProperty(TfToken("line:load"));
-    for (const char* const name : {"line:runOut", "line:granulation"})
+    for (const char* const name : {"line:runOut", "line:granulation", "line:bristles"})
     {
         // No default is this.
         set(style, name, SdfValueTypeNames->Float, VtValue(0.95f));
@@ -734,14 +734,14 @@ void testWatercolor()
     const float nan = std::numeric_limits<float>::quiet_NaN(), infinite = std::numeric_limits<float>::infinity();
     for (const float value : {nan, infinite, -infinite, -5.0f, 0.0f, 1e30f})
     {
-        for (const char* const name : {"line:load", "line:runOut", "line:granulation"})
+        for (const char* const name : {"line:load", "line:runOut", "line:granulation", "line:bristles"})
             set(style, name, SdfValueTypeNames->Float, VtValue(value));
         set(style, "line:color", SdfValueTypeNames->Color3f, VtValue(GfVec3f(value)));
         const Result result = viewport.render();
         const bool isFinite = std::all_of(result.color.begin(), result.color.end(), [](float c) { return std::isfinite(c); });
         check(isFinite && isPicture(result), "a picture all the same: " + std::to_string(value));
     }
-    for (const char* const name : {"line:load", "line:runOut", "line:granulation", "line:color"})
+    for (const char* const name : {"line:load", "line:runOut", "line:granulation", "line:bristles", "line:color"})
         style.RemoveProperty(TfToken(name));
     panel.RemoveProperty(TfToken("line:border:style"));
 
@@ -763,7 +763,7 @@ void testWatercolor()
     std::printf("-- the styles that come with the renderer\n");
     panel.RemoveProperty(TfToken("line:style"));
     viewport.set("line:medium", VtValue(std::string("ink")));
-    for (const char* const name : {"Watercolor", "WatercolorWet", "WatercolorDryBrush", "InkWash"})
+    for (const char* const name : {"Watercolor", "WatercolorWet", "WatercolorDryBrush", "InkWash", "SumiE"})
     {
         panel.GetReferences().SetReferences(
             {SdfReference(ULR_STYLES_DIR "/watercolor.usda", SdfPath("/" + std::string(name)))});
