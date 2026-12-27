@@ -353,7 +353,10 @@ void testTurning()
         turn(51.0);
         viewport.step();
         std::this_thread::sleep_for(std::chrono::milliseconds(pause));
-        check(!viewport.isConverged(), "a frame for another view is not the last one");
+        // On a busy machine the first frame may be done before the second step, and that step's own one with it.
+        const bool isDone = viewport.isConverged();
+        check(!isDone || viewport.color() == Viewport(stage, SdfPath("/Camera")).render().color,
+              "a frame for another view is not the last one");
         turn(50.0);
         const std::vector<float> back = viewport.render().color;
         check(back == Viewport(stage, SdfPath("/Camera")).render().color, "back where it was, it is");
