@@ -31,7 +31,7 @@ constexpr float kRough = 0.6f;
 constexpr float kDries = 0.002f, kRim = 8.0f, kBorder = 3.0f;
 // How fast the film soaks into the paper, how fast water creeps through the paper, and how damp paper has to be
 // for the film to go on over it, as a part of what it can hold.
-constexpr float kSoaks = 0.004f, kCreeps = 0.004f, kOpen = 0.25f;
+constexpr float kSoaks = 0.004f, kCreeps = 0.0021f, kOpen = 0.25f;
 // How fast pigment in the water evens out between two pixels.
 constexpr float kMixes = 0.05f;
 // How fast pigment settles, and how much harder it is to lift again. If it settled faster than the water flows,
@@ -110,7 +110,6 @@ Wash::Wash(std::shared_ptr<const Sheet> sheet, int minX, int minY, int maxX, int
 {
     const size_t pixels = size_t(_width) * size_t(_height), tiles = size_t(_tilesX) * size_t(_tilesY);
     _paper.resize(pixels);
-    _fibre.resize(pixels);
     WorkParallelForN(size_t(_height), [&](size_t begin, size_t end) {
         for (size_t row = begin; row < end; ++row)
             for (int column = 0; column < _width; ++column)
@@ -118,8 +117,6 @@ Wash::Wash(std::shared_ptr<const Sheet> sheet, int minX, int minY, int maxX, int
                 const int x = _minX - 1 + column, y = _minY - 1 + int(row);
                 _paper[row * size_t(_width) + size_t(column)] =
                     0.5f + kRough * (float(partBelow(sheet->at(x, y))) - 0.5f);
-                _fibre[row * size_t(_width) + size_t(column)] =
-                    0.15f + 0.85f * between(0.3f, 0.75f, float(layers(x / 2.6, y / 2.6, 4242u, 3)));
             }
     });
     for (int i = 0; i < 2; ++i)
@@ -224,7 +221,6 @@ void Wash::_step(size_t tileRow, bool isLast)
     const float* const damp = _damp[_now].data();
     const float* const inside = _inside[_now].data();
     const float* const paper = _paper.data();
-    const float* const fibre = _fibre.data();
     float* const waterNext = _water[1 - _now].data();
     float* const dampNext = _damp[1 - _now].data();
     float* const insideNext = _inside[1 - _now].data();
@@ -307,11 +303,10 @@ void Wash::_step(size_t tileRow, bool isLast)
                         for (size_t k = 0; k < count; ++k)
                             more[k] += mixes * (afloat[k][j] / there - afloat[k][i] / here);
                     }
-                    // Water creeps through the paper, where its fibres let it.
-                    const float open = std::min(fibre[i], fibre[j]);
+                    // Water creeps through the paper.
                     const bool hasRoom = dampThere > dampHere ? dampHere < holds : dampThere < holdsThere;
                     if (hasRoom)
-                        moreDamp += kCreeps * open * (dampThere - dampHere);
+                        moreDamp += kCreeps * (dampThere - dampHere);
                 }
                 float waterNow = here + moreWater;
                 insideNext[i] = here > kNoWater ? (around + 1.0f) / (4.0f + border) : 0.0f;

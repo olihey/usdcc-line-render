@@ -84,7 +84,6 @@ private:
     int _tilesX, _tilesY;
     int _steps = 0;
     std::vector<float> _paper;  // how high each pixel is, from 0 to 1
-    std::vector<float> _fibre;  // how open the paper is to water that creeps through it
     // Each twice: a step reads one and writes the other.
     std::vector<float> _water[2];  // the film on the paper
     std::vector<float> _damp[2];   // the water in the paper
