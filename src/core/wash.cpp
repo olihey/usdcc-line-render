@@ -3,9 +3,12 @@
 #include "core/noise.h"
 
 #include <pxr/base/work/loops.h>
+#include <pxr/base/work/threadLimits.h>
 
 #include <algorithm>
 #include <cmath>
+#include <condition_variable>
+#include <mutex>
 
 using namespace pxr;
 
@@ -50,7 +53,79 @@ constexpr int kNext[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
 
 float capacityOf(float height) { return 0.3f + 0.5f * height; }
 
+// How much water creeps through the paper to a place from one beside it, for how damp and how high both are.
+float creep(float here, float there, float height, float heightThere)
+{
+    const int hasRoom = (int(there > here) & int(here < capacityOf(height))) |
+                        (int(there <= here) & int(there < capacityOf(heightThere)));
+    return hasRoom != 0 ? kCreeps * (there - here) : 0.0f;
+}
+
 float between(float low, float high, float x) { return float(ease(std::clamp((x - low) / (high - low), 0.0f, 1.0f))); }
+
+// Takes every row through `steps` steps, of which each needs what the rows beside it had before that step. A row
+// goes on as soon as those two are as far as it is, so nobody waits for the slowest row of all after each step,
+// and two copies of the rows are enough: when a row writes over what it had two steps ago, those beside it are
+// done with that. `work` does a step of a row, and says whether there was anything to do. It ends early when there
+// was nothing in a whole step. False if it was cancelled.
+bool march(size_t rows, int steps, const std::function<bool()>& cancelled,
+           const std::function<bool(size_t row, int step)>& work, int* taken)
+{
+    std::mutex mutex;
+    std::condition_variable isFree;
+    std::vector<int> done(rows, 0);  // steps
+    std::vector<char> isBusy(rows, 0);
+    int last = -1, asked = 0;  // the last step that had anything to do, and the one after which cancelled() was asked
+    bool isStopped = false, isCancelled = cancelled && cancelled();
+    const auto isReady = [&](size_t row) {
+        return !isBusy[row] && done[row] < steps && (row == 0 || done[row - 1] >= done[row]) &&
+               (row + 1 == rows || done[row + 1] >= done[row]);
+    };
+    WorkParallelForN(std::min(rows, size_t(WorkGetConcurrencyLimit())), [&](size_t, size_t) {
+        std::unique_lock<std::mutex> lock(mutex);
+        while (!isStopped && !isCancelled)
+        {
+            // The row that is furthest behind. If none is ready, others are at work, and one will be.
+            size_t row = rows;
+            int least = steps;
+            for (size_t i = 0; i < rows; ++i)
+            {
+                least = std::min(least, done[i]);
+                if (isReady(i) && (row == rows || done[i] < done[row]))
+                    row = i;
+            }
+            if (least == steps || least > last + 1)
+            {
+                isStopped = true;
+                break;
+            }
+            if (least >= asked + kStepsToAsk)
+            {
+                asked = least;
+                isCancelled = cancelled && cancelled();
+                continue;
+            }
+            if (row == rows)
+            {
+                isFree.wait(lock);
+                continue;
+            }
+            const int step = done[row];
+            isBusy[row] = 1;
+            lock.unlock();
+            const bool hadWork = work(row, step);
+            lock.lock();
+            isBusy[row] = 0;
+            done[row] = step + 1;
+            if (hadWork)
+                last = std::max(last, step);
+            isFree.notify_all();
+        }
+        isFree.notify_all();
+    }, 1);
+    *taken = last + 1;
+    return !isCancelled;
+}
 
 // Two or three layers of noise from 0 to 1.
 double layers(double x, double y, uint32_t key, int count)
@@ -127,7 +202,8 @@ Wash::Wash(std::shared_ptr<const Sheet> sheet, int minX, int minY, int maxX, int
     }
     _dried.assign(6 * pixels, 0.0f);
     _active.assign(tiles, 0);
-    _hasWater.assign(tiles, 0);
+    for (std::vector<char>& hasWater : _hasWater)
+        hasWater.assign(tiles, 0);
     _used.assign(tiles, 0);
 }
 
@@ -189,11 +265,11 @@ float Wash::lay(int x, int y, size_t pigment, const Watercolor& look, double str
 }
 
 // How far inside the film each place of a row of tiles is: 0 at the film's border, and more in a wide pool.
-void Wash::_relax(size_t tileRow)
+void Wash::_relax(size_t tileRow, int now)
 {
     const float* const water = _water[_now].data();
-    const float* const from = _inside[_now].data();
-    float* const to = _inside[1 - _now].data();
+    const float* const from = _inside[now].data();
+    float* const to = _inside[1 - now].data();
     const size_t width = size_t(_width);
     for (int tileX = 0; tileX < _tilesX; ++tileX)
     {
@@ -213,141 +289,175 @@ void Wash::_relax(size_t tileRow)
 }
 
 // One step for a row of tiles. Each pixel takes what comes to it and gives what leaves it, from what its
-// neighbours held before the step: so the order of the pixels does not matter.
-void Wash::_step(size_t tileRow, bool isLast)
+// neighbours held before the step: so the order of the pixels does not matter. This is most of the work of a
+// wash, and has no branches within a row of pixels, so that compilers can work on several at once.
+void Wash::_step(size_t tileRow, int now, bool isLast)
 {
     const size_t width = size_t(_width), count = _pigments.size();
-    const float* const water = _water[_now].data();
-    const float* const damp = _damp[_now].data();
-    const float* const inside = _inside[_now].data();
-    const float* const paper = _paper.data();
-    float* const waterNext = _water[1 - _now].data();
-    float* const dampNext = _damp[1 - _now].data();
-    float* const insideNext = _inside[1 - _now].data();
-    const float* afloat[kMostPigments];
-    const float* settled[kMostPigments];
-    float* afloatNext[kMostPigments];
-    float* settledNext[kMostPigments];
-    for (size_t k = 0; k < count; ++k)
-    {
-        afloat[k] = _afloat[_now][k].data();
-        settled[k] = _settled[_now][k].data();
-        afloatNext[k] = _afloat[1 - _now][k].data();
-        settledNext[k] = _settled[1 - _now][k].data();
-    }
     const ptrdiff_t next[4] = {1, -1, ptrdiff_t(width), -ptrdiff_t(width)};
-    const float border = 1.0f / (kBorder * kBorder);
+    constexpr float kEdge = 1.0f / (kBorder * kBorder);
+    // The pigment in the water of a tile's pixels and of those around it, for each unit of water.
+    constexpr size_t kAround = size_t(kTile) + 2;
+    float thickness[kMostPigments][kAround * kAround];
+    const ptrdiff_t nextInTile[4] = {1, -1, ptrdiff_t(kAround), -ptrdiff_t(kAround)};
 
     for (int tileX = 0; tileX < _tilesX; ++tileX)
     {
         const size_t tile = tileRow * size_t(_tilesX) + size_t(tileX);
+        _hasWater[1 - now][tile] = 0;
         if (!_active[tile])
             continue;
-        bool hasWater = false;
         const int x0 = std::max(1, tileX * kTile), x1 = std::min(_width - 1, (tileX + 1) * kTile);
         const int y0 = std::max(1, int(tileRow) * kTile), y1 = std::min(_height - 1, (int(tileRow) + 1) * kTile);
-        for (int y = y0; y < y1; ++y)
-            for (int x = x0; x < x1; ++x)
+        const size_t n = size_t(std::max(x1 - x0, 0));
+        for (size_t k = 0; k < count; ++k)
+            for (int y = y0 - 1; y <= y1; ++y)
             {
-                const size_t i = size_t(y) * width + size_t(x);
-                const float here = water[i], dampHere = damp[i], height = paper[i];
-                const float holds = capacityOf(height);
-                if (here <= kNoWater && dampHere <= kNoDamp)
+                const size_t at = size_t(y) * width + size_t(x0 - 1);
+                const float* const water = &_water[now][at];
+                const float* const afloat = &_afloat[now][k][at];
+                float* const row = &thickness[k][size_t(y - y0 + 1) * kAround];
+                for (size_t i = 0; i < n + 2; ++i)
+                    row[i] = afloat[i] / (water[i] > kNoWater ? water[i] : 1.0f);
+            }
+
+        int isWetAfter = 0;
+        for (int y = y0; y < y1; ++y)
+        {
+            const size_t at = size_t(y) * width + size_t(x0), inTile = size_t(y - y0 + 1) * kAround + 1;
+            const float* const water = &_water[now][at];
+            const float* const damp = &_damp[now][at];
+            const float* const inside = &_inside[now][at];
+            const float* const paper = &_paper[at];
+            int isWetHere = (water[-1] > 0.0f) | (water[ptrdiff_t(n)] > 0.0f);
+            for (size_t i = 0; i < n; ++i)
+                isWetHere |= (water[i] > 0.0f) | (water[next[2] + ptrdiff_t(i)] > 0.0f) |
+                             (water[next[3] + ptrdiff_t(i)] > 0.0f);
+            if (!isWetHere)
+            {
+                // No water here and none to come: only the paper dries, and what is damp in it creeps on.
+                float dampNext[kTile] = {};
+                for (int side = 0; side < 4; ++side)
                 {
-                    // Nothing here, and nothing arrives unless a neighbour holds water.
-                    bool isNear = false;
-                    for (const ptrdiff_t n : next)
-                        isNear = isNear || water[size_t(ptrdiff_t(i) + n)] > kNoWater ||
-                                 damp[size_t(ptrdiff_t(i) + n)] > kNoDamp;
-                    if (!isNear)
-                    {
-                        waterNext[i] = dampNext[i] = insideNext[i] = 0.0f;
-                        for (size_t k = 0; k < count; ++k)
-                        {
-                            settledNext[k][i] = settled[k][i] + afloat[k][i];
-                            afloatNext[k][i] = 0.0f;
-                        }
-                        continue;
-                    }
+                    const float* const dampBeside = damp + next[side];
+                    const float* const paperThere = paper + next[side];
+                    for (size_t i = 0; i < n; ++i)
+                        dampNext[i] += creep(damp[i], dampBeside[i], paper[i], paperThere[i]);
                 }
-                const bool isOpen = here > kNoWater || dampHere > kOpen * holds;
-                float moreWater = 0.0f, moreDamp = 0.0f, around = 0.0f;
-                float more[kMostPigments] = {};
-                for (const ptrdiff_t n : next)
-                {
-                    const size_t j = size_t(ptrdiff_t(i) + n);
-                    const float there = water[j], dampThere = damp[j], holdsThere = capacityOf(paper[j]);
-                    around += inside[j];
-                    // The film runs to where its level is lower, if that place is wet or damp enough.
-                    const float fall = (here + kBumps * height) - (there + kBumps * paper[j]);
-                    if (fall > 0.0f && here > kNoWater)
-                    {
-                        if (there > kNoWater || dampThere > kOpen * holdsThere)
-                        {
-                            const float out = std::min(kFlow * std::min(5.0f * here, 1.0f) * fall, kMostOut * here);
-                            moreWater -= out;
-                            for (size_t k = 0; k < count; ++k)
-                                more[k] -= out * afloat[k][i] / here;
-                        }
-                    }
-                    else if (fall < 0.0f && there > kNoWater && isOpen)
-                    {
-                        const float in = std::min(kFlow * std::min(5.0f * there, 1.0f) * -fall, kMostOut * there);
-                        moreWater += in;
-                        for (size_t k = 0; k < count; ++k)
-                            more[k] += in * afloat[k][j] / there;
-                    }
-                    if (here > kNoWater && there > kNoWater)
-                    {
-                        const float mixes = kMixes * std::min(std::min(here, there), 1.0f);
-                        for (size_t k = 0; k < count; ++k)
-                            more[k] += mixes * (afloat[k][j] / there - afloat[k][i] / here);
-                    }
-                    // Water creeps through the paper.
-                    const bool hasRoom = dampThere > dampHere ? dampHere < holds : dampThere < holdsThere;
-                    if (hasRoom)
-                        moreDamp += kCreeps * (dampThere - dampHere);
-                }
-                float waterNow = here + moreWater;
-                insideNext[i] = here > kNoWater ? (around + 1.0f) / (4.0f + border) : 0.0f;
-                // The film dries fastest at its border, and water flows there to make up for it.
-                const float rim = 1.0f - std::clamp(inside[i] * border, 0.0f, 1.0f);
-                waterNow -= kDries * (1.0f + kRim * rim);
-                float dampNow = dampHere + moreDamp;
-                const float soaked = std::min(kSoaks * std::max(waterNow, 0.0f), std::max(holds - dampNow, 0.0f));
-                waterNow -= soaked;
-                dampNow = std::max(dampNow + soaked - 0.12f * kDries, 0.0f);
-                const bool isDry = waterNow <= kNoWater || isLast;
+                for (size_t i = 0; i < n; ++i)
+                    dampNext[i] = std::max(damp[i] + dampNext[i] - 0.12f * kDries, 0.0f);
+                if (isLast)
+                    std::fill_n(dampNext, n, 0.0f);
+                std::copy_n(dampNext, n, &_damp[1 - now][at]);
+                std::fill_n(&_water[1 - now][at], n, 0.0f);
+                std::fill_n(&_inside[1 - now][at], n, 0.0f);
                 for (size_t k = 0; k < count; ++k)
                 {
-                    const float granulation = _pigments[k].granulation;
-                    float inWater = std::max(afloat[k][i] + more[k], 0.0f), onPaper = settled[k][i];
-                    if (here > kNoWater)
-                    {
-                        // Pigment sinks to the paper, into its hollows first, and some of it is lifted again.
-                        const float down = inWater * (1.0f - height * granulation) * kSettles;
-                        const float up = onPaper * (1.0f + (height - 1.0f) * granulation) * kSettles / kStains;
-                        onPaper += down - up;
-                        inWater += up - down;
-                    }
-                    if (isDry)
-                    {
-                        onPaper += inWater;
-                        inWater = 0.0f;
-                    }
-                    afloatNext[k][i] = inWater;
-                    settledNext[k][i] = onPaper;
+                    const float* const afloat = &_afloat[now][k][at];
+                    const float* const settled = &_settled[now][k][at];
+                    float* const settledNext = &_settled[1 - now][k][at];
+                    for (size_t i = 0; i < n; ++i)
+                        settledNext[i] = settled[i] + afloat[i];
+                    std::fill_n(&_afloat[1 - now][k][at], n, 0.0f);
                 }
-                waterNext[i] = isDry ? 0.0f : waterNow;
-                dampNext[i] = isLast ? 0.0f : dampNow;
-                hasWater = hasWater || !isDry;
+                continue;
             }
-        _hasWater[tile] = hasWater;
+            // What a pixel gets of each: more water, more damp, and how far inside its neighbours are.
+            float moreWater[kTile] = {}, moreDamp[kTile] = {}, around[kTile] = {};
+            float flows[4][kTile], mixes[4][kTile];
+            for (int side = 0; side < 4; ++side)
+            {
+                const float* const waterThere = water + next[side];
+                const float* const dampBeside = damp + next[side];
+                const float* const insideThere = inside + next[side];
+                const float* const paperThere = paper + next[side];
+                float* const flow = flows[side];
+                float* const mix = mixes[side];
+                for (size_t i = 0; i < n; ++i)
+                {
+                    const float here = water[i], there = waterThere[i], dampHere = damp[i], dampThere = dampBeside[i];
+                    const float holds = capacityOf(paper[i]), holdsThere = capacityOf(paperThere[i]);
+                    // Numbers and not bools: compilers don't mix those with floats when they work on several pixels.
+                    const int isWet = here > kNoWater, isWetThere = there > kNoWater;
+                    const int isOpen = isWet | int(dampHere > kOpen * holds);
+                    const int isOpenThere = isWetThere | int(dampThere > kOpen * holdsThere);
+                    // The film runs to where its level is lower, if that place is wet or damp enough.
+                    const float fall = (here + kBumps * paper[i]) - (there + kBumps * paperThere[i]);
+                    const float out = std::min(kFlow * std::min(5.0f * here, 1.0f) * fall, kMostOut * here);
+                    const float in = std::min(kFlow * std::min(5.0f * there, 1.0f) * -fall, kMostOut * there);
+                    const float leaves = (int(fall > 0.0f) & isWet & isOpenThere) != 0 ? -out : 0.0f;
+                    flow[i] = (int(fall < 0.0f) & isWetThere & isOpen) != 0 ? in : leaves;
+                    mix[i] = (isWet & isWetThere) != 0 ? kMixes * std::min(std::min(here, there), 1.0f) : 0.0f;
+                    moreWater[i] += flow[i];
+                    moreDamp[i] += creep(dampHere, dampThere, paper[i], paperThere[i]);
+                    around[i] += insideThere[i];
+                }
+            }
+
+            float waterNext[kTile], dampNext[kTile], insideNext[kTile];
+            for (size_t i = 0; i < n; ++i)
+                insideNext[i] = water[i] > kNoWater ? (around[i] + 1.0f) / (4.0f + kEdge) : 0.0f;
+            for (size_t i = 0; i < n; ++i)
+            {
+                // The film dries fastest at its border, and water flows there to make up for it.
+                const float rim = 1.0f - std::min(std::max(inside[i] * kEdge, 0.0f), 1.0f);
+                const float left = water[i] + moreWater[i] - kDries * (1.0f + kRim * rim);
+                const float dampNow = damp[i] + moreDamp[i];
+                const float soaks = kSoaks * std::max(left, 0.0f);
+                const float room = std::max(capacityOf(paper[i]) - dampNow, 0.0f);
+                const float soaked = std::min(soaks, room), waterNow = left - soaked;
+                waterNext[i] = waterNow <= kNoWater ? 0.0f : waterNow;
+                dampNext[i] = std::max(dampNow + soaked - 0.12f * kDries, 0.0f);
+            }
+            if (isLast)
+            {
+                std::fill_n(waterNext, n, 0.0f);
+                std::fill_n(dampNext, n, 0.0f);
+            }
+            for (size_t i = 0; i < n; ++i)
+                isWetAfter |= waterNext[i] > 0.0f;
+
+            for (size_t k = 0; k < count; ++k)
+            {
+                const float granulation = _pigments[k].granulation;
+                const float* const own = &thickness[k][inTile];
+                const float* const afloat = &_afloat[now][k][at];
+                const float* const settled = &_settled[now][k][at];
+                float more[kTile] = {};
+                for (int side = 0; side < 4; ++side)
+                {
+                    const float* const there = own + nextInTile[side];
+                    const float* const flow = flows[side];
+                    const float* const mix = mixes[side];
+                    for (size_t i = 0; i < n; ++i)
+                        more[i] += flow[i] * (flow[i] > 0.0f ? there[i] : own[i]) + mix[i] * (there[i] - own[i]);
+                }
+                float afloatNext[kTile], settledNext[kTile];
+                for (size_t i = 0; i < n; ++i)
+                {
+                    const float inWater = std::max(afloat[i] + more[i], 0.0f), height = paper[i];
+                    // Pigment sinks to the paper, into its hollows first, and some of it is lifted again.
+                    const float down = inWater * (1.0f - height * granulation) * kSettles;
+                    const float up = settled[i] * (1.0f + (height - 1.0f) * granulation) * kSettles / kStains;
+                    const float sinks = water[i] > kNoWater ? down - up : 0.0f;
+                    const float floats = inWater - sinks, lies = settled[i] + sinks;
+                    const bool isDry = !(waterNext[i] > 0.0f);
+                    settledNext[i] = isDry ? lies + floats : lies;
+                    afloatNext[i] = isDry ? 0.0f : floats;
+                }
+                std::copy_n(afloatNext, n, &_afloat[1 - now][k][at]);
+                std::copy_n(settledNext, n, &_settled[1 - now][k][at]);
+            }
+            std::copy_n(waterNext, n, &_water[1 - now][at]);
+            std::copy_n(dampNext, n, &_damp[1 - now][at]);
+            std::copy_n(insideNext, n, &_inside[1 - now][at]);
+        }
+        _hasWater[1 - now][tile] = isWetAfter != 0;
     }
 }
 
 // Makes both copies of a tile the same, for one that is left alone from now on.
-void Wash::_keep(size_t tile)
+void Wash::_keep(size_t tile, int now)
 {
     const int tileX = int(tile % size_t(_tilesX)), tileY = int(tile / size_t(_tilesX));
     const int x0 = tileX * kTile, x1 = std::min(_width, (tileX + 1) * kTile);
@@ -357,39 +467,41 @@ void Wash::_keep(size_t tile)
             std::copy_n(from.data() + size_t(y) * size_t(_width) + size_t(x0), size_t(x1 - x0),
                         to->data() + size_t(y) * size_t(_width) + size_t(x0));
     };
-    copy(_water[_now], &_water[1 - _now]);
-    copy(_damp[_now], &_damp[1 - _now]);
-    copy(_inside[_now], &_inside[1 - _now]);
+    copy(_water[now], &_water[1 - now]);
+    copy(_damp[now], &_damp[1 - now]);
+    copy(_inside[now], &_inside[1 - now]);
     for (size_t k = 0; k < _pigments.size(); ++k)
     {
-        copy(_afloat[_now][k], &_afloat[1 - _now][k]);
-        copy(_settled[_now][k], &_settled[1 - _now][k]);
+        copy(_afloat[now][k], &_afloat[1 - now][k]);
+        copy(_settled[now][k], &_settled[1 - now][k]);
     }
+}
+
+// A tile takes part in a step while it or one next to it holds water: nothing else can change.
+bool Wash::_wake(size_t tileRow, int now)
+{
+    bool isAny = false;
+    const int row = int(tileRow);
+    for (int tileX = 0; tileX < _tilesX; ++tileX)
+    {
+        bool isNear = false;
+        for (int y = std::max(row - 1, 0); y <= std::min(row + 1, _tilesY - 1); ++y)
+            for (int x = std::max(tileX - 1, 0); x <= std::min(tileX + 1, _tilesX - 1); ++x)
+                isNear = isNear || _hasWater[now][size_t(y) * size_t(_tilesX) + size_t(x)];
+        const size_t tile = tileRow * size_t(_tilesX) + size_t(tileX);
+        if (_active[tile] && !isNear)
+            _keep(tile, now);
+        _active[tile] = isNear;
+        _used[tile] = _used[tile] || isNear;
+        isAny = isAny || isNear;
+    }
+    return isAny;
 }
 
 bool Wash::dry(const std::function<bool()>& cancelled)
 {
     const size_t width = size_t(_width);
     const auto tileOf = [&](int tileX, int tileY) { return size_t(tileY) * size_t(_tilesX) + size_t(tileX); };
-    // A tile takes part while it or one next to it holds water: nothing else can change.
-    const auto wake = [&] {
-        bool isAny = false;
-        for (int tileY = 0; tileY < _tilesY; ++tileY)
-            for (int tileX = 0; tileX < _tilesX; ++tileX)
-            {
-                bool isNear = false;
-                for (int y = std::max(tileY - 1, 0); y <= std::min(tileY + 1, _tilesY - 1); ++y)
-                    for (int x = std::max(tileX - 1, 0); x <= std::min(tileX + 1, _tilesX - 1); ++x)
-                        isNear = isNear || _hasWater[tileOf(x, y)];
-                const size_t tile = tileOf(tileX, tileY);
-                if (_active[tile] && !isNear)
-                    _keep(tile);
-                _active[tile] = isNear;
-                _used[tile] = _used[tile] || isNear;
-                isAny = isAny || isNear;
-            }
-        return isAny;
-    };
     // Where the brush was.
     WorkParallelForN(size_t(_tilesY), [&](size_t begin, size_t end) {
         for (size_t tileY = begin; tileY < end; ++tileY)
@@ -401,33 +513,34 @@ bool Wash::dry(const std::function<bool()>& cancelled)
                     for (int x = tileX * kTile; x < x1 && !isWet; ++x)
                         isWet = _water[_now][size_t(y) * width + size_t(x)] > 0.0f ||
                                 _damp[_now][size_t(y) * width + size_t(x)] > 0.0f;
-                _hasWater[tileOf(tileX, int(tileY))] = isWet;
+                _hasWater[_now][tileOf(tileX, int(tileY))] = isWet;
             }
     });
     std::fill(_active.begin(), _active.end(), 0);
-    bool isWet = wake();
+    bool isWet = false;
+    for (size_t row = 0; row < size_t(_tilesY); ++row)
+        isWet = _wake(row, _now) || isWet;
     _steps = 0;
-
-    // An even number of rounds, so that the last one is the one to read.
-    for (int round = 0; isWet && round < kRounds; ++round)
+    if (isWet)
     {
-        WorkParallelForN(size_t(_tilesY), [&](size_t begin, size_t end) {
-            for (size_t tileY = begin; tileY < end; ++tileY)
-                _relax(tileY);
-        }, 1);
-        std::swap(_inside[0], _inside[1]);
-    }
-    while (isWet)
-    {
-        if (_steps % kStepsToAsk == 0 && cancelled && cancelled())
+        // An even number of rounds, so that the last one is the one to read.
+        static_assert(kRounds % 2 == 0, "the rounds end in the other copy");
+        const auto relax = [&](size_t row, int round) {
+            _relax(row, (_now + round) % 2);
+            return true;
+        };
+        const auto step = [&](size_t row, int step) {
+            const int now = (_now + step) % 2;
+            const bool isAwake = _wake(row, now);
+            _step(row, now, step + 1 == kMostSteps);
+            return isAwake;
+        };
+        int rounds = 0;
+        if (!march(size_t(_tilesY), kRounds, cancelled, relax, &rounds) ||
+            !march(size_t(_tilesY), kMostSteps, cancelled, step, &_steps))
             return false;
-        const bool isLast = ++_steps == kMostSteps;
-        WorkParallelForN(size_t(_tilesY), [&](size_t begin, size_t end) {
-            for (size_t tileY = begin; tileY < end; ++tileY)
-                _step(tileY, isLast);
-        }, 1);
-        _now = 1 - _now;
-        isWet = wake();
+        // Tiles that no longer take part are the same in both copies.
+        _now = (_now + _steps) % 2;
     }
 
     // What the coat left stays, and the sheet is dry for the next one.
@@ -457,7 +570,7 @@ bool Wash::dry(const std::function<bool()>& cancelled)
                         for (int both = 0; both < 2; ++both)
                             _water[both][i] = _damp[both][i] = _inside[both][i] = 0.0f;
                     }
-                _used[tile] = _active[tile] = _hasWater[tile] = 0;
+                _used[tile] = _active[tile] = _hasWater[0][tile] = _hasWater[1][tile] = 0;
             }
     });
     return true;

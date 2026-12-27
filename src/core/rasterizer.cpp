@@ -40,6 +40,9 @@ struct Piece
     // the first one, or before the last one.
     const StrokePoint* start = nullptr;
     const StrokePoint* end = nullptr;
+    // The points before and after its own, if a piece leads there that no square end cuts off.
+    const StrokePoint* before = nullptr;
+    const StrokePoint* after = nullptr;
     float usual = 0.0f;  // the width of its style
     // Of its stroke, for paint: the distance of its first point, its length, and what tells its brush from others.
     float from = 0.0f, length = 0.0f;
@@ -94,7 +97,51 @@ struct Relief
 // Whether ink runs out of the lines of a layer.
 bool bleeds(const StyleLayer& layer) { return layer.medium == Medium::kInk && layer.bleed > 0.0f; }
 
-void drawPiece(const Piece& piece, const StyleLayer& look, Coverage* layer, Image* image)
+// The width up to which the pieces of a line are drawn one over the other.
+constexpr float kThin = 3.0f;
+constexpr float kSpare = 0.01f;  // for rounding, in pixels
+
+// What to draw of a piece: all that is close to it, only what is beside it, or one of its round ends.
+enum class Part { kAll, kMiddle, kStart, kEnd };
+
+// The columns of a row in which pixels are on one side of a line through a point, or closer to it than `spare`.
+struct Columns
+{
+    float first, last;
+
+    void cut(const GfVec2f& point, const GfVec2f& side, float spare, float centerY)
+    {
+        const float length = side.GetLength(), beyond = (centerY - point[1]) * side[1] + spare * length;
+        if (length == 0.0f)
+            return;
+        if (std::abs(side[0]) <= 1e-6f * length)
+        {
+            if (beyond < 0.0f)
+                last = first - 1.0f;
+            return;
+        }
+        const float border = point[0] - beyond / side[0] - 0.5f;
+        if (side[0] > 0.0f)
+            first = std::max(first, std::ceil(border));
+        else
+            last = std::min(last, std::floor(border));
+    }
+};
+
+// How far beside a round end a pixel may still get more from it than from the piece that goes on to another point.
+// Along that piece it gets closer, but the line may get thinner sooner.
+float spareOf(const StrokePoint& end, const StrokePoint& other, float reach)
+{
+    const float thinner = 0.5f * (end.width - other.width), length = (other.p - end.p).GetLength();
+    if (thinner <= 0.0f)
+        return kSpare;
+    // The line reaches as far from the end as from the place next to the pixel where this many times the pixel's
+    // distance lies between them.
+    const float slope = thinner / std::max(length, 1e-6f);
+    return kSpare + reach * (slope < 0.4f ? 2.0f * slope / (1.0f - slope * slope) : 1.0f);
+}
+
+void drawPart(const Piece& piece, const StyleLayer& look, Part part, Coverage* layer, Image* image)
 {
     const Pencil* const pencil = stickOf(look);
     const bool isSpray = look.medium == Medium::kAirbrush;
@@ -108,17 +155,26 @@ void drawPiece(const Piece& piece, const StyleLayer& look, Coverage* layer, Imag
     const float reach = widest + std::max(runs, 0.5f);  // half a pixel is the filter
     const bool flat = (piece.flatStart || piece.flatEnd) && length > 0.0f;
 
-    const int firstRow = std::max(bounds.minY, int(std::floor(std::min(a[1], a[1] + along[1]) - reach)));
-    const int lastRow = std::min(bounds.maxY, int(std::ceil(std::max(a[1], a[1] + along[1]) + reach)));
+    // An end is what is close to its point.
+    const GfVec2f from = part == Part::kEnd ? piece.b->p : a, to = part == Part::kStart ? a : piece.b->p;
+    const GfVec2f way = to - from;
+    // The piece on the other side of an end, and how far the end reaches beside it.
+    const StrokePoint* const other = part == Part::kStart ? piece.before : part == Part::kEnd ? piece.after : nullptr;
+    const float spare = other ? spareOf(part == Part::kStart ? *piece.a : *piece.b, *other, reach) : 0.0f;
+    // The piece before draws the wedge between the two.
+    if (part == Part::kStart && other && spare <= kSpare)
+        return;
+    const int firstRow = std::max(bounds.minY, int(std::floor(std::min(from[1], to[1]) - reach)));
+    const int lastRow = std::min(bounds.maxY, int(std::ceil(std::max(from[1], to[1]) + reach)));
     for (int y = firstRow; y <= lastRow; ++y)
     {
         // Only the part of the line that is near this row: a long diagonal has a large box.
         const float centerY = float(y) + 0.5f;
         float t0 = 0.0f, t1 = 1.0f;
-        if (std::abs(along[1]) > 1e-6f)
+        if (std::abs(way[1]) > 1e-6f)
         {
-            t0 = (centerY - reach - a[1]) / along[1];
-            t1 = (centerY + reach - a[1]) / along[1];
+            t0 = (centerY - reach - from[1]) / way[1];
+            t1 = (centerY + reach - from[1]) / way[1];
             if (t0 > t1)
                 std::swap(t0, t1);
             t0 = std::max(t0, 0.0f);
@@ -126,11 +182,18 @@ void drawPiece(const Piece& piece, const StyleLayer& look, Coverage* layer, Imag
             if (t0 > t1)
                 continue;
         }
-        const float x0 = a[0] + along[0] * t0, x1 = a[0] + along[0] * t1;
-        const int firstColumn = std::max(bounds.minX, int(std::floor(std::min(x0, x1) - reach)));
-        const int lastColumn = std::min(bounds.maxX, int(std::ceil(std::max(x0, x1) + reach)));
-        if (firstColumn > lastColumn)
+        const float x0 = from[0] + way[0] * t0, x1 = from[0] + way[0] * t1;
+        Columns columns{std::max(float(bounds.minX), std::floor(std::min(x0, x1) - reach)),
+                        std::min(float(bounds.maxX), std::ceil(std::max(x0, x1) + reach))};
+        if (part == Part::kMiddle || part == Part::kEnd)
+            columns.cut(from, along, kSpare, centerY);
+        if (part == Part::kMiddle || part == Part::kStart)
+            columns.cut(to, -along, kSpare, centerY);
+        if (other)
+            columns.cut(from, from - other->p, spare, centerY);
+        if (columns.first > columns.last)
             continue;
+        const int firstColumn = int(columns.first), lastColumn = int(columns.last);
         layer->touched.minX = std::min(layer->touched.minX, firstColumn);
         layer->touched.maxX = std::max(layer->touched.maxX, lastColumn);
         layer->touched.minY = std::min(layer->touched.minY, y);
@@ -162,11 +225,15 @@ void drawPiece(const Piece& piece, const StyleLayer& look, Coverage* layer, Imag
                 coverage *= float(mistAt(look.spray, double(distance), double(halfWidth)));
             if (runs > 0.0f && coverage < 1.0f && distance > 0.0f)
             {
-                const GfVec2f middle = a + along * t;
-                const GfVec2f border = middle + (a + offset - middle) * (halfWidth / distance);
-                const double ink = featherAt(border, double(distance - halfWidth), double(runs), piece.key);
                 // A thin line has less ink to lose.
-                coverage = std::max(coverage, float(ink * std::min(2.0 * double(halfWidth), 1.0)));
+                const double beyond = double(distance - halfWidth), ink = std::min(2.0 * double(halfWidth), 1.0);
+                // Often there is more already, from the pieces beside it.
+                if (double(layer->at(x, y)) < ink * mostFeatherAt(beyond, double(runs)))
+                {
+                    const GfVec2f middle = a + along * t;
+                    const GfVec2f border = middle + (a + offset - middle) * (halfWidth / distance);
+                    coverage = std::max(coverage, float(ink * featherAt(border, beyond, double(runs), piece.key)));
+                }
             }
             coverage *= inside;
             if (piece.start)
@@ -195,6 +262,19 @@ void drawPiece(const Piece& piece, const StyleLayer& look, Coverage* layer, Imag
             }
         }
     }
+}
+
+void drawPiece(const Piece& piece, const StyleLayer& look, Coverage* layer, Image* image)
+{
+    const bool isCut = piece.flatStart || piece.flatEnd || piece.start || piece.end;
+    // Ink that runs out of a line does so from all of it.
+    if (isCut || bleeds(look) || std::max(piece.a->width, piece.b->width) <= kThin || piece.a->p == piece.b->p)
+        return drawPart(piece, look, Part::kAll, layer, image);
+    // Pieces of a wide line are short, and most of a round end is beside the pieces next to it, where they are closer.
+    // What is left of it is the wedge between them, and more where the line gets thinner.
+    drawPart(piece, look, Part::kMiddle, layer, image);
+    drawPart(piece, look, Part::kEnd, layer, image);
+    drawPart(piece, look, Part::kStart, layer, image);
 }
 
 // What a pencil or a brush draws on.
@@ -581,6 +661,22 @@ bool rasterize(const Strokes& strokes, const StyleTable& styles, const GfRect2i&
                       uint32_t(style.seed) * 0x2545f491u;
                 key += brushes[key]++ * 0x9e3779b9u;
             }
+            // The square ends that are close to the piece that begins at a point, but not its own.
+            const auto widthOf = [&](size_t i) {
+                return std::max(strokes.points[i].width, strokes.points[i + 1].width);
+            };
+            const auto startOf = [&](size_t i) {
+                const float gone = strokes.points[i].distance - first.distance;
+                return stroke.flatStart && i > stroke.begin && gone < widthOf(i) ? &first : nullptr;
+            };
+            const auto endOf = [&](size_t i) {
+                const float left = last.distance - strokes.points[i + 1].distance;
+                return stroke.flatEnd && i + 2 < stroke.end && left < widthOf(i) ? &last : nullptr;
+            };
+            const auto isCut = [&](size_t i) {
+                return (stroke.flatStart && i == stroke.begin) || (stroke.flatEnd && i + 2 == stroke.end) ||
+                       startOf(i) || endOf(i);
+            };
             for (size_t i = stroke.begin; i + 1 < stroke.end; ++i)
             {
                 Piece piece{&strokes.points[i], &strokes.points[i + 1], stroke.flatStart && i == stroke.begin,
@@ -589,11 +685,15 @@ bool rasterize(const Strokes& strokes, const StyleTable& styles, const GfRect2i&
                 piece.from = first.distance;
                 piece.length = last.distance - first.distance;
                 piece.key = key;
-                const float width = std::max(piece.a->width, piece.b->width);
-                if (stroke.flatStart && !piece.flatStart && piece.a->distance - first.distance < width)
-                    piece.start = &first;
-                if (stroke.flatEnd && !piece.flatEnd && last.distance - piece.b->distance < width)
-                    piece.end = &last;
+                piece.start = startOf(i);
+                piece.end = endOf(i);
+                // A closed stroke goes on where it begins.
+                const size_t back = i > stroke.begin ? i - 1 : stroke.end - 2;
+                const size_t next = i + 2 < stroke.end ? i + 1 : stroke.begin;
+                if ((i > stroke.begin || stroke.closed) && !isCut(back))
+                    piece.before = &strokes.points[back];
+                if ((i + 2 < stroke.end || stroke.closed) && !isCut(next))
+                    piece.after = &strokes.points[next + 1];
                 const float reach = 0.5f * std::max(piece.a->width, piece.b->width) + 1.5f +
                                     (bleeds(layers[layer]) ? layers[layer].bleed * style.width : 0.0f);
                 const float low = std::min(piece.a->p[1], piece.b->p[1]) - reach;

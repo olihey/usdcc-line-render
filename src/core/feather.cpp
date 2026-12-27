@@ -20,9 +20,14 @@ double featherAt(const pxr::GfVec2f& border, double beyond, double reach, uint32
     // The front of the ink is soft over a part of the way, but never sharper than a pixel.
     const double soft = std::max(0.35 * runs, 1.0);
     const double front = std::clamp((runs - beyond) / soft + 0.5, 0.0, 1.0);
+    return front * mostFeatherAt(beyond, reach);
+}
+
+double mostFeatherAt(double beyond, double reach)
+{
     // No step at the end of its reach.
-    const double fades = std::min(reach - beyond, 1.0);
-    return front * fades * (1.0 - 0.6 * std::max(beyond, 0.0) / reach);
+    const double fades = std::clamp(reach - beyond, 0.0, 1.0);
+    return fades * (1.0 - 0.6 * std::max(beyond, 0.0) / reach);
 }
 
 }  // namespace ulr

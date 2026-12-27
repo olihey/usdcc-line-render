@@ -12,4 +12,7 @@ namespace ulr {
 // and 0 from `reach` pixels on. The same for all of a stroke with that key.
 double featherAt(const pxr::GfVec2f& border, double beyond, double reach, uint32_t key);
 
+// The most that can be there, whatever the border.
+double mostFeatherAt(double beyond, double reach);
+
 }  // namespace ulr
