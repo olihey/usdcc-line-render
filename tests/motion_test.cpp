@@ -134,6 +134,9 @@ void testLines()
     check(still.motionLines == 0 && still.multiples == 0, "nothing unless it is asked for");
 
     viewport.set("line:motion", VtValue(TfToken("lines")));
+    // Close to each other, so that there are many: one more or less on another machine does not matter then.
+    viewport.set("line:motion:spacing", VtValue(3.0f));
+    viewport.set("line:motion:groupSpacing", VtValue(1.0f));
     const Result moving = render(viewport, 6);
     check(moving.motionLines > 3, "lines behind what moves: " + std::to_string(moving.motionLines));
     // The box is 80 to 120. A line starts 3 pixels behind it and is 2 frames long at most.
@@ -187,7 +190,7 @@ void testCurved()
     viewport.set("line:motion:length", VtValue(4.0f));
     motionRed(viewport);
     const Result result = render(viewport, 12);
-    int count = 0, far = 0, behind = 0, ahead = 0;
+    int count = 0, off = 0, behind = 0, ahead = 0;
     for (int y = 0; y < kSize; ++y)
         for (int x = 0; x < kSize; ++x)
         {
@@ -196,12 +199,12 @@ void testCurved()
             ++count;
             const double dx = x + 0.5 - kMiddle, dy = y + 0.5 - kMiddle;
             // A straight line of this length would end 97 pixels from the middle.
-            far += std::hypot(dx, dy) > 80.0 || std::hypot(dx, dy) < 44.0;
+            off += std::hypot(dx, dy) > 80.0 || std::hypot(dx, dy) < 44.0;
             const double angle = std::remainder(turn * 12 - std::atan2(dy, dx), 2.0 * M_PI);
             behind += angle > 0.7;
             ahead += angle < 0.0;
         }
-    check(count > 40 && far == 0, "lines stay on the circle: " + std::to_string(count) + ", " + std::to_string(far) + " off");
+    check(count > 40 && off == 0, "lines stay on the circle: " + std::to_string(count) + ", " + std::to_string(off) + " off");
     check(behind > 5 && ahead == 0, "and reach around it: " + std::to_string(behind));
 }
 
@@ -218,6 +221,13 @@ void testStage()
     motion.Set(TfToken("lines"), UsdTimeCode(1));
     motion.Set(TfToken("none"), UsdTimeCode(8));
     settings.CreateAttribute(TfToken("line:motion:color"), SdfValueTypeNames->Color3f).Set(GfVec3f(1, 0, 0));
+    // Wide, close to each other and all as long as each other: the boxes are small, and a line or two of them
+    // would be a few pixels that another machine rounds away.
+    settings.CreateAttribute(TfToken("line:motion:width"), SdfValueTypeNames->Float).Set(3.0f);
+    settings.CreateAttribute(TfToken("line:motion:spacing"), SdfValueTypeNames->Float).Set(3.0f);
+    settings.CreateAttribute(TfToken("line:motion:groupSpacing"), SdfValueTypeNames->Float).Set(1.0f);
+    settings.CreateAttribute(TfToken("line:motion:lengthDisarray"), SdfValueTypeNames->Float).Set(0.0f);
+    settings.CreateAttribute(TfToken("line:motion:widthDisarray"), SdfValueTypeNames->Float).Set(0.0f);
 
     const auto count = [](const Result& result, int y0, int y1) {
         int red = 0;
@@ -230,7 +240,9 @@ void testStage()
         Viewport viewport(stage, SdfPath("/Camera"));
         viewport.activate("/Render");
         const Result on = render(viewport, 6);
-        check(count(on, 125, 155) > 10 && count(on, 45, 75) > 10, "the settings of the stage turn it on");
+        check(count(on, 125, 155) > 60 && count(on, 45, 75) > 60,
+              "the settings of the stage turn it on: " + std::to_string(count(on, 125, 155)) + " and " +
+                  std::to_string(count(on, 45, 75)) + " pixels, " + std::to_string(on.motionLines) + " lines");
         const Result off = render(viewport, 9);
         check(off.motionLines == 0 && count(off, 0, kSize - 1) == 0, "and off at another frame");
         check(render(viewport, 6).motionLines == on.motionLines, "and on again");
@@ -242,11 +254,15 @@ void testStage()
         Viewport viewport(stage, SdfPath("/Camera"));
         viewport.activate("/Render");
         const Result result = render(viewport, 6);
-        check(count(result, 125, 155) > 10 && count(result, 45, 75) == 0, "a prim asks for the prims below it");
+        check(count(result, 125, 155) > 60 && count(result, 45, 75) == 0,
+              "a prim asks for the prims below it: " + std::to_string(count(result, 125, 155)) + " and " +
+                  std::to_string(count(result, 45, 75)) + " pixels, " + std::to_string(result.motionLines) + " lines");
         setMotion(stage->GetPrimAtPath(SdfPath("/Group/Upper")), "none");
         setMotion(stage->GetPrimAtPath(SdfPath("/Lower")), "lines");
         const Result other = render(viewport, 6);
-        check(count(other, 125, 155) == 0 && count(other, 45, 75) > 10, "and a prim below says otherwise");
+        check(count(other, 125, 155) == 0 && count(other, 45, 75) > 60,
+              "and a prim below says otherwise: " + std::to_string(count(other, 125, 155)) + " and " +
+                  std::to_string(count(other, 45, 75)) + " pixels");
 
         // A style for the motion lines of a prim, as for any other kind of line.
         const UsdPrim style = stage->DefinePrim(SdfPath("/Styles/Blue"), TfToken("LineStyle"));
@@ -286,9 +302,9 @@ void testMultiples()
 
     // Two and four frames back: 24 and 48 pixels to the left of 80 to 120.
     const float whole = lineAt(plain, 120, 100);
-    const float near = lineAt(result, 56, 100) / whole, far = lineAt(result, 32, 100) / whole;
-    check(std::abs(near - 2.0f / 3.0f) < 0.12f && std::abs(far - 1.0f / 3.0f) < 0.12f,
-          "fainter the longer ago: " + std::to_string(near) + ", " + std::to_string(far));
+    const float newer = lineAt(result, 56, 100) / whole, older = lineAt(result, 32, 100) / whole;
+    check(std::abs(newer - 2.0f / 3.0f) < 0.12f && std::abs(older - 1.0f / 3.0f) < 0.12f,
+          "fainter the longer ago: " + std::to_string(newer) + ", " + std::to_string(older));
     check(lineAt(result, 72, 100) / whole > 0.2f, "one does not hide another");
     const float lying = lyingAt(result, 44, 80) / whole;
     check(std::abs(lying - 1.0f / 3.0f) < 0.12f, "its whole outline: " + std::to_string(lying));

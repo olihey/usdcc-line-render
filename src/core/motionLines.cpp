@@ -504,8 +504,8 @@ private:
                 look(t);
         // A line where two bodies meet is named after a face of the other one.
         const GfVec3d size = body.mesh->extent();
-        const double far = 0.02 * std::max({size[0], size[1], size[2]});
-        if (best > far * far)
+        const double reach = 0.02 * std::max({size[0], size[1], size[2]});
+        if (best > reach * reach)
             for (size_t t = 0; t < motion.triangles.size(); ++t)
                 look(int(t));
         if (hold)
