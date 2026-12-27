@@ -4,6 +4,7 @@
 #include "core/lens.h"
 #include "core/overlap.h"
 #include "core/rasterizer.h"
+#include "core/round.h"
 #include "core/stroke.h"
 #include "core/svg.h"
 #include "core/visibility.h"
@@ -59,7 +60,7 @@ bool findStrokes(Scene& scene, const Frame& frame, const std::function<bool()>& 
     std::vector<Segment> segments;
     if (!findSegments(scene, frame, styles, styleBases, cancelled, &segments))
         return false;
-    joinSegments(segments, styles, strokes);
+    joinSegments(segments, styles, strokes, frame.settings.creaseAngle);
     stats->instances = scene.instances().size();
     stats->built = scene.builtCount();
     stats->segments = segments.size();
@@ -128,6 +129,8 @@ bool render(Scene& scene, const Frame& frame, const std::function<bool()>& cance
         removeCovered(styles, frame.settings.curveTolerance, &strokes);
         joinEnds(styles, frame.settings.curveTolerance, &strokes);
     }
+    if (frame.settings.roundMeshes == RoundMeshes::kAlways)
+        roundLines(frame.settings.curveTolerance, &strokes);
     addUnderlines(styles, &strokes);
     if (hasHand)
         drawByHand(styles, pixelSize(frame), middleDistance(scene, frame), &strokes);
@@ -160,6 +163,8 @@ bool renderSvg(Scene& scene, const Frame& frame, const std::function<bool()>& ca
     // Curves that are the same can be this far from each other, as they are made of different pieces.
     removeCovered(styles, clipped.settings.curveTolerance, &strokes);
     joinEnds(styles, clipped.settings.curveTolerance, &strokes);
+    if (clipped.settings.roundMeshes != RoundMeshes::kNever)
+        roundLines(clipped.settings.curveTolerance, &strokes);
     addUnderlines(styles, &strokes);
     drawByHand(styles, pixelSize(frame), middleDistance(scene, frame), &strokes);
     *svg = toSvg(strokes, styles, clipped.window, clipped.settings.curveTolerance);

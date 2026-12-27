@@ -23,6 +23,7 @@ add_library(ulr_core STATIC
     core/surface.cpp
     core/stroke.cpp
     core/rasterizer.cpp
+    core/round.cpp
     core/svg.cpp
     core/weight.cpp
     core/renderer.cpp

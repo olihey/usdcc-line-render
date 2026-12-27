@@ -138,6 +138,8 @@ HdRenderSettingDescriptorList HdUlrSettingDescriptors()
     list.push_back({"Paper Color (linear red, green, blue)", HdUlrSettingsTokens->paperColor, VtValue(kPaperColor)});
     list.push_back({"Crease Angle", HdUlrSettingsTokens->creaseAngle, VtValue(defaults.creaseAngle)});
     list.push_back({"Curve Tolerance (pixels)", HdUlrSettingsTokens->curveTolerance, VtValue(defaults.curveTolerance)});
+    list.push_back({"Round Coarse Meshes (svg, always, never)", HdUlrSettingsTokens->roundMeshes,
+                    VtValue(HdUlrSettingsTokens->svg)});
     list.push_back({"Hide Occluded Lines", HdUlrSettingsTokens->hideOccluded, VtValue(defaults.hideOccluded)});
     list.push_back({"Visibility (rounding, clip)", HdUlrSettingsTokens->visibility,
                     VtValue(HdUlrSettingsTokens->rounding)});
@@ -220,6 +222,13 @@ ulr::Settings HdUlrReadSettings(HdRenderDelegate const& delegate, VtDictionary c
     // Finer than this is not to be seen, and takes a long time.
     settings.curveTolerance =
         std::max(finder.find(HdUlrSettingsTokens->curveTolerance, settings.curveTolerance), 0.001f);
+    const TfToken round = finder.find(HdUlrSettingsTokens->roundMeshes, HdUlrSettingsTokens->svg);
+    if (round == HdUlrSettingsTokens->always)
+        settings.roundMeshes = ulr::RoundMeshes::kAlways;
+    else if (round == HdUlrSettingsTokens->never)
+        settings.roundMeshes = ulr::RoundMeshes::kNever;
+    else if (round != HdUlrSettingsTokens->svg)
+        TF_WARN("usdcc Line: no way '%s' to round meshes; using 'svg'", round.GetText());
     settings.hideOccluded = finder.find(HdUlrSettingsTokens->hideOccluded, settings.hideOccluded);
     settings.depthOfField = finder.find(HdUlrSettingsTokens->depthOfField, settings.depthOfField);
     const TfToken method = finder.find(HdUlrSettingsTokens->visibility, HdUlrSettingsTokens->rounding);

@@ -178,12 +178,19 @@ set_target_properties(smooth_test PROPERTIES BUILD_RPATH "${ULR_PXR_ROOT}/lib")
 add_test(NAME smooth COMMAND smooth_test)
 ulr_test_env(smooth)
 
+# Lines that stand for curves become curves: rims against circles, and corners that have to stay.
+add_executable(round_test round_test.cpp)
+target_link_libraries(round_test PRIVATE ulr_core)
+set_target_properties(round_test PROPERTIES BUILD_RPATH "${ULR_PXR_ROOT}/lib")
+add_test(NAME round COMMAND round_test)
+ulr_test_env(round)
+
 # SVG files: how strokes are written, whether a file shows what the picture does, and how a host gets one.
 add_executable(svg_test svg_test.cpp)
 target_link_libraries(svg_test PRIVATE ulr_core usdImagingGL cameraUtil usdGeom usdRender usd hd)
 set_target_properties(svg_test PROPERTIES BUILD_RPATH "${ULR_PXR_ROOT}/lib")
 add_dependencies(svg_test hdUlr)
-foreach(case writer shared products command)
+foreach(case writer shared round products command)
     add_test(NAME svg.${case} COMMAND svg_test ${case} "${CMAKE_CURRENT_BINARY_DIR}/svg_${case}")
     ulr_test_env(svg.${case})
 endforeach()

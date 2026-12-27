@@ -103,6 +103,8 @@ public:
         _engine.SetRendererSetting(TfToken("line:width"), VtValue(kWidth));
         _engine.SetRendererSetting(TfToken("line:creaseAngle"), VtValue(float(kCreaseAngle)));
         _engine.SetRendererSetting(TfToken("line:visibility"), VtValue(TfToken(method)));
+        // The exact answer has the edges of the meshes, however coarse they are.
+        _engine.SetRendererSetting(TfToken("line:roundMeshes"), VtValue(TfToken("never")));
         // The exact answer has no lines where solids run into each other. Where they only touch, the
         // renderer must find that there are none.
         const VtDictionary scene = _stage->GetRootLayer()->GetCustomLayerData();

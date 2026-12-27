@@ -25,12 +25,22 @@ enum class Visibility
     kClip,
 };
 
+// Where lines are curves that a coarse mesh stands for. They leave its faces there, which shows in a picture if
+// something else draws those.
+enum class RoundMeshes
+{
+    kNever,
+    kSvg,  // only in SVG files
+    kAlways,
+};
+
 struct Settings
 {
     StyleSettings styles;
     float creaseAngle = 30.0f;  // degrees between two faces' normals
     // Pixels that a curve may be off, where it is drawn by straight pieces.
     float curveTolerance = 0.1f;
+    RoundMeshes roundMeshes = RoundMeshes::kSvg;
     // Hidden line removal. Without it every line counts as visible.
     bool hideOccluded = true;
     Visibility visibility = Visibility::kRounding;

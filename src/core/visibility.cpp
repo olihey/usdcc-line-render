@@ -585,6 +585,13 @@ public:
             _isMeasured = true;
         }
         segment.turn = _turn;
+        for (int i = 0; i < 2; ++i)
+            if (const int triangle = _source.faces.triangle[i]; triangle >= 0)
+            {
+                const Shown& shown = _context.shown[size_t(_source.faces.instance[i])];
+                const GfVec3d& normal = shown.instance->mesh->triangleNormals()[size_t(triangle)];
+                segment.normal[i] = GfVec3f(shown.toMesh.GetTranspose().TransformDir(normal).GetNormalized());
+            }
         segment.group = _source.group;
         segment.style = isVisible ? _source.visibleStyle : _source.hiddenStyle;
         segment.primId = instance.mesh->placement.primId;
