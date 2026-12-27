@@ -309,7 +309,7 @@ void testCovered()
     // The panel in front reaches to pixel 140. One behind it ends a little beyond that, and is spread by 5 pixels.
     UsdStageRefPtr stage = lensStage();
     addPanel(stage, "/World/Near", 2.0f, 0.0f);
-    const UsdGeomMesh far = addPanel(stage, "/World/Far", 4.3f, -10.0f);
+    const UsdGeomMesh back = addPanel(stage, "/World/Far", 4.3f, -10.0f);
     Viewport viewport(stage, kCamera);
     viewport.set("line:width", VtValue(4.0f));
     viewport.set("line:outline:show", VtValue(true));
@@ -328,7 +328,7 @@ void testCovered()
     viewport.set("line:hideOccluded", VtValue(true));
 
     // Hidden lines are behind something, and must not vanish.
-    far.GetPointsAttr().Set(VtVec3fArray{GfVec3f(-2, -2, -10), GfVec3f(0, -2, -10), GfVec3f(2, -2, -10),
+    back.GetPointsAttr().Set(VtVec3fArray{GfVec3f(-2, -2, -10), GfVec3f(0, -2, -10), GfVec3f(2, -2, -10),
                                          GfVec3f(-2, 2, -10), GfVec3f(0, 2, -10), GfVec3f(2, 2, -10)});
     check(widest(viewport.render(), 70, 130, 100) < 0.01f, "a hidden line is not drawn");
     viewport.set("line:hidden:show", VtValue(true));
@@ -342,16 +342,16 @@ void testUnlined()
 {
     // As above, but the panel in front has no lines, so none of them tells where it ends: at pixels 60 and 140.
     UsdStageRefPtr stage = lensStage();
-    const UsdGeomMesh near = addPanel(stage, "/World/Near", 2.0f, 0.0f);
+    const UsdGeomMesh front = addPanel(stage, "/World/Near", 2.0f, 0.0f);
     addPanel(stage, "/World/Far", 4.3f, -10.0f);
     const UsdPrim style = stage->DefinePrim(SdfPath("/None"), TfToken("LineStyle"));
     style.CreateAttribute(TfToken("line:show"), SdfValueTypeNames->Bool, true).Set(false);
-    near.GetPrim().CreateRelationship(TfToken("line:style"), true).SetTargets({style.GetPath()});
+    front.GetPrim().CreateRelationship(TfToken("line:style"), true).SetTargets({style.GetPath()});
     Viewport viewport(stage, kCamera);
     viewport.set("line:width", VtValue(4.0f));
     viewport.set("line:depthOfField", VtValue(true));
     const Result covered = viewport.render();
-    near.GetPrim().SetActive(false);
+    front.GetPrim().SetActive(false);
     const Result open = viewport.render();
     float inside = 0.0f, off = 0.0f;
     for (int y = 0; y < kSize; ++y)

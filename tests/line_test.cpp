@@ -392,20 +392,20 @@ void testFocusing()
     Viewport viewport(stage, path);
     viewport.set("line:depthOfField", VtValue(true));
     focus(2.0f);
-    const std::vector<float> near = viewport.render().color;
+    const std::vector<float> first = viewport.render().color;
     for (const float distance : {3.0f, 5.0f, 9.0f})
     {
         focus(distance);
         viewport.step();
     }
-    const std::vector<float> far = viewport.render().color;
-    check(far != near, "the picture changes with the focus alone");
-    check(far == fresh(), "it ends with the last one");
+    const std::vector<float> last = viewport.render().color;
+    check(last != first, "the picture changes with the focus alone");
+    check(last == fresh(), "it ends with the last one");
     focus(5.0f);
     viewport.step();
     focus(2.0f);
     viewport.step();
-    check(viewport.render().color == near, "back where it was, it is");
+    check(viewport.render().color == first, "back where it was, it is");
 }
 
 // Points that change with the time, while a frame takes longer than one of its steps.
