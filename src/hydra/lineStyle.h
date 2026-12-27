@@ -38,6 +38,9 @@ PXR_NAMESPACE_OPEN_SCOPE
     (wobbleLength)                          \
     (nibAngle)                              \
     (nibContrast)                           \
+    (distanceWeight)                        \
+    (fullDistance)                          \
+    (shapeWeight)                           \
     (copies)                                \
     (seed)                                  \
     (flatEnds)                              \

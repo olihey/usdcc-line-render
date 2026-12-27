@@ -681,11 +681,12 @@ private:
             StrokePoint point = _in.points[isReversed ? stroke.end - 1 - i : stroke.begin + i];
             if (isReversed && i + 1 < count)
             {
-                // A point knows the ids of the piece behind it, which was the one before it.
+                // A point knows what the piece behind it is, which was the one before it.
                 const StrokePoint& before = _in.points[stroke.end - 2 - i];
                 point.primId = before.primId;
                 point.instanceId = before.instanceId;
                 point.elementId = before.elementId;
+                point.turn = before.turn;
             }
             if (i == 0 && out->points.size() > chainBegin)
             {

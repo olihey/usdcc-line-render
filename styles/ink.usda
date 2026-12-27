@@ -33,7 +33,7 @@ def "TechnicalPen" (
 }
 
 def "GPen" (
-    doc = "The pen of manga: a strong outline, and inner lines that run out into thin points."
+    doc = "The pen of manga: a strong outline, inner lines that run out into thin points, and less weight further away."
 )
 {
     rel line:style = <LineStyles/Line>
@@ -50,6 +50,8 @@ def "GPen" (
             float line:pressure = 0.25
             float line:wobble = 0.25
             float line:wobbleLength = 60
+            float line:distanceWeight = 0.6
+            float line:shapeWeight = 0.3
         }
         def LineStyle "Outline" (
             inherits = <../Line>
@@ -61,6 +63,7 @@ def "GPen" (
             float line:pressure = 0.4
             float line:wobble = 0.15
             float line:wobbleLength = 40
+            float line:shapeWeight = -0.25
         }
     }
 }
@@ -94,7 +97,7 @@ def "CalligraphyNib" (
 }
 
 def "BrushPen" (
-    doc = "Strokes that swell and run out at every corner."
+    doc = "Strokes that swell and run out at every corner, and are much lighter further away."
 )
 {
     rel line:style = <LineStyles/Line>
@@ -112,6 +115,8 @@ def "BrushPen" (
             float line:breakAngle = 45
             float line:wobble = 0.35
             float line:wobbleLength = 45
+            float line:distanceWeight = 0.8
+            float line:shapeWeight = 0.3
         }
         def LineStyle "Outline" (
             inherits = <../Line>
@@ -123,6 +128,7 @@ def "BrushPen" (
             float line:extend = 0.3
             float line:wobble = 0.25
             float line:wobbleLength = 30
+            float line:shapeWeight = -0.35
         }
     }
 }

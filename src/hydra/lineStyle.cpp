@@ -25,6 +25,8 @@ constexpr float kWidest = 1e5f;
 // Widths of a line.
 constexpr float kLongest = 1e4f;
 constexpr int kMostCopies = 16;
+// Units of the scene.
+constexpr float kFurthest = 1e30f;
 
 HdContainerDataSourceHandle ReadContainer(HdRenderIndex const& index, SdfPath const& id, TfToken const& name)
 {
@@ -131,6 +133,9 @@ ulr::StyleEdits HdUlrReadStyle(std::function<VtValue(TfToken const&)> const& get
     style.wobbleLength = number(HdUlrLineTokens->wobbleLength, 1.0f, kLongest);
     style.nibAngle = number(HdUlrLineTokens->nibAngle, -360.0f, 360.0f);
     style.nibContrast = number(HdUlrLineTokens->nibContrast, 0.0f, 1.0f);
+    style.distanceWeight = number(HdUlrLineTokens->distanceWeight, 0.0f, 1.0f);
+    style.fullDistance = number(HdUlrLineTokens->fullDistance, 0.0f, kFurthest);
+    style.shapeWeight = number(HdUlrLineTokens->shapeWeight, -1.0f, 1.0f);
     style.copies = Read<int>(get(HdUlrLineTokens->copies));
     if (style.copies)
         style.copies = std::clamp(*style.copies, 1, kMostCopies);

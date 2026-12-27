@@ -13,6 +13,15 @@
 
 namespace ulr {
 
+// How sharply the surface turns at a line.
+struct Turn
+{
+    // Pixels, of the curve by which a surface turns away from the camera at its outline. 0 at an edge.
+    float radius = 0.0f;
+    // Of an edge: from 0, where its faces are just far enough from flat, to 1 at a right angle or more.
+    float sharpness = 1.0f;
+};
+
 // A visible or hidden piece of one edge, or of one line where surfaces meet, in pixels.
 struct Segment
 {
@@ -25,6 +34,7 @@ struct Segment
     int primId, instanceId, elementId;
     bool isCut[2];  // whether an end that is no point is where the camera stops seeing the edge
     pxr::GfVec4d place[2];  // see StrokePoint
+    Turn turn;
 };
 
 struct StrokePoint
@@ -39,7 +49,11 @@ struct StrokePoint
     // object's own axes, but with the scene's unit of length. Its three numbers and 1 are divided by the
     // distance from the camera, or by 1 without a perspective, so they change evenly along a piece on screen.
     pxr::GfVec4d place = pxr::GfVec4d(0.0);
+    Turn turn = {};  // of the same piece as the ids
 };
+
+// A point of the piece from a to b, from 0 at a to 1 at b.
+StrokePoint mix(const StrokePoint& a, const StrokePoint& b, double t);
 
 // Why a stroke ends.
 enum StrokeEnd : int

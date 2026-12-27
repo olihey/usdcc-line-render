@@ -106,7 +106,7 @@ Strokes betweenCorners(const LineStyle& style)
     add({point(0, 0), point(100, 0)}, kEndPoint, kEndPoint, &strokes);
     add({point(0, -50), point(0, 0), point(0, 50)}, kEndCut, kEndCut, &strokes, kOutline);
     add({point(100, -50), point(100, 0), point(100, 50)}, kEndCut, kEndCut, &strokes, kOutline);
-    drawByHand(table(style, 2.0f), 1.0, &strokes);
+    drawByHand(table(style, 2.0f), 1.0, 0.0, &strokes);
     return strokes;
 }
 
@@ -150,7 +150,7 @@ void testEnds()
         Strokes strokes;
         add({point(0, 0), point(100, 0)}, kEndCut, end, &strokes);
         add({point(100, -50, z, 2), point(100, 50, z, 2)}, kEndCut, kEndCut, &strokes, kOutline);
-        drawByHand(table(style, 4.0f), 1.0, &strokes);
+        drawByHand(table(style, 4.0f), 1.0, 0.0, &strokes);
         return linesOf(strokes).at(0);
     };
     line = behind(kEndHidden, 20.0);
@@ -164,7 +164,7 @@ void testEnds()
     check(line.back().p[0] > 103.0f && isNear(line.back().width, 0), "but not where the lines meet");
     Strokes alone;
     add({point(0, 0), point(100, 0)}, kEndCut, kEndHidden, &alone);
-    drawByHand(table(style), 1.0, &alone);
+    drawByHand(table(style), 1.0, 0.0, &alone);
     line = linesOf(alone).at(0);
     check(isNear(line.back().p[0], 100) && isNear(line.back().width, 0), "a fold that ends runs out");
 }
@@ -178,7 +178,7 @@ void testStrokes()
     const auto draw = [&](const std::vector<StrokePoint>& points, bool isClosed) {
         Strokes strokes;
         add(points, kEndPoint, kEndPoint, &strokes, kCrease, isClosed);
-        drawByHand(table(style), 1.0, &strokes);
+        drawByHand(table(style), 1.0, 0.0, &strokes);
         return strokes;
     };
     Strokes strokes = draw(square, true);
@@ -228,7 +228,7 @@ void testStrokes()
     Strokes both;
     add({point(0, 0), point(100, 0)}, kEndPoint, kEndPoint, &both);
     add({point(0, 9), point(100, 9)}, kEndPoint, kEndPoint, &both, kOutline);
-    drawByHand(table(style, 2.0f), 1.0, &both);
+    drawByHand(table(style, 2.0f), 1.0, 0.0, &both);
     const std::vector<StrokePoint> plain = linesOf(both, kOutline).at(0);
     check(plain.size() == 2 && plain[1].p == GfVec2f(100, 9), "beside lines by hand stay as they are");
 }
@@ -263,7 +263,7 @@ void testWobble()
     const auto draw = [&](const std::vector<StrokePoint>& points) {
         Strokes strokes;
         add(points, kEndPoint, kEndPoint, &strokes);
-        drawByHand(table(style), 1.0, &strokes);
+        drawByHand(table(style), 1.0, 0.0, &strokes);
         return linesOf(strokes).at(0);
     };
     const auto whole = shifts(draw({point(0, 0), point(400, 0)}));
@@ -306,7 +306,7 @@ void testWobble()
         }
         Strokes strokes;
         add(line, kEndPoint, kEndPoint, &strokes);
-        drawByHand(table(style), 1.0 / zoom, &strokes);
+        drawByHand(table(style), 1.0 / zoom, 0.0, &strokes);
         for (const StrokePoint& p : strokes.points)
             if (p.place[0] == 100.0)
             {
@@ -331,7 +331,7 @@ void testWobble()
     style.pressure = 0.5f;
     joinEnds(table(style), 0.1, &strokes);
     check(strokes.strokes.size() == 1, "two lines go on into each other");
-    drawByHand(table(style), 1.0, &strokes);
+    drawByHand(table(style), 1.0, 0.0, &strokes);
     const std::vector<StrokePoint> joined = linesOf(strokes).at(0);
     float furthest = 0.0f, widest = 0.0f;
     for (size_t i = 0; i + 1 < joined.size(); ++i)
@@ -350,7 +350,7 @@ void testWobble()
         ring.push_back(point(80.0 * std::cos(i * M_PI / 30), 80.0 * std::sin(i * M_PI / 30)));
     Strokes closed;
     add(ring, kEndPoint, kEndPoint, &closed, kCrease, true);
-    drawByHand(table(style), 1.0, &closed);
+    drawByHand(table(style), 1.0, 0.0, &closed);
     check(closed.strokes.size() == 1 && closed.strokes[0].closed && closed.points.front().p == closed.points.back().p &&
               closed.points.front().width == closed.points.back().width,
           "stays closed");
@@ -378,7 +378,7 @@ void testPicture()
     Strokes strokes;
     add(pieces, kEndPoint, kEndPoint, &strokes);
     StyleTable styles = table(style);
-    drawByHand(styles, 1.0, &strokes);
+    drawByHand(styles, 1.0, 0.0, &strokes);
     Image image = rasterizeAll(strokes, styles);
     check(ink(image, 19, 30) == 0.0f && ink(image, 20, 30) == 1.0f && ink(image, 99, 30) == 1.0f &&
               ink(image, 100, 30) == 0.0f,
@@ -392,13 +392,13 @@ void testPicture()
     strokes = {};
     add({point(10, 30), point(110, 30)}, kEndPoint, kEndPoint, &strokes);
     add({point(60, 5), point(60, 55)}, kEndPoint, kEndPoint, &strokes);
-    drawByHand(styles, 1.0, &strokes);
+    drawByHand(styles, 1.0, 0.0, &strokes);
     image = rasterizeAll(strokes, styles);
     check(isNear(ink(image, 30, 30), 0.5) && isNear(ink(image, 60, 10), 0.5), "a line is as dark as it is");
     check(isNear(ink(image, 60, 30), 0.75), "and darker where two cross");
     strokes = {};
     add({point(10, 10), point(60, 10), point(60, 50), point(30, 50), point(30, 2)}, kEndPoint, kEndPoint, &strokes);
-    drawByHand(styles, 1.0, &strokes);
+    drawByHand(styles, 1.0, 0.0, &strokes);
     check(isNear(ink(rasterizeAll(strokes, styles), 30, 10), 0.5), "but not where one crosses itself");
 }
 
