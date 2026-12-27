@@ -39,6 +39,8 @@ constexpr double kNearlyEdgeOn = 0.01;
 constexpr size_t kMostTilted = 64;
 // The most triangles around a point where that is looked at.
 constexpr size_t kMostAround = 64;
+// The most triangles between where two surfaces meet and an outline next to it.
+constexpr int kMostBetween = 4;
 // How many times the curve tolerance the triangles of a curved surface may reach over its outline.
 constexpr double kFold = 4.0;
 
@@ -191,6 +193,83 @@ bool isFalseIsland(const Instance& instance, int triangle, const GfVec4d& eye, c
     return true;
 }
 
+// Whether the corners of a triangle say how the curved surface it stands for goes on between them.
+bool isCurved(const Mesh& mesh, int triangle)
+{
+    if (mesh.normals().empty())
+        return false;
+    const GfVec3i& v = mesh.triangles()[size_t(triangle)];
+    return std::none_of(v.data(), v.data() + 3, [&](int i) { return mesh.normals()[size_t(i)] == GfVec3f(0.0f); });
+}
+
+// Whether a curved surface faces the other way at a point than the triangle there. Then its outline and that
+// of the triangles are on different sides of the point.
+bool isOtherSide(const Instance& instance, int triangle, const GfVec3d& point, const GfVec4d& eye, const View& view)
+{
+    const Mesh& mesh = *instance.mesh;
+    const GfVec3i& v = mesh.triangles()[size_t(triangle)];
+    const GfVec3d p = instance.transform.GetInverse().Transform(point);
+    const GfVec3d& across = mesh.triangleNormals()[size_t(triangle)];
+    GfVec3d normal(0.0);
+    for (int i = 0; i < 3; ++i)
+    {
+        const GfVec3d a(mesh.points()[size_t(v[(i + 1) % 3])]), b(mesh.points()[size_t(v[(i + 2) % 3])]);
+        normal += GfVec3d(mesh.normals()[size_t(v[i])]) * std::max(GfDot(GfCross(a - p, b - p), across), 0.0);
+    }
+    const GfVec3d toward(eye[0] - eye[3] * p[0], eye[1] - eye[3] * p[1], eye[2] - eye[3] * p[2]);
+    return GfDot(normal, toward) * facing(instance, triangle, eye, view) < 0.0;
+}
+
+// Whether an edge is only there because a curved surface is made of triangles.
+bool isSmooth(const Mesh& mesh, const Edge& edge)
+{
+    return mesh.surface() && edge.tri[1] >= 0 &&
+           !(edge.kinds & (kEdgeBorder | kEdgeNonManifold | kEdgeSharp | kEdgeAngled));
+}
+
+// Where a curved surface ends on screen within a few triangles from one of them, on the way to the camera
+// or, if not `inFront`, away from it: adds those edges to *found.
+void findOutline(const Instance& instance, int triangle, bool inFront, const GfVec4d& eye, const View& view,
+                 std::vector<int>* found)
+{
+    const Mesh& mesh = *instance.mesh;
+    const auto middleOf = [&](int t) {
+        const GfVec3i& v = mesh.triangles()[size_t(t)];
+        return GfVec3d(mesh.points()[size_t(v[0])] + mesh.points()[size_t(v[1])] + mesh.points()[size_t(v[2])]) / 3.0;
+    };
+    const int side = facing(instance, triangle, eye, view);
+    for (int step = 0, next = triangle; step < kMostBetween && next >= 0 && found->empty(); ++step)
+    {
+        const int at = next;
+        const GfVec3d middle = middleOf(at);
+        const GfVec3d toward(eye[0] - eye[3] * middle[0], eye[1] - eye[3] * middle[1], eye[2] - eye[3] * middle[2]);
+        double most = 0.0;
+        next = -1;
+        for (int i = 0; i < 3; ++i)
+        {
+            const int index = mesh.edgesOf(at)[i];
+            if (index < 0 || !isSmooth(mesh, mesh.edges()[size_t(index)]))
+                continue;
+            const Edge& edge = mesh.edges()[size_t(index)];
+            const int other = edge.tri[edge.tri[0] == at ? 1 : 0];
+            // Across the edge, as the other triangle folds back at an outline.
+            const GfVec3d a(mesh.points()[size_t(edge.a)]);
+            const GfVec3d along = GfVec3d(mesh.points()[size_t(edge.b)]) - a;
+            const GfVec3d across = a - middle - along * (GfDot(a - middle, along) / GfDot(along, along));
+            const double closer = GfDot(across.GetNormalized(), toward) * (inFront ? 1.0 : -1.0);
+            if (closer <= 0.0)
+                continue;
+            if (facing(instance, other, eye, view) * (edge.flipped ? -1 : 1) != side)
+                found->push_back(index);
+            else if (closer > most)
+            {
+                most = closer;
+                next = other;
+            }
+        }
+    }
+}
+
 // Whether an edge is a line in this view, and of which type. *front is the triangle it is named
 // after.
 bool isLine(const Instance& instance, const Edge& edge, const GfVec4d& eye, const View& view, int* front,
@@ -274,14 +353,8 @@ struct Found
 {
     std::vector<Segment> segments;
     std::vector<OutlinePiece> outlines;  // some of the segments
+    std::vector<Cover> covers;           // of any outlines
 };
-
-// Whether an edge is only there because a curved surface is made of triangles.
-bool isSmooth(const Mesh& mesh, const Edge& edge)
-{
-    return mesh.surface() && edge.tri[1] >= 0 &&
-           !(edge.kinds & (kEdgeBorder | kEdgeNonManifold | kEdgeSharp | kEdgeAngled));
-}
 
 // Whether two triangles meet at an edge as parts of one curved surface, or of a flat one.
 bool isWithinSurface(const Edge& edge, const View& view)
@@ -324,6 +397,29 @@ double curvatureOf(const Instance& instance, int triangle, const GfVec3d& toward
         sum += std::atan2(GfDot(next, outwards), GfDot(next, normal)) * length * part * part;
     }
     return area > 0.0 ? sum / area : 0.0;
+}
+
+// The edge of a triangle of a mesh with normals that goes most in a direction.
+const Edge* edgeAlong(const Instance& instance, int triangle, const GfVec3d& direction)
+{
+    const Mesh& mesh = *instance.mesh;
+    const Edge* result = nullptr;
+    double most = -1.0;
+    for (int i = 0; i < 3; ++i)
+    {
+        const int found = mesh.edgesOf(triangle)[i];
+        if (found < 0)
+            continue;
+        const Edge& edge = mesh.edges()[size_t(found)];
+        const GfVec3d along(mesh.points()[size_t(edge.b)] - mesh.points()[size_t(edge.a)]);
+        const double cosine = std::abs(GfDot(instance.transform.TransformDir(along).GetNormalized(), direction));
+        if (cosine > most)
+        {
+            most = cosine;
+            result = &edge;
+        }
+    }
+    return result;
 }
 
 // See Turn. The edge is a line of this type.
@@ -464,7 +560,11 @@ void addLine(const Context& context, const Line& source, Found* out)
         segment.instanceId = instance.index;
         segment.elementId = source.triangle >= 0 ? instance.mesh->triangleFaces()[size_t(source.triangle)] : -1;
         if (repair)
-            out->outlines.push_back({out->segments.size(), source.visibleStyle, isVisible, folded, out->segments.size() > first});
+        {
+            const int edge = int(source.outline - instance.mesh->edges().data());
+            out->outlines.push_back({out->segments.size(), edge, source.visibleStyle, isVisible, folded,
+                                     out->segments.size() > first});
+        }
         out->segments.push_back(segment);
     };
     if (!settings.hideOccluded)
@@ -548,6 +648,11 @@ void addLine(const Context& context, const Line& source, Found* out)
     emit(start, 1.0, wasVisible, folded);
 }
 
+bool followsShape(const Context& context, int style)
+{
+    return context.styles.draws(style) && context.styles.styles()[size_t(style)].shapeWeight != 0.0f;
+}
+
 void addEdge(const Context& context, int instanceIndex, const Edge& edge, Found* out)
 {
     const Instance& instance = context.scene.instances()[size_t(instanceIndex)];
@@ -566,10 +671,7 @@ void addEdge(const Context& context, int instanceIndex, const Edge& edge, Found*
     line.hiddenStyle = context.styleBases[size_t(instanceIndex)] + StyleTable::index(type, true);
     if (type == kLineOutline && isSmooth(mesh, edge))
         line.outline = &edge;
-    const auto followsShape = [&](int style) {
-        return context.styles.draws(style) && context.styles.styles()[size_t(style)].shapeWeight != 0.0f;
-    };
-    if (followsShape(line.visibleStyle) || followsShape(line.hiddenStyle))
+    if (followsShape(context, line.visibleStyle) || followsShape(context, line.hiddenStyle))
     {
         line.shape = &edge;
         line.type = type;
@@ -599,7 +701,9 @@ void addCrossing(const Context& context, const Meeting& meeting, int group, cons
     const auto styleOf = [&](int i, bool hidden) {
         return context.styleBases[size_t(meeting.instance[i])] + StyleTable::index(kLineIntersection, hidden);
     };
-    const auto widthOf = [&](int style) { return styles.draws(style) ? styles.styles()[size_t(style)].width : 0.0f; };
+    const auto widthOf = [&](int style) {
+        return style >= 0 && styles.draws(style) ? styles.styles()[size_t(style)].width : 0.0f;
+    };
     const auto wider = [&](bool hidden) { return widthOf(styleOf(1, hidden)) > widthOf(styleOf(0, hidden)) ? 1 : 0; };
     const int owner = wider(false);
     const bool isWanted = styles.draws(styleOf(0, false)) && styles.draws(styleOf(1, false));
@@ -623,6 +727,43 @@ void addCrossing(const Context& context, const Meeting& meeting, int group, cons
     line.hiddenStyle = styleOf(wider(true), true);
     line.instance = meeting.instance[owner];
     line.triangle = crossing.triangle[owner];
+    // It may be next to the outline of a curved one, and then the triangles are too coarse to tell which of
+    // the two there is to see.
+    const int meetingStyle = line.visibleStyle;
+    const GfVec3d middle = (line.a + line.b) * 0.5;
+    for (int i = 0; i < 2; ++i)
+    {
+        const size_t index = size_t(meeting.instance[i]);
+        const int outline = context.styleBases[index] + StyleTable::index(kLineOutline, false);
+        if (!styles.draws(outline) || widthOf(outline) < widthOf(meetingStyle) ||
+            !isCurved(*instances[index].mesh, crossing.triangle[i]))
+            continue;
+        const bool isOther =
+            isOtherSide(instances[index], crossing.triangle[i], middle, context.eyes[index], context.view);
+        thread_local std::vector<int> edges;
+        edges.clear();
+        findOutline(instances[index], crossing.triangle[i], isOther, context.eyes[index], context.view, &edges);
+        if (!edges.empty())
+        {
+            // The outline is behind this line, under the other surface.
+            const GfVec4d a = homogeneous(line.a) * context.view.worldToClip;
+            const GfVec4d b = homogeneous(line.b) * context.view.worldToClip;
+            if (!isWanted || a[3] <= 0.0 || b[3] <= 0.0)
+                continue;
+            const GfVec2d from(context.view.pixel(project(a))), to(context.view.pixel(project(b)));
+            for (const int edge : edges)
+                out->covers.push_back({int(index), edge, {from, to}, meetingStyle});
+            continue;
+        }
+        if (!isOther)
+            continue;
+        // The outline is in front, and hides this line.
+        line.visibleStyle = outline;
+        line.instance = int(index);
+        line.triangle = crossing.triangle[i];
+        line.shape = followsShape(context, outline) ? edgeAlong(instances[index], line.triangle, line.b - line.a)
+                                                    : nullptr;
+    }
     addLine(context, line, out);
 }
 
@@ -665,6 +806,7 @@ bool findSegments(const Scene& scene, const Frame& frame, const StyleTable& styl
     const Context context{scene, view, frame.settings, styles, styleBases, shadows.get(), eyes, toPlace};
 
     std::vector<OutlinePiece> outlines;
+    std::vector<Cover> covers;
     std::vector<Found> found(kTasksPerRound);
     for (size_t round = 0; round < tasks.size(); round += kTasksPerRound)
     {
@@ -679,6 +821,7 @@ bool findSegments(const Scene& scene, const Frame& frame, const StyleTable& styl
                     const Task& task = tasks[round + i];
                     found[i].segments.clear();
                     found[i].outlines.clear();
+                    found[i].covers.clear();
                     if (size_t(task.group) < instances.size())
                     {
                         const std::vector<Edge>& edges = instances[size_t(task.group)].mesh->edges();
@@ -700,12 +843,15 @@ bool findSegments(const Scene& scene, const Frame& frame, const StyleTable& styl
                 piece.segment += segments->size();
                 outlines.push_back(piece);
             }
+            covers.insert(covers.end(), found[i].covers.begin(), found[i].covers.end());
             segments->insert(segments->end(), found[i].segments.begin(), found[i].segments.end());
         }
     }
     if (!outlines.empty())
     {
         closeGaps(outlines, segments);
+        if (!covers.empty())
+            coverOutlines(outlines, &covers, kFold * frame.settings.curveTolerance, segments);
         // What stays hidden was kept only for that.
         segments->erase(std::remove_if(segments->begin(), segments->end(),
                                        [&](const Segment& segment) { return segment.style < 0 || !styles.draws(segment.style); }),

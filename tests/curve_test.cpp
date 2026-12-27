@@ -11,6 +11,7 @@
 #include <pxr/usd/usdGeom/cylinder.h>
 #include <pxr/usd/usdGeom/pointInstancer.h>
 #include <pxr/usd/usdGeom/sphere.h>
+#include <pxr/usd/usdGeom/xform.h>
 
 #include <functional>
 #include <map>
@@ -659,6 +660,53 @@ void testShallow()
     check(pixels == 0, "no part of it turns away, so it has no line:" + numbers);
 }
 
+// Two round blocks side by side. Where they meet is next to an outline, and which of the two there is to see
+// changes as they turn.
+void testMeeting()
+{
+    std::printf("-- an outline next to where two surfaces meet\n");
+    UsdStageRefPtr stage = newStage();
+    const UsdGeomXform both = UsdGeomXform::Define(stage, SdfPath("/Both"));
+    addCage(stage, "/Both/Left", heldBox(1.5, 0.5));
+    const UsdGeomXformCommonAPI right(addCage(stage, "/Both/Right", heldBox(1.5, 0.5)));
+    Viewport viewport(stage, kCamera);
+    viewport.set("line:outline:width", VtValue(5.0f));
+    const auto renderAt = [&](double angle, float tolerance) {
+        UsdGeomXformCommonAPI(both).SetRotate(GfVec3f(25, float(angle), 0));
+        viewport.set("line:curveTolerance", VtValue(tolerance));
+        return viewport.render();
+    };
+    struct Case
+    {
+        double distance, first, step;
+        int count;
+        const char* what;
+    };
+    for (const Case& c : {Case{2.92, 9.0, 0.5, 30, "an outline in front"},
+                          Case{2.89, 11.0, 1.0, 16, "one that only the triangles have in front"},
+                          Case{2.83, 20.0, 1.5, 16, "one just behind"}})
+    {
+        right.SetTranslate(GfVec3d(c.distance, 0, 0));
+        int most = 0;
+        std::string numbers;
+        for (int i = 0; i < c.count; ++i)
+        {
+            const double angle = c.first + c.step * i;
+            const Result fine = renderAt(angle, 0.01f), result = renderAt(angle, 0.1f);
+            int missing = 0, extra = 0;
+            for (size_t p = 3; p < fine.color.size(); p += 4)
+            {
+                missing += fine.color[p] - result.color[p] > 0.5f;
+                extra += result.color[p] - fine.color[p] > 0.5f;
+            }
+            numbers += " " + std::to_string(missing) + "/" + std::to_string(extra);
+            most = std::max({most, missing, extra});
+        }
+        // It starts and ends a little early or late. One that is wrong from end to end is more than 60.
+        check(most <= 40, std::string(c.what) + " is as with far smaller triangles:" + numbers);
+    }
+}
+
 // What subdivision needs beside the triangles is kept only for a mesh that changes its shape.
 void testReshape()
 {
@@ -694,7 +742,7 @@ int main(int argc, char** argv)
         method = argv[2];
     const std::map<std::string, std::function<void()>> cases = {
         {"error", testError}, {"edges", testEdges}, {"adaptive", testAdaptive}, {"shapes", testShapes}, {"zoom", testZoom},
-        {"subdivision", testSubdivision}, {"reshape", testReshape}, {"shallow", testShallow},
+        {"subdivision", testSubdivision}, {"reshape", testReshape}, {"shallow", testShallow}, {"meeting", testMeeting},
     };
     const auto found = cases.find(name);
     if (found == cases.end())
