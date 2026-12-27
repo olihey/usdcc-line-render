@@ -61,7 +61,10 @@ PXR_NAMESPACE_OPEN_SCOPE
     (mix)                                   \
     (mixColor)                              \
     (granulation)                           \
-    (wetInWet)
+    (wetInWet)                              \
+    (pastel)                                \
+    (smudge)                                \
+    (smudgeLength)
 
 TF_DECLARE_PUBLIC_TOKENS(HdUlrLineTokens, HDULR_LINE_TOKENS);
 

@@ -389,12 +389,57 @@ void testPencil()
         check(sums.back() > 0.0f && result.color != plain.color, name);
     }
     check(sums[1] > sums[0] && sums[1] > sums[2], "the soft one is the darkest");
-    for (const char* const name : {"Charcoal", "Chalk", "ColoredPencil"})
+    for (const char* const name : {"Charcoal", "Chalk", "ColoredPencil", "SmudgedCharcoal", "Pastel"})
     {
         panel.GetReferences().SetReferences({SdfReference(ULR_STYLES_DIR "/drymedia.usda", SdfPath("/" + std::string(name)))});
         const Result result = viewport.render();
         check(all(result) > 0.0f && result.color != plain.color, name);
     }
+}
+
+// A medium that a setting or a style can ask for, and attributes of it that change the picture, each with a value
+// that no default is. No number may make a picture that can't be shown.
+void testMedium(const std::string& medium, const std::vector<std::pair<const char*, float>>& numbers)
+{
+    std::printf("-- %s\n", medium.c_str());
+    const UsdStageRefPtr stage = panelStage();
+    UsdPrim panel = stage->GetPrimAtPath(SdfPath("/World/Panel"));
+    Viewport viewport(stage, kCamera);
+    viewport.set("line:width", VtValue(14.0f));
+    viewport.set("line:grain:size", VtValue(4.0f));
+    const Result plain = viewport.render();
+    viewport.set("line:medium", VtValue(medium));
+    const Result drawn = viewport.render();
+    check(drawn.color != plain.color, "a setting asks for it");
+    check(viewport.render().color == drawn.color, "the same each time");
+    UsdPrim style = addStyle(stage, "/Styles/Own");
+    bind(panel, "line:style", "/Styles/Own");
+    set(style, "line:medium", SdfValueTypeNames->Token, VtValue(TfToken("ink")));
+    check(viewport.render().color == plain.color, "a style wins over it");
+    set(style, "line:medium", SdfValueTypeNames->Token, VtValue(TfToken(medium)));
+    check(viewport.render().color == drawn.color, "and asks for it too");
+    for (const auto& [name, value] : numbers)
+    {
+        set(style, name, SdfValueTypeNames->Float, VtValue(value));
+        check(viewport.render().color != drawn.color, name);
+        style.RemoveProperty(TfToken(name));
+    }
+    const float nan = std::numeric_limits<float>::quiet_NaN(), infinite = std::numeric_limits<float>::infinity();
+    for (const float value : {nan, infinite, -infinite, -5.0f, 0.0f, 1e30f})
+    {
+        for (const auto& [name, usual] : numbers)
+            set(style, name, SdfValueTypeNames->Float, VtValue(value));
+        const Result result = viewport.render();
+        const bool isPicture =
+            std::all_of(result.color.begin(), result.color.end(), [](float c) { return c >= 0.0f && c <= 1.0f; });
+        check(isPicture, "a picture all the same: " + std::to_string(value));
+    }
+}
+
+void testSticks()
+{
+    testMedium("pencil", {{"line:touch", 0.9f}, {"line:darkness", 0.5f}, {"line:smudge", 0.5f}});
+    testMedium("pastel", {{"line:touch", 0.4f}, {"line:darkness", 0.5f}, {"line:smudge", 0.5f}});
 }
 
 // Paint, from each place that can ask for it, and the sheet under the picture.
@@ -1077,6 +1122,7 @@ int main(int argc, char** argv)
         {"nested", testNested},     {"stage_settings", testStageSettings},
         {"stage_geometry", testStageGeometry},
         {"values", testValues},     {"hand", testHand}, {"pencil", testPencil},
+        {"sticks", testSticks},
         {"paint", testPaint},
         {"watercolor", testWatercolor},
         {"swap", testSwap},

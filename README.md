@@ -24,7 +24,8 @@ roadmap are in [the research report](reports/USD%20Hydra%20line%20render%20deleg
 - [Styles](#line-styles) by the type of a line and by object: width, color, opacity and dashes, also
   for hidden lines.
 - [Lines by hand](#lines-by-hand), as pen, brush or marker draws them, with six ink styles to start from.
-- [A pencil](#pencil) on paper with grain, with three styles, and three more for charcoal, chalk and colored pencil.
+- [A pencil](#pencil) on paper with grain, with three styles, and five more for charcoal, chalk, colored pencil and
+  [pastel](#pastel-and-smudging), which a finger can smudge.
 - [Oil paint](#paint) from a brush with hairs, which stands on the picture and is lit, with three styles,
   and a flat one for gouache.
 - [Watercolor](#watercolor) that flows before it dries: dark borders, pigment in the hollows of the paper, and
@@ -59,6 +60,7 @@ a host has changed from the default wins over the prim. Styles of objects win ov
 | `line:hidden:color`, `:opacity`, `:dashes` | | As the visible line's, but dashed |
 | `line:creaseAngle` | 30 | Degrees between two faces' normals |
 | `line:medium`, `line:touch`, `line:darkness` | | See [Pencil](#pencil). For one type or for hidden lines too |
+| `line:smudge`, `line:smudgeLength` | | See [Pastel](#pastel-and-smudging). For one type or for hidden lines too |
 | `line:load`, `line:runOut`, `line:bristles`, `line:relief`, `line:gloss`, `line:mix`, `line:mixColor` | | See [Paint](#paint). For one type or for hidden lines too |
 | `line:granulation`, `line:wetInWet` | | See [Watercolor](#watercolor). For one type or for hidden lines too |
 | `line:paper:kind` | `plain` | What pencil and paint lie on: `plain`, `coldPressed`, `rough`, `laid` or `canvas`. See [Paper](#paper) |
@@ -219,19 +221,20 @@ lines by hand:
 
 | Attribute | Default | |
 |---|---|---|
-| `line:medium` | `ink` | Or `pencil` |
+| `line:medium` | `ink` | `pencil` |
 | `line:touch` | 0.6 | How hard the pencil is pressed: the part of the paper it touches in the middle of a line |
 | `line:darkness` | 0.88 | How dark one stroke gets at most. Less is a harder lead |
 
 [styles/drymedia.usda](styles/drymedia.usda) has `Charcoal`, `Chalk` and `ColoredPencil`: the same medium with wider
-lines, more pressure and other colors. They want these [settings](#settings), and `line:paper:show` draws the ground
+lines, more pressure and other colors. It has `SmudgedCharcoal` and `Pastel` too, see [below](#pastel-and-smudging). They want these [settings](#settings), and `line:paper:show` draws the ground
 too:
 
 | Style | `line:paper:kind` | `line:grain:size` | `line:paper:color` |
 |---|---|---|---|
-| `Charcoal` | `rough` | 3.5 | |
+| `Charcoal`, `SmudgedCharcoal` | `rough` | 3.5 | |
 | `Chalk` | `plain` | 2.5 | `0.045 0.085 0.065`, or another dark one |
 | `ColoredPencil` | `coldPressed` | 2.5 | |
+| `Pastel` | `coldPressed` | 3.5 | `0.42 0.36 0.3`, or another in the middle |
 
 - No texture lies over a line. The paper has a height, and the lead leaves something wherever that is high enough
   for the pressure. So light lines are grainy and heavy ones nearly solid, and the hollows stay white.
@@ -244,6 +247,29 @@ too:
 - An [SVG file](#svg-files) has no grain. A line by a pencil has its mean tone there.
 - How fast the lead gets dark, and how its pressure falls to the sides, are not measured from real pencils yet.
   [spikes/pencil](spikes/pencil/README.md) has the tool for that.
+
+## Pastel and smudging
+
+A pastel is a soft stick of nearly pure pigment. It works as a [pencil](#pencil) does, with these differences:
+
+- `line:medium = "pastel"`. `line:touch` is 0.75 and `line:darkness` 0.97 unless a style says otherwise.
+- It hides what it covers: a light color shows on a dark one, where a pencil finds no place any more.
+- It presses as hard at its sides as in the middle, and grains in the stick leave streaks along a stroke.
+
+What a pencil or a pastel left can be rubbed with a finger:
+
+| Attribute | Default | |
+|---|---|---|
+| `line:smudge` | 0 | How much of the dust is loose and spreads, from 0 to 1 |
+| `line:smudgeLength` | 1 | How far most of it gets, as a multiple of the line's width |
+
+- What spreads is dust and not opacity. A line that looks solid holds more than it needs to, so it stays dark while a
+  haze appears beside it. The haze fills hollows that the stick did not reach.
+- Lines that are rubbed as much as each other, and are drawn after each other, are rubbed at once: their colors run
+  into each other. What lies under them stays as it is.
+- The haze has no depth and no id: picking finds the line.
+- It spreads evenly to all sides. There is no finger that goes one way.
+- An [SVG file](#svg-files) has no haze.
 
 ## Paint
 
@@ -501,7 +527,7 @@ renders a product with `line:productType = "svg"` as one more picture.
   surfaces, `visibility` turns edges into visible and hidden segments, `shadows` is its variant without
   rays, `outline` closes the gaps that triangles leave in the outline of a curved surface, `stroke` joins
   the segments and cuts the dashes, `style` says how they look and `rasterizer` draws them, with the paper and
-  the lead from `pencil`, the brush from `paint` and the water from `wash`. For a file,
+  the sticks from `pencil`, the finger from `smudge`, the brush from `paint` and the water from `wash`. For a file,
   `overlap` makes one line of those that lie on each other or meet, `curve` makes them smooth and `svg`
   writes them.
 - `src/hydra`: the render delegate around it.

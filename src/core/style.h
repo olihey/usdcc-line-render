@@ -36,6 +36,7 @@ enum class Medium
     kPencil,  // a lead that touches only a part of the paper
     kOil,     // paint with a body, from a brush with hairs
     kWatercolor,  // pigment in water, which flows and dries on the paper
+    kPastel,  // a soft stick of pigment, which hides what it covers
 };
 
 struct Pencil
@@ -46,6 +47,13 @@ struct Pencil
     float load = 2.2f;   // how fast a place gets dark the deeper the lead reaches there
     float soft = 0.35f;  // how gradually the contact begins, as a part of the paper's roughness
     float round = 2.5f;  // how the pressure falls to the sides: 2 is a parabola, more is flatter
+};
+
+// What a finger does to the dust of a pencil or a pastel after it is drawn.
+struct Smudge
+{
+    float amount = 0.0f;  // the part of the dust that is loose and spreads
+    float length = 1.0f;  // how far, as a multiple of the line's width
 };
 
 // Paint as a brush leaves it. Lengths are multiples of the line's width.
@@ -102,6 +110,8 @@ struct LineStyle
     std::vector<float> dashes;
     Medium medium = Medium::kInk;
     Pencil pencil;
+    Pencil pastel = {0.75f, 0.97f, 3.5f, 0.5f, 4.0f};  // softer, and as broad at its sides as in the middle
+    Smudge smudge;
     Oil oil;
     Watercolor watercolor;
 
@@ -148,7 +158,8 @@ struct StyleEdits
     std::optional<int> copies, seed;
     std::optional<bool> flatEnds, buildup;
     std::optional<Medium> medium;
-    std::optional<float> touch, darkness;  // of the pencil
+    std::optional<float> touch, darkness;  // of the pencil or the pastel
+    std::optional<float> smudge, smudgeLength;
     std::optional<float> load, runOut, bristles, relief, gloss, mix;  // of the paint
     std::optional<pxr::GfVec3f> mixColor;
     std::optional<float> granulation;  // of the watercolor
@@ -187,10 +198,19 @@ struct StyleLayer
     bool buildup;  // each line lies over the ones before it, as with a pencil or with paint
     Medium medium;
     Pencil pencil;
+    Pencil pastel;
+    Smudge smudge;
     Oil oil;
     Watercolor watercolor;
     std::vector<int> styles;  // in the order they are drawn in
 };
+
+// The dry stick that a style or a layer is drawn with, or null if it is something else.
+template <class Look>
+const Pencil* stickOf(const Look& look)
+{
+    return look.medium == Medium::kPencil ? &look.pencil : look.medium == Medium::kPastel ? &look.pastel : nullptr;
+}
 
 // The finished styles of one frame.
 class StyleTable

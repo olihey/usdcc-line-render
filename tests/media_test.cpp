@@ -1,0 +1,251 @@
+// Sticks of pigment, and what rubs or sprays, without Hydra. The argument is the case to run.
+#include "core/pencil.h"
+#include "core/rasterizer.h"
+#include "core/smudge.h"
+#include "core/svg.h"
+
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <functional>
+#include <map>
+#include <string>
+#include <vector>
+
+using namespace pxr;
+using namespace ulr;
+
+namespace {
+
+constexpr int kWidth = 640, kHeight = 300;
+const int kCrease = StyleTable::index(kLineCrease, false);
+const int kOutline = StyleTable::index(kLineOutline, false);
+const GfRect2i kWindow(GfVec2i(0), kWidth, kHeight);
+
+int failures = 0;
+
+void check(bool ok, const std::string& what)
+{
+    std::printf("%s %s\n", ok ? "ok  " : "FAIL", what.c_str());
+    if (!ok)
+        ++failures;
+}
+
+bool isNear(double a, double b, double tolerance) { return std::abs(a - b) <= tolerance; }
+
+StyleTable table(const StyleSettings& settings)
+{
+    StyleTable styles(settings, [](const SdfPath&) { return nullptr; });
+    styles.add({});
+    return styles;
+}
+
+StyleSettings with(Medium medium, float width)
+{
+    StyleSettings settings;
+    settings.line.width = width;
+    settings.line.medium = medium;
+    settings.line.color = GfVec3f(0.1f, 0.2f, 0.6f);
+    settings.paper.grain = 4.0f;
+    return settings;
+}
+
+void add(const GfVec2d& a, const GfVec2d& b, float width, Strokes* strokes, int style = kCrease)
+{
+    Stroke stroke{strokes->points.size(), 0, style, strokes->strokes.size(), false, false, false};
+    const double length = (b - a).GetLength();
+    const int steps = std::max(int(length / 10.0), 1);
+    for (int i = 0; i <= steps; ++i)
+    {
+        const double t = double(i) / steps;
+        StrokePoint point;
+        point.p = GfVec2f(a + (b - a) * t);
+        point.depth = 0.5f;
+        point.width = width;
+        point.distance = float(length * t);
+        point.primId = 3 + style;
+        point.instanceId = point.elementId = 0;
+        point.place = GfVec4d(length * t, 0.0, 0.0, 1.0);
+        strokes->points.push_back(point);
+    }
+    stroke.end = strokes->points.size();
+    strokes->strokes.push_back(stroke);
+}
+
+Image draw(const Strokes& strokes, const StyleSettings& settings)
+{
+    Image image;
+    image.reset(kWidth, kHeight);
+    rasterize(strokes, table(settings), kWindow, &image);
+    return image;
+}
+
+const float* at(const Image& image, int x, int y)
+{
+    return &image.color[4 * (size_t(y) * size_t(image.width) + size_t(x))];
+}
+
+double meanOf(const Image& image, int channel, int fromX, int toX, int fromY, int toY)
+{
+    double sum = 0.0;
+    for (int y = fromY; y < toY; ++y)
+        for (int x = fromX; x < toX; ++x)
+            sum += double(at(image, x, y)[channel]);
+    return sum / (double(toX - fromX) * double(toY - fromY));
+}
+
+double unevennessOf(const Image& image, int fromX, int toX, int fromY, int toY)
+{
+    const double mean = meanOf(image, 3, fromX, toX, fromY, toY);
+    double sum = 0.0;
+    for (int y = fromY; y < toY; ++y)
+        for (int x = fromX; x < toX; ++x)
+            sum += std::pow(double(at(image, x, y)[3]) - mean, 2.0);
+    return std::sqrt(sum / (double(toX - fromX) * double(toY - fromY)));
+}
+
+// Whether the colors are some that can be shown.
+bool isPicture(const Image& image)
+{
+    for (size_t p = 0; p < image.color.size(); p += 4)
+        for (int i = 0; i < 3; ++i)
+            if (!(image.color[p + size_t(i)] >= 0.0f && image.color[p + size_t(i)] <= image.color[p + 3] + 1e-6f &&
+                  image.color[p + 3] <= 1.0f))
+                return false;
+    return true;
+}
+
+double opacityIn(const std::string& svg)
+{
+    const size_t found = svg.find(" opacity=\"");
+    return found == std::string::npos ? 1.0 : std::atof(svg.c_str() + found + 10);
+}
+
+void testPastel()
+{
+    Strokes line;
+    add(GfVec2d(40, 150), GfVec2d(600, 150), 20.0f, &line);
+    const StyleSettings pastel = with(Medium::kPastel, 20.0f), pencil = with(Medium::kPencil, 20.0f);
+    const Image soft = draw(line, pastel), hard = draw(line, pencil);
+    const double tone = meanOf(soft, 3, 80, 560, 145, 155);
+    check(tone > meanOf(hard, 3, 80, 560, 145, 155) + 0.05 && tone < 0.99,
+          "a pastel covers more than a pencil: " + std::to_string(tone));
+    check(isPicture(soft) && draw(line, pastel).color == soft.color, "the same each time");
+    check(unevennessOf(soft, 80, 560, 145, 155) > 0.03, "and shows the paper");
+    StyleSettings light = pastel;
+    light.line.pastel.touch = 0.4f;
+    check(meanOf(draw(line, light), 3, 80, 560, 145, 155) < 0.8 * tone, "less where it presses less");
+
+    // A light color over a dark one: a pencil finds no place there any more.
+    Strokes crossed = line;
+    add(GfVec2d(320, 30), GfVec2d(320, 270), 20.0f, &crossed, kOutline);
+    const auto crossing = [&](StyleSettings settings) {
+        settings.line.pencil.touch = settings.line.pastel.touch = 1.0f;
+        settings.line.pencil.darkness = settings.line.pastel.darkness = 1.0f;
+        settings.line.color = GfVec3f(0.0f);
+        settings.types[size_t(kLineOutline)].color = GfVec3f(1.0f);
+        return meanOf(draw(crossed, settings), 0, 316, 324, 146, 154);
+    };
+    check(crossing(pastel) > 0.8 && crossing(pencil) < 0.5,
+          "it hides what is under it: " + std::to_string(crossing(pastel)) + " to " + std::to_string(crossing(pencil)));
+
+    double sum = 0.0, squares = 0.0;
+    for (int i = 0; i < 4000; ++i)
+    {
+        const double streak = streakAt(double(i % 80) * 13.0, double(i / 80) / 25.0 - 1.0, uint32_t(i % 7) * 977u);
+        sum += streak / 4000.0;
+        squares += streak * streak / 4000.0;
+    }
+    check(isNear(sum, 1.0, 0.02) && std::sqrt(squares - sum * sum) > 0.03, "its streaks change no tone");
+    const double inFile = opacityIn(toSvg(line, table(pastel), kWindow, 0.1));
+    check(isNear(inFile, meanOf(soft, 3, 80, 560, 140, 160), 0.08), "a file has its tone: " + std::to_string(inFile));
+    check(table(pastel).hasHand(), "a pastel is never a plain line");
+}
+
+void testSmudge()
+{
+    // The dust itself: one pixel of it, and how far it gets.
+    Dust dust(201, 101);
+    for (int i = 0; i < 4; ++i)
+        dust.at(100, 50)[i] = 1.0f;
+    dust.at(100, 50)[4] = 6.3f;
+    spread(&dust);
+    double sum = 0.0, far = 0.0, wide = 0.0, high = 0.0;
+    for (int y = 0; y < 101; ++y)
+        for (int x = 0; x < 201; ++x)
+        {
+            const double here = double(dust.at(x, y)[3]);
+            sum += here;
+            far += here * (x - 100);
+            wide += here * (x - 100) * (x - 100);
+            high += here * (y - 50) * (y - 50);
+        }
+    check(isNear(sum, 1.0, 0.02) && isNear(far, 0.0, 1e-3), "no dust is lost: " + std::to_string(sum));
+    check(isNear(std::sqrt(wide), 6.8, 0.6) && isNear(wide, high, 0.02 * wide),
+          "it spreads as far as it should, to all sides: " + std::to_string(std::sqrt(wide)));
+
+    Strokes line;
+    add(GfVec2d(40, 150), GfVec2d(600, 150), 20.0f, &line);
+    for (const Medium medium : {Medium::kPencil, Medium::kPastel})
+    {
+        StyleSettings settings = with(medium, 20.0f);
+        const std::string name = medium == Medium::kPencil ? "pencil: " : "pastel: ";
+        const Image sharp = draw(line, settings);
+        settings.line.smudge.amount = 0.6f;
+        const Image rubbed = draw(line, settings);
+        check(meanOf(sharp, 3, 80, 560, 164, 168) == 0.0 && meanOf(rubbed, 3, 80, 560, 164, 168) > 0.03,
+              name + "a haze beside the line: " + std::to_string(meanOf(rubbed, 3, 80, 560, 164, 168)));
+        check(meanOf(rubbed, 3, 0, kWidth, 0, 90) == 0.0, name + "but not far from it");
+        check(unevennessOf(rubbed, 80, 560, 145, 155) < unevennessOf(sharp, 80, 560, 145, 155),
+              name + "less of the grain");
+        check(meanOf(rubbed, 3, 80, 560, 145, 155) > 0.7 * meanOf(sharp, 3, 80, 560, 145, 155), name + "still dark");
+        check(isPicture(rubbed) && draw(line, settings).color == rubbed.color, name + "the same each time");
+        check(rubbed.primId == sharp.primId && rubbed.depth == sharp.depth, name + "the haze is nothing to pick");
+        settings.line.smudge.length = 0.0f;
+        const Image pressed = draw(line, settings);
+        check(meanOf(pressed, 3, 80, 560, 164, 168) == 0.0, name + "no further than it is told");
+    }
+
+    // Two colors, one of them rubbed, then both.
+    Strokes crossed = line;
+    add(GfVec2d(320, 30), GfVec2d(320, 270), 20.0f, &crossed, kOutline);
+    StyleSettings settings = with(Medium::kPastel, 20.0f);
+    settings.types[size_t(kLineOutline)].color = GfVec3f(0.9f, 0.1f, 0.05f);
+    const Image sharp = draw(crossed, settings);
+    settings.types[size_t(kLineOutline)].smudge = 0.6f;
+    const Image one = draw(crossed, settings);
+    bool isSame = true;
+    for (int y = 140; y < 160; ++y)
+        for (int x = 40; x < 250; ++x)
+            for (int i = 0; i < 4; ++i)
+                isSame = isSame && at(one, x, y)[i] == at(sharp, x, y)[i];
+    check(isSame && one.color != sharp.color, "rubbing one leaves the other");
+    settings.line.smudge.amount = 0.6f;
+    const Image both = draw(crossed, settings);
+    // Beside the crossing, within the lower line: red dust in blue.
+    check(meanOf(both, 0, 332, 336, 146, 154) > meanOf(sharp, 0, 332, 336, 146, 154) + 0.02, "both run into each other");
+
+    // On oil paint, whose light falls on what nothing lies over.
+    settings = with(Medium::kPastel, 20.0f);
+    settings.line.smudge.amount = 0.5f;
+    settings.types[size_t(kLineCrease)].medium = Medium::kOil;
+    settings.paper.show = true;
+    const Image mixed = draw(crossed, settings);
+    check(isPicture(mixed) && at(mixed, 5, 5)[3] == 1.0f, "over paint, and on the sheet");
+}
+
+}  // namespace
+
+int main(int argc, char** argv)
+{
+    const std::map<std::string, std::function<void()>> cases = {{"pastel", testPastel}, {"smudge", testSmudge}};
+    const auto found = argc > 1 ? cases.find(argv[1]) : cases.end();
+    if (found == cases.end())
+    {
+        std::printf("no such case\n");
+        return 2;
+    }
+    found->second();
+    std::printf("%d failed\n", failures);
+    return failures == 0 ? 0 : 1;
+}

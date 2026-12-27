@@ -3,6 +3,7 @@
 #include "core/noise.h"
 #include "core/paint.h"
 #include "core/pencil.h"
+#include "core/smudge.h"
 #include "core/wash.h"
 
 #include <pxr/base/work/loops.h>
@@ -90,7 +91,7 @@ struct Relief
 
 void drawPiece(const Piece& piece, const StyleLayer& look, Coverage* layer, Image* image)
 {
-    const Pencil* const pencil = look.medium == Medium::kPencil ? &look.pencil : nullptr;
+    const Pencil* const pencil = stickOf(look);
     const bool isBrush = look.medium == Medium::kOil || look.medium == Medium::kWatercolor;
     const Bounds& bounds = layer->all;
     const GfVec2f a = piece.a->p, along = piece.b->p - a;
@@ -199,10 +200,18 @@ struct Ground
     }
 };
 
-// Lays what was drawn over the image, and makes the coverage empty again. Watercolor goes to the wash, as the
+// Where a layer goes when it is drawn: over the picture's colors, or what waits there to be rubbed. That also
+// takes how far it spreads, in pixels, times how much of a pixel it covers.
+struct Target
+{
+    std::vector<float>* color;
+    std::vector<float>* reach = nullptr;
+};
+
+// Lays what was drawn over the target, and makes the coverage empty again. Watercolor goes to the wash, as the
 // pigment `slot` of its coat: it is not in the picture before it has dried.
-void blend(const StyleLayer& layer, const Ground& ground, Coverage* coverage, Image* image, Relief* relief,
-           Wash* wash, size_t slot)
+void blend(const StyleLayer& layer, const Ground& ground, Coverage* coverage, const Image& image,
+           const Target& target, Relief* relief, Wash* wash, size_t slot)
 {
     const Bounds touched = coverage->touched;
     for (int y = touched.minY; y <= touched.maxY; ++y)
@@ -227,8 +236,8 @@ void blend(const StyleLayer& layer, const Ground& ground, Coverage* coverage, Im
                 covered = 0.0f;
                 continue;
             }
-            const size_t pixel = size_t(y) * size_t(image->width) + size_t(x);
-            float* color = &image->color[4 * pixel];
+            const size_t pixel = size_t(y) * size_t(image.width) + size_t(x);
+            float* color = &(*target.color)[4 * pixel];
             float alpha = covered * layer.opacity;
             GfVec3f paint = layer.color;
             if (layer.medium == Medium::kPencil)
@@ -237,6 +246,17 @@ void blend(const StyleLayer& layer, const Ground& ground, Coverage* coverage, Im
                 const double before = double(color[3]);
                 const double after = addCoat(before, coatAt(layer.pencil, double(covered), height) * layer.opacity);
                 alpha = before < 1.0 ? float((after - before) / (1.0 - before)) : 0.0f;
+            }
+            else if (layer.medium == Medium::kPastel)
+            {
+                // It hides what it covers, whatever lies there.
+                const Mark& mark = coverage->marks[coverage->index(x, y)];
+                const double half = 0.5 * double(mark.a->width + (mark.a[1].width - mark.a->width) * mark.t);
+                const double along =
+                    double(mark.a->distance + (mark.a[1].distance - mark.a->distance) * mark.t - mark.piece->from);
+                const double touch = double(covered) * streakAt(along, double(mark.side) / std::max(half, 1e-3),
+                                                                mark.piece->key);
+                alpha = float(coatAt(layer.pastel, std::min(touch, 0.99), ground.at(x, y, mark))) * layer.opacity;
             }
             else if (layer.medium == Medium::kOil)
             {
@@ -260,7 +280,13 @@ void blend(const StyleLayer& layer, const Ground& ground, Coverage* coverage, Im
                 relief->gloss[pixel] += (layer.oil.gloss - relief->gloss[pixel]) * alpha;
                 relief->share[pixel] += (1.0f - relief->share[pixel]) * alpha;
             }
-            if (layer.medium != Medium::kOil && relief->isSet())
+            if (target.reach)
+            {
+                const float reach = 0.5f * layer.smudge.length * coverage->marks[coverage->index(x, y)].piece->usual;
+                float& before = (*target.reach)[pixel];
+                before = reach * alpha + before * (1.0f - alpha);
+            }
+            else if (layer.medium != Medium::kOil && relief->isSet())
                 relief->share[pixel] *= 1.0f - alpha;
             for (int i = 0; i < 3; ++i)
                 color[i] = paint[i] * alpha + color[i] * (1.0f - alpha);
@@ -268,6 +294,58 @@ void blend(const StyleLayer& layer, const Ground& ground, Coverage* coverage, Im
             covered = 0.0f;
         }
     coverage->clear();
+}
+
+// How much dust hides a part of a pixel, and the other way around. What looks solid holds more than it needs to, so
+// a line that loses some of it stays dark.
+constexpr float kMostHidden = 0.995f;
+float dustFor(float hidden) { return -std::log(1.0f - std::min(hidden, kMostHidden)); }
+float hiddenBy(float dust) { return 1.0f - std::exp(-dust); }
+
+// Rubs what waits in the target with a finger, and lays it over the picture.
+void rub(float amount, const Target& target, const Ground& ground, const Bounds& all, Image* image, Relief* relief)
+{
+    const size_t width = size_t(image->width);
+    Dust dust(all.maxX - all.minX + 1, all.maxY - all.minY + 1);
+    WorkParallelForN(size_t(dust.height), [&](size_t begin, size_t end) {
+        for (int y = int(begin); y < int(end); ++y)
+            for (int x = 0; x < dust.width; ++x)
+            {
+                const size_t pixel = size_t(y + all.minY) * width + size_t(x + all.minX);
+                const float* const own = &(*target.color)[4 * pixel];
+                if (!(own[3] > 0.0f))
+                    continue;
+                float* const loose = dust.at(x, y);
+                const float share = amount * dustFor(own[3]) / own[3];
+                for (int i = 0; i < 4; ++i)
+                    loose[i] = share * own[i];
+                loose[4] = share * (*target.reach)[pixel];
+            }
+    });
+    spread(&dust);
+    WorkParallelForN(size_t(dust.height), [&](size_t begin, size_t end) {
+        for (int y = int(begin); y < int(end); ++y)
+            for (int x = 0; x < dust.width; ++x)
+            {
+                const int column = x + all.minX, row = y + all.minY;
+                const size_t pixel = size_t(row) * width + size_t(column);
+                const float* const loose = dust.at(x, y);
+                const float* const own = &(*target.color)[4 * pixel];
+                // A finger reaches the hollows, but the bumps still take more.
+                const float part = float(0.6 + 0.8 * partBelow(ground.sheet->at(column, row)));
+                const float kept = own[3] > 0.0f ? (1.0f - amount) * dustFor(own[3]) / own[3] : 0.0f;
+                const float lies = part * loose[3] + kept * own[3];
+                if (!(lies > 0.0f))
+                    continue;
+                const float alpha = hiddenBy(lies);
+                float* const color = &image->color[4 * pixel];
+                for (int i = 0; i < 3; ++i)
+                    color[i] = (part * loose[i] + kept * own[i]) / lies * alpha + color[i] * (1.0f - alpha);
+                color[3] = alpha + color[3] * (1.0f - alpha);
+                if (relief->isSet())
+                    relief->share[pixel] *= 1.0f - alpha;
+            }
+    });
 }
 
 // Where the light comes from: the upper left, in front of the picture. Rows count from the bottom.
@@ -398,6 +476,7 @@ bool rasterize(const Strokes& strokes, const StyleTable& styles, const GfRect2i&
     const auto hasMarks = [](const StyleLayer& layer) { return layer.medium != Medium::kInk; };
     const auto isPaint = [](const StyleLayer& layer) { return layer.medium == Medium::kOil; };
     const auto isWash = [](const StyleLayer& layer) { return layer.medium == Medium::kWatercolor; };
+    const auto isRubbed = [](const StyleLayer& layer) { return stickOf(layer) && layer.smudge.amount > 0.0f; };
     if (std::any_of(layers.begin(), layers.end(), hasMarks))
     {
         ground.sheet = findSheet(styles.paper());
@@ -424,7 +503,8 @@ bool rasterize(const Strokes& strokes, const StyleTable& styles, const GfRect2i&
         std::vector<std::pair<int, size_t>> layers;  // with the end of its pieces
     };
     // Draws some of the layers. Those in watercolor go to the wash, each as the pigment its slot says.
-    const auto draw = [&](const std::vector<char>& isWanted, Wash* wash, const std::vector<size_t>& slots) {
+    const auto draw = [&](const std::vector<char>& isWanted, const Target& target, Wash* wash,
+                          const std::vector<size_t>& slots) {
     std::vector<Band> bands(size_t(image->height + kBandRows - 1) / kBandRows);
     // What comes next goes over what is there.
     const auto endLayer = [&](int layer) {
@@ -446,7 +526,7 @@ bool rasterize(const Strokes& strokes, const StyleTable& styles, const GfRect2i&
             line = stroke.line;
             const LineStyle& style = styles.styles()[size_t(stroke.style)];
             uint32_t key = 0;
-            if (isPaint(layers[layer]) || isWash(layers[layer]))
+            if (hasMarks(layers[layer]) && layers[layer].medium != Medium::kPencil)
             {
                 key = scramble(scramble(scramble(uint32_t(first.primId)) + uint32_t(first.instanceId)) +
                                uint32_t(first.elementId)) +
@@ -501,7 +581,7 @@ bool rasterize(const Strokes& strokes, const StyleTable& styles, const GfRect2i&
                         coverage.marks.resize(coverage.values.size());
                     for (; i < last; ++i)
                         drawPiece(band.pieces[i], look, &coverage, image);
-                    blend(look, ground, &coverage, image, &relief, wash, slots[size_t(layer)]);
+                    blend(look, ground, &coverage, *image, target, &relief, wash, slots[size_t(layer)]);
                 }
             }
         },
@@ -511,9 +591,42 @@ bool rasterize(const Strokes& strokes, const StyleTable& styles, const GfRect2i&
     // Everything but watercolor, which lies under it and is laid there at the end.
     std::vector<char> isWanted(layers.size());
     std::vector<size_t> slots(layers.size(), 0);
-    for (size_t layer = 0; layer < layers.size(); ++layer)
-        isWanted[layer] = !isWash(layers[layer]);
-    draw(isWanted, nullptr, slots);
+    const Target picture{&image->color};
+    std::vector<float> waiting, reach;
+    for (size_t first = 0; first < layers.size();)
+    {
+        // Layers go on the picture together until one is to be rubbed. What is rubbed alike is rubbed at once, so
+        // its colors run into each other.
+        const StyleLayer& look = layers[first];
+        const bool rubs = isRubbed(look);
+        std::fill(isWanted.begin(), isWanted.end(), 0);
+        size_t last = first;
+        for (; last < layers.size(); ++last)
+        {
+            const StyleLayer& layer = layers[last];
+            if (isWash(layer))
+                continue;
+            if (last > first && (isRubbed(layer) != rubs || (rubs && layer.smudge.amount != look.smudge.amount)))
+                break;
+            isWanted[last] = !strokesOf[last].empty();
+        }
+        const bool isEmpty = std::find(isWanted.begin(), isWanted.end(), 1) == isWanted.end();
+        first = last;
+        if (isEmpty)
+            continue;
+        if (!rubs)
+        {
+            draw(isWanted, picture, nullptr, slots);
+            continue;
+        }
+        if (cancelled && cancelled())
+            return false;
+        waiting.assign(image->color.size(), 0.0f);
+        reach.assign(image->color.size() / 4, 0.0f);
+        const Target loose{&waiting, &reach};
+        draw(isWanted, loose, nullptr, slots);
+        rub(look.smudge.amount, loose, ground, all, image, &relief);
+    }
     if (relief.isSet())
         light(relief, ground, all, image);
 
@@ -553,7 +666,7 @@ bool rasterize(const Strokes& strokes, const StyleTable& styles, const GfRect2i&
             isWanted[washes[last]] = 1;
         }
         wash.begin(pigments);
-        draw(isWanted, &wash, slots);
+        draw(isWanted, picture, &wash, slots);
         if (!wash.dry(cancelled))
             return false;
         first = last;
