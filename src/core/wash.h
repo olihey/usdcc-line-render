@@ -76,9 +76,11 @@ private:
     static constexpr int kTile = 16;
 
     size_t _index(int x, int y) const { return size_t(y - _minY + 1) * size_t(_width) + size_t(x - _minX + 1); }
-    void _step(size_t tileRow, bool isLast);
-    void _relax(size_t tileRow);
-    void _keep(size_t tile);
+    // From the copy `now` to the other one. The answer is whether any of the row takes part.
+    bool _wake(size_t tileRow, int now);
+    void _step(size_t tileRow, int now, bool isLast);
+    void _relax(size_t tileRow, int now);
+    void _keep(size_t tile, int now);
 
     int _minX, _minY, _width, _height;  // with a border of one pixel that stays dry
     int _tilesX, _tilesY;
@@ -92,7 +94,8 @@ private:
     int _now = 0;
     std::vector<Pigment> _pigments;
     std::vector<float> _dried;  // what all coats absorb and scatter: six numbers a pixel
-    std::vector<char> _active, _hasWater, _used;  // tiles
+    std::vector<char> _active, _used;  // tiles
+    std::vector<char> _hasWater[2];    // the same, before and after a step
 };
 
 }  // namespace ulr

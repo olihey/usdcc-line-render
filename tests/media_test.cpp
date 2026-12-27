@@ -2,6 +2,7 @@
 #include "core/pencil.h"
 #include "core/rasterizer.h"
 #include "core/smudge.h"
+#include "core/spray.h"
 #include "core/svg.h"
 
 #include <algorithm>
@@ -408,12 +409,98 @@ void testBleed()
 
 }  // namespace
 
+// A wide line of many short pieces, whose width changes slowly, at once and to a tip, and which turns sharply. Each
+// pixel is what the piece that gives it most makes of it.
+void testPieces()
+{
+    StyleSettings settings = with(Medium::kInk, 24.0f);
+    Strokes strokes;
+    const auto addLine = [&](const std::function<StrokePoint(int)>& at, int count, bool closed) {
+        Stroke stroke{strokes.points.size(), 0, kCrease, strokes.strokes.size(), closed, false, false};
+        float distance = 0.0f;
+        for (int i = 0; i < count; ++i)
+        {
+            StrokePoint point = at(i);
+            if (i > 0)
+                distance += (point.p - strokes.points.back().p).GetLength();
+            point.depth = 0.5f;
+            point.distance = distance;
+            point.primId = 3;
+            point.instanceId = point.elementId = 0;
+            point.place = GfVec4d(double(distance), 0.0, 0.0, 1.0);
+            strokes.points.push_back(point);
+        }
+        stroke.end = strokes.points.size();
+        strokes.strokes.push_back(stroke);
+    };
+    addLine(
+        [](int i) {
+            StrokePoint point;
+            const float s = float(i);
+            point.p = GfVec2f(30.3f + 1.7f * s, 70.2f + 25.0f * std::sin(0.07f * s));
+            const float tip = std::min(float(160 - i) / 20.0f, 1.0f);
+            point.width = i == 100 ? 40.0f : (14.0f + 8.0f * std::sin(0.11f * s)) * tip;
+            return point;
+        },
+        161, false);
+    addLine(
+        [](int i) {
+            StrokePoint point;
+            point.p = GfVec2f(i % 2 ? 420.6f + float(i) : 400.1f, 40.0f + 9.0f * float(i));
+            point.width = 9.0f + float(i % 3);
+            return point;
+        },
+        20, false);
+    addLine(
+        [](int i) {
+            StrokePoint point;
+            const double angle = 2.0 * 3.14159265358979 * double(i % 60) / 60.0;
+            point.p = GfVec2f(float(540.4 + 60.0 * std::cos(angle)), float(150.7 + 60.0 * std::sin(angle)));
+            point.width = 20.0f + 12.0f * float(std::cos(3.0 * angle));
+            return point;
+        },
+        61, true);
+
+    const Image ink = draw(strokes, settings);
+    settings.line.medium = Medium::kAirbrush;
+    settings.line.spray = {1.0f, 0.7f, 0.0f};
+    const Image mist = draw(strokes, settings);
+    double worstInk = 0.0, worstMist = 0.0;
+    for (int y = 0; y < kHeight; ++y)
+        for (int x = 0; x < kWidth; ++x)
+        {
+            double open = 1.0, openToMist = 1.0;
+            for (const Stroke& stroke : strokes.strokes)
+            {
+                double most = 0.0, mostMist = 0.0;
+                for (size_t i = stroke.begin; i + 1 < stroke.end; ++i)
+                {
+                    const StrokePoint &a = strokes.points[i], &b = strokes.points[i + 1];
+                    const GfVec2f along = b.p - a.p, offset = GfVec2f(float(x) + 0.5f, float(y) + 0.5f) - a.p;
+                    const float t = std::clamp(GfDot(offset, along) / along.GetLengthSq(), 0.0f, 1.0f);
+                    const double distance = double((offset - along * t).GetLength());
+                    const double half = 0.5 * double(a.width + (b.width - a.width) * t);
+                    const double part = std::clamp(std::min(distance + 0.5, half) - std::max(distance - 0.5, -half),
+                                                   0.0, 1.0);
+                    most = std::max(most, part);
+                    mostMist = std::max(mostMist, part * mistAt(settings.line.spray, distance, half));
+                }
+                open *= 1.0 - most;
+                openToMist *= 1.0 - hiddenAt(settings.line.spray, mostMist, x, y, 24.0, 0u);
+            }
+            worstInk = std::max(worstInk, std::abs(double(at(ink, x, y)[3]) - (1.0 - open)));
+            worstMist = std::max(worstMist, std::abs(double(at(mist, x, y)[3]) - (1.0 - openToMist)));
+        }
+    check(worstInk < 0.02, "ink is what its pieces make of it: " + std::to_string(worstInk));
+    check(worstMist < 0.02, "and so is a mist: " + std::to_string(worstMist));
+}
+
 int main(int argc, char** argv)
 {
     const std::map<std::string, std::function<void()>> cases = {
         {"pastel", testPastel}, {"smudge", testSmudge}, {"crayon", testCrayon}, {"airbrush", testAirbrush},
         {"under", testUnder},
-        {"bleed", testBleed}};
+        {"bleed", testBleed}, {"pieces", testPieces}};
     const auto found = argc > 1 ? cases.find(argv[1]) : cases.end();
     if (found == cases.end())
     {
