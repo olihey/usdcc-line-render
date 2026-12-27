@@ -22,6 +22,7 @@ add_library(ulr_core STATIC
     core/svg.cpp
     core/weight.cpp
     core/renderer.cpp
+    core/wash.cpp
 )
 target_include_directories(ulr_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_include_directories(ulr_core SYSTEM PUBLIC "${ULR_EMBREE_INCLUDE}")

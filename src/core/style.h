@@ -35,6 +35,7 @@ enum class Medium
     kInk,     // an even tone with a sharp border
     kPencil,  // a lead that touches only a part of the paper
     kOil,     // paint with a body, from a brush with hairs
+    kWatercolor,  // pigment in water, which flows and dries on the paper
 };
 
 struct Pencil
@@ -57,6 +58,16 @@ struct Oil
     float gloss = 0.15f;    // how much it shines
     float mix = 0.0f;       // how much of a second color is on the brush, not mixed through
     pxr::GfVec3f mixColor = pxr::GfVec3f(1.0f);  // linear
+};
+
+// Pigment in water. The paint's color is the one of an even wash of it on white paper, and its opacity is how
+// much pigment the water holds.
+struct Watercolor
+{
+    float load = 1.0f;         // how wet the brush is: with less it leaves the hollows of the paper dry
+    float runOut = 0.0f;       // how much of that is gone at the end of a stroke
+    float granulation = 0.5f;  // how much the pigment settles in the hollows of the paper
+    bool wetInWet = false;     // laid while the watercolor before it is still wet, so the two run into each other
 };
 
 // What a sheet is made of.
@@ -92,6 +103,7 @@ struct LineStyle
     Medium medium = Medium::kInk;
     Pencil pencil;
     Oil oil;
+    Watercolor watercolor;
 
     // What a hand does to a line. Lengths are multiples of the width too, so one number scales a look.
     float taper = 0.0f;         // the length on which an end that nothing hides becomes thin
@@ -139,6 +151,8 @@ struct StyleEdits
     std::optional<float> touch, darkness;  // of the pencil
     std::optional<float> load, runOut, bristles, relief, gloss, mix;  // of the paint
     std::optional<pxr::GfVec3f> mixColor;
+    std::optional<float> granulation;  // of the watercolor
+    std::optional<bool> wetInWet;
 
     void apply(LineStyle* style) const;
 };
@@ -174,6 +188,7 @@ struct StyleLayer
     Medium medium;
     Pencil pencil;
     Oil oil;
+    Watercolor watercolor;
     std::vector<int> styles;  // in the order they are drawn in
 };
 

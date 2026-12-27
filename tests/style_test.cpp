@@ -501,6 +501,115 @@ void testPaint()
     }
 }
 
+// Watercolor, from each place that can ask for it.
+void testWatercolor()
+{
+    std::printf("-- watercolor\n");
+    const UsdStageRefPtr stage = panelStage();
+    UsdPrim panel = stage->GetPrimAtPath(SdfPath("/World/Panel"));
+    Viewport viewport(stage, kCamera);
+    viewport.set("line:width", VtValue(14.0f));
+    viewport.set("line:paper:kind", VtValue(std::string("coldPressed")));
+    viewport.set("line:grain:size", VtValue(6.0f));
+    const auto all = [](const Result& result) {
+        float sum = 0.0f;
+        for (size_t p = 3; p < result.color.size(); p += 4)
+            sum += result.color[p];
+        return sum;
+    };
+    const auto isPicture = [](const Result& result) {
+        for (size_t p = 0; p < result.color.size(); p += 4)
+            for (int i = 0; i < 3; ++i)
+                if (!(result.color[p + i] >= 0.0f && result.color[p + i] <= result.color[p + 3] &&
+                      result.color[p + 3] <= 1.0f))
+                    return false;
+        return true;
+    };
+    const Result plain = viewport.render();
+    viewport.set("line:medium", VtValue(std::string("watercolor")));
+    const Result washed = viewport.render();
+    check(washed.color != plain.color && all(washed) > 0.3f * all(plain) && isPicture(washed), "a setting asks for it");
+    check(viewport.render().color == washed.color, "the same each time");
+    check(washed.primId == plain.primId, "with the same to pick");
+    UsdPrim style = addStyle(stage, "/Styles/Wash");
+    bind(panel, "line:style", "/Styles/Wash");
+    set(style, "line:medium", SdfValueTypeNames->Token, VtValue(TfToken("ink")));
+    check(viewport.render().color == plain.color, "a style wins over it");
+    set(style, "line:medium", SdfValueTypeNames->Token, VtValue(TfToken("watercolor")));
+    check(viewport.render().color == washed.color, "and asks for it too");
+    set(style, "line:load", SdfValueTypeNames->Float, VtValue(0.5f));
+    const float dry = all(viewport.render());
+    check(dry < 0.8f * all(washed), "a brush with little water: " + std::to_string(dry / all(washed)));
+    style.RemoveProperty(TfToken("line:load"));
+    for (const char* const name : {"line:runOut", "line:granulation"})
+    {
+        // No default is this.
+        set(style, name, SdfValueTypeNames->Float, VtValue(0.95f));
+        check(viewport.render().color != washed.color, name);
+        style.RemoveProperty(TfToken(name));
+    }
+    set(style, "line:opacity", SdfValueTypeNames->Float, VtValue(0.3f));
+    const float pale = all(viewport.render());
+    check(pale < 0.7f * all(washed), "less pigment in the water: " + std::to_string(pale / all(washed)));
+    style.RemoveProperty(TfToken("line:opacity"));
+
+    // The border in another color: a coat of its own where it meets the edge in the middle, or wet with it.
+    UsdPrim other = addStyle(stage, "/Styles/Other");
+    bind(panel, "line:border:style", "/Styles/Other");
+    set(other, "line:medium", SdfValueTypeNames->Token, VtValue(TfToken("watercolor")));
+    set(other, "line:color", SdfValueTypeNames->Color3f, VtValue(GfVec3f(0.8f, 0.1f, 0.1f)));
+    const Result glazed = viewport.render();
+    check(glazed.color != washed.color && isPicture(glazed), "two colors, one over the other");
+    // Whichever of the two is laid first, the other joins it.
+    set(other, "line:wetInWet", SdfValueTypeNames->Bool, VtValue(true));
+    set(style, "line:wetInWet", SdfValueTypeNames->Bool, VtValue(true));
+    const Result wet = viewport.render();
+    check(wet.color != glazed.color && isPicture(wet), "line:wetInWet");
+    set(other, "line:wetInWet", SdfValueTypeNames->Bool, VtValue(false));
+    set(style, "line:wetInWet", SdfValueTypeNames->Bool, VtValue(false));
+    check(viewport.render().color == glazed.color, "and back");
+
+    const float nan = std::numeric_limits<float>::quiet_NaN(), infinite = std::numeric_limits<float>::infinity();
+    for (const float value : {nan, infinite, -infinite, -5.0f, 0.0f, 1e30f})
+    {
+        for (const char* const name : {"line:load", "line:runOut", "line:granulation"})
+            set(style, name, SdfValueTypeNames->Float, VtValue(value));
+        set(style, "line:color", SdfValueTypeNames->Color3f, VtValue(GfVec3f(value)));
+        const Result result = viewport.render();
+        const bool isFinite = std::all_of(result.color.begin(), result.color.end(), [](float c) { return std::isfinite(c); });
+        check(isFinite && isPicture(result), "a picture all the same: " + std::to_string(value));
+    }
+    for (const char* const name : {"line:load", "line:runOut", "line:granulation", "line:color"})
+        style.RemoveProperty(TfToken(name));
+    panel.RemoveProperty(TfToken("line:border:style"));
+
+    std::printf("-- on the sheet\n");
+    viewport.set("line:paper:show", VtValue(true));
+    const Result shown = viewport.render();
+    bool isOpaque = true;
+    float darkest = 1.0f;
+    for (size_t p = 0; p < shown.color.size(); p += 4)
+    {
+        isOpaque = isOpaque && shown.color[p + 3] == 1.0f;
+        darkest = std::min(darkest, shown.color[p]);
+    }
+    check(isOpaque && darkest < 0.5f && isNear(shown.color[4 * at(5, 5)], 0.93f, 0.15f),
+          "a wash on paper that is drawn too: " + std::to_string(darkest));
+    viewport.set("line:paper:show", VtValue(false));
+    check(viewport.render().color == washed.color, "and back");
+
+    std::printf("-- the styles that come with the renderer\n");
+    panel.RemoveProperty(TfToken("line:style"));
+    viewport.set("line:medium", VtValue(std::string("ink")));
+    for (const char* const name : {"Watercolor", "WatercolorWet", "WatercolorDryBrush"})
+    {
+        panel.GetReferences().SetReferences(
+            {SdfReference(ULR_STYLES_DIR "/watercolor.usda", SdfPath("/" + std::string(name)))});
+        const Result result = viewport.render();
+        check(all(result) > 0.0f && result.color != plain.color && isPicture(result), name);
+    }
+}
+
 // Another style by reference composes everything below again. Shapes that stay the same are not built
 // again, but any change of one still is.
 void testSwap()
@@ -963,6 +1072,7 @@ int main(int argc, char** argv)
         {"stage_geometry", testStageGeometry},
         {"values", testValues},     {"hand", testHand}, {"pencil", testPencil},
         {"paint", testPaint},
+        {"watercolor", testWatercolor},
         {"swap", testSwap},
     };
     const auto found = cases.find(name);

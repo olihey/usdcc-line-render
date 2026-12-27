@@ -3,6 +3,7 @@
 #include "core/noise.h"
 #include "core/paint.h"
 #include "core/pencil.h"
+#include "core/wash.h"
 
 #include <pxr/base/work/loops.h>
 
@@ -90,7 +91,7 @@ struct Relief
 void drawPiece(const Piece& piece, const StyleLayer& look, Coverage* layer, Image* image)
 {
     const Pencil* const pencil = look.medium == Medium::kPencil ? &look.pencil : nullptr;
-    const bool isPaint = look.medium == Medium::kOil;
+    const bool isBrush = look.medium == Medium::kOil || look.medium == Medium::kWatercolor;
     const Bounds& bounds = layer->all;
     const GfVec2f a = piece.a->p, along = piece.b->p - a;
     const float lengthSquared = along.GetLengthSq();
@@ -158,8 +159,8 @@ void drawPiece(const Piece& piece, const StyleLayer& look, Coverage* layer, Imag
                 continue;
             float& covered = layer->at(x, y);
             // A pencil is where it presses most. Paint covers all of its width alike: it is from the nearest piece.
-            Mark* const mark = pencil || isPaint ? &layer->marks[layer->index(x, y)] : nullptr;
-            if (pencil ? coverage > covered : isPaint && (covered == 0.0f || distance < mark->distance))
+            Mark* const mark = pencil || isBrush ? &layer->marks[layer->index(x, y)] : nullptr;
+            if (pencil ? coverage > covered : isBrush && (covered == 0.0f || distance < mark->distance))
             {
                 const float side = length > 0.0f ? (along[0] * offset[1] - along[1] * offset[0]) / length : 0.0f;
                 *mark = {piece.a, t, side, &piece, distance};
@@ -198,8 +199,10 @@ struct Ground
     }
 };
 
-// Lays what was drawn over the image, and makes the coverage empty again.
-void blend(const StyleLayer& layer, const Ground& ground, Coverage* coverage, Image* image, Relief* relief)
+// Lays what was drawn over the image, and makes the coverage empty again. Watercolor goes to the wash, as the
+// pigment `slot` of its coat: it is not in the picture before it has dried.
+void blend(const StyleLayer& layer, const Ground& ground, Coverage* coverage, Image* image, Relief* relief,
+           Wash* wash, size_t slot)
 {
     const Bounds touched = coverage->touched;
     for (int y = touched.minY; y <= touched.maxY; ++y)
@@ -208,6 +211,22 @@ void blend(const StyleLayer& layer, const Ground& ground, Coverage* coverage, Im
             float& covered = coverage->at(x, y);
             if (covered == 0.0f)
                 continue;
+            if (layer.medium == Medium::kWatercolor)
+            {
+                const Mark& mark = coverage->marks[coverage->index(x, y)];
+                BrushTouch touch;
+                touch.along = double(mark.a->distance + (mark.a[1].distance - mark.a->distance) * mark.t -
+                                     mark.piece->from);
+                touch.length = double(mark.piece->length);
+                touch.side = double(mark.side);
+                touch.half = 0.5 * double(mark.a->width + (mark.a[1].width - mark.a->width) * mark.t);
+                touch.distance = double(mark.distance);
+                touch.coverage = double(covered);
+                touch.key = mark.piece->key;
+                wash->lay(x, y, slot, layer.watercolor, double(layer.opacity), touch);
+                covered = 0.0f;
+                continue;
+            }
             const size_t pixel = size_t(y) * size_t(image->width) + size_t(x);
             float* color = &image->color[4 * pixel];
             float alpha = covered * layer.opacity;
@@ -271,6 +290,56 @@ float lightOn(const GfVec2f& slope, float* shine)
     return 1.0f + kDirect * (std::max(GfDot(normal, kLight), 0.0f) / kLight[2] - 1.0f);
 }
 
+// How bright the sheet is at a pixel, lit as paint is.
+float sheetLight(const Sheet& sheet, float depth, int x, int y)
+{
+    const GfVec2f slope(0.5f * depth * float(sheet.at(x + 1, y).height - sheet.at(x - 1, y).height),
+                        0.5f * depth * float(sheet.at(x, y + 1).height - sheet.at(x, y - 1).height));
+    return lightOn(slope, nullptr);
+}
+
+// Lays the dry wash under a picture, and under that the sheet if it is to be seen. Watercolor filters the light
+// that the paper sends back, each color by itself. Without the sheet there is only one number for what is behind
+// a pixel: the wash then has the colors it would have on the paper, and covers what it would darken most.
+void layWash(const Wash& wash, const Paper& paper, const Sheet& sheet, const Bounds& all, Image* image)
+{
+    const float depth = kSheetDepth * paper.grain;
+    WorkParallelForN(size_t(all.maxY - all.minY + 1), [&](size_t begin, size_t end) {
+        for (int y = all.minY + int(begin); y < all.minY + int(end); ++y)
+            for (int x = all.minX; x <= all.maxX; ++x)
+            {
+                float* color = &image->color[4 * (size_t(y) * size_t(image->width) + size_t(x))];
+                const float open = 1.0f - color[3];
+                if (open <= 0.0f)
+                    continue;
+                GfVec3f reflect(0.0f), through(1.0f);
+                const bool hasPigment = wash.colorAt(x, y, &reflect, &through);
+                if (!hasPigment && !paper.show)
+                    continue;
+                const float bright = paper.show ? sheetLight(sheet, depth, x, y) : 1.0f;
+                float passes[3], least = 1.0f;
+                GfVec3f below;
+                for (int i = 0; i < 3; ++i)
+                {
+                    below[i] = std::clamp(paper.color[i] * bright, 0.0f, 1.0f);
+                    passes[i] = through[i] * through[i] / (1.0f - reflect[i] * below[i]);
+                    least = std::min(least, passes[i]);
+                }
+                if (paper.show)
+                {
+                    for (int i = 0; i < 3; ++i)
+                        color[i] += open * std::clamp(reflect[i] + passes[i] * below[i], 0.0f, 1.0f);
+                    color[3] = 1.0f;
+                    continue;
+                }
+                const float covers = std::clamp(1.0f - least, 0.0f, 1.0f);
+                for (int i = 0; i < 3; ++i)
+                    color[i] += open * std::clamp(reflect[i] + (passes[i] - least) * below[i], 0.0f, covers);
+                color[3] += open * covers;
+            }
+    });
+}
+
 // Lights the paint: it stands on the picture, and what stands shows by its bright and dark sides.
 void light(const Relief& relief, const Ground& ground, const Bounds& all, Image* image)
 {
@@ -307,12 +376,13 @@ void light(const Relief& relief, const Ground& ground, const Bounds& all, Image*
 
 }  // namespace
 
-void rasterize(const Strokes& strokes, const StyleTable& styles, const GfRect2i& window, Image* image)
+bool rasterize(const Strokes& strokes, const StyleTable& styles, const GfRect2i& window, Image* image,
+               const std::function<bool()>& cancelled)
 {
     const Bounds all{std::max(window.GetMinX(), 0), std::max(window.GetMinY(), 0),
                      std::min(window.GetMaxX(), image->width - 1), std::min(window.GetMaxY(), image->height - 1)};
     if (all.minX > all.maxX || all.minY > all.maxY)
-        return;
+        return true;
     const std::vector<StyleLayer> layers = styles.layers();
     std::vector<int> layerOf(styles.styles().size(), -1);
     for (size_t layer = 0; layer < layers.size(); ++layer)
@@ -327,6 +397,7 @@ void rasterize(const Strokes& strokes, const StyleTable& styles, const GfRect2i&
     // What feels the paper, and of that what has a body.
     const auto hasMarks = [](const StyleLayer& layer) { return layer.medium != Medium::kInk; };
     const auto isPaint = [](const StyleLayer& layer) { return layer.medium == Medium::kOil; };
+    const auto isWash = [](const StyleLayer& layer) { return layer.medium == Medium::kWatercolor; };
     if (std::any_of(layers.begin(), layers.end(), hasMarks))
     {
         ground.sheet = findSheet(styles.paper());
@@ -352,6 +423,8 @@ void rasterize(const Strokes& strokes, const StyleTable& styles, const GfRect2i&
         std::vector<Piece> pieces;
         std::vector<std::pair<int, size_t>> layers;  // with the end of its pieces
     };
+    // Draws some of the layers. Those in watercolor go to the wash, each as the pigment its slot says.
+    const auto draw = [&](const std::vector<char>& isWanted, Wash* wash, const std::vector<size_t>& slots) {
     std::vector<Band> bands(size_t(image->height + kBandRows - 1) / kBandRows);
     // What comes next goes over what is there.
     const auto endLayer = [&](int layer) {
@@ -361,6 +434,8 @@ void rasterize(const Strokes& strokes, const StyleTable& styles, const GfRect2i&
     };
     for (size_t layer = 0; layer < layers.size(); ++layer)
     {
+        if (!isWanted[layer])
+            continue;
         size_t line = 0;
         for (const uint32_t index : strokesOf[layer])
         {
@@ -371,7 +446,7 @@ void rasterize(const Strokes& strokes, const StyleTable& styles, const GfRect2i&
             line = stroke.line;
             const LineStyle& style = styles.styles()[size_t(stroke.style)];
             uint32_t key = 0;
-            if (isPaint(layers[layer]))
+            if (isPaint(layers[layer]) || isWash(layers[layer]))
             {
                 key = scramble(scramble(scramble(uint32_t(first.primId)) + uint32_t(first.instanceId)) +
                                uint32_t(first.elementId)) +
@@ -426,13 +501,65 @@ void rasterize(const Strokes& strokes, const StyleTable& styles, const GfRect2i&
                         coverage.marks.resize(coverage.values.size());
                     for (; i < last; ++i)
                         drawPiece(band.pieces[i], look, &coverage, image);
-                    blend(look, ground, &coverage, image, &relief);
+                    blend(look, ground, &coverage, image, &relief, wash, slots[size_t(layer)]);
                 }
             }
         },
         1);
+    };
+
+    // Everything but watercolor, which lies under it and is laid there at the end.
+    std::vector<char> isWanted(layers.size());
+    std::vector<size_t> slots(layers.size(), 0);
+    for (size_t layer = 0; layer < layers.size(); ++layer)
+        isWanted[layer] = !isWash(layers[layer]);
+    draw(isWanted, nullptr, slots);
     if (relief.isSet())
         light(relief, ground, all, image);
+
+    std::vector<size_t> washes;
+    for (size_t layer = 0; layer < layers.size(); ++layer)
+        if (isWash(layers[layer]) && !strokesOf[layer].empty())
+            washes.push_back(layer);
+    if (washes.empty())
+    {
+        if (styles.paper().show)
+            laySheet(styles.paper(), window, image);
+        return true;
+    }
+    Wash wash(ground.sheet, all.minX, all.minY, all.maxX, all.maxY);
+    for (size_t first = 0; first < washes.size();)
+    {
+        // A coat: a layer, and those after it that are laid while it is wet. Layers with one pigment share it.
+        std::vector<Pigment> pigments;
+        std::vector<std::pair<GfVec3f, float>> known;
+        std::fill(isWanted.begin(), isWanted.end(), 0);
+        size_t last = first;
+        for (; last < washes.size(); ++last)
+        {
+            const StyleLayer& layer = layers[washes[last]];
+            if (last > first && !layer.watercolor.wetInWet)
+                break;
+            const std::pair<GfVec3f, float> look(layer.color, layer.watercolor.granulation);
+            const size_t slot = size_t(std::find(known.begin(), known.end(), look) - known.begin());
+            if (slot == known.size())
+            {
+                if (known.size() == Wash::kMostPigments)
+                    break;
+                known.push_back(look);
+                pigments.push_back(pigmentOf(layer.color, layer.watercolor.granulation));
+            }
+            slots[washes[last]] = slot;
+            isWanted[washes[last]] = 1;
+        }
+        wash.begin(pigments);
+        draw(isWanted, &wash, slots);
+        if (!wash.dry(cancelled))
+            return false;
+        first = last;
+    }
+    layWash(wash, styles.paper(), *ground.sheet, all, image);
+    return true;
 }
 
 void laySheet(const Paper& paper, const GfRect2i& window, Image* image)
@@ -451,9 +578,7 @@ void laySheet(const Paper& paper, const GfRect2i& window, Image* image)
                 const float open = 1.0f - color[3];
                 if (open <= 0.0f)
                     continue;
-                const GfVec2f slope(0.5f * depth * float(sheet->at(x + 1, y).height - sheet->at(x - 1, y).height),
-                                    0.5f * depth * float(sheet->at(x, y + 1).height - sheet->at(x, y - 1).height));
-                const float bright = lightOn(slope, nullptr);
+                const float bright = sheetLight(*sheet, depth, x, y);
                 for (int i = 0; i < 3; ++i)
                     color[i] += open * std::clamp(paper.color[i] * bright, 0.0f, 1.0f);
                 color[3] = 1.0f;

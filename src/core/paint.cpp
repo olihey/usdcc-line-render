@@ -21,25 +21,6 @@ constexpr double kRidge = 0.55;
 // A stroke of this width stands as high as its paint is thick.
 constexpr double kReliefWidth = 22.0;
 
-// From 0 to 1, for two whole numbers.
-double unit(uint32_t a, uint32_t b, uint32_t key)
-{
-    return double(scramble(scramble(a ^ key) + 0x9e3779b9u + b)) / 4294967296.0;
-}
-
-double ease(double t) { return t * t * (3.0 - 2.0 * t); }
-
-// Noise from 0 to 1 with a cell for every unit.
-double valueNoise(double x, double y, uint32_t key)
-{
-    const double wholeX = std::floor(x), wholeY = std::floor(y);
-    const uint32_t cellX = uint32_t(int32_t(wholeX)), cellY = uint32_t(int32_t(wholeY));
-    const double tx = ease(x - wholeX), ty = ease(y - wholeY);
-    const double a = unit(cellX, cellY, key), b = unit(cellX + 1, cellY, key);
-    const double c = unit(cellX, cellY + 1, key), d = unit(cellX + 1, cellY + 1, key);
-    return (a + (b - a) * tx) * (1.0 - ty) + (c + (d - c) * tx) * ty;
-}
-
 }  // namespace
 
 Dab oilAt(const Oil& oil, const BrushPlace& place, const Height& ground, double coverage)
@@ -57,16 +38,16 @@ Dab oilAt(const Oil& oil, const BrushPlace& place, const Height& ground, double 
     {
         const uint32_t hair = uint32_t(std::clamp(int(first) + j, 0, hairs - 1));
         const double weight = j == 0 ? 1.0 - part : part;
-        double held = 1.0 + 1.2 * bristles * (unit(hair, 1, place.key) - 0.5);
+        double held = 1.0 + 1.2 * bristles * (unitOf(hair, 1, place.key) - 0.5);
         if (oil.runOut > 0.0f)
         {
-            const double reach = place.length * (0.35 + 1.3 * unit(hair, 2, place.key)) / double(oil.runOut);
+            const double reach = place.length * (0.35 + 1.3 * unitOf(hair, 2, place.key)) / double(oil.runOut);
             held *= std::pow(std::max(1.0 - along / std::max(reach, 1e-3), 0.0), 0.6);
         }
-        held *= 1.0 + bristles * (valueNoise(along / (2.5 * usual) + 1.7 * hair, 0.5, place.key + 3u) - 0.5);
+        held *= 1.0 + bristles * (flatNoise(along / (2.5 * usual) + 1.7 * hair, 0.5, place.key + 3u) - 0.5);
         thick += weight * held;
-        tint += weight * (2.0 * unit(hair, 3, place.key) - 1.0);
-        const double second = valueNoise(0.45 * hair, along / (4.5 * usual), place.key + 4u);
+        tint += weight * (2.0 * unitOf(hair, 3, place.key) - 1.0);
+        const double second = flatNoise(0.45 * hair, along / (4.5 * usual), place.key + 4u);
         mix += weight * ease(std::clamp((second - 0.45) / 0.2, 0.0, 1.0));
     }
     // More in the middle than at the sides, and more where the brush is set down.

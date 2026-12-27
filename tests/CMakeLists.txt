@@ -31,7 +31,7 @@ set_target_properties(style_test PROPERTIES BUILD_RPATH "${ULR_PXR_ROOT}/lib")
 add_dependencies(style_test hdUlr)
 target_compile_definitions(style_test PRIVATE ULR_STYLES_DIR="${PROJECT_SOURCE_DIR}/styles")
 foreach(case defaults types hidden dashes opacity widths prims inheritance edits instances nested
-        values stage_settings stage_geometry hand pencil paint swap)
+        values stage_settings stage_geometry hand pencil paint watercolor swap)
     foreach(method rounding clip)
         add_test(NAME style.${case}.${method} COMMAND style_test ${case} ${method})
         ulr_test_env(style.${case}.${method})
@@ -138,6 +138,13 @@ target_link_libraries(paint_test PRIVATE ulr_core)
 set_target_properties(paint_test PROPERTIES BUILD_RPATH "${ULR_PXR_ROOT}/lib")
 add_test(NAME paint COMMAND paint_test)
 ulr_test_env(paint)
+
+# Watercolor: the pigments, the water that carries them, and washes under a picture, without Hydra.
+add_executable(wash_test wash_test.cpp)
+target_link_libraries(wash_test PRIVATE ulr_core)
+set_target_properties(wash_test PROPERTIES BUILD_RPATH "${ULR_PXR_ROOT}/lib")
+add_test(NAME wash COMMAND wash_test)
+ulr_test_env(wash)
 
 # Curves in place of straight pieces.
 add_executable(smooth_test smooth_test.cpp)

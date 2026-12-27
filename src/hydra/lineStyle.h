@@ -50,6 +50,7 @@ PXR_NAMESPACE_OPEN_SCOPE
     (ink)                                   \
     (pencil)                                \
     (oil)                                   \
+    (watercolor)                            \
     (touch)                                 \
     (darkness)                              \
     (load)                                  \
@@ -58,7 +59,9 @@ PXR_NAMESPACE_OPEN_SCOPE
     (relief)                                \
     (gloss)                                 \
     (mix)                                   \
-    (mixColor)
+    (mixColor)                              \
+    (granulation)                           \
+    (wetInWet)
 
 TF_DECLARE_PUBLIC_TOKENS(HdUlrLineTokens, HDULR_LINE_TOKENS);
 

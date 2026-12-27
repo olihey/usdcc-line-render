@@ -88,13 +88,20 @@ double rawHeight(PaperKind kind, double x, double y, int period, uint32_t key)
                                          scramble(key + use * 16u + uint32_t(k)));
         return sum;
     };
+    // Where two bumps meet. Gradient noise is weak along the lines of its cells, which would show as a grid in what
+    // is cut off at 0: so two of them, half a cell apart.
+    const auto crease = [&](double fine) {
+        const int cells = int(fine) * period;
+        return 0.7 * (planeNoise(fine * x, fine * y, cells, scramble(key + 16u + uint32_t(fine))) +
+                      planeNoise(fine * x + 0.5, fine * y + 0.5, cells, scramble(key + 24u + uint32_t(fine))));
+    };
     switch (kind)
     {
     case PaperKind::kPlain: break;
     case PaperKind::kColdPressed:
         // The felt leaves rounded bumps, with creases where two of them meet.
-        return bumps(3, 0.5, 0) - 1.1 * std::abs(planeNoise(2.0 * x, 2.0 * y, 2 * period, scramble(key + 16u)));
-    case PaperKind::kRough: return bumps(4, 0.6, 0) - 2.2 * std::abs(bumps(2, 0.6, 1));
+        return bumps(3, 0.5, 0) - 1.1 * std::abs(crease(2.0));
+    case PaperKind::kRough: return bumps(4, 0.6, 0) - 2.2 * std::abs(crease(1.0) + 0.6 * crease(2.0));
     case PaperKind::kLaid:
     {
         // The wires of the mould: many fine ones, and one across them now and then.
@@ -295,7 +302,8 @@ std::vector<GrainAnchor> findGrainAnchors(const Strokes& strokes, const StyleTab
         for (size_t s = begin; s < end; ++s)
         {
             const Stroke& stroke = strokes.strokes[s];
-            if (styles.styles()[size_t(stroke.style)].medium != Medium::kInk)
+            const Medium medium = styles.styles()[size_t(stroke.style)].medium;
+            if (medium == Medium::kPencil || medium == Medium::kOil)
                 for (size_t i = stroke.begin; i < stroke.end; ++i)
                     findAnchor(stroke, i);
         }
@@ -325,6 +333,8 @@ Height heightOnLine(const GrainAnchor& a, const GrainAnchor& b, double t, double
     }
     return {sum / std::sqrt(all), std::sqrt(lost / all)};
 }
+
+double partBelow(const Height& height) { return below(height.height); }
 
 double touchedPart(const Height& height, double open, double soft)
 {

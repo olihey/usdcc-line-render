@@ -83,8 +83,6 @@ Image draw(const Strokes& strokes, const StyleSettings& settings)
     Image image;
     image.reset(kWidth, kHeight);
     rasterize(strokes, table(settings), kWindow, &image);
-    if (settings.paper.show)
-        laySheet(settings.paper, kWindow, &image);
     return image;
 }
 

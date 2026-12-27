@@ -59,6 +59,9 @@ std::vector<GrainAnchor> findGrainAnchors(const Strokes& strokes, const StyleTab
 // The paper at a part `t` of the way between two points of a stroke, and `side` pixels to its side.
 Height heightOnLine(const GrainAnchor& a, const GrainAnchor& b, double t, double side, const Paper& paper);
 
+// The part of a whole sheet that lies lower than a pixel's paper, from 0 to 1.
+double partBelow(const Height& height);
+
 // The part of a pixel's paper that is touched by what leaves the lowest part `open` of a whole sheet alone.
 // `soft` is how gradually the contact begins, as a part of the paper's roughness.
 double touchedPart(const Height& height, double open, double soft);

@@ -1,0 +1,26 @@
+#usda 1.0
+(
+    defaultPrim = "World"
+    doc = "The shapes of ink.usda in watercolor on cold pressed paper, with the paper drawn too."
+    metersPerUnit = 1
+    subLayers = [
+        @ink.usda@
+    ]
+    upAxis = "Y"
+)
+
+over "World" (
+    prepend references = @../../styles/watercolor.usda@</Watercolor>
+)
+{
+}
+
+def Scope "Render"
+{
+    def RenderSettings "Settings"
+    {
+        token line:paper:kind = "coldPressed"
+        float line:grain:size = 6
+        bool line:paper:show = 1
+    }
+}

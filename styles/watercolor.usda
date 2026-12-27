@@ -1,0 +1,116 @@
+#usda 1.0
+(
+    doc = """Line styles in watercolor. Reference one on the prim whose lines it is for:
+
+    def Xform "World" (
+        prepend references = @watercolor.usda@</Watercolor>
+    )
+
+All lengths but the width are multiples of the width, so the width alone scales a look. A wash shows what it does
+from about 10 pixels of width on. The paper is one for the whole picture: cold pressed with bumps 5 to 8 pixels
+apart suits these (the settings line:paper:kind and line:grain:size), and line:paper:show draws it too."""
+)
+
+def "Watercolor" (
+    doc = "A wet brush: one stroke for each edge, darker along its borders, with pigment in the paper's hollows."
+)
+{
+    rel line:style = <LineStyles/Line>
+    rel line:outline:style = <LineStyles/Outline>
+
+    def Scope "LineStyles"
+    {
+        def LineStyle "Line"
+        {
+            token line:medium = "watercolor"
+            color3f line:color = (0.42, 0.2, 0.1)
+            float line:width = 13
+            float line:granulation = 0.6
+            float line:extend = 0.4
+            float line:breakAngle = 50
+            float line:taper = 1.5
+            float line:tip = 0.5
+            float line:pressure = 0.25
+            float line:wobble = 0.12
+            float line:wobbleLength = 14
+        }
+        def LineStyle "Outline" (
+            inherits = <../Line>
+        )
+        {
+            color3f line:color = (0.1, 0.16, 0.5)
+            float line:width = 19
+            float line:granulation = 0.8
+        }
+    }
+}
+
+def "WatercolorWet" (
+    doc = "Two colors laid while both are wet: where their strokes meet they run into each other."
+)
+{
+    rel line:style = <LineStyles/Line>
+    rel line:outline:style = <LineStyles/Outline>
+
+    def Scope "LineStyles"
+    {
+        def LineStyle "Line"
+        {
+            token line:medium = "watercolor"
+            color3f line:color = (0.55, 0.08, 0.16)
+            float line:width = 16
+            float line:granulation = 0.3
+            float line:extend = 0.5
+            float line:breakAngle = 50
+            float line:taper = 1.5
+            float line:tip = 0.6
+            float line:pressure = 0.25
+            float line:wobble = 0.12
+            float line:wobbleLength = 14
+        }
+        def LineStyle "Outline" (
+            inherits = <../Line>
+        )
+        {
+            color3f line:color = (0.08, 0.2, 0.55)
+            float line:width = 22
+            bool line:wetInWet = 1
+        }
+    }
+}
+
+def "WatercolorDryBrush" (
+    doc = "A brush that is nearly dry, in a pale wash: it skips the hollows of the paper and gives out along a stroke."
+)
+{
+    rel line:style = <LineStyles/Line>
+    rel line:outline:style = <LineStyles/Outline>
+
+    def Scope "LineStyles"
+    {
+        def LineStyle "Line"
+        {
+            token line:medium = "watercolor"
+            color3f line:color = (0.12, 0.1, 0.09)
+            float line:opacity = 0.6
+            float line:width = 14
+            float line:load = 0.75
+            float line:runOut = 0.5
+            float line:granulation = 0.7
+            float line:extend = 0.6
+            float line:breakAngle = 50
+            float line:taper = 1
+            float line:tip = 0.7
+            float line:pressure = 0.25
+            float line:wobble = 0.15
+            float line:wobbleLength = 12
+        }
+        def LineStyle "Outline" (
+            inherits = <../Line>
+        )
+        {
+            float line:width = 20
+            float line:load = 0.85
+        }
+    }
+}
