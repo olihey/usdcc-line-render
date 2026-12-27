@@ -2,7 +2,8 @@
 
 A Hydra render delegate for OpenUSD that draws the lines of a stage and nothing else: technical
 drawings, building instructions, comics. Surfaces hide lines but are never drawn. The image is
-transparent everywhere else, so it can lie over the picture of another renderer.
+transparent everywhere else, so it can lie over the picture of another renderer, unless a
+[setting](#paper) asks for the sheet of paper too.
 
 The renderer is young: every stage of the pipeline is there in a simple form. The design and the
 roadmap are in [the research report](reports/USD%20Hydra%20line%20render%20delegate.md).
@@ -24,6 +25,10 @@ roadmap are in [the research report](reports/USD%20Hydra%20line%20render%20deleg
   for hidden lines.
 - [Lines by hand](#lines-by-hand), as pen, brush or marker draws them, with six ink styles to start from.
 - [A pencil](#pencil) on paper with grain, with three styles.
+- [Oil paint](#paint) from a brush with hairs, which stands on the picture and is lit, with three styles.
+- [Watercolor](#watercolor) that flows before it dries: dark borders, pigment in the hollows of the paper, and
+  colors that run into each other, with three styles.
+- [Paper](#paper) of five kinds, canvas among them, that pencil and paint feel, and that can be drawn too.
 - Hidden line removal with Embree, and anti-aliased lines from a deterministic CPU rasterizer.
 - [SVG files](#svg-files) with the same lines as strokes, to enlarge, print and edit.
 - Point instancers, nested ones included.
@@ -53,7 +58,12 @@ a host has changed from the default wins over the prim. Styles of objects win ov
 | `line:hidden:color`, `:opacity`, `:dashes` | | As the visible line's, but dashed |
 | `line:creaseAngle` | 30 | Degrees between two faces' normals |
 | `line:medium`, `line:touch`, `line:darkness` | | See [Pencil](#pencil). For one type or for hidden lines too |
-| `line:grain:size` | 1.5 | The paper a pencil draws on: pixels from a bump to the next hollow |
+| `line:load`, `line:runOut`, `line:bristles`, `line:relief`, `line:gloss`, `line:mix`, `line:mixColor` | | See [Paint](#paint). For one type or for hidden lines too |
+| `line:granulation`, `line:wetInWet` | | See [Watercolor](#watercolor). For one type or for hidden lines too |
+| `line:paper:kind` | `plain` | What pencil and paint lie on: `plain`, `coldPressed`, `rough`, `laid` or `canvas`. See [Paper](#paper) |
+| `line:paper:show` | false | Draws the sheet under the lines. The picture is opaque then |
+| `line:paper:color` | `0.93 0.92 0.87` | Of the sheet, linear |
+| `line:grain:size` | 1.5 | Pixels from a bump of the paper to the next hollow, or from one thread or rib to the next |
 | `line:grain:anchor` | `paper` | Whether the grain stays in its place in the picture, or moves with the lines: `line` |
 | `line:grain:seed` | 0 | Another number gives another sheet |
 | `line:curveTolerance` | 0.1 | Pixels that a curved surface may be off, where straight pieces stand for it |
@@ -123,7 +133,7 @@ def Scope "Styles"
 ```
 
 - The attributes are `line:show`, `line:width`, `line:color`, `line:opacity`, `line:dashes` and those for
-  [lines by hand](#lines-by-hand) and for the [pencil](#pencil). What a style leaves out comes from the next one
+  [lines by hand](#lines-by-hand), for the [pencil](#pencil) and for [paint](#paint). What a style leaves out comes from the next one
   of these: the style for the type, `line:style`, the setting for the type, the setting for all lines.
 - `line:dashes` has the lengths of dashes and gaps in turn, as multiples of the line's width. A dash
   of length 0 is a round dot, so `[10, 3, 0, 3]` is a center line. In a setting it may also be a
@@ -224,6 +234,105 @@ lines by hand:
 - How fast the lead gets dark, and how its pressure falls to the sides, are not measured from real pencils yet.
   [spikes/pencil](spikes/pencil/README.md) has the tool for that.
 
+## Paint
+
+[styles/paint.usda](styles/paint.usda) has `Oil`, `OilDryBrush` and `Impasto`. They are used like the ink styles
+above, and lie in the same folder. A style of your own needs one attribute, and goes well with those for lines by
+hand:
+
+| Attribute | Default | |
+|---|---|---|
+| `line:medium` | `ink` | Or `oil`. For `watercolor` see [below](#watercolor) |
+| `line:load` | 1 | How much paint the brush holds, up to 4. Below about 0.8 it leaves the hollows of the ground open |
+| `line:runOut` | 0 | How much of the paint is gone at the end of a stroke. At 1 most hairs give out before it |
+| `line:bristles` | 0.5 | How unevenly the hairs hold paint, which makes the streaks along a stroke. 0 is an even coat |
+| `line:relief` | 1 | How high the paint stands, up to 4. 0 lies flat, and no light falls on it |
+| `line:gloss` | 0.15 | How much it shines where it faces the light |
+| `line:mixColor`, `line:mix` | white, 0 | A second color on the brush that is not mixed through, and how much of it |
+
+- No texture lies over a line. A brush is a row of 4 to 14 hairs, one for every 2.6 pixels of its width. How much paint a
+  hair holds, and where it gives out, follows from where a pixel is on its stroke. Nothing flows and nothing is
+  remembered, so a picture takes about as long as one by a pencil.
+- A stroke is what [lines by hand](#lines-by-hand) make of a line: `line:breakAngle`, `line:extend` and the others
+  apply. The brush is set down where a stroke begins and leaves more paint there. Each stroke is a coat that covers
+  the ones before it.
+- Paint has a body. What the brush pushes aside stands as a ridge along both borders of a stroke, and a wide brush
+  leaves higher paint than a narrow one. Light falls on it from the upper left. Ink and pencil over it are not lit.
+- Thin paint stays on what stands up of the ground and leaves the hollows open. That shows best on `canvas` with
+  threads 5 to 8 pixels apart: see [Paper](#paper).
+- Hairs show from a width of about 10 pixels.
+- The hairs of a stroke are the same in the next picture if it begins on the same edge of the same shape. Where
+  something in front cuts a stroke at another place, its streaks change: paint is for stills so far.
+- An [SVG file](#svg-files) has no hairs and no light. A line has one color there, the mean of its two.
+- A stroke does not take up the paint under it: oil paint does not flow here.
+- Nothing here is measured from real paint.
+
+## Watercolor
+
+[styles/watercolor.usda](styles/watercolor.usda) has `Watercolor`, `WatercolorWet` and `WatercolorDryBrush`. A
+style of your own:
+
+| Attribute | Default | |
+|---|---|---|
+| `line:medium` | `ink` | `watercolor` |
+| `line:color` | black | What an even wash of the pigment looks like on white paper |
+| `line:opacity` | 1 | How much pigment is in the water. Less is a paler wash, not a clearer one |
+| `line:load` | 1 | How wet the brush is. Below 1 it skips the hollows of the paper, the more the drier it is |
+| `line:runOut` | 0 | How much of the water is gone at the end of a stroke |
+| `line:granulation` | 0.5 | How much of the pigment sinks into the hollows of the paper. 0 stains it evenly |
+| `line:wetInWet` | false | Laid while the watercolor before it is still wet, so that the two run into each other |
+
+- A brush leaves water with pigment in it. The water then flows, soaks into the paper and dries, in up to 320
+  steps, and the pigment goes with it. Water dries first at the border of a wash and draws more water there, which
+  leaves the dark line along a stroke's borders. Pigment settles more in the hollows of the paper.
+- A coat is what is wet at one time: the lines of one style, which do not build up where they cross, and of the
+  styles after it that have `line:wetInWet`. A coat dries before the next one is laid, and the next one does not move
+  it. Up to 8 pigments can be wet at one time; a ninth starts a new coat.
+- Dry pigment is a filter over the paper, not a cover: two coats give the color that both let through, yellow over
+  blue a green. Each pigment absorbs and scatters light after Kubelka and Munk, with numbers that follow from
+  `line:color`.
+- Watercolor lies under ink, pencil and oil paint, whichever is drawn first, and under them the sheet. With
+  `line:paper:show` the wash filters the light of the sheet as it is lit. Without it the picture stays clear, and a
+  wash has the colors and the opacity that are right over `line:paper:color`: over another ground it is a little
+  off.
+- It wants paper: `coldPressed` or `rough` with bumps 5 to 8 pixels apart ([Paper](#paper)), and lines from about
+  10 pixels of width on. Watercolor always feels the sheet, also with `line:grain:anchor = "line"`.
+- It is slower than everything else here, and takes as long as the paper is wet. 60 lines of 1300 by 16 pixels
+  take 1.8 s, where oil takes 0.03 s, and a sheet that is wet all over about 5 s for a coat at 1400 by 1400.
+  A viewport stops a coat when the scene changes.
+- It takes memory: 72 bytes for every pixel of the picture with one pigment, and 16 more for each further pigment
+  that is wet at the same time. That is 140 MB at 1400 by 1400.
+- All lengths in the water are pixels, so the same scene at twice the resolution has borders half as wide for its
+  strokes.
+- The same picture comes out each time, with any number of threads. Like paint it is for stills: where something
+  in front cuts a stroke at another place, the wash changes.
+- An [SVG file](#svg-files) has no water. A line there has its color, with `line:opacity` as its opacity.
+- A coat does not lift the dry ones under it, there are no back-runs to speak of, and nothing is measured from
+  real pigments.
+
+## Paper
+
+Ink does not feel what it lies on. A pencil, paint and watercolor do, and what that is are [settings](#settings),
+one for the whole picture:
+
+| Setting | Default | |
+|---|---|---|
+| `line:paper:kind` | `plain` | `plain`: even grain. `coldPressed`: rounded bumps with creases between them. `rough`: the same with deep pits. `laid`: fine ribs, and a wider line across them every 24. `canvas`: threads that go over and under each other |
+| `line:grain:size` | 1.5 | Pixels from a bump to the next hollow, from one rib to the next, or from one thread to the next |
+| `line:grain:seed` | 0 | Another number gives another sheet |
+| `line:paper:show` | false | Draws the sheet under the lines |
+| `line:paper:color` | `0.93 0.92 0.87` | Linear red, green and blue, as numbers or as a text |
+
+- On every kind the same part of the sheet is high: a pencil has the same tone on each, in another pattern.
+- With `line:paper:show` the picture is opaque: it can't lie over the picture of another renderer any more. The
+  sheet is lit from the upper left, as paint is. Depth and ids stay those of the lines, so picking is the same.
+- A sheet repeats after about 1024 pixels, without a seam.
+- With `line:grain:anchor = "line"` pencil and paint feel the plain grain whatever the kind: threads can't move with
+  a line. The sheet that is drawn keeps its kind.
+- A sheet is made once and kept. Of the kinds other than `plain` that takes up to a second for a fine grain.
+- An [SVG file](#svg-files) has no sheet.
+- The kinds are made up to look right, not measured from real paper.
+
 ## SVG files
 
 An SVG file has the visible lines, and the hidden ones if they are shown, in their colors, widths and
@@ -283,8 +392,7 @@ a curve. For a large print, ask for a high resolution or a small tolerance.
 ## What is missing
 
 - No `LineSet` prims that choose lines by a collection.
-- No bristles, washes or gradients: every line in ink is an even tone with a sharp border. Lines do not get
-  thinner with the distance or with the shape of a surface.
+- No washes over faces: only lines are drawn, also in [watercolor](#watercolor).
 - A thin line is not cut back beside a thick one, only drawn below it. In a picture, dashed lines
   of two objects at the same place fill each other's gaps. In an SVG file they do not.
 - A `RenderProduct` has no line settings of its own: all products look like their `RenderSettings` prim
@@ -351,7 +459,19 @@ The build tree is a plugin folder already. Put it on `PXR_PLUGINPATH_NAME` and c
 PXR_PLUGINPATH_NAME=$PWD/build/plugin/usd PYTHONPATH=$HOME/deps/usd-26.11/lib/python3.13/site-packages $HOME/deps/usd-26.11/bin/usdrecord -r "usdcc Line" --camera /World/Camera --imageWidth 900 tests/scenes/bricks.usda bricks.png
 ```
 
-The same scene with its styles, as an SVG file. `usdrecord` still wants a name for a picture, but writes
+Shapes in oil paint on canvas, with the canvas drawn too:
+
+```bash
+PXR_PLUGINPATH_NAME=$PWD/build/plugin/usd PYTHONPATH=$HOME/deps/usd-26.11/lib/python3.13/site-packages $HOME/deps/usd-26.11/bin/usdrecord -r "usdcc Line" --camera /Camera --imageWidth 1400 --renderSettingsPrimPath /Render/Settings tests/scenes/paint.usda paint.png
+```
+
+The same shapes in watercolor on cold pressed paper:
+
+```bash
+PXR_PLUGINPATH_NAME=$PWD/build/plugin/usd PYTHONPATH=$HOME/deps/usd-26.11/lib/python3.13/site-packages $HOME/deps/usd-26.11/bin/usdrecord -r "usdcc Line" --camera /Camera --imageWidth 1400 --renderSettingsPrimPath /Render/Settings tests/scenes/watercolor.usda watercolor.png
+```
+
+The first scene with its styles, as an SVG file. `usdrecord` still wants a name for a picture, but writes
 only `styles.svg`:
 
 ```bash
@@ -369,7 +489,8 @@ renders a product with `line:productType = "svg"` as one more picture.
   each other, with a tree of boxes from `boxtree`, `surface` and `subdivision` make triangles of curved
   surfaces, `visibility` turns edges into visible and hidden segments, `shadows` is its variant without
   rays, `outline` closes the gaps that triangles leave in the outline of a curved surface, `stroke` joins
-  the segments and cuts the dashes, `style` says how they look and `rasterizer` draws them. For a file,
+  the segments and cuts the dashes, `style` says how they look and `rasterizer` draws them, with the paper and
+  the lead from `pencil`, the brush from `paint` and the water from `wash`. For a file,
   `overlap` makes one line of those that lie on each other or meet, `curve` makes them smooth and `svg`
   writes them.
 - `src/hydra`: the render delegate around it.

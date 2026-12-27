@@ -56,19 +56,6 @@ std::optional<std::vector<float>> ReadNumbers(std::string text)
     return stream.eof() ? std::make_optional(numbers) : std::nullopt;
 }
 
-std::optional<GfVec3f> ReadColor(VtValue const& value)
-{
-    if (!value.IsHolding<std::string>())
-        return Read<GfVec3f>(value);
-    std::string const& text = value.UncheckedGet<std::string>();
-    std::optional<std::vector<float>> const numbers = ReadNumbers(text);
-    if (numbers && numbers->size() == 3)
-        return GfVec3f(numbers->data());
-    if (!numbers || !numbers->empty())
-        TF_WARN("usdcc Line: '%s' is not a color: red, green and blue from 0 to 1", text.c_str());
-    return std::nullopt;
-}
-
 std::optional<std::vector<float>> ReadDashes(VtValue const& value)
 {
     if (value.IsHolding<VtFloatArray>())
@@ -99,11 +86,28 @@ std::optional<ulr::Medium> ReadMedium(VtValue const& value)
         return ulr::Medium::kInk;
     if (*name == HdUlrLineTokens->pencil)
         return ulr::Medium::kPencil;
-    TF_WARN("usdcc Line: no medium '%s'; there are 'ink' and 'pencil'", name->GetText());
+    if (*name == HdUlrLineTokens->oil)
+        return ulr::Medium::kOil;
+    if (*name == HdUlrLineTokens->watercolor)
+        return ulr::Medium::kWatercolor;
+    TF_WARN("usdcc Line: no medium '%s'; there are 'ink', 'pencil', 'oil' and 'watercolor'", name->GetText());
     return std::nullopt;
 }
 
 }  // namespace
+
+std::optional<GfVec3f> HdUlrReadColor(VtValue const& value)
+{
+    if (!value.IsHolding<std::string>())
+        return Read<GfVec3f>(value);
+    std::string const& text = value.UncheckedGet<std::string>();
+    std::optional<std::vector<float>> const numbers = ReadNumbers(text);
+    if (numbers && numbers->size() == 3)
+        return GfVec3f(numbers->data());
+    if (!numbers || !numbers->empty())
+        TF_WARN("usdcc Line: '%s' is not a color: red, green and blue from 0 to 1", text.c_str());
+    return std::nullopt;
+}
 
 ulr::StyleEdits HdUlrReadStyle(std::function<VtValue(TfToken const&)> const& get)
 {
@@ -112,7 +116,7 @@ ulr::StyleEdits HdUlrReadStyle(std::function<VtValue(TfToken const&)> const& get
     style.width = Read<float>(get(HdUlrLineTokens->width));
     if (style.width)
         style.width = std::min(*style.width, kWidest);
-    style.color = ReadColor(get(HdUlrLineTokens->color));
+    style.color = HdUlrReadColor(get(HdUlrLineTokens->color));
     style.opacity = Read<float>(get(HdUlrLineTokens->opacity));
     if (style.opacity)
         style.opacity = std::clamp(*style.opacity, 0.0f, 1.0f);
@@ -145,6 +149,24 @@ ulr::StyleEdits HdUlrReadStyle(std::function<VtValue(TfToken const&)> const& get
     style.medium = ReadMedium(get(HdUlrLineTokens->medium));
     style.touch = number(HdUlrLineTokens->touch, 0.0f, 1.0f);
     style.darkness = number(HdUlrLineTokens->darkness, 0.0f, 1.0f);
+    style.load = number(HdUlrLineTokens->load, 0.0f, 4.0f);
+    style.runOut = number(HdUlrLineTokens->runOut, 0.0f, 1.0f);
+    style.bristles = number(HdUlrLineTokens->bristles, 0.0f, 1.0f);
+    style.relief = number(HdUlrLineTokens->relief, 0.0f, 4.0f);
+    style.gloss = number(HdUlrLineTokens->gloss, 0.0f, 1.0f);
+    style.mix = number(HdUlrLineTokens->mix, 0.0f, 1.0f);
+    style.granulation = number(HdUlrLineTokens->granulation, 0.0f, 1.0f);
+    style.wetInWet = Read<bool>(get(HdUlrLineTokens->wetInWet));
+    style.mixColor = HdUlrReadColor(get(HdUlrLineTokens->mixColor));
+    // Paint is mixed from it, and what is no color would spread.
+    if (style.mixColor)
+    {
+        GfVec3f& c = *style.mixColor;
+        if (std::isfinite(c[0]) && std::isfinite(c[1]) && std::isfinite(c[2]))
+            c = GfVec3f(std::clamp(c[0], 0.0f, 1.0f), std::clamp(c[1], 0.0f, 1.0f), std::clamp(c[2], 0.0f, 1.0f));
+        else
+            style.mixColor.reset();
+    }
     return style;
 }
 

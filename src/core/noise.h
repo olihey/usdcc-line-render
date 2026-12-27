@@ -51,4 +51,24 @@ inline double noise(const pxr::GfVec3d& p, uint32_t key)
     return sum;
 }
 
+// From 0 to 1 without any order, for two whole numbers.
+inline double unitOf(uint32_t a, uint32_t b, uint32_t key)
+{
+    return double(scramble(scramble(a ^ key) + 0x9e3779b9u + b)) / 4294967296.0;
+}
+
+// From 0 to 1, flat at both ends, and cheaper than fade().
+inline double ease(double t) { return t * t * (3.0 - 2.0 * t); }
+
+// Noise from 0 to 1 on a plane, with a cell for every unit.
+inline double flatNoise(double x, double y, uint32_t key)
+{
+    const double wholeX = std::floor(x), wholeY = std::floor(y);
+    const uint32_t cellX = uint32_t(int32_t(wholeX)), cellY = uint32_t(int32_t(wholeY));
+    const double tx = ease(x - wholeX), ty = ease(y - wholeY);
+    const double a = unitOf(cellX, cellY, key), b = unitOf(cellX + 1, cellY, key);
+    const double c = unitOf(cellX, cellY + 1, key), d = unitOf(cellX + 1, cellY + 1, key);
+    return (a + (b - a) * tx) * (1.0 - ty) + (c + (d - c) * tx) * ty;
+}
+
 }  // namespace ulr

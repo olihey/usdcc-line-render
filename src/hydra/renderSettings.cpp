@@ -95,6 +95,9 @@ ulr::StyleEdits ReadStyle(SettingFinder const& settings, std::string const& kind
     return style;
 }
 
+// The color of ulr::Paper, as a text.
+const std::string kPaperColor = "0.93 0.92 0.87";
+
 }  // namespace
 
 HdRenderSettingDescriptorList HdUlrSettingDescriptors()
@@ -129,6 +132,10 @@ HdRenderSettingDescriptorList HdUlrSettingDescriptors()
     list.push_back({"Paper Grain (pixels)", HdUlrSettingsTokens->grainSize, VtValue(defaults.styles.paper.grain)});
     list.push_back({"Grain Stays On (paper, line)", HdUlrSettingsTokens->grainAnchor,
                     VtValue(HdUlrSettingsTokens->paper)});
+    list.push_back({"Paper (plain, coldPressed, rough, laid, canvas)", HdUlrSettingsTokens->paperKind,
+                    VtValue(HdUlrSettingsTokens->plain)});
+    list.push_back({"Show Paper", HdUlrSettingsTokens->paperShow, VtValue(defaults.styles.paper.show)});
+    list.push_back({"Paper Color (linear red, green, blue)", HdUlrSettingsTokens->paperColor, VtValue(kPaperColor)});
     list.push_back({"Crease Angle", HdUlrSettingsTokens->creaseAngle, VtValue(defaults.creaseAngle)});
     list.push_back({"Curve Tolerance (pixels)", HdUlrSettingsTokens->curveTolerance, VtValue(defaults.curveTolerance)});
     list.push_back({"Hide Occluded Lines", HdUlrSettingsTokens->hideOccluded, VtValue(defaults.hideOccluded)});
@@ -175,6 +182,23 @@ ulr::Settings HdUlrReadSettings(HdRenderDelegate const& delegate, VtDictionary c
     paper.isOnLines = anchor == HdUlrSettingsTokens->line;
     if (!paper.isOnLines && anchor != HdUlrSettingsTokens->paper)
         TF_WARN("usdcc Line: grain can't stay on '%s'; using 'paper'", anchor.GetText());
+    const TfToken kind = finder.find(HdUlrSettingsTokens->paperKind, HdUlrSettingsTokens->plain);
+    const std::pair<TfToken, ulr::PaperKind> kinds[] = {{HdUlrSettingsTokens->plain, ulr::PaperKind::kPlain},
+                                                        {HdUlrSettingsTokens->coldPressed, ulr::PaperKind::kColdPressed},
+                                                        {HdUlrSettingsTokens->rough, ulr::PaperKind::kRough},
+                                                        {HdUlrSettingsTokens->laid, ulr::PaperKind::kLaid},
+                                                        {HdUlrSettingsTokens->canvas, ulr::PaperKind::kCanvas}};
+    const auto found =
+        std::find_if(std::begin(kinds), std::end(kinds), [&](auto const& k) { return k.first == kind; });
+    if (found != std::end(kinds))
+        paper.kind = found->second;
+    else
+        TF_WARN("usdcc Line: no paper '%s'; using 'plain'", kind.GetText());
+    paper.show = finder.find(HdUlrSettingsTokens->paperShow, paper.show);
+    if (const std::optional<GfVec3f> color = HdUlrReadColor(finder.find(HdUlrSettingsTokens->paperColor)))
+        if (std::isfinite((*color)[0]) && std::isfinite((*color)[1]) && std::isfinite((*color)[2]))
+            paper.color = GfVec3f(std::clamp((*color)[0], 0.0f, 1.0f), std::clamp((*color)[1], 0.0f, 1.0f),
+                                  std::clamp((*color)[2], 0.0f, 1.0f));
     settings.creaseAngle =
         std::clamp(finder.find(HdUlrSettingsTokens->creaseAngle, settings.creaseAngle), 0.0f, 180.0f);
     // Finer than this is not to be seen, and takes a long time.

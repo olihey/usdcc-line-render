@@ -123,7 +123,8 @@ bool render(Scene& scene, const Frame& frame, const std::function<bool()>& cance
         drawByHand(styles, pixelSize(frame), middleDistance(scene, frame), &strokes);
     }
     cutDashes(styles, &strokes);
-    rasterize(strokes, styles, frame.window, image);
+    if (!rasterize(strokes, styles, frame.window, image, cancelled))
+        return false;
     liftLines(frame, image);
     stats->seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
     return true;

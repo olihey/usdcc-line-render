@@ -4,6 +4,8 @@
 #include "core/frame.h"
 #include "core/stroke.h"
 
+#include <functional>
+
 namespace ulr {
 
 // Draws every stroke with round corners, and with round or square ends. Hidden lines are drawn
@@ -11,6 +13,16 @@ namespace ulr {
 // in that order and have one color and opacity, a pixel's coverage is the largest of the lines over
 // it, not their sum: where they meet or lie on each other they look like one. If their style asks for
 // buildup, that only goes for one line with itself. Depth and ids are those of the nearest line.
-void rasterize(const Strokes& strokes, const StyleTable& styles, const pxr::GfRect2i& window, Image* image);
+// Paint has a body: light from the upper left falls on it once all of it lies there.
+//
+// Watercolor lies under everything else. It is laid coat by coat, each of which flows and dries before the next,
+// and that takes many steps: `cancelled` is asked between them, and the answer is false if it says yes.
+//
+// If the paper is to be seen, the sheet is laid under all of it.
+bool rasterize(const Strokes& strokes, const StyleTable& styles, const pxr::GfRect2i& window, Image* image,
+               const std::function<bool()>& cancelled = {});
+
+// Lays the sheet of paper under a picture, lit as the paint is. The picture is opaque after that.
+void laySheet(const Paper& paper, const pxr::GfRect2i& window, Image* image);
 
 }  // namespace ulr

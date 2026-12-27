@@ -74,10 +74,128 @@ double planeNoise(double x, double y, int period, uint32_t key)
     return 4.62 * sum;
 }
 
+constexpr int kChain = 24;  // ribs of laid paper from one chain line to the next
+
+// A sheet of a kind, before its heights are spread as a normal distribution's are. `x` and `y` count its largest
+// bumps, threads or ribs, and it repeats after `period` of them.
+double rawHeight(PaperKind kind, double x, double y, int period, uint32_t key)
+{
+    // Layers of bumps, each half as large as the one before.
+    const auto bumps = [&](int layers, double gain, uint32_t use) {
+        double sum = 0.0, strength = 1.0;
+        for (int k = 0; k < layers; ++k, strength *= gain)
+            sum += strength * planeNoise(x * double(1 << k), y * double(1 << k), period << k,
+                                         scramble(key + use * 16u + uint32_t(k)));
+        return sum;
+    };
+    // Where two bumps meet. Gradient noise is weak along the lines of its cells, which would show as a grid in what
+    // is cut off at 0: so two of them, half a cell apart.
+    const auto crease = [&](double fine) {
+        const int cells = int(fine) * period;
+        return 0.7 * (planeNoise(fine * x, fine * y, cells, scramble(key + 16u + uint32_t(fine))) +
+                      planeNoise(fine * x + 0.5, fine * y + 0.5, cells, scramble(key + 24u + uint32_t(fine))));
+    };
+    switch (kind)
+    {
+    case PaperKind::kPlain: break;
+    case PaperKind::kColdPressed:
+        // The felt leaves rounded bumps, with creases where two of them meet.
+        return bumps(3, 0.5, 0) - 1.1 * std::abs(crease(2.0));
+    case PaperKind::kRough: return bumps(4, 0.6, 0) - 2.2 * std::abs(crease(1.0) + 0.6 * crease(2.0));
+    case PaperKind::kLaid:
+    {
+        // The wires of the mould: many fine ones, and one across them now and then.
+        const double rib = std::cos(2.0 * kPi * y);
+        const double fromChain = (x / kChain - std::floor(x / kChain) - 0.5) * kChain;
+        return rib - 2.0 * std::exp(-4.0 * fromChain * fromChain) + 0.6 * bumps(2, 0.6, 0);
+    }
+    case PaperKind::kCanvas:
+    {
+        // Threads are never quite straight.
+        const double bend = 0.15 * planeNoise(x / 8.0, y / 8.0, period / 8, scramble(key + 16u));
+        const double u = x + bend, v = y - bend, wholeU = std::floor(u), wholeV = std::floor(v);
+        const double lift = (int64_t(wholeU) + int64_t(wholeV)) & 1 ? 0.45 : -0.45;
+        // A thread is round across, and rises where it goes over the one that crosses it.
+        const auto round = [](double part) {
+            return std::sqrt(std::max(1.0 - (2.0 * part - 1.0) * (2.0 * part - 1.0), 0.0));
+        };
+        const double warp = round(u - wholeU) * (0.5 + lift * std::cos(kPi * (v - wholeV - 0.5)));
+        const double weft = round(v - wholeV) * (0.5 - lift * std::cos(kPi * (u - wholeU - 0.5)));
+        return std::max(warp, weft) + 0.04 * planeNoise(3.0 * x, 3.0 * y, 3 * period, scramble(key + 32u));
+    }
+    }
+    return 0.0;
+}
+
 }  // namespace
+
+void Sheet::_shape(const Paper& paper)
+{
+    const double bump = std::max(double(paper.grain), 1e-3);
+    // A whole number of what repeats, on a whole number of pixels.
+    const int unit = paper.kind == PaperKind::kCanvas ? 8 : paper.kind == PaperKind::kLaid ? kChain : 1;
+    const int bumps = (std::max(int(std::ceil(kSheet / bump)), kFewestBumps) + unit - 1) / unit * unit;
+    _size = std::max(int(std::lround(bumps * bump)), 1);
+    // Several places in each pixel where the sheet is fine: what they differ by is lost in the pixel.
+    const size_t fine = size_t(std::clamp(int(std::ceil(8.0 / bump)), 1, 4)), side = size_t(_size) * fine;
+    const uint32_t key = scramble(uint32_t(paper.seed) * 64u + 32u + uint32_t(paper.kind));
+    const double scale = double(bumps) / double(side);
+    std::vector<float> raw(side * side);
+    WorkParallelForN(side, [&](size_t begin, size_t end) {
+        for (size_t y = begin; y < end; ++y)
+            for (size_t x = 0; x < side; ++x)
+                raw[y * side + x] =
+                    float(rawHeight(paper.kind, (double(x) + 0.5) * scale, (double(y) + 0.5) * scale, bumps, key));
+    });
+
+    // From the order of the heights to a normal distribution, by a table.
+    constexpr size_t kBins = 4096;
+    const auto [lowest, highest] = std::minmax_element(raw.begin(), raw.end());
+    const float low = *lowest, range = std::max(*highest - low, 1e-6f);
+    const auto binOf = [&](float value) { return std::min(size_t((value - low) / range * float(kBins)), kBins - 1); };
+    std::vector<size_t> counts(kBins, 0);
+    for (const float value : raw)
+        ++counts[binOf(value)];
+    std::vector<float> spread(kBins);
+    size_t below = 0;
+    for (size_t i = 0; i < kBins; ++i)
+    {
+        spread[i] = float(depthFor((double(below) + 0.5 * double(counts[i])) / double(raw.size())));
+        below += counts[i];
+    }
+
+    _heights.resize(size_t(_size) * size_t(_size));
+    std::vector<double> lostInRow(size_t(_size), 0.0);
+    WorkParallelForN(size_t(_size), [&](size_t begin, size_t end) {
+        for (size_t y = begin; y < end; ++y)
+            for (size_t x = 0; x < size_t(_size); ++x)
+            {
+                double sum = 0.0, squares = 0.0;
+                for (size_t j = 0; j < fine; ++j)
+                    for (size_t i = 0; i < fine; ++i)
+                    {
+                        const double height = double(spread[binOf(raw[(y * fine + j) * side + x * fine + i])]);
+                        sum += height;
+                        squares += height * height;
+                    }
+                const double mean = sum / double(fine * fine);
+                _heights[y * size_t(_size) + x] = float(mean);
+                lostInRow[y] += squares / double(fine * fine) - mean * mean;
+            }
+    });
+    double lost = 0.0;
+    for (const double row : lostInRow)
+        lost += row;
+    _lost = std::sqrt(std::max(lost / (double(_size) * double(_size)), 0.0));
+}
 
 Sheet::Sheet(const Paper& paper)
 {
+    if (paper.kind != PaperKind::kPlain)
+    {
+        _shape(paper);
+        return;
+    }
     const double bump = std::max(double(paper.grain), 1e-3);
     std::array<double, kLayers> strengths;
     double all = 0.0, lost = 0.0;
@@ -128,7 +246,8 @@ std::shared_ptr<const Sheet> findSheet(const Paper& paper)
     static Paper lastPaper;
     static std::shared_ptr<const Sheet> last;
     const std::lock_guard<std::mutex> lock(mutex);
-    if (!last || paper.grain != lastPaper.grain || paper.fine != lastPaper.fine || paper.seed != lastPaper.seed)
+    if (!last || paper.grain != lastPaper.grain || paper.fine != lastPaper.fine || paper.seed != lastPaper.seed ||
+        paper.kind != lastPaper.kind)
     {
         last = std::make_shared<const Sheet>(paper);
         lastPaper = paper;
@@ -183,7 +302,8 @@ std::vector<GrainAnchor> findGrainAnchors(const Strokes& strokes, const StyleTab
         for (size_t s = begin; s < end; ++s)
         {
             const Stroke& stroke = strokes.strokes[s];
-            if (styles.styles()[size_t(stroke.style)].medium == Medium::kPencil)
+            const Medium medium = styles.styles()[size_t(stroke.style)].medium;
+            if (medium == Medium::kPencil || medium == Medium::kOil)
                 for (size_t i = stroke.begin; i < stroke.end; ++i)
                     findAnchor(stroke, i);
         }
@@ -212,6 +332,17 @@ Height heightOnLine(const GrainAnchor& a, const GrainAnchor& b, double t, double
                    noise(place * std::exp2(-size), a.key + uint32_t(int(size)) * 0x2545f491u);
     }
     return {sum / std::sqrt(all), std::sqrt(lost / all)};
+}
+
+double partBelow(const Height& height) { return below(height.height); }
+
+double touchedPart(const Height& height, double open, double soft)
+{
+    if (!(open > 0.0))
+        return 1.0;
+    if (!(open < 1.0))
+        return 0.0;
+    return below((height.height - depthFor(open)) / std::max(std::sqrt(height.lost * height.lost + soft * soft), 1e-3));
 }
 
 double touchAt(const Pencil& pencil, double distance, double width, double usual)
