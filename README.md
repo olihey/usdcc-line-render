@@ -408,8 +408,8 @@ A style of your own:
 - It is slower than everything else here, and takes as long as the paper is wet. 60 lines of 1300 by 16 pixels
   take 1.8 s, where oil takes 0.03 s, and a sheet that is wet all over about 5 s for a coat at 1400 by 1400.
   A viewport stops a coat when the scene changes.
-- It takes memory: 72 bytes for every pixel of the picture with one pigment, and 16 more for each further pigment
-  that is wet at the same time. That is 140 MB at 1400 by 1400.
+- It takes memory: 68 bytes for every pixel of the picture with one pigment, and 16 more for each further pigment
+  that is wet at the same time. That is 130 MB at 1400 by 1400.
 - All lengths in the water are pixels, so the same scene at twice the resolution has borders half as wide for its
   strokes.
 - The same picture comes out each time, with any number of threads. Like paint it is for stills: where something
