@@ -380,7 +380,8 @@ std::string toSvg(const Strokes& strokes, const StyleTable& styles, const GfRect
             if (isNew)
             {
                 const std::string type = lineTypeName(LineType(order % kLineTypeCount));
-                groups.push_back({(order < kLineTypeCount ? "hidden-" : "") + type, strokeWidth, {}});
+                const char* const part = order < kLineTypeCount ? "hidden-" : StyleTable::isUnder(style) ? "under-" : "";
+                groups.push_back({part + type, strokeWidth, {}});
             }
             std::vector<size_t>& lines = groups[found->second].lines;
             lines.insert(lines.end(), linesOf[size_t(style)].begin(), linesOf[size_t(style)].end());

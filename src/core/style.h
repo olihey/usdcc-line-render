@@ -194,7 +194,7 @@ struct StyleEdits
 // root path, which no style has, asks for none whatever those say.
 struct StyleBinding
 {
-    pxr::SdfPath all, hidden;
+    pxr::SdfPath all, hidden, under;
     std::array<pxr::SdfPath, kLineTypeCount> types;
 
     // This one, completed by what `above` says.
@@ -208,7 +208,7 @@ struct StyleSettings
 {
     LineStyle line;
     std::array<StyleEdits, kLineTypeCount> types;
-    StyleEdits hidden;
+    StyleEdits hidden, under;
     Paper paper;
 };
 
@@ -261,20 +261,31 @@ bool hasBody(const Look& look)
 class StyleTable
 {
 public:
-    // For each binding: a style for every type of visible lines, and one for every type of hidden
-    // ones. A later step wins: the settings, the settings for the type, the prim's style, the prim's
+    // For each binding: a style for every type of hidden lines, one for every type of visible ones, and one for
+    // what is drawn under each of these. A later step wins: the settings, the settings for the type, the prim's style, the prim's
     // style for the type.
     //
     // A hidden line has the color and the opacity of the visible line of its type. Unless something
     // asks for more it is not shown; if it is, it is dashed and half as wide as `settings.line`.
+    //
+    // Under a visible line there may be another one at the same place, such as a wash under ink. It is as the
+    // visible one but for what is said about it, and is not shown unless something asks for it.
     using Find = std::function<const StyleEdits*(const pxr::SdfPath&)>;
     StyleTable(const StyleSettings& settings, Find find);
 
     // The index of the binding's first style. Add an index() to it.
     int add(const StyleBinding& binding);
     static int index(LineType type, bool hidden) { return (hidden ? 0 : kLineTypeCount) + type; }
-    // Hidden lines first, then the types in their order.
-    static int drawOrder(int style) { return style % (2 * kLineTypeCount); }
+    // Of what goes under a visible line.
+    static int underOf(int visibleStyle) { return visibleStyle + kLineTypeCount; }
+    static bool isVisible(int style) { return style % kPerBinding / kLineTypeCount == 1; }
+    // Hidden lines first, then what lies under all visible ones, then these. Of each, the types in their order.
+    static int drawOrder(int style)
+    {
+        const int i = style % kPerBinding;
+        return i < kLineTypeCount ? i : i < 2 * kLineTypeCount ? i + kLineTypeCount : i - kLineTypeCount;
+    }
+    static bool isUnder(int style) { return style % kPerBinding >= 2 * kLineTypeCount; }
 
     const std::vector<LineStyle>& styles() const { return _styles; }
     const Paper& paper() const { return _settings.paper; }
@@ -290,6 +301,8 @@ public:
     std::vector<StyleLayer> layers() const;
 
 private:
+    static constexpr int kPerBinding = 3 * kLineTypeCount;
+
     StyleSettings _settings;
     Find _find;
     std::map<StyleBinding, int> _known;

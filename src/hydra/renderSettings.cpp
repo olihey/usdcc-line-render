@@ -173,6 +173,7 @@ ulr::Settings HdUlrReadSettings(HdRenderDelegate const& delegate, VtDictionary c
     for (int t = 0; t < ulr::kLineTypeCount; ++t)
         settings.styles.types[size_t(t)] = ReadStyle(finder, ulr::lineTypeName(ulr::LineType(t)));
     settings.styles.hidden = ReadStyle(finder, "hidden");
+    settings.styles.under = ReadStyle(finder, "under");
     ulr::Paper& paper = settings.styles.paper;
     const float grain = finder.find(HdUlrSettingsTokens->grainSize, paper.grain);
     if (std::isfinite(grain))
