@@ -12,8 +12,11 @@
 #include <pxr/imaging/hd/retainedDataSource.h>
 #include <pxr/imaging/hd/sceneIndexPlugin.h>
 #include <pxr/imaging/hd/sceneIndexPluginRegistry.h>
+#include <pxr/imaging/hd/xformSchema.h>
 
 #include <algorithm>
+#include <set>
+#include <vector>
 
 PXR_NAMESPACE_OPEN_SCOPE
 
@@ -39,6 +42,25 @@ public:
     SdfPathVector GetChildPrimPaths(SdfPath const& path) const override
     {
         return _GetInputSceneIndex()->GetChildPrimPaths(path);
+    }
+
+    // Says of every prim that it is somewhere else now, which makes a mesh read again where it is and was.
+    void DirtyPlacements()
+    {
+        HdSceneIndexObserver::DirtiedPrimEntries entries;
+        SdfPathVector open{SdfPath::AbsoluteRootPath()};
+        while (!open.empty())
+        {
+            const SdfPath path = open.back();
+            open.pop_back();
+            // Of any type: what becomes a mesh further down may be a sphere here.
+            if (!GetPrim(path).primType.IsEmpty())
+                entries.push_back({path, HdXformSchema::GetDefaultLocator()});
+            for (SdfPath const& child : GetChildPrimPaths(path))
+                open.push_back(child);
+        }
+        if (!entries.empty())
+            _SendPrimsDirtied(entries);
     }
 
 protected:
@@ -86,6 +108,28 @@ private:
 };
 
 }  // namespace
+
+void HdUlrDirtyPlacements(HdRenderIndex const& index)
+{
+    // The scene index above is one of those the scene comes through on its way to the delegate.
+    std::vector<HdSceneIndexBaseRefPtr> open{index.GetTerminalSceneIndex()};
+    std::set<const HdSceneIndexBase*> seen;
+    while (!open.empty())
+    {
+        const HdSceneIndexBaseRefPtr scene = open.back();
+        open.pop_back();
+        if (!scene || !seen.insert(get_pointer(scene)).second)
+            continue;
+        if (DirtyBindingSceneIndexRefPtr const own = TfDynamic_cast<DirtyBindingSceneIndexRefPtr>(scene))
+        {
+            own->DirtyPlacements();
+            return;
+        }
+        if (HdFilteringSceneIndexBaseRefPtr const filter = TfDynamic_cast<HdFilteringSceneIndexBaseRefPtr>(scene))
+            for (HdSceneIndexBaseRefPtr const& input : filter->GetInputScenes())
+                open.push_back(input);
+    }
+}
 
 class HdUlr_LineStyleSceneIndexPlugin final : public HdSceneIndexPlugin
 {

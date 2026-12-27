@@ -6,6 +6,7 @@ add_library(ulr_core STATIC
     core/intersection.cpp
     core/lens.cpp
     core/mesh.cpp
+    core/motionLines.cpp
     core/outline.cpp
     core/overlap.cpp
     core/polygon.cpp

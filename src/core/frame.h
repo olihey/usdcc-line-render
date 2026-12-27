@@ -1,6 +1,7 @@
 // What to render, and what comes out of it.
 #pragma once
 
+#include "core/motion.h"
 #include "core/style.h"
 
 #include <pxr/pxr.h>
@@ -46,6 +47,7 @@ struct Settings
     Visibility visibility = Visibility::kRounding;
     // Whether lines are as blurred as the frame's lens makes what they are on.
     bool depthOfField = false;
+    MotionSettings motion;
 };
 
 // Of the camera, in the scene's unit.

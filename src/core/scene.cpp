@@ -213,6 +213,7 @@ Scene::~Scene()
     for (auto& [id, entry] : _meshes)
         if (entry.bvh)
             rtcReleaseScene(entry.bvh);
+    setExtras({});
     if (_top)
         rtcReleaseScene(_top);
     if (_device)
@@ -279,6 +280,21 @@ void Scene::applyEdits()
         else
             _styles.erase(id);
     _styleEdits.clear();
+}
+
+void Scene::setExtras(std::vector<std::shared_ptr<Mesh>> meshes)
+{
+    for (Entry& entry : _extras)
+        if (entry.bvh)
+            rtcReleaseScene(entry.bvh);
+    _extras.clear();
+    _instances.clear();  // they may point into the ones before
+    for (std::shared_ptr<Mesh>& mesh : meshes)
+    {
+        Entry entry;
+        entry.mesh = std::move(mesh);
+        _extras.push_back(std::move(entry));
+    }
 }
 
 const StyleEdits* Scene::findStyle(const SdfPath& id) const
@@ -348,7 +364,10 @@ bool Scene::commit(const Frame& frame, const std::function<bool()>& cancelled)
     _instances.clear();
     std::vector<Entry*> shown;
     std::vector<std::pair<Entry*, Fineness>> outdated;  // with what to build
-    for (Entry* const entry : _sorted)
+    std::vector<Entry*> all = _sorted;
+    for (Entry& entry : _extras)
+        all.push_back(&entry);
+    for (Entry* const entry : all)
     {
         const Mesh& mesh = *entry->mesh;
         const TfTokenVector& tags = frame.renderTags;

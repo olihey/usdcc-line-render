@@ -1,6 +1,7 @@
 // A Hydra mesh, turned into the line pipeline's.
 #pragma once
 
+#include "hydra/lineStyle.h"
 #include "core/mesh.h"
 #include "core/polygon.h"
 #include "core/subdivision.h"
@@ -36,6 +37,11 @@ private:
     bool _SetTopology(HdSceneDelegate* sceneDelegate);
     // Hands the pipeline the kind of geometry this is.
     void _Build(bool sameTopology);
+    // Where the mesh was at the times before the frame that the settings ask for, or null if nothing asks or
+    // it stands still. `instances` are the places of its instances within an instancer, or null without one.
+    std::shared_ptr<const ulr::Motion> _ReadMotion(HdSceneDelegate* sceneDelegate, HdRenderParam* renderParam,
+                                                    GfMatrix4d const& transform,
+                                                    std::vector<GfMatrix4d> const* instances);
 
     std::shared_ptr<ulr::Mesh> _mesh;  // the scene's: only ever replaced
     ulr::Placement _placement;
@@ -47,6 +53,7 @@ private:
     std::shared_ptr<ulr::SubdivisionTopology> _subdivision;  // null unless it is one
     bool _isBuilt = false;
     ulr::StyleBinding _styles;  // of this prim and those above it, not of its instances
+    HdUlrMotion _motion;        // what they say about its motion
 };
 
 PXR_NAMESPACE_CLOSE_SCOPE

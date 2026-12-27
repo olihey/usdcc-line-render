@@ -1,5 +1,7 @@
 #include "hydra/renderPass.h"
 
+#include "hydra/lineStyle.h"
+
 #include "hydra/renderBuffer.h"
 #include "hydra/renderSettings.h"
 
@@ -123,6 +125,23 @@ void HdUlrRenderPass::_Execute(HdRenderPassStateSharedPtr const& renderPassState
     _isBehind = false;
 
     frame.settings = HdUlrReadSettings(*delegate, stageSettings);
+    // A mesh has read where it was before these settings were known to have changed: without a new frame nothing
+    // tells it. It reads again before the next pass, and that one draws: a picture of now would be a wrong one,
+    // and could be taken for the finished one.
+    const uint64_t asked = _renderParam->GetSampling();
+    const bool isStale = asked != 0 && asked != HdUlrRenderParam::SamplingOf(frame.settings.motion);
+    if (isStale && !_wasStale)
+    {
+        _wasStale = true;
+        _renderParam->SetSampling(0);
+        HdUlrDirtyPlacements(*GetRenderIndex());
+        _sceneVersion = -1;  // no scene has this one, so the next pass starts over
+        for (HdRenderPassAovBinding const& binding : aovBindings)
+            if (binding.renderBuffer)
+                static_cast<HdUlrRenderBuffer*>(binding.renderBuffer)->SetConverged(false);
+        return;
+    }
+    _wasStale = false;
     for (HdUlrSvgFile& file : files)
         file.frame.settings = frame.settings;
     _job->Set(frame, aovBindings, files);

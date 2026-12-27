@@ -2,6 +2,7 @@
 
 #include "core/hand.h"
 #include "core/lens.h"
+#include "core/motionLines.h"
 #include "core/overlap.h"
 #include "core/rasterizer.h"
 #include "core/round.h"
@@ -26,15 +27,16 @@ StyleTable makeStyles(const Scene& scene, const StyleSettings& settings)
     return StyleTable(settings, [&scene](const pxr::SdfPath& id) { return scene.findStyle(id); });
 }
 
-// The strokes of a picture, not yet in dashes.
+// The strokes of a picture, not yet in dashes. `bases` gets the first style of each of the scene's instances.
 bool findStrokes(Scene& scene, const Frame& frame, const std::function<bool()>& cancelled, StyleTable* table,
-                 Strokes* strokes, RenderStats* stats)
+                 Strokes* strokes, RenderStats* stats, std::vector<int>* bases)
 {
     if (!scene.commit(frame, cancelled))
         return false;
 
     StyleTable& styles = *table;
-    std::vector<int> styleBases, ofMesh;
+    std::vector<int>& styleBases = *bases;
+    std::vector<int> ofMesh;
     const Mesh* mesh = nullptr;
     for (const Instance& instance : scene.instances())
     {
@@ -66,6 +68,18 @@ bool findStrokes(Scene& scene, const Frame& frame, const std::function<bool()>& 
     stats->segments = segments.size();
     stats->strokes = strokes->strokes.size();
     return !cancelled();
+}
+
+// What moves, once the lines of the frame are as they stay.
+bool addMotion(Scene& scene, const Frame& frame, const std::vector<int>& styleBases,
+               const std::function<bool()>& cancelled, StyleTable* styles, Strokes* strokes, RenderStats* stats)
+{
+    MotionStats motion;
+    if (!drawMotion(scene, frame, styleBases, cancelled, styles, strokes, &motion))
+        return false;
+    stats->motionLines = motion.lines;
+    stats->multiples = motion.multiples;
+    return true;
 }
 
 // See weighLine().
@@ -120,7 +134,8 @@ bool render(Scene& scene, const Frame& frame, const std::function<bool()>& cance
         look.paper.show = false;
     StyleTable styles = makeStyles(scene, look);
     Strokes strokes;
-    if (!findStrokes(scene, frame, cancelled, &styles, &strokes, stats))
+    std::vector<int> styleBases;
+    if (!findStrokes(scene, frame, cancelled, &styles, &strokes, stats, &styleBases))
         return false;
     const bool hasHand = styles.hasHand();
     if (hasHand)
@@ -131,6 +146,8 @@ bool render(Scene& scene, const Frame& frame, const std::function<bool()>& cance
     }
     if (frame.settings.roundMeshes == RoundMeshes::kAlways)
         roundLines(frame.settings.curveTolerance, &strokes);
+    if (!addMotion(scene, frame, styleBases, cancelled, &styles, &strokes, stats))
+        return false;
     addUnderlines(styles, &strokes);
     if (hasHand)
         drawByHand(styles, pixelSize(frame), middleDistance(scene, frame), &strokes);
@@ -158,13 +175,16 @@ bool renderSvg(Scene& scene, const Frame& frame, const std::function<bool()>& ca
     StyleTable styles = makeStyles(scene, clipped.settings.styles);
     Strokes strokes;
     RenderStats stats;
-    if (!findStrokes(scene, clipped, cancelled, &styles, &strokes, &stats))
+    std::vector<int> styleBases;
+    if (!findStrokes(scene, clipped, cancelled, &styles, &strokes, &stats, &styleBases))
         return false;
     // Curves that are the same can be this far from each other, as they are made of different pieces.
     removeCovered(styles, clipped.settings.curveTolerance, &strokes);
     joinEnds(styles, clipped.settings.curveTolerance, &strokes);
     if (clipped.settings.roundMeshes != RoundMeshes::kNever)
         roundLines(clipped.settings.curveTolerance, &strokes);
+    if (!addMotion(scene, clipped, styleBases, cancelled, &styles, &strokes, &stats))
+        return false;
     addUnderlines(styles, &strokes);
     drawByHand(styles, pixelSize(frame), middleDistance(scene, frame), &strokes);
     *svg = toSvg(strokes, styles, clipped.window, clipped.settings.curveTolerance);

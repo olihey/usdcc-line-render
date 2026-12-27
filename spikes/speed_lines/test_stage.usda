@@ -1,0 +1,116 @@
+#usda 1.0
+(
+    defaultPrim = "World"
+    upAxis = "Y"
+    startTimeCode = 1
+    endTimeCode = 24
+    timeCodesPerSecond = 24
+    framesPerSecond = 24
+    renderSettingsPrimPath = "/Render"
+)
+
+# What moves gets speed lines of three frames, but not from frame 18 to 20.
+def RenderSettings "Render"
+{
+    token line:motion.timeSamples = {
+        1: "lines",
+        18: "none",
+        21: "lines",
+    }
+    float line:motion:length = 3
+    int line:motion:subframes = 1
+    # Of a smear: frames that its front runs ahead. Of multiples: how many.
+    float line:motion:lead = 0.5
+    int line:motion:copies = 3
+}
+
+def Scope "Styles"
+{
+    # Motion lines are lines as outlines are: any attribute of a line style does.
+    def LineStyle "Motion"
+    {
+        color3f line:color = (0.02, 0.12, 0.55)
+        float line:width = 1.6
+        float line:wobble = 0
+    }
+}
+
+def Xform "World"
+{
+    def Mesh "Floor"
+    {
+        point3f[] points = [(-12, 0, 6), (12, 0, 6), (12, 0, -6), (-12, 0, -6)]
+        int[] faceVertexCounts = [4]
+        int[] faceVertexIndices = [0, 1, 2, 3]
+    }
+
+    # Thrown from left to right, behind the post.
+    def Sphere "Ball"
+    {
+        rel line:motion:style = </Styles/Motion>
+        double radius = 0.6
+        double3 xformOp:translate.timeSamples = {
+            1: (-8, 2.2, 0),
+            24: (8, 3.4, 0),
+        }
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    # Slides from right to left and turns as it goes.
+    def Cube "Crate"
+    {
+        token line:motion = "smear"
+        double size = 1.4
+        double3 xformOp:translate.timeSamples = {
+            1: (7, 0.7, 2.5),
+            24: (-7, 0.7, 2.5),
+        }
+        float xformOp:rotateY.timeSamples = {
+            1: 0,
+            24: 200,
+        }
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateY"]
+    }
+
+    # Spins in place, 30 degrees a frame.
+    def Cube "Blade"
+    {
+        token line:motion = "multiples"
+        double size = 2
+        double3 xformOp:translate = (4.2, 2.4, -2.5)
+        float xformOp:rotateZ.timeSamples = {
+            1: 0,
+            24: -690,
+        }
+        float3 xformOp:scale = (1.5, 0.12, 0.3)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateZ", "xformOp:scale"]
+    }
+
+    # Stands still, between the camera and the way of the ball.
+    def Cube "Post"
+    {
+        double size = 2
+        double3 xformOp:translate = (-1.9, 1.7, 1.6)
+        float3 xformOp:scale = (0.22, 1.7, 0.22)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+    }
+
+    def Cube "Box"
+    {
+        double size = 1
+        double3 xformOp:translate = (-5.5, 0.5, -3)
+        float xformOp:rotateY = 25
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateY"]
+    }
+
+    def Camera "Camera"
+    {
+        double3 xformOp:translate = (0, 2.6, 14)
+        float xformOp:rotateX = -2
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateX"]
+        float focalLength = 35
+        float horizontalAperture = 36
+        float verticalAperture = 20.25
+        float2 clippingRange = (0.1, 100)
+    }
+}

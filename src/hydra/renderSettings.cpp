@@ -95,6 +95,34 @@ ulr::StyleEdits ReadStyle(SettingFinder const& settings, std::string const& kind
     return style;
 }
 
+// What the settings say about motion: all of it, or only what says when a mesh is asked where it was.
+ulr::MotionSettings ReadMotion(SettingFinder const& finder, bool all)
+{
+    ulr::MotionSettings motion;
+    if (const std::optional<ulr::MotionKind> kind = HdUlrReadMotionKind(finder.find(HdUlrSettingsTokens->motion)))
+        motion.kind = *kind;
+    const auto number = [&](TfToken const& key, float fallback, float low, float high) {
+        const float value = finder.find(key, fallback);
+        return std::isfinite(value) ? std::clamp(value, low, high) : fallback;
+    };
+    motion.length = number(HdUlrSettingsTokens->motionLength, motion.length, 0.0f, 100.0f);
+    motion.subframes = std::clamp(finder.find(HdUlrSettingsTokens->motionSubframes, motion.subframes), 1, 16);
+    if (!all)
+        return motion;
+    motion.count = std::clamp(finder.find(HdUlrSettingsTokens->motionCount, motion.count), 1, 16);
+    motion.threshold = number(HdUlrSettingsTokens->motionThreshold, motion.threshold, 0.0f, 1e6f);
+    motion.spacing = number(HdUlrSettingsTokens->motionSpacing, motion.spacing, 0.5f, 1e5f);
+    motion.spacingDisarray = number(HdUlrSettingsTokens->motionSpacingDisarray, motion.spacingDisarray, 0.0f, 1.0f);
+    motion.group = std::clamp(finder.find(HdUlrSettingsTokens->motionGroup, motion.group), 1, 100);
+    motion.groupSpacing = number(HdUlrSettingsTokens->motionGroupSpacing, motion.groupSpacing, 0.0f, 1e3f);
+    motion.lengthDisarray = number(HdUlrSettingsTokens->motionLengthDisarray, motion.lengthDisarray, 0.0f, 1.0f);
+    motion.offset = number(HdUlrSettingsTokens->motionOffset, motion.offset, 0.0f, 1e5f);
+    motion.widthDisarray = number(HdUlrSettingsTokens->motionWidthDisarray, motion.widthDisarray, 0.0f, 1.0f);
+    motion.replace = finder.find(HdUlrSettingsTokens->motionReplace, motion.replace);
+    motion.whole = finder.find(HdUlrSettingsTokens->motionWhole, motion.whole);
+    return motion;
+}
+
 // The color of ulr::Paper, as a text.
 const std::string kPaperColor = "0.93 0.92 0.87";
 
@@ -113,7 +141,8 @@ HdRenderSettingDescriptorList HdUlrSettingDescriptors()
         {"Line Opacity", StyleSetting("", HdUlrLineTokens->opacity), VtValue(line.opacity)},
         {"Line Dashes", StyleSetting("", HdUlrLineTokens->dashes), VtValue(solid)},
     };
-    const std::pair<const char*, ulr::LineType> types[] = {{"Outline", ulr::kLineOutline},
+    const std::pair<const char*, ulr::LineType> types[] = {{"Motion", ulr::kLineMotion},
+                                                           {"Outline", ulr::kLineOutline},
                                                            {"Crease", ulr::kLineCrease},
                                                            {"Border", ulr::kLineBorder},
                                                            {"Authored", ulr::kLineAuthored},
@@ -145,6 +174,17 @@ HdRenderSettingDescriptorList HdUlrSettingDescriptors()
                     VtValue(HdUlrSettingsTokens->rounding)});
     list.push_back({"Depth of Field (as the camera's f-stop and focus distance)", HdUlrSettingsTokens->depthOfField,
                     VtValue(defaults.depthOfField)});
+    const ulr::MotionSettings& motion = defaults.motion;
+    list.push_back({"Motion (none, lines, multiples)", HdUlrSettingsTokens->motion, VtValue(HdUlrLineTokens->none)});
+    list.push_back({"Motion Length (frames)", HdUlrSettingsTokens->motionLength, VtValue(motion.length)});
+    list.push_back({"Motion Subframes", HdUlrSettingsTokens->motionSubframes, VtValue(motion.subframes)});
+    list.push_back({"Motion Threshold (pixels a frame)", HdUlrSettingsTokens->motionThreshold,
+                    VtValue(motion.threshold)});
+    list.push_back({"Motion Line Spacing (pixels)", HdUlrSettingsTokens->motionSpacing, VtValue(motion.spacing)});
+    list.push_back({"Motion Lines Replace the Rear Outline", HdUlrSettingsTokens->motionReplace,
+                    VtValue(motion.replace)});
+    list.push_back({"Motion of Whole Figures", HdUlrSettingsTokens->motionWhole, VtValue(motion.whole)});
+    list.push_back({"Multiples", HdUlrSettingsTokens->motionCount, VtValue(motion.count)});
     list.push_back({"File for Write SVG", HdUlrSettingsTokens->svgFile, VtValue(std::string())});
     return list;
 }
@@ -236,7 +276,20 @@ ulr::Settings HdUlrReadSettings(HdRenderDelegate const& delegate, VtDictionary c
         settings.visibility = ulr::Visibility::kClip;
     else if (method != HdUlrSettingsTokens->rounding)
         TF_WARN("usdcc Line: no visibility method '%s'; using 'rounding'", method.GetText());
+    settings.motion = ReadMotion(finder, true);
     return settings;
+}
+
+ulr::MotionSettings HdUlrReadMotionSampling(HdRenderDelegate const& delegate, HdRenderIndex const& index)
+{
+    VtDictionary stage;
+    HdContainerDataSourceHandle const prim = FindActivePrim(index);
+    if (auto const all = prim ? HdContainerDataSource::Cast(prim->Get(HdUlrLineTokens->line)) : nullptr)
+        for (TfToken const& key : {HdUlrSettingsTokens->motion, HdUlrSettingsTokens->motionLength,
+                                   HdUlrSettingsTokens->motionSubframes})
+            if (auto const source = HdSampledDataSource::Cast(all->Get(TfToken(key.GetString().substr(5)))))
+                stage[key.GetString()] = source->GetValue(0.0f);
+    return ReadMotion(SettingFinder(delegate, stage), false);
 }
 
 PXR_NAMESPACE_CLOSE_SCOPE

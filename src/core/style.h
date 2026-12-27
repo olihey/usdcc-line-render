@@ -10,6 +10,7 @@
 #include <functional>
 #include <map>
 #include <optional>
+#include <utility>
 #include <vector>
 
 namespace ulr {
@@ -18,6 +19,7 @@ namespace ulr {
 // the order lines are drawn in, so an outline lies over a crease.
 enum LineType : int
 {
+    kLineMotion,        // behind what moves: a line along its way, or its outline where it was
     kLineIntersection,  // where two surfaces run through each other
     kLineCrease,        // a sharp edge, or one between two parts of a mesh
     kLineBorder,        // the open edge of a surface
@@ -280,6 +282,12 @@ public:
     // The index of the binding's first style. Add an index() to it.
     int add(const StyleBinding& binding);
     static int index(LineType type, bool hidden) { return (hidden ? 0 : kLineTypeCount) + type; }
+    // The styles of a binding again, as they are after add(), for the outlines of where something was: only
+    // outlines are shown, in the style of its motion lines and `opacity` times as strong. Its motion lines have
+    // that style too.
+    int addFaded(int base, float opacity);
+    // Styles that show nothing.
+    int addNone();
     // Of what goes under a visible line.
     static int underOf(int visibleStyle) { return visibleStyle + kLineTypeCount; }
     static bool isVisible(int style) { return style % kPerBinding / kLineTypeCount == 1; }
@@ -312,6 +320,8 @@ private:
     StyleSettings _settings;
     Find _find;
     std::map<StyleBinding, int> _known;
+    std::map<std::pair<int, float>, int> _faded;
+    int _none = -1;
     std::vector<LineStyle> _styles;
 };
 
