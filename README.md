@@ -577,7 +577,9 @@ ctest --test-dir build -j 4 --output-on-failure
 
 [CI](.github/workflows/release.yml) builds and tests every pull request on macOS arm64, and on Windows
 and Linux on x64 and arm64, against the OpenUSD that [usdcc](https://github.com/olihey/usdcc) pins. Off
-macOS the tests run without a graphics device, and picking is not tested.
+macOS the tests run without a graphics device, and picking is not tested. The macOS build runs on
+`macos-26`, or on the runner the repository variable `MACOS_RUNNER` names, such as a self-hosted Mac,
+except for pull requests from forks.
 
 ## Release
 
