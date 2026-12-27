@@ -4,6 +4,7 @@
 #include "core/paint.h"
 #include "core/pencil.h"
 #include "core/ribbon.h"
+#include "core/spray.h"
 
 #include <pxr/base/work/loops.h>
 
@@ -379,17 +380,20 @@ std::string toSvg(const Strokes& strokes, const StyleTable& styles, const GfRect
             if (isNew)
             {
                 const std::string type = lineTypeName(LineType(order % kLineTypeCount));
-                groups.push_back({(order < kLineTypeCount ? "hidden-" : "") + type, strokeWidth, {}});
+                const char* const part = order < kLineTypeCount ? "hidden-" : StyleTable::isUnder(style) ? "under-" : "";
+                groups.push_back({part + type, strokeWidth, {}});
             }
             std::vector<size_t>& lines = groups[found->second].lines;
             lines.insert(lines.end(), linesOf[size_t(style)].begin(), linesOf[size_t(style)].end());
         }
 
-        // A file has no grain and no hairs, so a pencil's line has its mean tone, and paint its mean color.
+        // A file has no grain and no hairs, so the line of a stick has its mean tone, and paint its mean color.
         const std::string color =
             toHex(layer.medium == Medium::kOil ? oilTone(layer.oil, layer.color) : layer.color);
         const double tone =
-            double(layer.opacity) * (layer.medium == Medium::kPencil ? pencilTone(layer.pencil) : 1.0);
+            double(layer.opacity) * (stickOf(layer)                       ? pencilTone(*stickOf(layer))
+                                     : layer.medium == Medium::kAirbrush ? sprayTone(layer.spray)
+                                                                         : 1.0);
         const std::string opacity = tone < 1.0 ? " opacity=\"" + toText(tone) + "\"" : "";
         std::string content;
         for (const Group& group : groups)

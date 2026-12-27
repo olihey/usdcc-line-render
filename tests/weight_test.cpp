@@ -78,10 +78,12 @@ std::vector<ulr::Segment> linesOf(const std::function<void(ulr::Mesh*)>& build, 
     ulr::Scene scene;
     const auto mesh = std::make_shared<ulr::Mesh>();
     build(mesh.get());
-    mesh->instances = {transform};
-    mesh->styles = {{}};
-    mesh->instanceStyles = {0};
-    scene.setMesh(SdfPath("/Mesh"), mesh);
+    ulr::Placement placement;
+    placement.instances = {transform};
+    placement.styles = {{}};
+    placement.instanceStyles = {0};
+    scene.setMesh(SdfPath("/Mesh"), mesh, placement);
+    scene.applyEdits();
     const auto goOn = [] { return false; };
     scene.commit(frame, goOn);
     ulr::StyleTable styles(frame.settings.styles, [](const SdfPath&) { return nullptr; });
@@ -360,6 +362,15 @@ void testPicture()
     shapes.set("line:shapeWeight", VtValue(0.0f));
     ball.CreateRadiusAttr().Set(2.0);
     check(shapes.render().color == even.color, "and back");
+    // Only what lies under the line has it.
+    shapes.set("line:under:show", VtValue(true));
+    shapes.set("line:under:width", VtValue(12.0f));
+    shapes.set("line:under:shapeWeight", VtValue(0.9f));
+    result = shapes.render();
+    const double ballUnder = across(result, 0, 25, 100), cubeUnder = across(result, 155, 185, 100);
+    check(ballUnder < cubeUnder - 1.0 && isNear(cubeUnder, 12, 0.1),
+          "for a line under a line alone: " + text(ballUnder) + ", " + text(cubeUnder));
+    shapes.set("line:under:show", VtValue(false));
     shapes.set("line:distanceWeight", VtValue(1.0f));
     check(shapes.render().color == even.color, "no distance without a perspective");
 

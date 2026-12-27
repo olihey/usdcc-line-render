@@ -255,11 +255,9 @@ void testNestedInstances()
     check(result.primId[at(70, 160)] >= 0 && result.primId[at(80, 160)] < 0, "and the large one");
 }
 
-void testEditsWhileRendering()
+// A wavy sheet of a quarter of a million faces, to keep the renderer busy.
+UsdGeomMesh addSheet(const UsdStageRefPtr& stage)
 {
-    std::printf("-- edits while rendering\n");
-    UsdStageRefPtr stage = newStage();
-    // A wavy sheet of a quarter of a million faces, to keep the renderer busy.
     constexpr int kSide = 500;
     VtVec3fArray points;
     VtIntArray counts, indices;
@@ -280,6 +278,14 @@ void testEditsWhileRendering()
     sheet.CreatePointsAttr().Set(points);
     sheet.CreateFaceVertexCountsAttr().Set(counts);
     sheet.CreateFaceVertexIndicesAttr().Set(indices);
+    return sheet;
+}
+
+void testEditsWhileRendering()
+{
+    std::printf("-- edits while rendering\n");
+    UsdStageRefPtr stage = newStage();
+    UsdGeomMesh sheet = addSheet(stage);
     UsdGeomMesh panel = addPanel(stage, "/Panel", 1.0f, 2.0f);
 
     const auto pose = [&](int i) {
@@ -309,6 +315,181 @@ void testEditsWhileRendering()
           "ends in the picture a new renderer makes");
 }
 
+// A camera that never rests, while a frame takes longer than one of its steps.
+void testTurning()
+{
+    std::printf("-- a camera that turns\n");
+    UsdStageRefPtr stage = newStage();
+    UsdGeomXformCommonAPI(addSheet(stage)).SetRotate(GfVec3f(40, 0, 0));
+    const UsdGeomXformCommonAPI camera(stage->GetPrimAtPath(SdfPath("/Camera")));
+    const auto turn = [&](double angle) { camera.SetRotate(GfVec3f(0, 0, float(angle))); };
+    Viewport viewport(stage, SdfPath("/Camera"));
+    std::vector<float> last = viewport.render().color;
+
+    int seen = 0, steps = 0, converged = 0;
+    const auto start = std::chrono::steady_clock::now();
+    while (seen < 5 && std::chrono::steady_clock::now() - start < std::chrono::seconds(20))
+    {
+        turn(0.1 * ++steps);
+        viewport.step();
+        converged += viewport.isConverged();
+        const std::vector<float> color = viewport.color();
+        seen += color != last;
+        last = color;
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    }
+    check(seen == 5,
+          "the picture follows: " + std::to_string(seen) + " new ones in " + std::to_string(steps) + " steps");
+    check(converged == 0, "and is not done while the camera is ahead of it: " + std::to_string(converged));
+
+    const Result turned = viewport.render();
+    check(turned.color == Viewport(stage, SdfPath("/Camera")).render().color, "it ends with the last view");
+
+    // Away and back before the frame is done, then to rest at once or after it is done.
+    for (const int pause : {0, 1000})
+    {
+        turn(50.0);
+        viewport.step();
+        turn(51.0);
+        viewport.step();
+        std::this_thread::sleep_for(std::chrono::milliseconds(pause));
+        // On a busy machine the first frame may be done before the second step, and that step's own one with it.
+        const bool isDone = viewport.isConverged();
+        check(!isDone || viewport.color() == Viewport(stage, SdfPath("/Camera")).render().color,
+              "a frame for another view is not the last one");
+        turn(50.0);
+        const std::vector<float> back = viewport.render().color;
+        check(back == Viewport(stage, SdfPath("/Camera")).render().color, "back where it was, it is");
+        turn(0.0);
+        viewport.render();
+    }
+
+    // The scene changes while a frame for an older view is at work.
+    turn(20.0);
+    viewport.step();
+    turn(21.0);
+    viewport.step();
+    addPanel(stage, "/Panel", 1.0f, 3.0f);
+    check(viewport.render().color == Viewport(stage, SdfPath("/Camera")).render().color, "an edit is in the picture");
+}
+
+// The focus moves, while a frame takes longer than one of its steps.
+void testFocusing()
+{
+    std::printf("-- a focus that moves\n");
+    UsdStageRefPtr stage = newStage();
+    UsdGeomXformCommonAPI(addSheet(stage)).SetRotate(GfVec3f(40, 0, 0));
+    const SdfPath path("/Camera");
+    const UsdGeomCamera camera(stage->GetPrimAtPath(path));
+    camera.GetProjectionAttr().Set(UsdGeomTokens->perspective);
+    camera.GetHorizontalApertureAttr().Set(50.0f);
+    camera.GetVerticalApertureAttr().Set(50.0f);
+    camera.CreateFocalLengthAttr().Set(50.0f);
+    camera.CreateFStopAttr().Set(5.0f);
+    const auto focus = [&](float distance) { camera.CreateFocusDistanceAttr().Set(distance); };
+    const auto fresh = [&] {
+        Viewport viewport(stage, path);
+        viewport.set("line:depthOfField", VtValue(true));
+        return viewport.render().color;
+    };
+    Viewport viewport(stage, path);
+    viewport.set("line:depthOfField", VtValue(true));
+    focus(2.0f);
+    const std::vector<float> first = viewport.render().color;
+    for (const float distance : {3.0f, 5.0f, 9.0f})
+    {
+        focus(distance);
+        viewport.step();
+    }
+    const std::vector<float> last = viewport.render().color;
+    check(last != first, "the picture changes with the focus alone");
+    check(last == fresh(), "it ends with the last one");
+    focus(5.0f);
+    viewport.step();
+    focus(2.0f);
+    viewport.step();
+    check(viewport.render().color == first, "back where it was, it is");
+}
+
+// Points that change with the time, while a frame takes longer than one of its steps.
+void testPlaying()
+{
+    std::printf("-- an animation that plays\n");
+    UsdStageRefPtr stage = newStage();
+    const UsdGeomMesh sheet = addSheet(stage);
+    UsdGeomXformCommonAPI(sheet).SetRotate(GfVec3f(40, 0, 0));
+    // The same as a curved surface with fewer points: what doesn't change of it serves all times.
+    const UsdGeomMesh curved = UsdGeomMesh::Define(stage, SdfPath("/Curved"));
+    constexpr int kSide = 40;
+    VtIntArray counts, indices;
+    for (int y = 0; y < kSide; ++y)
+        for (int x = 0; x < kSide; ++x)
+        {
+            const int corner = y * (kSide + 1) + x;
+            counts.push_back(4);
+            for (const int i : {corner, corner + 1, corner + kSide + 2, corner + kSide + 1})
+                indices.push_back(i);
+        }
+    curved.CreateFaceVertexCountsAttr().Set(counts);
+    curved.CreateFaceVertexIndicesAttr().Set(indices);
+    curved.CreateSubdivisionSchemeAttr().Set(UsdGeomTokens->catmullClark);
+    UsdGeomXformCommonAPI(curved).SetRotate(GfVec3f(60, 0, 0));
+    VtVec3fArray flat;
+    sheet.GetPointsAttr().Get(&flat);
+    constexpr int kTimes = 8;
+    for (int t = 0; t < kTimes; ++t)
+    {
+        VtVec3fArray points = flat;
+        for (GfVec3f& p : points)
+            p[2] *= 1.0f + 0.1f * float(t);
+        sheet.GetPointsAttr().Set(points, UsdTimeCode(t));
+        VtVec3fArray cage;
+        for (int y = 0; y <= kSide; ++y)
+            for (int x = 0; x <= kSide; ++x)
+                cage.push_back(GfVec3f(0.05f * float(x) - 1.0f, 0.05f * float(y) - 1.0f,
+                                       2.0f + 0.1f * std::sin(0.5f * float(x + t)) * std::cos(0.4f * float(y))));
+        curved.CreatePointsAttr().Set(cage, UsdTimeCode(t));
+    }
+
+    Viewport viewport(stage, SdfPath("/Camera"));
+    viewport.setFrame(0);
+    std::vector<float> last = viewport.render().color;
+    int seen = 0, steps = 0;
+    const auto start = std::chrono::steady_clock::now();
+    while (seen < 5 && std::chrono::steady_clock::now() - start < std::chrono::seconds(20))
+    {
+        viewport.setFrame(++steps % kTimes);
+        viewport.step();
+        const std::vector<float> color = viewport.color();
+        seen += color != last;
+        last = color;
+    }
+    check(seen == 5,
+          "the picture follows: " + std::to_string(seen) + " new ones in " + std::to_string(steps) + " steps");
+
+    // Every picture on the way is one of a single time.
+    std::vector<std::vector<float>> whole;
+    for (int t = 0; t < kTimes; ++t)
+    {
+        Viewport still(stage, SdfPath("/Camera"));
+        still.setFrame(t);
+        whole.push_back(still.render().color);
+    }
+    check(std::set<std::vector<float>>(whole.begin(), whole.end()).size() == size_t(kTimes), "all times differ");
+    check(std::find(whole.begin(), whole.end(), last) != whole.end(), "with nothing of two times in one");
+    viewport.setFrame(3);
+    check(viewport.render().color == whole[3], "it ends with the last time");
+
+    // Time moves on, and what the frame at work draws goes away.
+    viewport.setFrame(4);
+    viewport.step();
+    stage->RemovePrim(SdfPath("/Sheet"));
+    viewport.step();
+    Viewport fresh(stage, SdfPath("/Camera"));
+    fresh.setFrame(4);
+    check(viewport.render().color == fresh.render().color, "what is removed is gone");
+}
+
 }  // namespace
 
 int main(int argc, char** argv)
@@ -328,6 +509,9 @@ int main(int argc, char** argv)
         {"picking", [&] { testPicking(scenes); }},
         {"nested_instances", testNestedInstances},
         {"edits_while_rendering", testEditsWhileRendering},
+        {"turning", testTurning},
+        {"playing", testPlaying},
+        {"focusing", testFocusing},
     };
     const auto found = cases.find(name);
     if (found == cases.end())

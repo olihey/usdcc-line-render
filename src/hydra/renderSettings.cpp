@@ -138,9 +138,13 @@ HdRenderSettingDescriptorList HdUlrSettingDescriptors()
     list.push_back({"Paper Color (linear red, green, blue)", HdUlrSettingsTokens->paperColor, VtValue(kPaperColor)});
     list.push_back({"Crease Angle", HdUlrSettingsTokens->creaseAngle, VtValue(defaults.creaseAngle)});
     list.push_back({"Curve Tolerance (pixels)", HdUlrSettingsTokens->curveTolerance, VtValue(defaults.curveTolerance)});
+    list.push_back({"Round Coarse Meshes (svg, always, never)", HdUlrSettingsTokens->roundMeshes,
+                    VtValue(HdUlrSettingsTokens->svg)});
     list.push_back({"Hide Occluded Lines", HdUlrSettingsTokens->hideOccluded, VtValue(defaults.hideOccluded)});
     list.push_back({"Visibility (rounding, clip)", HdUlrSettingsTokens->visibility,
                     VtValue(HdUlrSettingsTokens->rounding)});
+    list.push_back({"Depth of Field (as the camera's f-stop and focus distance)", HdUlrSettingsTokens->depthOfField,
+                    VtValue(defaults.depthOfField)});
     list.push_back({"File for Write SVG", HdUlrSettingsTokens->svgFile, VtValue(std::string())});
     return list;
 }
@@ -165,6 +169,19 @@ VtDictionary HdUlrReadStageSettings(HdRenderIndex const& index)
     return settings;
 }
 
+ulr::Lens HdUlrReadLens(HdCamera const* camera, HdRenderIndex const& index)
+{
+    // UsdGeomCamera: an f-stop of 0 is no defocusing. Of the lengths, Hydra has all in the scene's unit.
+    const auto isSet = [](float value) { return std::isfinite(value) && value > 0.0f; };
+    if (!camera || camera->GetProjection() != HdCamera::Perspective || !isSet(camera->GetFStop()) ||
+        !isSet(camera->GetFocusDistance()) || !isSet(camera->GetFocalLength()))
+        return {};
+    if (HdRenderSettingsSchema const settings = HdUlrFindRenderSettings(index))
+        if (auto const disabled = settings.GetDisableDepthOfField(); disabled && disabled->GetTypedValue(0.0f))
+            return {};
+    return {0.5 * double(camera->GetFocalLength()) / double(camera->GetFStop()), double(camera->GetFocusDistance())};
+}
+
 ulr::Settings HdUlrReadSettings(HdRenderDelegate const& delegate, VtDictionary const& stageSettings)
 {
     const SettingFinder finder(delegate, stageSettings);
@@ -173,6 +190,7 @@ ulr::Settings HdUlrReadSettings(HdRenderDelegate const& delegate, VtDictionary c
     for (int t = 0; t < ulr::kLineTypeCount; ++t)
         settings.styles.types[size_t(t)] = ReadStyle(finder, ulr::lineTypeName(ulr::LineType(t)));
     settings.styles.hidden = ReadStyle(finder, "hidden");
+    settings.styles.under = ReadStyle(finder, "under");
     ulr::Paper& paper = settings.styles.paper;
     const float grain = finder.find(HdUlrSettingsTokens->grainSize, paper.grain);
     if (std::isfinite(grain))
@@ -204,7 +222,15 @@ ulr::Settings HdUlrReadSettings(HdRenderDelegate const& delegate, VtDictionary c
     // Finer than this is not to be seen, and takes a long time.
     settings.curveTolerance =
         std::max(finder.find(HdUlrSettingsTokens->curveTolerance, settings.curveTolerance), 0.001f);
+    const TfToken round = finder.find(HdUlrSettingsTokens->roundMeshes, HdUlrSettingsTokens->svg);
+    if (round == HdUlrSettingsTokens->always)
+        settings.roundMeshes = ulr::RoundMeshes::kAlways;
+    else if (round == HdUlrSettingsTokens->never)
+        settings.roundMeshes = ulr::RoundMeshes::kNever;
+    else if (round != HdUlrSettingsTokens->svg)
+        TF_WARN("usdcc Line: no way '%s' to round meshes; using 'svg'", round.GetText());
     settings.hideOccluded = finder.find(HdUlrSettingsTokens->hideOccluded, settings.hideOccluded);
+    settings.depthOfField = finder.find(HdUlrSettingsTokens->depthOfField, settings.depthOfField);
     const TfToken method = finder.find(HdUlrSettingsTokens->visibility, HdUlrSettingsTokens->rounding);
     if (method == HdUlrSettingsTokens->clip)
         settings.visibility = ulr::Visibility::kClip;

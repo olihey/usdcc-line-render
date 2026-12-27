@@ -1,8 +1,11 @@
 #include "core/rasterizer.h"
 
+#include "core/feather.h"
 #include "core/noise.h"
 #include "core/paint.h"
 #include "core/pencil.h"
+#include "core/smudge.h"
+#include "core/spray.h"
 #include "core/wash.h"
 
 #include <pxr/base/work/loops.h>
@@ -37,6 +40,9 @@ struct Piece
     // the first one, or before the last one.
     const StrokePoint* start = nullptr;
     const StrokePoint* end = nullptr;
+    // The points before and after its own, if a piece leads there that no square end cuts off.
+    const StrokePoint* before = nullptr;
+    const StrokePoint* after = nullptr;
     float usual = 0.0f;  // the width of its style
     // Of its stroke, for paint: the distance of its first point, its length, and what tells its brush from others.
     float from = 0.0f, length = 0.0f;
@@ -88,29 +94,87 @@ struct Relief
     bool isSet() const { return !height.empty(); }
 };
 
-void drawPiece(const Piece& piece, const StyleLayer& look, Coverage* layer, Image* image)
+// Whether ink runs out of the lines of a layer.
+bool bleeds(const StyleLayer& layer) { return layer.medium == Medium::kInk && layer.bleed > 0.0f; }
+
+// The width up to which the pieces of a line are drawn one over the other.
+constexpr float kThin = 3.0f;
+constexpr float kSpare = 0.01f;  // for rounding, in pixels
+
+// What to draw of a piece: all that is close to it, only what is beside it, or one of its round ends.
+enum class Part { kAll, kMiddle, kStart, kEnd };
+
+// The columns of a row in which pixels are on one side of a line through a point, or closer to it than `spare`.
+struct Columns
 {
-    const Pencil* const pencil = look.medium == Medium::kPencil ? &look.pencil : nullptr;
+    float first, last;
+
+    void cut(const GfVec2f& point, const GfVec2f& side, float spare, float centerY)
+    {
+        const float length = side.GetLength(), beyond = (centerY - point[1]) * side[1] + spare * length;
+        if (length == 0.0f)
+            return;
+        if (std::abs(side[0]) <= 1e-6f * length)
+        {
+            if (beyond < 0.0f)
+                last = first - 1.0f;
+            return;
+        }
+        const float border = point[0] - beyond / side[0] - 0.5f;
+        if (side[0] > 0.0f)
+            first = std::max(first, std::ceil(border));
+        else
+            last = std::min(last, std::floor(border));
+    }
+};
+
+// How far beside a round end a pixel may still get more from it than from the piece that goes on to another point.
+// Along that piece it gets closer, but the line may get thinner sooner.
+float spareOf(const StrokePoint& end, const StrokePoint& other, float reach)
+{
+    const float thinner = 0.5f * (end.width - other.width), length = (other.p - end.p).GetLength();
+    if (thinner <= 0.0f)
+        return kSpare;
+    // The line reaches as far from the end as from the place next to the pixel where this many times the pixel's
+    // distance lies between them.
+    const float slope = thinner / std::max(length, 1e-6f);
+    return kSpare + reach * (slope < 0.4f ? 2.0f * slope / (1.0f - slope * slope) : 1.0f);
+}
+
+void drawPart(const Piece& piece, const StyleLayer& look, Part part, Coverage* layer, Image* image)
+{
+    const Pencil* const pencil = stickOf(look);
+    const bool isSpray = look.medium == Medium::kAirbrush;
     const bool isBrush = look.medium == Medium::kOil || look.medium == Medium::kWatercolor;
     const Bounds& bounds = layer->all;
     const GfVec2f a = piece.a->p, along = piece.b->p - a;
     const float lengthSquared = along.GetLengthSq();
     const float length = std::sqrt(lengthSquared);
     const float widest = 0.5f * std::max(piece.a->width, piece.b->width);
-    const float reach = widest + 0.5f;  // half a pixel is the filter
+    const float runs = bleeds(look) ? look.bleed * piece.usual : 0.0f;
+    const float reach = widest + std::max(runs, 0.5f);  // half a pixel is the filter
     const bool flat = (piece.flatStart || piece.flatEnd) && length > 0.0f;
 
-    const int firstRow = std::max(bounds.minY, int(std::floor(std::min(a[1], a[1] + along[1]) - reach)));
-    const int lastRow = std::min(bounds.maxY, int(std::ceil(std::max(a[1], a[1] + along[1]) + reach)));
+    // An end is what is close to its point.
+    const GfVec2f from = part == Part::kEnd ? piece.b->p : a, to = part == Part::kStart ? a : piece.b->p;
+    const GfVec2f way = to - from;
+    // The piece on the other side of an end, and how far the end reaches beside it.
+    const StrokePoint* const other = part == Part::kStart ? piece.before : part == Part::kEnd ? piece.after : nullptr;
+    const float spare = other ? spareOf(part == Part::kStart ? *piece.a : *piece.b, *other, reach) : 0.0f;
+    // The piece before draws the wedge between the two.
+    if (part == Part::kStart && other && spare <= kSpare)
+        return;
+    const int firstRow = std::max(bounds.minY, int(std::floor(std::min(from[1], to[1]) - reach)));
+    const int lastRow = std::min(bounds.maxY, int(std::ceil(std::max(from[1], to[1]) + reach)));
     for (int y = firstRow; y <= lastRow; ++y)
     {
         // Only the part of the line that is near this row: a long diagonal has a large box.
         const float centerY = float(y) + 0.5f;
         float t0 = 0.0f, t1 = 1.0f;
-        if (std::abs(along[1]) > 1e-6f)
+        if (std::abs(way[1]) > 1e-6f)
         {
-            t0 = (centerY - reach - a[1]) / along[1];
-            t1 = (centerY + reach - a[1]) / along[1];
+            t0 = (centerY - reach - from[1]) / way[1];
+            t1 = (centerY + reach - from[1]) / way[1];
             if (t0 > t1)
                 std::swap(t0, t1);
             t0 = std::max(t0, 0.0f);
@@ -118,11 +182,18 @@ void drawPiece(const Piece& piece, const StyleLayer& look, Coverage* layer, Imag
             if (t0 > t1)
                 continue;
         }
-        const float x0 = a[0] + along[0] * t0, x1 = a[0] + along[0] * t1;
-        const int firstColumn = std::max(bounds.minX, int(std::floor(std::min(x0, x1) - reach)));
-        const int lastColumn = std::min(bounds.maxX, int(std::ceil(std::max(x0, x1) + reach)));
-        if (firstColumn > lastColumn)
+        const float x0 = from[0] + way[0] * t0, x1 = from[0] + way[0] * t1;
+        Columns columns{std::max(float(bounds.minX), std::floor(std::min(x0, x1) - reach)),
+                        std::min(float(bounds.maxX), std::ceil(std::max(x0, x1) + reach))};
+        if (part == Part::kMiddle || part == Part::kEnd)
+            columns.cut(from, along, kSpare, centerY);
+        if (part == Part::kMiddle || part == Part::kStart)
+            columns.cut(to, -along, kSpare, centerY);
+        if (other)
+            columns.cut(from, from - other->p, spare, centerY);
+        if (columns.first > columns.last)
             continue;
+        const int firstColumn = int(columns.first), lastColumn = int(columns.last);
         layer->touched.minX = std::min(layer->touched.minX, firstColumn);
         layer->touched.maxX = std::max(layer->touched.maxX, lastColumn);
         layer->touched.minY = std::min(layer->touched.minY, y);
@@ -150,6 +221,20 @@ void drawPiece(const Piece& piece, const StyleLayer& look, Coverage* layer, Imag
             const float across = std::min(distance + 0.5f, halfWidth) - std::max(distance - 0.5f, -halfWidth);
             float coverage = pencil ? float(touchAt(*pencil, double(distance), 2.0 * double(halfWidth), double(piece.usual)))
                                     : std::min(across, 1.0f);
+            if (isSpray)
+                coverage *= float(mistAt(look.spray, double(distance), double(halfWidth)));
+            if (runs > 0.0f && coverage < 1.0f && distance > 0.0f)
+            {
+                // A thin line has less ink to lose.
+                const double beyond = double(distance - halfWidth), ink = std::min(2.0 * double(halfWidth), 1.0);
+                // Often there is more already, from the pieces beside it.
+                if (double(layer->at(x, y)) < ink * mostFeatherAt(beyond, double(runs)))
+                {
+                    const GfVec2f middle = a + along * t;
+                    const GfVec2f border = middle + (a + offset - middle) * (halfWidth / distance);
+                    coverage = std::max(coverage, float(ink * featherAt(border, beyond, double(runs), piece.key)));
+                }
+            }
             coverage *= inside;
             if (piece.start)
                 coverage *= insideEnd(a + offset, piece.start->p, piece.start[1].p);
@@ -158,9 +243,9 @@ void drawPiece(const Piece& piece, const StyleLayer& look, Coverage* layer, Imag
             if (coverage <= 0.0f)
                 continue;
             float& covered = layer->at(x, y);
-            // A pencil is where it presses most. Paint covers all of its width alike: it is from the nearest piece.
-            Mark* const mark = pencil || isBrush ? &layer->marks[layer->index(x, y)] : nullptr;
-            if (pencil ? coverage > covered : isBrush && (covered == 0.0f || distance < mark->distance))
+            // A pencil is where it presses most, and a spray where most of it arrives. Paint covers all of its width alike: it is from the nearest piece.
+            Mark* const mark = pencil || isBrush || isSpray ? &layer->marks[layer->index(x, y)] : nullptr;
+            if (pencil || isSpray ? coverage > covered : isBrush && (covered == 0.0f || distance < mark->distance))
             {
                 const float side = length > 0.0f ? (along[0] * offset[1] - along[1] * offset[0]) / length : 0.0f;
                 *mark = {piece.a, t, side, &piece, distance};
@@ -177,6 +262,19 @@ void drawPiece(const Piece& piece, const StyleLayer& look, Coverage* layer, Imag
             }
         }
     }
+}
+
+void drawPiece(const Piece& piece, const StyleLayer& look, Coverage* layer, Image* image)
+{
+    const bool isCut = piece.flatStart || piece.flatEnd || piece.start || piece.end;
+    // Ink that runs out of a line does so from all of it.
+    if (isCut || bleeds(look) || std::max(piece.a->width, piece.b->width) <= kThin || piece.a->p == piece.b->p)
+        return drawPart(piece, look, Part::kAll, layer, image);
+    // Pieces of a wide line are short, and most of a round end is beside the pieces next to it, where they are closer.
+    // What is left of it is the wedge between them, and more where the line gets thinner.
+    drawPart(piece, look, Part::kMiddle, layer, image);
+    drawPart(piece, look, Part::kEnd, layer, image);
+    drawPart(piece, look, Part::kStart, layer, image);
 }
 
 // What a pencil or a brush draws on.
@@ -199,10 +297,21 @@ struct Ground
     }
 };
 
-// Lays what was drawn over the image, and makes the coverage empty again. Watercolor goes to the wash, as the
+// Where a layer goes when it is drawn: over the picture's colors, or what waits there to be rubbed. That also
+// takes how far it spreads, in pixels, times how much of a pixel it covers.
+struct Target
+{
+    std::vector<float>* color;
+    std::vector<float>* reach = nullptr;
+};
+
+// How high a crayon's wax stands where it is thickest, in pixels.
+constexpr float kWaxHeight = 0.8f;
+
+// Lays what was drawn over the target, and makes the coverage empty again. Watercolor goes to the wash, as the
 // pigment `slot` of its coat: it is not in the picture before it has dried.
-void blend(const StyleLayer& layer, const Ground& ground, Coverage* coverage, Image* image, Relief* relief,
-           Wash* wash, size_t slot)
+void blend(const StyleLayer& layer, const Ground& ground, Coverage* coverage, const Image& image,
+           const Target& target, Relief* relief, Wash* wash, size_t slot)
 {
     const Bounds touched = coverage->touched;
     for (int y = touched.minY; y <= touched.maxY; ++y)
@@ -220,6 +329,7 @@ void blend(const StyleLayer& layer, const Ground& ground, Coverage* coverage, Im
                 touch.length = double(mark.piece->length);
                 touch.side = double(mark.side);
                 touch.half = 0.5 * double(mark.a->width + (mark.a[1].width - mark.a->width) * mark.t);
+                touch.usual = double(mark.piece->usual);
                 touch.distance = double(mark.distance);
                 touch.coverage = double(covered);
                 touch.key = mark.piece->key;
@@ -227,8 +337,8 @@ void blend(const StyleLayer& layer, const Ground& ground, Coverage* coverage, Im
                 covered = 0.0f;
                 continue;
             }
-            const size_t pixel = size_t(y) * size_t(image->width) + size_t(x);
-            float* color = &image->color[4 * pixel];
+            const size_t pixel = size_t(y) * size_t(image.width) + size_t(x);
+            float* color = &(*target.color)[4 * pixel];
             float alpha = covered * layer.opacity;
             GfVec3f paint = layer.color;
             if (layer.medium == Medium::kPencil)
@@ -237,6 +347,42 @@ void blend(const StyleLayer& layer, const Ground& ground, Coverage* coverage, Im
                 const double before = double(color[3]);
                 const double after = addCoat(before, coatAt(layer.pencil, double(covered), height) * layer.opacity);
                 alpha = before < 1.0 ? float((after - before) / (1.0 - before)) : 0.0f;
+            }
+            else if (layer.medium == Medium::kPastel)
+            {
+                // It hides what it covers, whatever lies there.
+                const Mark& mark = coverage->marks[coverage->index(x, y)];
+                const double half = 0.5 * double(mark.a->width + (mark.a[1].width - mark.a->width) * mark.t);
+                const double along =
+                    double(mark.a->distance + (mark.a[1].distance - mark.a->distance) * mark.t - mark.piece->from);
+                const double touch = double(covered) * streakAt(along, double(mark.side) / std::max(half, 1e-3),
+                                                                mark.piece->key);
+                alpha = float(coatAt(layer.pastel, std::min(touch, 0.99), ground.at(x, y, mark))) * layer.opacity;
+            }
+            else if (layer.medium == Medium::kAirbrush)
+            {
+                const Piece& piece = *coverage->marks[coverage->index(x, y)].piece;
+                alpha = float(hiddenAt(layer.spray, double(covered), x, y, double(piece.usual), piece.key)) *
+                        layer.opacity;
+            }
+            else if (layer.medium == Medium::kCrayon)
+            {
+                const Mark& mark = coverage->marks[coverage->index(x, y)];
+                const double half = 0.5 * double(mark.a->width + (mark.a[1].width - mark.a->width) * mark.t);
+                const double along =
+                    double(mark.a->distance + (mark.a[1].distance - mark.a->distance) * mark.t - mark.piece->from);
+                const double touch = double(covered) * streakAt(along, double(mark.side) / std::max(half, 1e-3),
+                                                                mark.piece->key);
+                const WaxDab dab = waxAt(layer.crayon, std::min(touch, 0.99), ground.at(x, y, mark),
+                                         double(relief->body[pixel]), x, y);
+                alpha = float(dab.cover) * layer.opacity;
+                if (color[3] > 0.0f)
+                    paint = waxColor(paint, GfVec3f(color[0], color[1], color[2]) / color[3], double(color[3]));
+                const float thick = float(dab.thick) * layer.opacity;
+                relief->height[pixel] += kWaxHeight * layer.wax.relief * thick;
+                relief->body[pixel] += 0.5f * thick;
+                relief->gloss[pixel] += (layer.wax.gloss - relief->gloss[pixel]) * alpha;
+                relief->share[pixel] += (1.0f - relief->share[pixel]) * alpha;
             }
             else if (layer.medium == Medium::kOil)
             {
@@ -260,7 +406,13 @@ void blend(const StyleLayer& layer, const Ground& ground, Coverage* coverage, Im
                 relief->gloss[pixel] += (layer.oil.gloss - relief->gloss[pixel]) * alpha;
                 relief->share[pixel] += (1.0f - relief->share[pixel]) * alpha;
             }
-            if (layer.medium != Medium::kOil && relief->isSet())
+            if (target.reach)
+            {
+                const float reach = 0.5f * layer.smudge.length * coverage->marks[coverage->index(x, y)].piece->usual;
+                float& before = (*target.reach)[pixel];
+                before = reach * alpha + before * (1.0f - alpha);
+            }
+            else if (!hasBody(layer) && relief->isSet())
                 relief->share[pixel] *= 1.0f - alpha;
             for (int i = 0; i < 3; ++i)
                 color[i] = paint[i] * alpha + color[i] * (1.0f - alpha);
@@ -268,6 +420,58 @@ void blend(const StyleLayer& layer, const Ground& ground, Coverage* coverage, Im
             covered = 0.0f;
         }
     coverage->clear();
+}
+
+// How much dust hides a part of a pixel, and the other way around. What looks solid holds more than it needs to, so
+// a line that loses some of it stays dark.
+constexpr float kMostHidden = 0.995f;
+float dustFor(float hidden) { return -std::log(1.0f - std::min(hidden, kMostHidden)); }
+float hiddenBy(float dust) { return 1.0f - std::exp(-dust); }
+
+// Rubs what waits in the target with a finger, and lays it over the picture.
+void rub(float amount, const Target& target, const Ground& ground, const Bounds& all, Image* image, Relief* relief)
+{
+    const size_t width = size_t(image->width);
+    Dust dust(all.maxX - all.minX + 1, all.maxY - all.minY + 1);
+    WorkParallelForN(size_t(dust.height), [&](size_t begin, size_t end) {
+        for (int y = int(begin); y < int(end); ++y)
+            for (int x = 0; x < dust.width; ++x)
+            {
+                const size_t pixel = size_t(y + all.minY) * width + size_t(x + all.minX);
+                const float* const own = &(*target.color)[4 * pixel];
+                if (!(own[3] > 0.0f))
+                    continue;
+                float* const loose = dust.at(x, y);
+                const float share = amount * dustFor(own[3]) / own[3];
+                for (int i = 0; i < 4; ++i)
+                    loose[i] = share * own[i];
+                loose[4] = share * (*target.reach)[pixel];
+            }
+    });
+    spread(&dust);
+    WorkParallelForN(size_t(dust.height), [&](size_t begin, size_t end) {
+        for (int y = int(begin); y < int(end); ++y)
+            for (int x = 0; x < dust.width; ++x)
+            {
+                const int column = x + all.minX, row = y + all.minY;
+                const size_t pixel = size_t(row) * width + size_t(column);
+                const float* const loose = dust.at(x, y);
+                const float* const own = &(*target.color)[4 * pixel];
+                // A finger reaches the hollows, but the bumps still take more.
+                const float part = float(0.6 + 0.8 * partBelow(ground.sheet->at(column, row)));
+                const float kept = own[3] > 0.0f ? (1.0f - amount) * dustFor(own[3]) / own[3] : 0.0f;
+                const float lies = part * loose[3] + kept * own[3];
+                if (!(lies > 0.0f))
+                    continue;
+                const float alpha = hiddenBy(lies);
+                float* const color = &image->color[4 * pixel];
+                for (int i = 0; i < 3; ++i)
+                    color[i] = (part * loose[i] + kept * own[i]) / lies * alpha + color[i] * (1.0f - alpha);
+                color[3] = alpha + color[3] * (1.0f - alpha);
+                if (relief->isSet())
+                    relief->share[pixel] *= 1.0f - alpha;
+            }
+    });
 }
 
 // Where the light comes from: the upper left, in front of the picture. Rows count from the bottom.
@@ -394,18 +598,21 @@ bool rasterize(const Strokes& strokes, const StyleTable& styles, const GfRect2i&
             strokesOf[size_t(layerOf[size_t(strokes.strokes[i].style)])].push_back(uint32_t(i));
 
     Ground ground{&styles.paper(), nullptr, {}, strokes.points.data()};
-    // What feels the paper, and of that what has a body.
+    // What needs to know where on a stroke a pixel is, and what feels the paper.
     const auto hasMarks = [](const StyleLayer& layer) { return layer.medium != Medium::kInk; };
-    const auto isPaint = [](const StyleLayer& layer) { return layer.medium == Medium::kOil; };
+    const auto feelsPaper = [](const StyleLayer& layer) {
+        return layer.medium != Medium::kInk && layer.medium != Medium::kAirbrush;
+    };
     const auto isWash = [](const StyleLayer& layer) { return layer.medium == Medium::kWatercolor; };
-    if (std::any_of(layers.begin(), layers.end(), hasMarks))
+    const auto isRubbed = [](const StyleLayer& layer) { return isDust(layer) && layer.smudge.amount > 0.0f; };
+    if (std::any_of(layers.begin(), layers.end(), feelsPaper))
     {
         ground.sheet = findSheet(styles.paper());
         if (styles.paper().isOnLines)
             ground.anchors = findGrainAnchors(strokes, styles);
     }
     Relief relief;
-    if (std::any_of(layers.begin(), layers.end(), isPaint))
+    if (std::any_of(layers.begin(), layers.end(), hasBody<StyleLayer>))
     {
         const size_t pixels = size_t(image->width) * size_t(image->height);
         relief.height.assign(pixels, 0.0f);
@@ -424,7 +631,8 @@ bool rasterize(const Strokes& strokes, const StyleTable& styles, const GfRect2i&
         std::vector<std::pair<int, size_t>> layers;  // with the end of its pieces
     };
     // Draws some of the layers. Those in watercolor go to the wash, each as the pigment its slot says.
-    const auto draw = [&](const std::vector<char>& isWanted, Wash* wash, const std::vector<size_t>& slots) {
+    const auto draw = [&](const std::vector<char>& isWanted, const Target& target, Wash* wash,
+                          const std::vector<size_t>& slots) {
     std::vector<Band> bands(size_t(image->height + kBandRows - 1) / kBandRows);
     // What comes next goes over what is there.
     const auto endLayer = [&](int layer) {
@@ -446,13 +654,29 @@ bool rasterize(const Strokes& strokes, const StyleTable& styles, const GfRect2i&
             line = stroke.line;
             const LineStyle& style = styles.styles()[size_t(stroke.style)];
             uint32_t key = 0;
-            if (isPaint(layers[layer]) || isWash(layers[layer]))
+            if ((hasMarks(layers[layer]) && layers[layer].medium != Medium::kPencil) || bleeds(layers[layer]))
             {
                 key = scramble(scramble(scramble(uint32_t(first.primId)) + uint32_t(first.instanceId)) +
                                uint32_t(first.elementId)) +
                       uint32_t(style.seed) * 0x2545f491u;
                 key += brushes[key]++ * 0x9e3779b9u;
             }
+            // The square ends that are close to the piece that begins at a point, but not its own.
+            const auto widthOf = [&](size_t i) {
+                return std::max(strokes.points[i].width, strokes.points[i + 1].width);
+            };
+            const auto startOf = [&](size_t i) {
+                const float gone = strokes.points[i].distance - first.distance;
+                return stroke.flatStart && i > stroke.begin && gone < widthOf(i) ? &first : nullptr;
+            };
+            const auto endOf = [&](size_t i) {
+                const float left = last.distance - strokes.points[i + 1].distance;
+                return stroke.flatEnd && i + 2 < stroke.end && left < widthOf(i) ? &last : nullptr;
+            };
+            const auto isCut = [&](size_t i) {
+                return (stroke.flatStart && i == stroke.begin) || (stroke.flatEnd && i + 2 == stroke.end) ||
+                       startOf(i) || endOf(i);
+            };
             for (size_t i = stroke.begin; i + 1 < stroke.end; ++i)
             {
                 Piece piece{&strokes.points[i], &strokes.points[i + 1], stroke.flatStart && i == stroke.begin,
@@ -461,12 +685,17 @@ bool rasterize(const Strokes& strokes, const StyleTable& styles, const GfRect2i&
                 piece.from = first.distance;
                 piece.length = last.distance - first.distance;
                 piece.key = key;
-                const float width = std::max(piece.a->width, piece.b->width);
-                if (stroke.flatStart && !piece.flatStart && piece.a->distance - first.distance < width)
-                    piece.start = &first;
-                if (stroke.flatEnd && !piece.flatEnd && last.distance - piece.b->distance < width)
-                    piece.end = &last;
-                const float reach = 0.5f * std::max(piece.a->width, piece.b->width) + 1.5f;
+                piece.start = startOf(i);
+                piece.end = endOf(i);
+                // A closed stroke goes on where it begins.
+                const size_t back = i > stroke.begin ? i - 1 : stroke.end - 2;
+                const size_t next = i + 2 < stroke.end ? i + 1 : stroke.begin;
+                if ((i > stroke.begin || stroke.closed) && !isCut(back))
+                    piece.before = &strokes.points[back];
+                if ((i + 2 < stroke.end || stroke.closed) && !isCut(next))
+                    piece.after = &strokes.points[next + 1];
+                const float reach = 0.5f * std::max(piece.a->width, piece.b->width) + 1.5f +
+                                    (bleeds(layers[layer]) ? layers[layer].bleed * style.width : 0.0f);
                 const float low = std::min(piece.a->p[1], piece.b->p[1]) - reach;
                 const float high = std::max(piece.a->p[1], piece.b->p[1]) + reach;
                 if (high < float(all.minY) || low > float(all.maxY + 1))
@@ -501,7 +730,7 @@ bool rasterize(const Strokes& strokes, const StyleTable& styles, const GfRect2i&
                         coverage.marks.resize(coverage.values.size());
                     for (; i < last; ++i)
                         drawPiece(band.pieces[i], look, &coverage, image);
-                    blend(look, ground, &coverage, image, &relief, wash, slots[size_t(layer)]);
+                    blend(look, ground, &coverage, *image, target, &relief, wash, slots[size_t(layer)]);
                 }
             }
         },
@@ -511,9 +740,42 @@ bool rasterize(const Strokes& strokes, const StyleTable& styles, const GfRect2i&
     // Everything but watercolor, which lies under it and is laid there at the end.
     std::vector<char> isWanted(layers.size());
     std::vector<size_t> slots(layers.size(), 0);
-    for (size_t layer = 0; layer < layers.size(); ++layer)
-        isWanted[layer] = !isWash(layers[layer]);
-    draw(isWanted, nullptr, slots);
+    const Target picture{&image->color};
+    std::vector<float> waiting, reach;
+    for (size_t first = 0; first < layers.size();)
+    {
+        // Layers go on the picture together until one is to be rubbed. What is rubbed alike is rubbed at once, so
+        // its colors run into each other.
+        const StyleLayer& look = layers[first];
+        const bool rubs = isRubbed(look);
+        std::fill(isWanted.begin(), isWanted.end(), 0);
+        size_t last = first;
+        for (; last < layers.size(); ++last)
+        {
+            const StyleLayer& layer = layers[last];
+            if (isWash(layer))
+                continue;
+            if (last > first && (isRubbed(layer) != rubs || (rubs && layer.smudge.amount != look.smudge.amount)))
+                break;
+            isWanted[last] = !strokesOf[last].empty();
+        }
+        const bool isEmpty = std::find(isWanted.begin(), isWanted.end(), 1) == isWanted.end();
+        first = last;
+        if (isEmpty)
+            continue;
+        if (!rubs)
+        {
+            draw(isWanted, picture, nullptr, slots);
+            continue;
+        }
+        if (cancelled && cancelled())
+            return false;
+        waiting.assign(image->color.size(), 0.0f);
+        reach.assign(image->color.size() / 4, 0.0f);
+        const Target loose{&waiting, &reach};
+        draw(isWanted, loose, nullptr, slots);
+        rub(look.smudge.amount, loose, ground, all, image, &relief);
+    }
     if (relief.isSet())
         light(relief, ground, all, image);
 
@@ -553,7 +815,7 @@ bool rasterize(const Strokes& strokes, const StyleTable& styles, const GfRect2i&
             isWanted[washes[last]] = 1;
         }
         wash.begin(pigments);
-        draw(isWanted, &wash, slots);
+        draw(isWanted, picture, &wash, slots);
         if (!wash.dry(cancelled))
             return false;
         first = last;

@@ -37,7 +37,8 @@ private:
     // Hands the pipeline the kind of geometry this is.
     void _Build(bool sameTopology);
 
-    std::shared_ptr<ulr::Mesh> _mesh = std::make_shared<ulr::Mesh>();
+    std::shared_ptr<ulr::Mesh> _mesh;  // the scene's: only ever replaced
+    ulr::Placement _placement;
     // Kept, as Hydra only sends what changed.
     ulr::MeshInput _input;
     HdMeshTopology _topology;

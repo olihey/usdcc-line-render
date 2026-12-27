@@ -347,6 +347,47 @@ void testBrush()
           "less pigment in the water is a paler wash: " + std::to_string(cover(pale, 80, 560) / cover(wet, 80, 560)));
 }
 
+// A brush whose hairs part.
+void testHairs()
+{
+    std::printf("-- hairs\n");
+    StyleSettings settings = watercolor(30.0f);
+    settings.paper = Paper();
+    settings.line.watercolor.runOut = 0.6f;
+    Strokes strokes;
+    add(GfVec2d(40, 150), GfVec2d(600, 150), 30.0f, &strokes);
+    const Image even = draw(strokes, settings);
+    settings.line.watercolor.bristles = 0.8f;
+    const Image parted = draw(strokes, settings);
+    check(draw(strokes, settings).color == parted.color, "the same each time");
+    const auto cover = [](const Image& image, int fromX, int toX) { return meanOf(image, 3, fromX, toX, 138, 162); };
+    check(cover(parted, 80, 200) > 0.3 && cover(parted, 440, 560) < 0.6 * cover(parted, 80, 200) &&
+              cover(parted, 440, 560) < 0.8 * cover(even, 440, 560),
+          "hairs part where the brush gets dry: " + std::to_string(cover(parted, 80, 200)) + ", " +
+              std::to_string(cover(parted, 440, 560)));
+    // Means over 12 pixels, which the paper does not show in.
+    double along = 0.0, across = 0.0;
+    for (int x = 320; x < 500; x += 12)
+        for (int y = 140; y < 156; y += 4)
+        {
+            const double here = meanOf(parted, 3, x, x + 12, y, y + 2);
+            along += std::abs(meanOf(parted, 3, x + 12, x + 24, y, y + 2) - here);
+            across += std::abs(meanOf(parted, 3, x, x + 12, y + 4, y + 6) - here);
+        }
+    check(across > 1.3 * along, "in streaks along the stroke: " + std::to_string(across / along));
+    check(meanOf(parted, 3, 0, kWidth, 0, 130) == 0.0, "and nothing beside it");
+
+    // The dry end of one line on the wet start of another.
+    Strokes wet;
+    add(GfVec2d(560, 40), GfVec2d(560, 290), 30.0f, &wet);
+    const double before = meanOf(draw(wet, settings), 3, 552, 568, 142, 158);
+    Strokes both = wet;
+    add(GfVec2d(40, 150), GfVec2d(600, 150), 30.0f, &both);
+    const double after = meanOf(draw(both, settings), 3, 552, 568, 142, 158);
+    check(after > 0.98 * before, "a dry stroke takes nothing from a wet one: " + std::to_string(before) + ", " +
+                                     std::to_string(after));
+}
+
 void testCoats()
 {
     std::printf("-- coats\n");
@@ -436,6 +477,7 @@ int main()
     testPigments();
     testWater();
     testBrush();
+    testHairs();
     testCoats();
     testStyles();
     std::printf("%d failed\n", failures);

@@ -687,6 +687,7 @@ private:
                 point.instanceId = before.instanceId;
                 point.elementId = before.elementId;
                 point.turn = before.turn;
+                point.isSoft = before.isSoft;
             }
             if (i == 0 && out->points.size() > chainBegin)
             {

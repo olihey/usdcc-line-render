@@ -1,4 +1,5 @@
-// Starts a render whenever something it shows has changed.
+// Starts a render whenever something it shows has changed. One that is at work is stopped for that, but not
+// for a camera that moves.
 #pragma once
 
 #include "hydra/renderJob.h"
@@ -34,8 +35,10 @@ private:
     GfRect2i _window;
     int _width = 0, _height = 0;
     TfTokenVector _renderTags;
+    ulr::Lens _lens;
     HdRenderPassAovBindingVector _aovBindings;
     std::vector<HdUlrSvgFile> _files;
+    bool _isBehind = false;  // the camera or the scene has changed since, but that render is finished first
 
     std::string _problems;  // that were reported last
 };

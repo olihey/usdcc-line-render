@@ -52,20 +52,52 @@ bool WriteFile(std::string const& path, std::string const& text)
 
 void HdUlrRenderJob::Run(HdRenderThread* renderThread)
 {
-    const auto cancelled = [renderThread] { return renderThread->IsStopRequested(); };
-    ulr::RenderStats stats;
-    if (!ulr::render(*_scene, _frame, cancelled, &_image, &stats))
-        return;
-    for (HdUlrSvgFile const& file : _files)
     {
-        std::string svg;
-        if (!ulr::renderSvg(*_scene, file.frame, cancelled, &svg))
-            return;
-        WriteFile(file.path, svg);
+        std::lock_guard<std::mutex> lock(_stateMutex);
+        _isDrawing = true;  // also if it was stopped and starts again
     }
-    _WriteAovs();
-    std::lock_guard<std::mutex> lock(_statsMutex);
-    _stats = stats;
+    const auto cancelled = [renderThread] { return renderThread->IsStopRequested(); };
+    const auto draw = [&] {
+        ulr::RenderStats stats;
+        if (!ulr::render(*_scene, _frame, cancelled, &_image, &stats))
+            return false;
+        for (HdUlrSvgFile const& file : _files)
+        {
+            std::string svg;
+            if (!ulr::renderSvg(*_scene, file.frame, cancelled, &svg))
+                return false;
+            WriteFile(file.path, svg);
+        }
+        _WriteAovs();
+        std::lock_guard<std::mutex> lock(_statsMutex);
+        _stats = stats;
+        return true;
+    };
+    const bool isWhole = draw();
+    std::lock_guard<std::mutex> lock(_stateMutex);
+    _isDrawing = false;
+    if (isWhole && !_next)
+        _SetConverged();
+}
+
+bool HdUlrRenderJob::FinishBefore(ulr::Frame const& next)
+{
+    std::lock_guard<std::mutex> lock(_stateMutex);
+    if (!_isDrawing)
+        return false;
+    _next = next;
+    _next->settings = _frame.settings;
+    return true;
+}
+
+void HdUlrRenderJob::KeepFrame()
+{
+    std::lock_guard<std::mutex> lock(_stateMutex);
+    if (!_next)
+        return;
+    _next.reset();
+    if (!_isDrawing)
+        _SetConverged();
 }
 
 bool HdUlrRenderJob::WriteSvg(std::string const& path)
@@ -75,8 +107,9 @@ bool HdUlrRenderJob::WriteSvg(std::string const& path)
         TF_WARN("usdcc Line: nothing has been rendered yet, so '%s' is not written", path.c_str());
         return false;
     }
+    _scene->applyEdits();
     std::string svg;
-    return ulr::renderSvg(*_scene, _frame, [] { return false; }, &svg) && WriteFile(path, svg);
+    return ulr::renderSvg(*_scene, _next ? *_next : _frame, [] { return false; }, &svg) && WriteFile(path, svg);
 }
 
 void HdUlrRenderJob::_WriteAovs()
@@ -112,9 +145,15 @@ void HdUlrRenderJob::_WriteAovs()
             else if (binding.aovName == HdAovTokens->elementId)
                 buffer->WriteInts(_image.elementId.data());
         }
-        // Also an AOV that is not made here: a host would wait for it for ever.
-        buffer->SetConverged(true);
     }
+}
+
+// Also an AOV that is not made here: a host would wait for it for ever.
+void HdUlrRenderJob::_SetConverged()
+{
+    for (HdRenderPassAovBinding const& binding : _aovBindings)
+        if (binding.renderBuffer)
+            static_cast<HdUlrRenderBuffer*>(binding.renderBuffer)->SetConverged(true);
 }
 
 PXR_NAMESPACE_CLOSE_SCOPE

@@ -4,6 +4,7 @@ add_library(ulr_core STATIC
     core/curve.cpp
     core/hand.cpp
     core/intersection.cpp
+    core/lens.cpp
     core/mesh.cpp
     core/outline.cpp
     core/overlap.cpp
@@ -12,6 +13,9 @@ add_library(ulr_core STATIC
     core/pencil.cpp
     core/ribbon.cpp
     core/scene.cpp
+    core/smudge.cpp
+    core/feather.cpp
+    core/spray.cpp
     core/shadows.cpp
     core/visibility.cpp
     core/style.cpp
@@ -19,6 +23,7 @@ add_library(ulr_core STATIC
     core/surface.cpp
     core/stroke.cpp
     core/rasterizer.cpp
+    core/round.cpp
     core/svg.cpp
     core/weight.cpp
     core/renderer.cpp

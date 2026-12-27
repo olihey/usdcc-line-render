@@ -24,6 +24,7 @@ PXR_NAMESPACE_OPEN_SCOPE
     (lineBinding)                           \
     (style)                                 \
     ((hiddenStyle, "hidden:style"))         \
+    ((underStyle, "under:style"))           \
     (show)                                  \
     (width)                                 \
     (color)                                 \
@@ -61,7 +62,15 @@ PXR_NAMESPACE_OPEN_SCOPE
     (mix)                                   \
     (mixColor)                              \
     (granulation)                           \
-    (wetInWet)
+    (wetInWet)                              \
+    (pastel)                                \
+    (smudge)                                \
+    (smudgeLength)                          \
+    (crayon)                                \
+    (airbrush)                              \
+    (bleed)                                 \
+    (softness)                              \
+    (speckle)
 
 TF_DECLARE_PUBLIC_TOKENS(HdUlrLineTokens, HDULR_LINE_TOKENS);
 

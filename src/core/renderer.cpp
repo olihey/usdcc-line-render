@@ -1,8 +1,10 @@
 #include "core/renderer.h"
 
 #include "core/hand.h"
+#include "core/lens.h"
 #include "core/overlap.h"
 #include "core/rasterizer.h"
+#include "core/round.h"
 #include "core/stroke.h"
 #include "core/svg.h"
 #include "core/visibility.h"
@@ -19,9 +21,9 @@ namespace ulr {
 
 namespace {
 
-StyleTable makeStyles(const Scene& scene, const Frame& frame)
+StyleTable makeStyles(const Scene& scene, const StyleSettings& settings)
 {
-    return StyleTable(frame.settings.styles, [&scene](const pxr::SdfPath& id) { return scene.findStyle(id); });
+    return StyleTable(settings, [&scene](const pxr::SdfPath& id) { return scene.findStyle(id); });
 }
 
 // The strokes of a picture, not yet in dashes.
@@ -41,7 +43,7 @@ bool findStrokes(Scene& scene, const Frame& frame, const std::function<bool()>& 
         {
             mesh = instance.mesh;
             ofMesh.clear();
-            for (const StyleBinding& binding : mesh->styles)
+            for (const StyleBinding& binding : mesh->placement.styles)
                 ofMesh.push_back(styles.add(binding));
         }
         styleBases.push_back(ofMesh[size_t(instance.styles)]);
@@ -58,7 +60,7 @@ bool findStrokes(Scene& scene, const Frame& frame, const std::function<bool()>& 
     std::vector<Segment> segments;
     if (!findSegments(scene, frame, styles, styleBases, cancelled, &segments))
         return false;
-    joinSegments(segments, styles, strokes);
+    joinSegments(segments, styles, strokes, frame.settings.creaseAngle);
     stats->instances = scene.instances().size();
     stats->built = scene.builtCount();
     stats->segments = segments.size();
@@ -111,20 +113,39 @@ bool render(Scene& scene, const Frame& frame, const std::function<bool()>& cance
 {
     const auto start = std::chrono::steady_clock::now();
     image->reset(frame.width, frame.height);
-    StyleTable styles = makeStyles(scene, frame);
+    // No lens blurs the sheet: the drawing is blurred, and then lies on it.
+    const bool isBlurred = hasBlur(frame);
+    StyleSettings look = frame.settings.styles;
+    if (isBlurred)
+        look.paper.show = false;
+    StyleTable styles = makeStyles(scene, look);
     Strokes strokes;
     if (!findStrokes(scene, frame, cancelled, &styles, &strokes, stats))
         return false;
-    if (styles.hasHand())
+    const bool hasHand = styles.hasHand();
+    if (hasHand)
     {
         // Two plain lines at one place look like one. By hand they would be two that wobble apart.
         removeCovered(styles, frame.settings.curveTolerance, &strokes);
         joinEnds(styles, frame.settings.curveTolerance, &strokes);
-        drawByHand(styles, pixelSize(frame), middleDistance(scene, frame), &strokes);
     }
+    if (frame.settings.roundMeshes == RoundMeshes::kAlways)
+        roundLines(frame.settings.curveTolerance, &strokes);
+    addUnderlines(styles, &strokes);
+    if (hasHand)
+        drawByHand(styles, pixelSize(frame), middleDistance(scene, frame), &strokes);
     cutDashes(styles, &strokes);
     if (!rasterize(strokes, styles, frame.window, image, cancelled))
         return false;
+    if (isBlurred)
+    {
+        // Where hidden lines are drawn, surfaces hide nothing.
+        const bool hides = frame.settings.hideOccluded && !styles.drawsHidden();
+        if (!blurLines(frame, hides ? &scene : nullptr, cancelled, image))
+            return false;
+        if (frame.settings.styles.paper.show)
+            laySheet(frame.settings.styles.paper, frame.window, image);
+    }
     liftLines(frame, image);
     stats->seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
     return true;
@@ -134,7 +155,7 @@ bool renderSvg(Scene& scene, const Frame& frame, const std::function<bool()>& ca
 {
     Frame clipped = frame;
     clipped.settings.visibility = Visibility::kClip;
-    StyleTable styles = makeStyles(scene, clipped);
+    StyleTable styles = makeStyles(scene, clipped.settings.styles);
     Strokes strokes;
     RenderStats stats;
     if (!findStrokes(scene, clipped, cancelled, &styles, &strokes, &stats))
@@ -142,6 +163,9 @@ bool renderSvg(Scene& scene, const Frame& frame, const std::function<bool()>& ca
     // Curves that are the same can be this far from each other, as they are made of different pieces.
     removeCovered(styles, clipped.settings.curveTolerance, &strokes);
     joinEnds(styles, clipped.settings.curveTolerance, &strokes);
+    if (clipped.settings.roundMeshes != RoundMeshes::kNever)
+        roundLines(clipped.settings.curveTolerance, &strokes);
+    addUnderlines(styles, &strokes);
     drawByHand(styles, pixelSize(frame), middleDistance(scene, frame), &strokes);
     *svg = toSvg(strokes, styles, clipped.window, clipped.settings.curveTolerance);
     return true;

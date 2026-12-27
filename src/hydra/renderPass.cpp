@@ -75,6 +75,7 @@ void HdUlrRenderPass::_Execute(HdRenderPassStateSharedPtr const& renderPassState
     frame.height = height;
     frame.window = window;
     frame.renderTags = renderTags;
+    frame.lens = HdUlrReadLens(renderPassState->GetCamera(), *GetRenderIndex());
 
     // A viewport must not write files while someone moves around in it. A host that renders for good
     // says so.
@@ -87,10 +88,24 @@ void HdUlrRenderPass::_Execute(HdRenderPassStateSharedPtr const& renderPassState
         TF_WARN("usdcc Line: %s", problems.c_str());
     _problems = problems;
 
-    if (sceneVersion == _sceneVersion && settingsVersion == _settingsVersion && stageSettings == _stageSettings &&
-        view == _view && projection == _projection && window == _window && width == _width && height == _height &&
-        renderTags == _renderTags && aovBindings == _aovBindings && files == _files)
-        return;
+    if (settingsVersion == _settingsVersion && stageSettings == _stageSettings && window == _window &&
+        width == _width && height == _height && renderTags == _renderTags && aovBindings == _aovBindings &&
+        files == _files)
+    {
+        if (sceneVersion == _sceneVersion && view == _view && projection == _projection && frame.lens == _lens)
+        {
+            if (_isBehind)
+                _job->KeepFrame();
+            _isBehind = false;
+            return;
+        }
+        // A file shows the view it was asked for, so nothing else may be drawn first.
+        if (files.empty() && _renderThread->IsRendering() && _job->FinishBefore(frame))
+        {
+            _isBehind = true;
+            return;
+        }
+    }
 
     _renderThread->StopRender();
     _sceneVersion = sceneVersion;
@@ -102,8 +117,10 @@ void HdUlrRenderPass::_Execute(HdRenderPassStateSharedPtr const& renderPassState
     _width = width;
     _height = height;
     _renderTags = renderTags;
+    _lens = frame.lens;
     _aovBindings = aovBindings;
     _files = files;
+    _isBehind = false;
 
     frame.settings = HdUlrReadSettings(*delegate, stageSettings);
     for (HdUlrSvgFile& file : files)

@@ -19,13 +19,17 @@ public:
     {
     }
 
-    // Stops the render and gives the scene for changes. The next render pass starts it again.
-    // From any thread.
+    // Gives the scene for changes, which the next frame shows. From any thread, also during a render.
     ulr::Scene* EditScene()
+    {
+        ++_sceneVersion;
+        return _scene;
+    }
+    // Before a change of what the render writes to. The next render pass starts it again.
+    void StopRender()
     {
         _renderThread->StopRender();
         ++_sceneVersion;
-        return _scene;
     }
     int GetSceneVersion() const { return _sceneVersion.load(); }
 

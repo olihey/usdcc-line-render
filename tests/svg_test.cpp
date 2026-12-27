@@ -695,6 +695,81 @@ void testShared()
     check(ink > 140.0 && ink < 250.0, "the dashes of two lines do not fill the gaps: " + std::to_string(ink));
 }
 
+// A prism that stands for a cylinder: its rims are round in the file unless its sides have creases between them.
+void testRound()
+{
+    constexpr int kSides = 16;
+    const UsdStageRefPtr stage = newStage();
+    const UsdGeomMesh prism = UsdGeomMesh::Define(stage, SdfPath("/Prism"));
+    VtVec3fArray points;
+    VtIntArray counts(kSides, 4), corners;
+    for (const float z : {-1.0f, 1.0f})
+        for (int i = 0; i < kSides; ++i)
+            points.push_back({float(2.0 * std::cos(2.0 * M_PI * i / kSides)),
+                              float(2.0 * std::sin(2.0 * M_PI * i / kSides)), z});
+    for (int i = 0; i < kSides; ++i)
+        for (const int corner : {i, (i + 1) % kSides, kSides + (i + 1) % kSides, kSides + i})
+            corners.push_back(corner);
+    counts.push_back(kSides);
+    counts.push_back(kSides);
+    for (int i = 0; i < kSides; ++i)
+        corners.push_back(kSides - 1 - i);
+    for (int i = 0; i < kSides; ++i)
+        corners.push_back(kSides + i);
+    prism.CreatePointsAttr().Set(points);
+    prism.CreateFaceVertexCountsAttr().Set(counts);
+    prism.CreateFaceVertexIndicesAttr().Set(corners);
+    prism.CreateSubdivisionSchemeAttr().Set(UsdGeomTokens->none);
+    UsdGeomXformCommonAPI(prism).SetRotate(GfVec3f(-60, 0, 0));
+
+    const std::string file = (folder / "round.svg").string();
+    Viewport viewport(stage, SdfPath("/Camera"));
+    const auto write = [&](float crease) {
+        viewport.set("line:creaseAngle", VtValue(crease));
+        viewport.render();
+        fs::remove(file);
+        check(viewport.invoke("writeSvg", {{"file", VtValue(file)}}), "writes a file");
+        return read(file);
+    };
+    const std::string round = write(30.0f), angular = write(10.0f);
+    // Of circles that lean away: the whole one at the top and a half at the bottom, and two sides.
+    double half = 0.0;
+    for (int i = 0; i < 1000; ++i)
+    {
+        const double angle = M_PI * (i + 0.5) / 1000.0;
+        half += M_PI / 1000.0 * 2.0 * std::hypot(std::sin(angle), 0.5 * std::cos(angle));
+    }
+    const double expected = 20.0 * (3.0 * half + 4.0 * std::sin(M_PI / 3.0)), found = inkOf(round);
+    check(std::abs(found - expected) < 0.7,
+          "is as long as circles: " + std::to_string(found) + " of " + std::to_string(expected));
+    check(countOf(round, "C") > 0, "has curves: " + std::to_string(countOf(round, "C")));
+    check(countOf(angular, "C") == 0, "has none if the sides have creases between them");
+
+    // Only the file has them unless the setting says so.
+    viewport.set("line:creaseAngle", VtValue(30.0f));
+    std::vector<float> plain;
+    for (const char* const where : {"", "svg", "never", "always", "maybe"})
+    {
+        const std::string name = where;
+        if (!name.empty())
+            viewport.set("line:roundMeshes", VtValue(TfToken(name)));
+        const Result picture = viewport.render();
+        fs::remove(file);
+        check(viewport.invoke("writeSvg", {{"file", VtValue(file)}}), "writes a file");
+        const std::string text = read(file);
+        check((countOf(text, "C") > 0) == (name != "never"), "the file with '" + name + "'");
+        if (plain.empty())
+            plain = picture.color;
+        // The circles are up to 0.8 pixels beside the polygons.
+        const int changed = countDifferences(plain, picture.color, 0.2f);
+        check(name == "always" ? changed > 100 : changed == 0,
+              "the picture: " + std::to_string(changed) + " values changed");
+        const int others = countDifferences(draw(parse(text)), picture.color, 0.2f);
+        if (name == "always" || name == "never")
+            check(others < 40, "is like the file: " + std::to_string(others) + " values differ");
+    }
+}
+
 UsdRenderProduct addProduct(const UsdStageRefPtr& stage, const char* path, const std::string& file)
 {
     UsdRenderProduct product = UsdRenderProduct::Define(stage, SdfPath(path));
@@ -834,8 +909,8 @@ int main(int argc, char** argv)
 {
     const std::string name = argc > 1 ? argv[1] : "";
     const std::map<std::string, std::function<void()>> cases = {
-        {"writer", testWriter},     {"picture", testPicture}, {"shared", testShared}, {"ink", testInk},
-        {"products", testProducts}, {"command", testCommand}};
+        {"writer", testWriter}, {"picture", testPicture},   {"shared", testShared},  {"ink", testInk},
+        {"round", testRound},   {"products", testProducts}, {"command", testCommand}};
     const auto found = cases.find(name);
     if (found == cases.end() || argc < 3 || ((name == "picture" || name == "ink") && argc < 4))
     {

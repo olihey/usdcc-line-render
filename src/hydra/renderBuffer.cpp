@@ -47,13 +47,13 @@ HdUlrRenderBuffer::~HdUlrRenderBuffer() = default;
 void HdUlrRenderBuffer::Sync(HdSceneDelegate* sceneDelegate, HdRenderParam* renderParam, HdDirtyBits* dirtyBits)
 {
     if (*dirtyBits & DirtyDescription)
-        static_cast<HdUlrRenderParam*>(renderParam)->EditScene();
+        static_cast<HdUlrRenderParam*>(renderParam)->StopRender();
     HdRenderBuffer::Sync(sceneDelegate, renderParam, dirtyBits);
 }
 
 void HdUlrRenderBuffer::Finalize(HdRenderParam* renderParam)
 {
-    static_cast<HdUlrRenderParam*>(renderParam)->EditScene();
+    static_cast<HdUlrRenderParam*>(renderParam)->StopRender();
     HdRenderBuffer::Finalize(renderParam);
 }
 
@@ -82,6 +82,9 @@ void HdUlrRenderBuffer::_Deallocate()
     _multiSampled = false;
     _data.clear();
     _data.shrink_to_fit();
+    _written.clear();
+    _written.shrink_to_fit();
+    _hasWritten = false;
     _converged.store(false);
 }
 
@@ -91,12 +94,14 @@ void HdUlrRenderBuffer::WriteFloats(const float* source, int components)
     const size_t componentCount = HdGetComponentCount(_format);
     const size_t componentSize = HdDataSizeOfFormat(componentFormat);
     const size_t pixelSize = componentCount * componentSize;
+    std::vector<uint8_t> data(size_t(_width) * _height * pixelSize);
     WorkParallelForN(size_t(_width) * _height, [&](size_t begin, size_t end) {
         for (size_t p = begin; p < end; ++p)
             for (size_t c = 0; c < componentCount; ++c)
-                StoreComponent(_data.data() + p * pixelSize + c * componentSize, componentFormat,
+                StoreComponent(data.data() + p * pixelSize + c * componentSize, componentFormat,
                                c < size_t(components) ? source[p * size_t(components) + c] : 0.0f);
     });
+    _Give(&data);
 }
 
 void HdUlrRenderBuffer::WriteInts(const int32_t* source)
@@ -106,8 +111,16 @@ void HdUlrRenderBuffer::WriteInts(const int32_t* source)
         TF_WARN("usdcc Line: id buffer %s is not Int32", GetId().GetText());
         return;
     }
-    if (!_data.empty())
-        std::memcpy(_data.data(), source, _data.size());
+    const auto* bytes = reinterpret_cast<const uint8_t*>(source);
+    std::vector<uint8_t> data(bytes, bytes + size_t(_width) * _height * sizeof(int32_t));
+    _Give(&data);
+}
+
+void HdUlrRenderBuffer::_Give(std::vector<uint8_t>* data)
+{
+    std::lock_guard<std::mutex> lock(_mutex);
+    _written.swap(*data);
+    _hasWritten = true;
 }
 
 PXR_NAMESPACE_CLOSE_SCOPE

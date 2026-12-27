@@ -25,15 +25,37 @@ enum class Visibility
     kClip,
 };
 
+// Where lines are curves that a coarse mesh stands for. They leave its faces there, which shows in a picture if
+// something else draws those.
+enum class RoundMeshes
+{
+    kNever,
+    kSvg,  // only in SVG files
+    kAlways,
+};
+
 struct Settings
 {
     StyleSettings styles;
     float creaseAngle = 30.0f;  // degrees between two faces' normals
     // Pixels that a curve may be off, where it is drawn by straight pieces.
     float curveTolerance = 0.1f;
+    RoundMeshes roundMeshes = RoundMeshes::kSvg;
     // Hidden line removal. Without it every line counts as visible.
     bool hideOccluded = true;
     Visibility visibility = Visibility::kRounding;
+    // Whether lines are as blurred as the frame's lens makes what they are on.
+    bool depthOfField = false;
+};
+
+// Of the camera, in the scene's unit.
+struct Lens
+{
+    double radius = 0.0;  // of its opening. 0 is a pinhole: all is sharp
+    double focus = 0.0;   // how far away things are sharp
+
+    bool operator==(const Lens& other) const { return radius == other.radius && focus == other.focus; }
+    bool operator!=(const Lens& other) const { return !(*this == other); }
 };
 
 struct Frame
@@ -44,6 +66,7 @@ struct Frame
     // The pixels the projection covers. Rows count from the bottom.
     pxr::GfRect2i window;
     pxr::TfTokenVector renderTags;
+    Lens lens;
     Settings settings;
 };
 

@@ -8,7 +8,9 @@
 #include <pxr/base/work/loops.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
+#include <limits>
 #include <utility>
 
 using namespace pxr;
@@ -28,6 +30,7 @@ struct OcclusionContext
     double rounding;  // of the point
     const std::vector<Instance>* instances;
     GfVec3d from;
+    int hitInstance = -1, hitTriangle = -1;  // what hides the point
 };
 
 bool liesOn(const OcclusionContext& context, unsigned instanceIndex, unsigned triangle)
@@ -43,7 +46,7 @@ bool liesOn(const OcclusionContext& context, unsigned instanceIndex, unsigned tr
 
 void ignoreFaces(const RTCFilterFunctionNArguments* args)
 {
-    const auto* context = reinterpret_cast<const OcclusionContext*>(args->context);
+    auto* context = reinterpret_cast<OcclusionContext*>(args->context);
     for (unsigned i = 0; i < args->N; ++i)
     {
         if (args->valid[i] == 0)
@@ -55,8 +58,50 @@ void ignoreFaces(const RTCFilterFunctionNArguments* args)
             (int(instance) == faces.instance[1] && int(triangle) == faces.triangle[1]) ||
             liesOn(*context, instance, triangle))
             args->valid[i] = 0;
+        else
+        {
+            context->hitInstance = int(instance);
+            context->hitTriangle = int(triangle);
+        }
     }
 }
+
+// How many times the rounding of floats a ray has to be clear of the sides of a triangle, for LastHit. Once was
+// enough in four million rays.
+constexpr double kDoubt = 16.0;
+
+// The triangle that hid the last point a thread has asked for. Lines next to each other are often behind the same
+// one, and most lines are hidden.
+struct LastHit
+{
+    uint64_t commit = 0;  // of the scene: a triangle may be another one after the next
+    int instance = -1, triangle = -1;
+    GfVec3d a, ab, ac, normal;  // in the world
+    double area2 = 0.0, longest = 0.0;  // twice its area, as long as the normal, and its longest side
+    double rounding = 0.0;
+
+    // Whether it hides a point beyond doubt. Embree has to give the same answer, or a picture would depend on what
+    // a thread has done before, and Embree calculates with floats: so not close to a side of the triangle, and
+    // even less so where the ray meets it at a flat angle.
+    bool hides(const GfVec3d& from, const GfVec3d& to, const Faces& faces, double roundingOfPoint) const
+    {
+        if ((instance == faces.instance[0] && triangle == faces.triangle[0]) ||
+            (instance == faces.instance[1] && triangle == faces.triangle[1]))
+            return false;
+        const GfVec3d way = to - from, start = from - a;
+        const double toward = GfDot(normal, way), above = GfDot(normal, start), length = way.GetLength();
+        const double error = kDoubt * (rounding + roundingOfPoint + std::numeric_limits<float>::epsilon() * length);
+        // On different sides of its plane, and neither of them on it.
+        if (above * (above + toward) >= 0.0 || std::abs(above) <= error * area2 ||
+            std::abs(above + toward) <= error * area2)
+            return false;
+        const GfVec3d across = GfCross(start, way);
+        const double u = GfDot(ac, across) / -toward, v = GfDot(ab, across) / toward;
+        // The error along the plane, as a part of the triangle's height over its longest side.
+        const double least = error * length * longest / std::abs(toward);
+        return u > least && v > least && 1.0 - u - v > least;
+    }
+};
 
 // Meshes to build between two looks at `cancelled`.
 constexpr size_t kMeshesPerRound = 64;
@@ -83,7 +128,7 @@ Fineness finenessFor(const Mesh& mesh, const Frame& frame)
                                          std::abs(frame.projection[1][1]) * frame.window.GetHeight());
     Fineness result;
     double most = 0.0;  // pixels for a unit of the surface's space
-    for (const GfMatrix4d& instance : mesh.instances)
+    for (const GfMatrix4d& instance : mesh.placement.instances)
     {
         const GfMatrix4d toClip = instance * frame.view * frame.projection;
         int outside = ~0;  // a bit for each plane that all corners are beyond
@@ -118,6 +163,25 @@ Fineness finenessFor(const Mesh& mesh, const Frame& frame)
 void reportError(void*, RTCError, const char* message)
 {
     TF_RUNTIME_ERROR("usdcc Line: Embree: %s", message ? message : "unknown error");
+}
+
+RTCRay rayBetween(const GfVec3d& from, const GfVec3d& to)
+{
+    const GfVec3d direction = to - from;
+    RTCRay ray;
+    ray.org_x = float(from[0]);
+    ray.org_y = float(from[1]);
+    ray.org_z = float(from[2]);
+    ray.dir_x = float(direction[0]);
+    ray.dir_y = float(direction[1]);
+    ray.dir_z = float(direction[2]);
+    ray.tnear = 0.0f;
+    ray.tfar = 1.0f;
+    ray.time = 0.0f;
+    ray.mask = ~0u;
+    ray.id = 0;
+    ray.flags = 0;
+    return ray;
 }
 
 }  // namespace
@@ -155,34 +219,57 @@ Scene::~Scene()
         rtcReleaseDevice(_device);
 }
 
-void Scene::setMesh(const SdfPath& id, std::shared_ptr<Mesh> mesh)
+void Scene::setMesh(const SdfPath& id, std::shared_ptr<Mesh> mesh, Placement placement)
 {
-    std::lock_guard<std::mutex> lock(_mutex);
-    _meshes[id].mesh = std::move(mesh);
+    std::lock_guard<std::mutex> lock(_editMutex);
+    _meshEdits[id] = {std::move(mesh), std::move(placement)};
 }
 
 void Scene::removeMesh(const SdfPath& id)
 {
-    std::lock_guard<std::mutex> lock(_mutex);
-    const auto found = _meshes.find(id);
-    if (found == _meshes.end())
-        return;
-    if (found->second.bvh)
-        rtcReleaseScene(found->second.bvh);
-    _meshes.erase(found);
-    _instances.clear();  // they point into the mesh
+    std::lock_guard<std::mutex> lock(_editMutex);
+    _meshEdits[id] = {};
 }
 
 void Scene::setStyle(const SdfPath& id, const StyleEdits& style)
 {
-    std::lock_guard<std::mutex> lock(_mutex);
-    _styles[id] = style;
+    std::lock_guard<std::mutex> lock(_editMutex);
+    _styleEdits[id] = style;
 }
 
 void Scene::removeStyle(const SdfPath& id)
 {
-    std::lock_guard<std::mutex> lock(_mutex);
-    _styles.erase(id);
+    std::lock_guard<std::mutex> lock(_editMutex);
+    _styleEdits[id] = std::nullopt;
+}
+
+void Scene::applyEdits()
+{
+    std::lock_guard<std::mutex> lock(_editMutex);
+    if (!_meshEdits.empty())
+        _instances.clear();  // they point into the meshes
+    for (auto& [id, edit] : _meshEdits)
+    {
+        if (edit.mesh)
+        {
+            edit.mesh->placement = std::move(edit.placement);
+            _meshes[id].mesh = std::move(edit.mesh);
+            continue;
+        }
+        const auto found = _meshes.find(id);
+        if (found == _meshes.end())
+            continue;
+        if (found->second.bvh)
+            rtcReleaseScene(found->second.bvh);
+        _meshes.erase(found);
+    }
+    _meshEdits.clear();
+    for (const auto& [id, style] : _styleEdits)
+        if (style)
+            _styles[id] = *style;
+        else
+            _styles.erase(id);
+    _styleEdits.clear();
 }
 
 const StyleEdits* Scene::findStyle(const SdfPath& id) const
@@ -222,7 +309,8 @@ void Scene::_buildMesh(Entry& entry)
 
 bool Scene::commit(const Frame& frame, const std::function<bool()>& cancelled)
 {
-    std::lock_guard<std::mutex> lock(_mutex);
+    static std::atomic<uint64_t> commits{0};
+    _commit = ++commits;
     _instances.clear();
     std::vector<Entry*> shown;
     std::vector<std::pair<Entry*, Fineness>> outdated;  // with what to build
@@ -230,8 +318,8 @@ bool Scene::commit(const Frame& frame, const std::function<bool()>& cancelled)
     {
         const Mesh& mesh = *entry.mesh;
         const TfTokenVector& tags = frame.renderTags;
-        if (mesh.instances.empty() ||
-            (!tags.empty() && std::find(tags.begin(), tags.end(), mesh.renderTag) == tags.end()))
+        if (mesh.placement.instances.empty() ||
+            (!tags.empty() && std::find(tags.begin(), tags.end(), mesh.placement.renderTag) == tags.end()))
             continue;
         shown.push_back(&entry);
     }
@@ -276,17 +364,19 @@ bool Scene::commit(const Frame& frame, const std::function<bool()>& cancelled)
     for (Entry* const entry : shown)
     {
         const Mesh& mesh = *entry->mesh;
-        for (size_t i = 0; i < mesh.instances.size(); ++i)
+        const Placement& placement = mesh.placement;
+        for (size_t i = 0; i < placement.instances.size(); ++i)
         {
+            const GfMatrix4d& instance = placement.instances[i];
             const unsigned index = unsigned(_instances.size());
             _instances.push_back(
-                {&mesh, mesh.instances[i], int(i), roundingOf(mesh, mesh.instances[i]), mesh.instanceStyles[i]});
+                {&mesh, instance, int(i), roundingOf(mesh, instance), placement.instanceStyles[i]});
             if (!entry->bvh)
                 continue;
             RTCGeometry geometry = rtcNewGeometry(_device, RTC_GEOMETRY_TYPE_INSTANCE);
             rtcSetGeometryInstancedScene(geometry, entry->bvh);
             // Gf's rows are Embree's columns.
-            const GfMatrix4f transform(mesh.instances[i]);
+            const GfMatrix4f transform(instance);
             rtcSetGeometryTransform(geometry, 0, RTC_FORMAT_FLOAT4X4_COLUMN_MAJOR, transform.data());
             rtcCommitGeometry(geometry);
             rtcAttachGeometryByID(_top, geometry, index);
@@ -311,26 +401,17 @@ bool Scene::occluded(const GfVec3d& from, const GfVec3d& to, const Faces& faces)
 {
     if (!_top)
         return false;
-    const GfVec3d direction = to - from;
-    RTCRay ray;
-    ray.org_x = float(from[0]);
-    ray.org_y = float(from[1]);
-    ray.org_z = float(from[2]);
-    ray.dir_x = float(direction[0]);
-    ray.dir_y = float(direction[1]);
-    ray.dir_z = float(direction[2]);
-    ray.tnear = 0.0f;
-    ray.tfar = 1.0f;
-    ray.time = 0.0f;
-    ray.mask = ~0u;
-    ray.id = 0;
-    ray.flags = 0;
+    const double rounding = std::max(_instances[size_t(faces.instance[0])].rounding,
+                                     _instances[size_t(faces.instance[1])].rounding);
+    thread_local LastHit last;
+    if (last.commit == _commit && last.hides(from, to, faces, rounding))
+        return true;
+    RTCRay ray = rayBetween(from, to);
 
     OcclusionContext context;
     rtcInitRayQueryContext(&context.base);
     context.faces = faces;
-    context.rounding = std::max(_instances[size_t(faces.instance[0])].rounding,
-                                _instances[size_t(faces.instance[1])].rounding);
+    context.rounding = rounding;
     context.instances = &_instances;
     context.from = from;
     RTCOccludedArguments args;
@@ -339,7 +420,35 @@ bool Scene::occluded(const GfVec3d& from, const GfVec3d& to, const Faces& faces)
     args.context = &context.base;
     args.filter = ignoreFaces;
     rtcOccluded1(_top, &ray, &args);
-    return ray.tfar < 0.0f;  // Embree's sign for a hit
+    if (!(ray.tfar < 0.0f))  // Embree's sign for a hit
+        return false;
+    const Instance& instance = _instances[size_t(context.hitInstance)];
+    const GfVec3i& v = instance.mesh->triangles()[size_t(context.hitTriangle)];
+    const auto point = [&](int k) {
+        return instance.transform.Transform(GfVec3d(instance.mesh->points()[size_t(v[k])]));
+    };
+    last.commit = _commit;
+    last.instance = context.hitInstance;
+    last.triangle = context.hitTriangle;
+    last.a = point(0);
+    last.ab = point(1) - last.a;
+    last.ac = point(2) - last.a;
+    last.normal = GfCross(last.ab, last.ac);
+    last.area2 = last.normal.GetLength();
+    last.longest = std::max({last.ab.GetLength(), last.ac.GetLength(), (last.ac - last.ab).GetLength()});
+    last.rounding = instance.rounding;
+    return true;
+}
+
+double Scene::firstHit(const GfVec3d& from, const GfVec3d& to) const
+{
+    if (!_top)
+        return 1.0;
+    RTCRayHit ray;
+    ray.ray = rayBetween(from, to);
+    ray.hit.geomID = RTC_INVALID_GEOMETRY_ID;
+    rtcIntersect1(_top, &ray);
+    return ray.hit.geomID == RTC_INVALID_GEOMETRY_ID ? 1.0 : double(ray.ray.tfar);
 }
 
 }  // namespace ulr

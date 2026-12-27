@@ -151,3 +151,43 @@ def "InkWash" (
         }
     }
 }
+
+def "SumiE" (
+    doc = "Black ink from a round brush that gets dry on the way: its hairs part and leave streaks of bare paper."
+)
+{
+    rel line:style = <LineStyles/Line>
+    rel line:outline:style = <LineStyles/Outline>
+
+    def Scope "LineStyles"
+    {
+        def LineStyle "Line"
+        {
+            token line:medium = "watercolor"
+            color3f line:color = (0.02, 0.02, 0.024)
+            float line:opacity = 0.5
+            float line:width = 13
+            float line:load = 0.9
+            float line:runOut = 0.5
+            float line:bristles = 0.5
+            float line:granulation = 0.1
+            float line:extend = 0.7
+            float line:breakAngle = 40
+            float line:taper = 5
+            float line:tip = 0.12
+            float line:pressure = 0.6
+            float line:wobble = 0.16
+            float line:wobbleLength = 12
+        }
+        def LineStyle "Outline" (
+            inherits = <../Line>
+        )
+        {
+            float line:width = 30
+            float line:opacity = 1
+            float line:load = 1.05
+            float line:runOut = 0.75
+            float line:bristles = 0.75
+        }
+    }
+}

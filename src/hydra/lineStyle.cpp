@@ -90,7 +90,15 @@ std::optional<ulr::Medium> ReadMedium(VtValue const& value)
         return ulr::Medium::kOil;
     if (*name == HdUlrLineTokens->watercolor)
         return ulr::Medium::kWatercolor;
-    TF_WARN("usdcc Line: no medium '%s'; there are 'ink', 'pencil', 'oil' and 'watercolor'", name->GetText());
+    if (*name == HdUlrLineTokens->pastel)
+        return ulr::Medium::kPastel;
+    if (*name == HdUlrLineTokens->crayon)
+        return ulr::Medium::kCrayon;
+    if (*name == HdUlrLineTokens->airbrush)
+        return ulr::Medium::kAirbrush;
+    TF_WARN("usdcc Line: no medium '%s'; there are 'ink', 'pencil', 'pastel', 'crayon', 'oil', 'watercolor' and "
+            "'airbrush'",
+            name->GetText());
     return std::nullopt;
 }
 
@@ -149,6 +157,8 @@ ulr::StyleEdits HdUlrReadStyle(std::function<VtValue(TfToken const&)> const& get
     style.medium = ReadMedium(get(HdUlrLineTokens->medium));
     style.touch = number(HdUlrLineTokens->touch, 0.0f, 1.0f);
     style.darkness = number(HdUlrLineTokens->darkness, 0.0f, 1.0f);
+    style.smudge = number(HdUlrLineTokens->smudge, 0.0f, 1.0f);
+    style.smudgeLength = number(HdUlrLineTokens->smudgeLength, 0.0f, 20.0f);
     style.load = number(HdUlrLineTokens->load, 0.0f, 4.0f);
     style.runOut = number(HdUlrLineTokens->runOut, 0.0f, 1.0f);
     style.bristles = number(HdUlrLineTokens->bristles, 0.0f, 1.0f);
@@ -156,6 +166,9 @@ ulr::StyleEdits HdUlrReadStyle(std::function<VtValue(TfToken const&)> const& get
     style.gloss = number(HdUlrLineTokens->gloss, 0.0f, 1.0f);
     style.mix = number(HdUlrLineTokens->mix, 0.0f, 1.0f);
     style.granulation = number(HdUlrLineTokens->granulation, 0.0f, 1.0f);
+    style.softness = number(HdUlrLineTokens->softness, 0.0f, 1.0f);
+    style.speckle = number(HdUlrLineTokens->speckle, 0.0f, 1.0f);
+    style.bleed = number(HdUlrLineTokens->bleed, 0.0f, 4.0f);
     style.wetInWet = Read<bool>(get(HdUlrLineTokens->wetInWet));
     style.mixColor = HdUlrReadColor(get(HdUlrLineTokens->mixColor));
     // Paint is mixed from it, and what is no color would spread.
@@ -184,6 +197,7 @@ ulr::StyleBinding HdUlrReadBinding(HdRenderIndex const& index, SdfPath const& id
     };
     binding.all = read(HdUlrLineTokens->style);
     binding.hidden = read(HdUlrLineTokens->hiddenStyle);
+    binding.under = read(HdUlrLineTokens->underStyle);
     for (int t = 0; t < ulr::kLineTypeCount; ++t)
         binding.types[size_t(t)] = read(TfToken(std::string(ulr::lineTypeName(ulr::LineType(t))) + ":style"));
     return binding;
