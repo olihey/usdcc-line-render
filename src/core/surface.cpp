@@ -135,7 +135,7 @@ double RoundShape::error(int level) const
     return _kind == Kind::kCylinder ? ofCircle : 2.0 * ofCircle;
 }
 
-MeshInput RoundShape::tessellate(int level) const
+MeshInput RoundShape::tessellate(int level, double) const
 {
     MeshInput result;
     const int sides = sidesOf(level);

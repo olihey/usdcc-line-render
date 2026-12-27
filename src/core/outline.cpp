@@ -61,7 +61,8 @@ public:
                 continue;
             run.clear();
             int at = int(i);
-            while (at >= 0 && _pieces[size_t(at / 2)].folded)
+            // A visible one ends it, folded or not.
+            while (at >= 0 && !_pieces[size_t(at / 2)].visible && _pieces[size_t(at / 2)].folded)
             {
                 run.push_back(at / 2);
                 at = _next[size_t(at ^ 1)];

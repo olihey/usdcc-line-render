@@ -8,6 +8,7 @@
 #include <pxr/base/work/loops.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <memory>
 #include <utility>
@@ -34,6 +35,10 @@ constexpr double kGuard = 1.1;
 constexpr double kShortest = 1.0 / 16.0;
 // The sine of the angle to a triangle below which it may count as seen edge-on.
 constexpr double kNearlyEdgeOn = 0.01;
+// The most triangles of a curved surface that may face the wrong way together.
+constexpr size_t kMostTilted = 64;
+// The most triangles around a point where that is looked at.
+constexpr size_t kMostAround = 64;
 // How many times the curve tolerance the triangles of a curved surface may reach over its outline.
 constexpr double kFold = 4.0;
 
@@ -124,6 +129,68 @@ int facing(const Instance& instance, int triangle, const GfVec4d& eye, const Vie
     return sine > 0.0 ? 1 : -1;
 }
 
+// Whether a triangle of a curved surface, seen from `side` as facing() has it, faces the other way than
+// the surface does at all its corners.
+bool isTilted(const Instance& instance, int triangle, int side, const GfVec4d& eye)
+{
+    const Mesh& mesh = *instance.mesh;
+    const GfVec3i& v = mesh.triangles()[size_t(triangle)];
+    for (int i = 0; i < 3; ++i)
+    {
+        const GfVec3d p(mesh.points()[size_t(v[i])]), normal(mesh.normals()[size_t(v[i])]);
+        const GfVec3d toward(eye[0] - eye[3] * p[0], eye[1] - eye[3] * p[1], eye[2] - eye[3] * p[2]);
+        if (GfDot(normal, toward) * side >= 0.0)
+            return false;
+    }
+    return true;
+}
+
+// Whether a triangle is one of a few that face the other way than all around them, and than the surface
+// they stand for. Triangles of a surface seen nearly edge-on do that where large ones meet small ones.
+// Those with a corner at any other outline stay: they may be the very rim of the surface.
+bool isFalseIsland(const Instance& instance, int triangle, const GfVec4d& eye, const View& view)
+{
+    const Mesh& mesh = *instance.mesh;
+    const int side = facing(instance, triangle, eye, view);
+    if (side == 0 || !isTilted(instance, triangle, side, eye))
+        return false;
+    std::array<int, kMostTilted> island;
+    size_t count = 0;
+    island[count++] = triangle;
+    for (size_t i = 0; i < count; ++i)
+        for (int k = 0; k < 3; ++k)
+        {
+            // Around each corner, from edge to edge.
+            const int corner = mesh.triangles()[size_t(island[i])][k];
+            int at = island[i], from = -1;
+            for (size_t step = 0; at != island[i] || from < 0; ++step)
+            {
+                int across = -1;
+                for (int j = 0; j < 3; ++j)
+                {
+                    const int index = mesh.edgesOf(at)[j];
+                    if (index < 0)
+                        return false;
+                    const Edge& edge = mesh.edges()[size_t(index)];
+                    if (index != from && (edge.a == corner || edge.b == corner))
+                        across = index;
+                }
+                const Edge& edge = mesh.edges()[size_t(across)];
+                if (step == kMostAround || edge.tri[1] < 0 || edge.flipped)
+                    return false;
+                at = edge.tri[edge.tri[0] == at ? 1 : 0];
+                from = across;
+                const int other = facing(instance, at, eye, view);
+                if (other == -side || std::find(island.begin(), island.begin() + count, at) != island.begin() + count)
+                    continue;
+                if (other == 0 || count == island.size() || !isTilted(instance, at, side, eye))
+                    return false;
+                island[count++] = at;
+            }
+        }
+    return true;
+}
+
 // Whether an edge is a line in this view, and of which type. *front is the triangle it is named
 // after.
 bool isLine(const Instance& instance, const Edge& edge, const GfVec4d& eye, const View& view, int* front,
@@ -142,6 +209,9 @@ bool isLine(const Instance& instance, const Edge& edge, const GfVec4d& eye, cons
         contour = first != second;
         if (first <= 0 && second >= 0)
             *front = edge.tri[1];
+        if (contour && !instance.mesh->normals().empty() && !edge.flipped)
+            contour = !isFalseIsland(instance, edge.tri[0], eye, view) &&
+                      !isFalseIsland(instance, edge.tri[1], eye, view);
     }
     *type = kLineOutline;
     if (contour)

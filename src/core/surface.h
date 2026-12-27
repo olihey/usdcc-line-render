@@ -19,7 +19,10 @@ public:
     // error of the one before, and four times the triangles. Only one thread at a time may ask a surface.
     virtual double error(int level) const = 0;
     virtual int finestLevel() const = 0;
-    virtual MeshInput tessellate(int level) const = 0;
+    // A surface that adapts is coarser than `level` wherever it stays within `tolerance` like that. With a
+    // tolerance of 0 it is equally fine everywhere.
+    virtual bool adapts() const { return false; }
+    virtual MeshInput tessellate(int level, double tolerance = 0.0) const = 0;
 };
 
 // A sphere, cylinder, cone or capsule: a profile turned around an axis.
@@ -41,7 +44,7 @@ public:
     double error(int level) const override;
     int finestLevel() const override { return 7; }
     // The face of a triangle is 0, or on a cylinder 1 at the bottom and 2 at the top.
-    MeshInput tessellate(int level) const override;
+    MeshInput tessellate(int level, double tolerance = 0.0) const override;
 
 private:
     Kind _kind;

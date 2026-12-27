@@ -5,6 +5,7 @@
 #include <pxr/base/gf/range3d.h>
 #include <pxr/base/tf/hash.h>
 #include <pxr/base/work/loops.h>
+#include <pxr/base/work/sort.h>
 
 #include <algorithm>
 #include <cmath>
@@ -89,6 +90,8 @@ public:
         double determinant = 0.0;
         const GfMatrix4d inverse = _transform[0].GetInverse(&determinant);
         const bool flat = !(std::abs(determinant) > 0.0);
+        _isPlace[0] = !flat;
+        _isPlace[1] = !flat && _own;
         _boxTransform[0] = flat ? _transform[0] : GfMatrix4d(1.0);
         _boxTransform[1] = flat ? _transform[1] : _transform[1] * inverse;
         double scale = 0.0;
@@ -123,8 +126,7 @@ private:
         const bool same = _own && a.index == b.index;
         if (!same)
         {
-            const GfRange3d boxA = moved(_tree[0]->box(a), _boxTransform[0]);
-            const GfRange3d boxB = moved(_tree[1]->box(b), _boxTransform[1]);
+            const GfRange3d boxA = _place(0, a), boxB = _place(1, b);
             if (apart(boxA.GetMin(), boxA.GetMax(), boxB.GetMin(), boxB.GetMax(), _boxMargin))
                 return;
         }
@@ -158,6 +160,13 @@ private:
             _visit(a, _tree[1]->first(b), tasks, self);
             _visit(a, _tree[1]->second(b), tasks, self);
         }
+    }
+
+    // The box of a node where the two meshes are compared.
+    GfRange3d _place(int side, const BoxTree::Node& node) const
+    {
+        const Box& box = _tree[side]->box(node);
+        return _isPlace[side] ? GfRange3d(GfVec3d(box.low), GfVec3d(box.high)) : moved(box, _boxTransform[side]);
     }
 
     GfVec3d _point(int side, int point) const
@@ -335,6 +344,10 @@ private:
                 const double d1 = GfDot(inward, to - in.p[s]) + _touching;
                 if (d0 < 0.0 && d1 < 0.0)
                     return;
+                // From a corner that they have in common straight out of the triangle: they only touch.
+                const auto isOnSide = [&](int v) { return _own && (v == in.v[s] || v == in.v[(s + 1) % 3]); };
+                if ((d1 < 0.0 && isOnSide(edge.a)) || (d0 < 0.0 && isOnSide(edge.b)))
+                    return;
                 if (d0 < 0.0)
                     t0 = std::max(t0, d0 / (d0 - d1));
                 else if (d1 < 0.0)
@@ -405,6 +418,7 @@ private:
     std::shared_ptr<const BoxTree> _tree[2];
     GfMatrix4d _transform[2], _boxTransform[2];
     bool _own;
+    bool _isPlace[2];  // whether the boxes of a mesh are there already
     double _touching, _boxMargin;
 
     // What run() works with.
@@ -423,10 +437,18 @@ std::shared_ptr<const Crossings> Comparison::finish(std::vector<Piece> pieces) c
 {
     if (pieces.empty())
         return nullptr;
-    std::sort(pieces.begin(), pieces.end(), [](const Piece& x, const Piece& y) {
-        return std::tie(x.triangle[0], x.triangle[1], x.edge[0], x.edge[1]) <
-               std::tie(y.triangle[0], y.triangle[1], y.edge[0], y.edge[1]);
-    });
+    // By all there is, so that the order doesn't depend on the threads.
+    const auto isBefore = [](const Piece& x, const Piece& y) {
+        const auto numbers = [](const Piece& piece) {
+            return std::tie(piece.triangle[0], piece.triangle[1], piece.edge[0], piece.edge[1]);
+        };
+        if (numbers(x) != numbers(y))
+            return numbers(x) < numbers(y);
+        return std::lexicographical_compare(x.p[0].data(), x.p[0].data() + 3, y.p[0].data(), y.p[0].data() + 3) ||
+               (x.p[0] == y.p[0] &&
+                std::lexicographical_compare(x.p[1].data(), x.p[1].data() + 3, y.p[1].data(), y.p[1].data() + 3));
+    };
+    WorkParallelSort(&pieces, isBefore);
     // Around their middle, where floats are fine enough.
     GfRange3d box;
     for (const Piece& piece : pieces)

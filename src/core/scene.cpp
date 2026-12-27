@@ -61,9 +61,17 @@ void ignoreFaces(const RTCFilterFunctionNArguments* args)
 // Meshes to build between two looks at `cancelled`.
 constexpr size_t kMeshesPerRound = 64;
 
-// The coarsest level of a mesh's surface that is good enough wherever the frame shows it. It depends
-// on nothing but the frame, so a view looks the same whatever was seen before.
-int levelFor(const Mesh& mesh, const Frame& frame)
+// How fine a surface has to be.
+struct Fineness
+{
+    int level = 0;
+    double tolerance = 0.0;  // in the surface's own space
+};
+
+// The coarsest level of a mesh's surface that is good enough wherever the frame shows it, and how far off
+// the surface may be there. It depends on nothing but the frame, so a view looks the same whatever was
+// seen before.
+Fineness finenessFor(const Mesh& mesh, const Frame& frame)
 {
     const Surface& surface = *mesh.surface();
     const GfRange3d bounds = surface.bounds();
@@ -73,7 +81,8 @@ int levelFor(const Mesh& mesh, const Frame& frame)
     const double nearDistance = parallel ? 1.0 : std::abs(nearest[2] / nearest[3]);
     const double pixels = 0.5 * std::max(std::abs(frame.projection[0][0]) * frame.window.GetWidth(),
                                          std::abs(frame.projection[1][1]) * frame.window.GetHeight());
-    int level = 0;
+    Fineness result;
+    double most = 0.0;  // pixels for a unit of the surface's space
     for (const GfMatrix4d& instance : mesh.instances)
     {
         const GfMatrix4d toClip = instance * frame.view * frame.projection;
@@ -95,11 +104,15 @@ int levelFor(const Mesh& mesh, const Frame& frame)
         double scale = 0.0;
         for (int row = 0; row < 3; ++row)
             scale = std::max(scale, GfVec3d(instance[row][0], instance[row][1], instance[row][2]).GetLength());
-        const double pixelsPerUnit = scale * pixels / std::max(closest, nearDistance);
-        while (level < surface.finestLevel() && surface.error(level) * pixelsPerUnit > frame.settings.curveTolerance)
-            ++level;
+        most = std::max(most, scale * pixels / std::max(closest, nearDistance));
     }
-    return level;
+    int& level = result.level;
+    while (level < surface.finestLevel() && surface.error(level) * most > frame.settings.curveTolerance)
+        ++level;
+    // In steps, as a surface is built again when it changes. Wider ones would make it finer than needed.
+    if (const double tolerance = frame.settings.curveTolerance / most; std::isfinite(tolerance) && tolerance > 0.0)
+        result.tolerance = std::exp2(0.5 * std::floor(2.0 * std::log2(tolerance)));
+    return result;
 }
 
 void reportError(void*, RTCError, const char* message)
@@ -212,7 +225,7 @@ bool Scene::commit(const Frame& frame, const std::function<bool()>& cancelled)
     std::lock_guard<std::mutex> lock(_mutex);
     _instances.clear();
     std::vector<Entry*> shown;
-    std::vector<std::pair<Entry*, int>> outdated;  // with the level to build
+    std::vector<std::pair<Entry*, Fineness>> outdated;  // with what to build
     for (auto& [id, entry] : _meshes)
     {
         const Mesh& mesh = *entry.mesh;
@@ -222,18 +235,19 @@ bool Scene::commit(const Frame& frame, const std::function<bool()>& cancelled)
             continue;
         shown.push_back(&entry);
     }
-    std::vector<int> levels(shown.size(), 0);
+    std::vector<Fineness> fineness(shown.size());
     WorkParallelForN(
         shown.size(),
         [&](size_t begin, size_t end) {
             for (size_t i = begin; i < end; ++i)
                 if (shown[i]->mesh->surface())
-                    levels[i] = levelFor(*shown[i]->mesh, frame);
+                    fineness[i] = finenessFor(*shown[i]->mesh, frame);
         },
         16);
     for (size_t i = 0; i < shown.size(); ++i)
-        if (shown[i]->mesh->needsLevel(levels[i]) || shown[i]->builtVersion != shown[i]->mesh->version())
-            outdated.push_back({shown[i], levels[i]});
+        if (shown[i]->mesh->needsLevel(fineness[i].level, fineness[i].tolerance) ||
+            shown[i]->builtVersion != shown[i]->mesh->version())
+            outdated.push_back({shown[i], fineness[i]});
     _builtCount = outdated.size();
     for (size_t round = 0; round < outdated.size(); round += kMeshesPerRound)
     {
@@ -244,9 +258,9 @@ bool Scene::commit(const Frame& frame, const std::function<bool()>& cancelled)
             [&](size_t begin, size_t end) {
                 for (size_t i = round + begin; i < round + end; ++i)
                 {
-                    const auto& [entry, level] = outdated[i];
-                    if (entry->mesh->needsLevel(level))
-                        entry->mesh->refine(level);
+                    const auto& [entry, wanted] = outdated[i];
+                    if (entry->mesh->needsLevel(wanted.level, wanted.tolerance))
+                        entry->mesh->refine(wanted.level, wanted.tolerance);
                     _buildMesh(*entry);
                 }
             },

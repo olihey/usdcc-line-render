@@ -1,5 +1,6 @@
 // Joins segments into strokes, takes away what others cover, joins what meets and cuts strokes into
 // dashes, and checks every point of them.
+#include "core/outline.h"
 #include "core/overlap.h"
 #include "core/rasterizer.h"
 #include "core/stroke.h"
@@ -609,6 +610,30 @@ void testEndsOfMany()
     check(largest < 0.01f, "and the picture stays: at most " + std::to_string(largest) + " off");
 }
 
+// Outlines of curved surfaces, with a hidden piece between visible ones.
+void testGaps()
+{
+    std::printf("-- gaps in outlines\n");
+    const int visible = StyleTable::index(kLineOutline, false), hidden = StyleTable::index(kLineOutline, true);
+    // A closed one of four, of which even the visible pieces look folded, as they may.
+    const Corner corners[4] = {{0, 0, 0}, {1, 10, 0}, {2, 10, 10}, {3, 0, 10}};
+    for (const bool folded : {true, false})
+    {
+        std::vector<Segment> segments;
+        std::vector<OutlinePiece> pieces;
+        for (int i = 0; i < 4; ++i)
+        {
+            segments.push_back(segment(corners[i], corners[(i + 1) % 4], 0, i == 1 ? hidden : visible));
+            pieces.push_back({size_t(i), visible, i != 1, i != 1 || folded, false});
+        }
+        closeGaps(pieces, &segments);
+        check(segments[1].style == (folded ? visible : hidden),
+              folded ? "one that only a rim hides is closed" : "one that something else hides is not");
+        check(segments[0].style == visible && segments[2].style == visible && segments[3].style == visible,
+              "and the others stay");
+    }
+}
+
 }  // namespace
 
 int main()
@@ -620,6 +645,7 @@ int main()
     testEnds();
     testEndsOfMany();
     testStyles();
+    testGaps();
     std::printf("%d failed\n", failures);
     return failures == 0 ? 0 : 1;
 }
