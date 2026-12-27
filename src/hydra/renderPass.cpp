@@ -87,10 +87,24 @@ void HdUlrRenderPass::_Execute(HdRenderPassStateSharedPtr const& renderPassState
         TF_WARN("usdcc Line: %s", problems.c_str());
     _problems = problems;
 
-    if (sceneVersion == _sceneVersion && settingsVersion == _settingsVersion && stageSettings == _stageSettings &&
-        view == _view && projection == _projection && window == _window && width == _width && height == _height &&
-        renderTags == _renderTags && aovBindings == _aovBindings && files == _files)
-        return;
+    if (settingsVersion == _settingsVersion && stageSettings == _stageSettings && window == _window &&
+        width == _width && height == _height && renderTags == _renderTags && aovBindings == _aovBindings &&
+        files == _files)
+    {
+        if (sceneVersion == _sceneVersion && view == _view && projection == _projection)
+        {
+            if (_isBehind)
+                _job->KeepFrame();
+            _isBehind = false;
+            return;
+        }
+        // A file shows the view it was asked for, so nothing else may be drawn first.
+        if (files.empty() && _renderThread->IsRendering() && _job->FinishBefore(frame))
+        {
+            _isBehind = true;
+            return;
+        }
+    }
 
     _renderThread->StopRender();
     _sceneVersion = sceneVersion;
@@ -104,6 +118,7 @@ void HdUlrRenderPass::_Execute(HdRenderPassStateSharedPtr const& renderPassState
     _renderTags = renderTags;
     _aovBindings = aovBindings;
     _files = files;
+    _isBehind = false;
 
     frame.settings = HdUlrReadSettings(*delegate, stageSettings);
     for (HdUlrSvgFile& file : files)

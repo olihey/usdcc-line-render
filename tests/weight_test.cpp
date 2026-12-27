@@ -78,10 +78,12 @@ std::vector<ulr::Segment> linesOf(const std::function<void(ulr::Mesh*)>& build, 
     ulr::Scene scene;
     const auto mesh = std::make_shared<ulr::Mesh>();
     build(mesh.get());
-    mesh->instances = {transform};
-    mesh->styles = {{}};
-    mesh->instanceStyles = {0};
-    scene.setMesh(SdfPath("/Mesh"), mesh);
+    ulr::Placement placement;
+    placement.instances = {transform};
+    placement.styles = {{}};
+    placement.instanceStyles = {0};
+    scene.setMesh(SdfPath("/Mesh"), mesh, placement);
+    scene.applyEdits();
     const auto goOn = [] { return false; };
     scene.commit(frame, goOn);
     ulr::StyleTable styles(frame.settings.styles, [](const SdfPath&) { return nullptr; });

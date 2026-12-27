@@ -67,6 +67,17 @@ std::vector<int> weldPoints(const pxr::GfVec3f* points, size_t count, double dis
 
 class Surface;
 
+// Where a mesh is and how it is drawn. No instances hides it.
+struct Placement
+{
+    std::vector<pxr::GfMatrix4d> instances;
+    // What styles the instances ask for, and which of these each instance does.
+    std::vector<StyleBinding> styles;
+    std::vector<int> instanceStyles;
+    int primId = -1;
+    pxr::TfToken renderTag;
+};
+
 class Mesh
 {
 public:
@@ -98,13 +109,8 @@ public:
     // Changes with the geometry, and no other mesh ever has the same.
     uint64_t version() const { return _version; }
 
-    // Set by the owner. No instances hides the mesh.
-    std::vector<pxr::GfMatrix4d> instances;
-    // What styles the instances ask for, and which of these each instance does.
-    std::vector<StyleBinding> styles;
-    std::vector<int> instanceStyles;
-    int primId = -1;
-    pxr::TfToken renderTag;
+    // Set by the scene the mesh is in.
+    Placement placement;
 
 private:
     void _build(const MeshInput& input);
