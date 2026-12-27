@@ -114,3 +114,40 @@ def "WatercolorDryBrush" (
         }
     }
 }
+
+def "InkWash" (
+    doc = "Black ink with water in it, from a pointed brush: strokes swell, run dry and end in a tip."
+)
+{
+    rel line:style = <LineStyles/Line>
+    rel line:outline:style = <LineStyles/Outline>
+
+    def Scope "LineStyles"
+    {
+        def LineStyle "Line"
+        {
+            token line:medium = "watercolor"
+            color3f line:color = (0.02, 0.02, 0.025)
+            float line:opacity = 0.45
+            float line:width = 18
+            float line:runOut = 0.35
+            float line:granulation = 0.15
+            float line:extend = 0.8
+            float line:breakAngle = 45
+            float line:taper = 6
+            float line:tip = 0.15
+            float line:pressure = 0.4
+            float line:wobble = 0.15
+            float line:wobbleLength = 14
+        }
+        def LineStyle "Outline" (
+            inherits = <../Line>
+        )
+        {
+            float line:width = 30
+            float line:opacity = 0.9
+            float line:load = 0.95
+            bool line:wetInWet = 1
+        }
+    }
+}

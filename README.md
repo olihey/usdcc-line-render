@@ -24,10 +24,11 @@ roadmap are in [the research report](reports/USD%20Hydra%20line%20render%20deleg
 - [Styles](#line-styles) by the type of a line and by object: width, color, opacity and dashes, also
   for hidden lines.
 - [Lines by hand](#lines-by-hand), as pen, brush or marker draws them, with six ink styles to start from.
-- [A pencil](#pencil) on paper with grain, with three styles.
-- [Oil paint](#paint) from a brush with hairs, which stands on the picture and is lit, with three styles.
+- [A pencil](#pencil) on paper with grain, with three styles, and three more for charcoal, chalk and colored pencil.
+- [Oil paint](#paint) from a brush with hairs, which stands on the picture and is lit, with three styles,
+  and a flat one for gouache.
 - [Watercolor](#watercolor) that flows before it dries: dark borders, pigment in the hollows of the paper, and
-  colors that run into each other, with three styles.
+  colors that run into each other, with three styles, and one for ink washes.
 - [Paper](#paper) of five kinds, canvas among them, that pencil and paint feel, and that can be drawn too.
 - Hidden line removal with Embree, and anti-aliased lines from a deterministic CPU rasterizer.
 - [SVG files](#svg-files) with the same lines as strokes, to enlarge, print and edit.
@@ -222,6 +223,16 @@ lines by hand:
 | `line:touch` | 0.6 | How hard the pencil is pressed: the part of the paper it touches in the middle of a line |
 | `line:darkness` | 0.88 | How dark one stroke gets at most. Less is a harder lead |
 
+[styles/drymedia.usda](styles/drymedia.usda) has `Charcoal`, `Chalk` and `ColoredPencil`: the same medium with wider
+lines, more pressure and other colors. They want these [settings](#settings), and `line:paper:show` draws the ground
+too:
+
+| Style | `line:paper:kind` | `line:grain:size` | `line:paper:color` |
+|---|---|---|---|
+| `Charcoal` | `rough` | 3.5 | |
+| `Chalk` | `plain` | 2.5 | `0.045 0.085 0.065`, or another dark one |
+| `ColoredPencil` | `coldPressed` | 2.5 | |
+
 - No texture lies over a line. The paper has a height, and the lead leaves something wherever that is high enough
   for the pressure. So light lines are grainy and heavy ones nearly solid, and the hollows stay white.
 - Where a hand makes a line thinner, it is lighter too. Strokes that overlap get darker, up to a limit.
@@ -236,8 +247,8 @@ lines by hand:
 
 ## Paint
 
-[styles/paint.usda](styles/paint.usda) has `Oil`, `OilDryBrush` and `Impasto`. They are used like the ink styles
-above, and lie in the same folder. A style of your own needs one attribute, and goes well with those for lines by
+[styles/paint.usda](styles/paint.usda) has `Oil`, `OilDryBrush`, `Impasto` and `Gouache`, which is the same paint
+without a relief, a shine or streaks. They are used like the ink styles above, and lie in the same folder. A style of your own needs one attribute, and goes well with those for lines by
 hand:
 
 | Attribute | Default | |
@@ -269,8 +280,8 @@ hand:
 
 ## Watercolor
 
-[styles/watercolor.usda](styles/watercolor.usda) has `Watercolor`, `WatercolorWet` and `WatercolorDryBrush`. A
-style of your own:
+[styles/watercolor.usda](styles/watercolor.usda) has `Watercolor`, `WatercolorWet`, `WatercolorDryBrush` and
+`InkWash`, black ink from a pointed brush. A style of your own:
 
 | Attribute | Default | |
 |---|---|---|
