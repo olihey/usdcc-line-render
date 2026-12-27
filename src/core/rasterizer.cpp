@@ -4,6 +4,7 @@
 #include "core/paint.h"
 #include "core/pencil.h"
 #include "core/smudge.h"
+#include "core/spray.h"
 #include "core/wash.h"
 
 #include <pxr/base/work/loops.h>
@@ -92,6 +93,7 @@ struct Relief
 void drawPiece(const Piece& piece, const StyleLayer& look, Coverage* layer, Image* image)
 {
     const Pencil* const pencil = stickOf(look);
+    const bool isSpray = look.medium == Medium::kAirbrush;
     const bool isBrush = look.medium == Medium::kOil || look.medium == Medium::kWatercolor;
     const Bounds& bounds = layer->all;
     const GfVec2f a = piece.a->p, along = piece.b->p - a;
@@ -151,6 +153,8 @@ void drawPiece(const Piece& piece, const StyleLayer& look, Coverage* layer, Imag
             const float across = std::min(distance + 0.5f, halfWidth) - std::max(distance - 0.5f, -halfWidth);
             float coverage = pencil ? float(touchAt(*pencil, double(distance), 2.0 * double(halfWidth), double(piece.usual)))
                                     : std::min(across, 1.0f);
+            if (isSpray)
+                coverage *= float(mistAt(look.spray, double(distance), double(halfWidth)));
             coverage *= inside;
             if (piece.start)
                 coverage *= insideEnd(a + offset, piece.start->p, piece.start[1].p);
@@ -159,9 +163,9 @@ void drawPiece(const Piece& piece, const StyleLayer& look, Coverage* layer, Imag
             if (coverage <= 0.0f)
                 continue;
             float& covered = layer->at(x, y);
-            // A pencil is where it presses most. Paint covers all of its width alike: it is from the nearest piece.
-            Mark* const mark = pencil || isBrush ? &layer->marks[layer->index(x, y)] : nullptr;
-            if (pencil ? coverage > covered : isBrush && (covered == 0.0f || distance < mark->distance))
+            // A pencil is where it presses most, and a spray where most of it arrives. Paint covers all of its width alike: it is from the nearest piece.
+            Mark* const mark = pencil || isBrush || isSpray ? &layer->marks[layer->index(x, y)] : nullptr;
+            if (pencil || isSpray ? coverage > covered : isBrush && (covered == 0.0f || distance < mark->distance))
             {
                 const float side = length > 0.0f ? (along[0] * offset[1] - along[1] * offset[0]) / length : 0.0f;
                 *mark = {piece.a, t, side, &piece, distance};
@@ -260,6 +264,12 @@ void blend(const StyleLayer& layer, const Ground& ground, Coverage* coverage, co
                 const double touch = double(covered) * streakAt(along, double(mark.side) / std::max(half, 1e-3),
                                                                 mark.piece->key);
                 alpha = float(coatAt(layer.pastel, std::min(touch, 0.99), ground.at(x, y, mark))) * layer.opacity;
+            }
+            else if (layer.medium == Medium::kAirbrush)
+            {
+                const Piece& piece = *coverage->marks[coverage->index(x, y)].piece;
+                alpha = float(hiddenAt(layer.spray, double(covered), x, y, double(piece.usual), piece.key)) *
+                        layer.opacity;
             }
             else if (layer.medium == Medium::kCrayon)
             {
@@ -494,11 +504,14 @@ bool rasterize(const Strokes& strokes, const StyleTable& styles, const GfRect2i&
             strokesOf[size_t(layerOf[size_t(strokes.strokes[i].style)])].push_back(uint32_t(i));
 
     Ground ground{&styles.paper(), nullptr, {}, strokes.points.data()};
-    // What feels the paper.
+    // What needs to know where on a stroke a pixel is, and what feels the paper.
     const auto hasMarks = [](const StyleLayer& layer) { return layer.medium != Medium::kInk; };
+    const auto feelsPaper = [](const StyleLayer& layer) {
+        return layer.medium != Medium::kInk && layer.medium != Medium::kAirbrush;
+    };
     const auto isWash = [](const StyleLayer& layer) { return layer.medium == Medium::kWatercolor; };
     const auto isRubbed = [](const StyleLayer& layer) { return isDust(layer) && layer.smudge.amount > 0.0f; };
-    if (std::any_of(layers.begin(), layers.end(), hasMarks))
+    if (std::any_of(layers.begin(), layers.end(), feelsPaper))
     {
         ground.sheet = findSheet(styles.paper());
         if (styles.paper().isOnLines)
