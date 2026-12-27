@@ -48,13 +48,15 @@ These come with the renderer, in [styles](styles), and an object asks for one by
 - [Depth of field](#depth-of-field): lines as blurred as the camera's lens makes what they are on.
 - [Motion](#motion) as comics draw it: lines behind what moves, along the way it came, or its outline again
   where it was before.
+- [Lines in flat mirrors](#lines-in-mirrors), such as a polished floor, where a renderer that traces rays has the reflection.
 - [SVG files](#svg-files) with the same lines as strokes, to enlarge, print and edit.
 - Point instancers, nested ones included.
 - Meshes that a skeleton or blend shapes pose (UsdSkel), native instances of them included. Their points
   are worked out on the CPU, again for every frame.
 - The AOVs `color` (premultiplied), `depth`, `primId`, `instanceId` and `elementId`. Picking in a
   viewport works on the lines, not on the empty faces between them. The depth of a line is that of 4
-  pixels before its place, so that a grid or a surface it lies on does not cut it into dots.
+  pixels before its place, so that a grid or a surface it lies on does not cut it into dots. `line:reflection` and `line:direct`
+  are [two parts of the color](#over-a-floor-that-shines).
 - Renders on a thread of its own, and starts again after an edit.
 
 ## Settings
@@ -76,6 +78,11 @@ a host has changed from the default wins over the prim. Styles of objects win ov
 | `line:hidden:color`, `:opacity`, `:dashes` | | As the visible line's, but dashed |
 | `line:under:show` | false | Draws another line under each visible one. See [Line and wash](#line-and-wash) |
 | `line:under:width`, `:color`, `:medium` and others | | As the visible line's |
+| `line:reflection:show` | false | Draws lines in flat mirrors too. See [Lines in mirrors](#lines-in-mirrors) |
+| `line:reflection:width` | 0 | Pixels. 0 is as wide as the visible line |
+| `line:reflection:opacity` | 0.5 | |
+| `line:reflection:color`, `:dashes`, `:medium` and others | | As the visible line's |
+| `line:reflection:mirrors` | 8 | The most mirrors that show lines: the largest ones of the scene. Up to 64 |
 | `line:creaseAngle` | 30 | Degrees between two faces' normals |
 | `line:medium`, `line:touch`, `line:darkness` | | See [Pencil](#pencil). For one type or for hidden lines too |
 | `line:smudge`, `line:smudgeLength` | | See [Pastel](#pastel-and-smudging). For one type or for hidden lines too |
@@ -134,7 +141,7 @@ bend evenly. A line that ends at such a curve, as it goes on behind it, ends whe
 ## Line styles
 
 A line has one type, the first of these that applies. Where lines overlap, that is also the order from
-the top one down, with hidden lines below all of them.
+the top one down, with lines in mirrors below all of them, and hidden lines at the bottom.
 
 | Type | |
 |---|---|
@@ -183,7 +190,8 @@ def Scope "Styles"
 - A relationship without a target asks for no style, whatever the prims above say.
 - A style on a native instance, or above it, goes for the prims inside it too, unless those have
   one of their own. A point instancer hands nothing to prototypes that are elsewhere in the stage.
-- A style for hidden lines shows them, whatever `line:hidden:show` says. The same goes for `line:under:style`.
+- A style for hidden lines shows them, whatever `line:hidden:show` says. The same goes for `line:under:style`
+  and `line:reflection:style`.
 - An `intersection` line belongs to both objects. The wider of their two styles is drawn, or nothing if
   one of them shows none.
 - Edges that meet are joined into strokes, and dashes run on around their corners.
@@ -594,10 +602,88 @@ What it does not do:
 - Spheres and the other round shapes move but do not bend.
 - The lines of each copy are found in a pass of their own over the whole scene, so `multiples` takes longer the
   more copies there are.
+- A [mirror](#lines-in-mirrors) shows what moves without its motion lines and copies.
+
+## Lines in mirrors
+
+With `line:reflection:show`, flat mirrors show the lines of what they reflect. Those lines are where a renderer that
+traces rays has the reflection. They end at the border of the mirror, and go behind what stands in front of it.
+
+A flat part of a mesh is a mirror if its material makes it one:
+
+- Its roughness is at most 0.05.
+- It reflects at least 5 % of the light that falls straight on it. A floor with an index of refraction of 1.6 does, and
+  plain plastic or glass, with 4 %, does not. Metal and a clear coat count too.
+- The surface is a `UsdPreviewSurface`, or a MaterialX `standard_surface` or OpenPBR surface. Its values are numbers. Where a
+  texture or another node gives one that matters, there is no mirror.
+
+`primvars:line:mirror`, a constant `bool`, decides instead of the material for a whole mesh:
+
+```usda
+def Mesh "Floor"
+{
+    uniform bool primvars:line:mirror = true
+}
+```
+
+An object can look different in mirrors, or stay out of them with a style that has `line:show = false`:
+
+```usda
+def Xform "Dancer"
+{
+    rel line:style = </Styles/Pen>
+    rel line:reflection:style = </Styles/PenInFloor>
+}
+```
+
+What that style leaves out comes from `line:reflection:*`, and then from the visible line of the same type. Such a style
+shows the lines of its object in mirrors, whatever `line:reflection:show` says.
+
+- The right opacity depends on the ground. On a dark floor a black line in the reflection is as black as a real one, so 1 is
+  right there. On a light one it would be far too strong.
+- All mirrors in one plane count as one, so a floor of tiles is one mirror. If there are more than
+  `line:reflection:mirrors`, a warning says so and names the first one that is left out.
+- The front of a face mirrors, and the back too if the mesh is `doubleSided`.
+- Curved surfaces are no mirrors, even if they are made of flat faces. The flat ends of a cylinder or a cone are, and so
+  are flat parts of a subdivision surface, but for the faces next to a bend.
+- Mirrors in mirrors are blank. There are no hidden lines in mirrors, and none [under](#line-and-wash) the others.
+- What lies on a mirror has no second line there, such as the foot of a post.
+- Normal maps and bumps do not bend the lines.
+- Depth and ids at a line in a mirror are those of the mirror, so a click there picks the mirror. With
+  [depth of field](#depth-of-field) the line is as blurred as the mirror, and not as what it reflects.
+- Each mirror in view can take as long as finding the lines of the picture does.
+
+### Over a floor that shines
+
+Lines that are simply laid over a renderer's picture darken all that is there. That is wrong for a line in a mirror that
+has a color or a light of its own, such as a floor with glowing stripes: the line should only take away what the mirror
+reflects, and nearly vanish where the floor itself is bright. For that there are two more AOVs, which a host can ask for
+beside `color`:
+
+| AOV | |
+|---|---|
+| `line:reflection` | The lines in mirrors, whole where others lie over them |
+| `line:direct` | All the others, the hidden ones too if they are shown |
+
+Both are premultiplied like `color`, and never have the [sheet](#paper) in them. With the light that came by the mirror
+as a picture of its own, which many renderers can write, black lines go over a picture like this:
+
+```
+result = line:direct + (1 - alpha of line:direct) * (picture - alpha of line:reflection * reflected light)
+```
+
+In usdcc Render the reflected light is the AOV `lpe:C<R[SG]>.*[LO]`. All of it has to be in linear light, before bloom and
+tone mapping. `line:reflection:opacity` should be 1 then.
+
+- Asking for them does not change `color`. The lines are drawn once more for them, but not found again.
+- One laid over the other gives `color`, but for pixels where a reflected line and another one of the same color and
+  opacity both cover a part, for paint, whose light depends on what lies beside it, and for hidden lines, which are below
+  those in mirrors.
+- `usdrecord` writes the color only, so they are for hosts that ask Hydra for AOVs.
 
 ## SVG files
 
-An SVG file has the visible lines, and the hidden ones if they are shown, in their colors, widths and
+An SVG file has the visible lines, those in mirrors and the hidden ones if they are shown, in their colors, widths and
 dashes, over nothing. One unit is one pixel. There are two ways to get one:
 
 - A `RenderProduct` with `line:productType = "svg"`, for a host that renders files, such as `usdrecord`.
@@ -629,7 +715,8 @@ An existing file is replaced, and a folder that is not there is made.
 Round lines are smooth: the file has Bézier curves in place of the straight pieces of a picture, for
 outlines and for edges alike. Corners stay sharp and straight lines straight.
 
-In the file every type of line has a group with a name, such as `outline` or `hidden-crease`, and is split
+In the file every type of line has a group with a name, such as `outline`, `hidden-crease` or
+`reflection-outline`, and is split
 further only where colors or widths differ. A line is one path. If its width changes it is a filled path
 along its border, as SVG has no other way, and its middle is not in the file. A dashed one has a second path
 for its round ends and its dots.
@@ -679,7 +766,7 @@ a curve. For a large print, ask for a high resolution or a small tolerance.
   with triangles that have no area.
 - `rounding` looks at a line every 3 pixels, and can miss what is shorter. `clip` does not. The
   [corpus of difficult scenes](tests/corpus/README.md) compares the two.
-- Transparency and reflections.
+- Transparency, refraction, and reflections in curved mirrors.
 
 ## Build
 
@@ -748,7 +835,7 @@ renders a product with `line:productType = "svg"` as one more picture.
 
 - `src/core`: the line pipeline, without Hydra. `polygon` cuts faces into triangles, `mesh` finds the
   edges, `scene` holds the ray tracing structure, `intersection` finds where surfaces run through
-  each other, with a tree of boxes from `boxtree`, `surface` and `subdivision` make triangles of curved
+  each other, with a tree of boxes from `boxtree`, `mirror` finds the flat mirrors and what the camera sees in them, `surface` and `subdivision` make triangles of curved
   surfaces, `visibility` turns edges into visible and hidden segments, `shadows` is its variant without
   rays, `outline` closes the gaps that triangles leave in the outline of a curved surface, `stroke` joins
   the segments and cuts the dashes, `round` bends them where a coarse mesh stands for something round, `style` says how they look and `rasterizer` draws them, with the paper and

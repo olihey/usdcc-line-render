@@ -13,6 +13,7 @@
 PXR_NAMESPACE_OPEN_SCOPE
 
 TF_DEFINE_PUBLIC_TOKENS(HdUlrSettingsTokens, HDULR_SETTINGS_TOKENS);
+TF_DEFINE_PUBLIC_TOKENS(HdUlrAovTokens, HDULR_AOV_TOKENS);
 
 namespace {
 
@@ -123,6 +124,10 @@ ulr::MotionSettings ReadMotion(SettingFinder const& finder, bool all)
     return motion;
 }
 
+// The kind of line that is in a mirror.
+const std::string kReflection = "reflection";
+// More mirrors than this take too long.
+constexpr int kMostMirrors = 64;
 // The color of ulr::Paper, as a text.
 const std::string kPaperColor = "0.93 0.92 0.87";
 
@@ -158,6 +163,11 @@ HdRenderSettingDescriptorList HdUlrSettingDescriptors()
     list.push_back({"Show Hidden Lines", StyleSetting("hidden", HdUlrLineTokens->show), VtValue(false)});
     list.push_back({"Hidden Width (0: half the Line Width)", StyleSetting("hidden", HdUlrLineTokens->width),
                     VtValue(0.0f)});
+    list.push_back({"Show Lines in Mirrors", StyleSetting(kReflection, HdUlrLineTokens->show), VtValue(false)});
+    list.push_back({"Width in Mirrors (0: as outside)", StyleSetting(kReflection, HdUlrLineTokens->width),
+                    VtValue(0.0f)});
+    list.push_back({"Opacity in Mirrors", StyleSetting(kReflection, HdUlrLineTokens->opacity), VtValue(0.5f)});
+    list.push_back({"Most Mirrors", HdUlrSettingsTokens->mirrors, VtValue(defaults.mirrors)});
     list.push_back({"Paper Grain (pixels)", HdUlrSettingsTokens->grainSize, VtValue(defaults.styles.paper.grain)});
     list.push_back({"Grain Stays On (paper, line)", HdUlrSettingsTokens->grainAnchor,
                     VtValue(HdUlrSettingsTokens->paper)});
@@ -231,6 +241,8 @@ ulr::Settings HdUlrReadSettings(HdRenderDelegate const& delegate, VtDictionary c
         settings.styles.types[size_t(t)] = ReadStyle(finder, ulr::lineTypeName(ulr::LineType(t)));
     settings.styles.hidden = ReadStyle(finder, "hidden");
     settings.styles.under = ReadStyle(finder, "under");
+    settings.styles.reflection = ReadStyle(finder, kReflection);
+    settings.mirrors = std::clamp(finder.find(HdUlrSettingsTokens->mirrors, settings.mirrors), 0, kMostMirrors);
     ulr::Paper& paper = settings.styles.paper;
     const float grain = finder.find(HdUlrSettingsTokens->grainSize, paper.grain);
     if (std::isfinite(grain))

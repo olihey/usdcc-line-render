@@ -199,7 +199,7 @@ struct StyleEdits
 // root path, which no style has, asks for none whatever those say.
 struct StyleBinding
 {
-    pxr::SdfPath all, hidden, under;
+    pxr::SdfPath all, hidden, under, reflection;
     std::array<pxr::SdfPath, kLineTypeCount> types;
 
     // This one, completed by what `above` says.
@@ -214,6 +214,7 @@ struct StyleSettings
     LineStyle line;
     std::array<StyleEdits, kLineTypeCount> types;
     StyleEdits hidden, under;
+    StyleEdits reflection;  // of lines in mirrors
     Paper paper;
 };
 
@@ -267,15 +268,17 @@ bool hasBody(const Look& look)
 class StyleTable
 {
 public:
-    // For each binding: a style for every type of hidden lines, one for every type of visible ones, and one for
-    // what is drawn under each of these. A later step wins: the settings, the settings for the type, the prim's style, the prim's
-    // style for the type.
+    // For each binding: a style for every type of hidden lines, one for every type of visible ones, one for what is
+    // drawn under each of these, and one for every type in a mirror. A later step wins: the settings, the settings
+    // for the type, the prim's style, the prim's style for the type.
     //
     // A hidden line has the color and the opacity of the visible line of its type. Unless something
     // asks for more it is not shown; if it is, it is dashed and half as wide as `settings.line`.
     //
     // Under a visible line there may be another one at the same place, such as a wash under ink. It is as the
     // visible one but for what is said about it, and is not shown unless something asks for it.
+    //
+    // A line in a mirror is as the visible one of its type too, but paler, and not shown unless something asks for it.
     using Find = std::function<const StyleEdits*(const pxr::SdfPath&)>;
     StyleTable(const StyleSettings& settings, Find find);
 
@@ -291,16 +294,24 @@ public:
     // Of what goes under a visible line.
     static int underOf(int visibleStyle) { return visibleStyle + kLineTypeCount; }
     static bool isVisible(int style) { return style % kPerBinding / kLineTypeCount == 1; }
-    // Hidden lines first, then what lies under all visible ones, then these. Of each, the types in their order.
+    // Of a line in a mirror.
+    static int reflectionOf(int visibleStyle) { return visibleStyle + 2 * kLineTypeCount; }
+    // Hidden lines first, then those in mirrors, then what lies under all visible ones, then these. Of each, the
+    // types in their order.
     static int drawOrder(int style)
     {
+        constexpr int kOrder[] = {0, 3, 2, 1};
         const int i = style % kPerBinding;
-        return i < kLineTypeCount ? i : i < 2 * kLineTypeCount ? i + kLineTypeCount : i - kLineTypeCount;
+        return kOrder[i / kLineTypeCount] * kLineTypeCount + i % kLineTypeCount;
     }
-    static bool isUnder(int style) { return style % kPerBinding >= 2 * kLineTypeCount; }
+    static bool isHidden(int style) { return style % kPerBinding / kLineTypeCount == 0; }
+    static bool isUnder(int style) { return style % kPerBinding / kLineTypeCount == 2; }
+    static bool isReflection(int style) { return style % kPerBinding / kLineTypeCount == 3; }
 
     const std::vector<LineStyle>& styles() const { return _styles; }
     const Paper& paper() const { return _settings.paper; }
+    // What is drawn after this feels the paper, but the sheet is not in the picture.
+    void hideSheet() { _settings.paper.show = false; }
     // Whether a line of this style leaves a mark.
     bool draws(int style) const
     {
@@ -309,13 +320,15 @@ public:
     }
     // Whether any hidden line leaves a mark.
     bool drawsHidden() const;
+    // Whether any line in a mirror does.
+    bool drawsReflections() const;
     // Whether any style that leaves a mark is one by hand.
     bool hasHand() const;
     // Every style that leaves a mark, from the first layer to the last one drawn.
     std::vector<StyleLayer> layers() const;
 
 private:
-    static constexpr int kPerBinding = 3 * kLineTypeCount;
+    static constexpr int kPerBinding = 4 * kLineTypeCount;
 
     StyleSettings _settings;
     Find _find;

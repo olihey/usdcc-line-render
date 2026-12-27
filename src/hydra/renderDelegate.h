@@ -33,6 +33,10 @@ public:
     HdCommandDescriptors GetCommandDescriptors() const override;
     bool InvokeCommand(TfToken const& command, HdCommandArgs const& args = HdCommandArgs()) override;
 
+    // What a final picture has, as only its materials say what is a mirror there.
+    TfToken GetMaterialBindingPurpose() const override;
+    TfTokenVector GetMaterialRenderContexts() const override;
+
     HdRenderPassSharedPtr CreateRenderPass(HdRenderIndex* index, HdRprimCollection const& collection) override;
     HdInstancer* CreateInstancer(HdSceneDelegate* delegate, SdfPath const& id) override;
     void DestroyInstancer(HdInstancer* instancer) override;

@@ -20,6 +20,7 @@ PXR_NAMESPACE_OPEN_SCOPE
     ((hideOccluded, "line:hideOccluded"))     \
     ((visibility, "line:visibility"))         \
     ((depthOfField, "line:depthOfField"))     \
+    ((mirrors, "line:reflection:mirrors"))    \
     ((svgFile, "line:svgFile"))               \
     ((grainSize, "line:grain:size"))          \
     ((grainAnchor, "line:grain:anchor"))      \
@@ -55,6 +56,10 @@ PXR_NAMESPACE_OPEN_SCOPE
     (line)
 
 TF_DECLARE_PUBLIC_TOKENS(HdUlrSettingsTokens, HDULR_SETTINGS_TOKENS);
+
+// Colors beside Hydra's own: the lines in mirrors alone, and all the others.
+#define HDULR_AOV_TOKENS ((reflection, "line:reflection"))((direct, "line:direct"))
+TF_DECLARE_PUBLIC_TOKENS(HdUlrAovTokens, HDULR_AOV_TOKENS);
 
 HdRenderSettingDescriptorList HdUlrSettingDescriptors();
 

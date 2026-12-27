@@ -76,6 +76,17 @@ public:
 
     // What there is to see after a step.
     std::vector<float> color() { return _read<float>(HdAovTokens->color, 4); }
+    std::vector<float> color(const char* aov) { return _read<float>(TfToken(aov), 4); }
+
+    // Asks for other colors too. There is no picking after that.
+    void addColors(const std::vector<const char*>& aovs)
+    {
+        TfTokenVector all = {HdAovTokens->color, HdAovTokens->depth, HdAovTokens->primId, HdAovTokens->instanceId,
+                             HdAovTokens->elementId};
+        for (const char* const aov : aovs)
+            all.push_back(TfToken(aov));
+        _engine.SetRendererAovs(all);
+    }
     bool isConverged() const { return _engine.IsConverged(); }
 
     void set(const char* setting, const VtValue& value) { _engine.SetRendererSetting(TfToken(setting), value); }

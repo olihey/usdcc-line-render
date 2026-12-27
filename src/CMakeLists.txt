@@ -6,6 +6,7 @@ add_library(ulr_core STATIC
     core/intersection.cpp
     core/lens.cpp
     core/mesh.cpp
+    core/mirror.cpp
     core/motionLines.cpp
     core/outline.cpp
     core/overlap.cpp
@@ -44,6 +45,7 @@ add_library(hdUlr SHARED
     hydra/renderJob.cpp
     hydra/renderSettings.cpp
     hydra/renderProducts.cpp
+    hydra/material.cpp
     hydra/mesh.cpp
     hydra/instancer.cpp
     hydra/implicitSurfaceSceneIndexPlugin.cpp

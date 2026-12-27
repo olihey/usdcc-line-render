@@ -155,6 +155,22 @@ foreach(case picture covered unlined)
     endforeach()
 endforeach()
 
+# Lines in flat mirrors, by themselves and in pictures.
+add_executable(mirror_test mirror_test.cpp)
+target_link_libraries(mirror_test PRIVATE ulr_core usdImagingGL cameraUtil usdGeom usdShade usd hd)
+set_target_properties(mirror_test PROPERTIES BUILD_RPATH "${ULR_PXR_ROOT}/lib")
+add_dependencies(mirror_test hdUlr)
+foreach(case planes many limits materials)
+    add_test(NAME mirrors.${case} COMMAND mirror_test ${case})
+    ulr_test_env(mirrors.${case})
+endforeach()
+foreach(case copy covered fine picture styles parts shapes)
+    foreach(method rounding clip)
+        add_test(NAME mirrors.${case}.${method} COMMAND mirror_test ${case} ${method})
+        ulr_test_env(mirrors.${case}.${method})
+    endforeach()
+endforeach()
+
 # The pencil and its paper, without Hydra.
 add_executable(pencil_test pencil_test.cpp)
 target_link_libraries(pencil_test PRIVATE ulr_core)

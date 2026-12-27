@@ -5,6 +5,7 @@
 #include "core/frame.h"
 #include "core/intersection.h"
 #include "core/mesh.h"
+#include "core/mirror.h"
 
 #include <embree4/rtcore.h>
 
@@ -16,6 +17,8 @@
 #include <memory>
 #include <mutex>
 #include <optional>
+#include <set>
+#include <string>
 #include <vector>
 
 namespace ulr {
@@ -37,6 +40,11 @@ struct Instance
 
 // The rounding of an instance of a mesh.
 double roundingOf(const Mesh& mesh, const pxr::GfMatrix4d& transform);
+// The same for anything with points within these bounds.
+double roundingOf(const pxr::GfRange3d& bounds, const pxr::GfMatrix4d& transform);
+
+// How far outside of a frame's window lines are followed, as a part of its size: what is cut off there must not show.
+constexpr double kGuard = 1.1;
 
 // The triangles a line lies on, which can't hide it: the two at an edge of a mesh, or one of each of
 // two surfaces that meet. -1 where there is none.
@@ -61,6 +69,8 @@ public:
     void removeMesh(const pxr::SdfPath& id);
     void setStyle(const pxr::SdfPath& id, const StyleEdits& style);
     void removeStyle(const pxr::SdfPath& id);
+    // Whether what has a material is a mirror where it is flat. Without a word it is none.
+    void setMirrorMaterial(const pxr::SdfPath& id, bool isMirror);
     // Only while nothing draws the scene.
     void applyEdits();
     // Meshes that are in the scene on top of its own, after them, from the next commit() on and until others
@@ -78,6 +88,10 @@ public:
     pxr::GfRange3d bounds() const;
     // How many meshes the last commit() had to build.
     size_t builtCount() const { return _builtCount; }
+    // The mirrors that the frame's camera sees, if it asks for lines in them.
+    const std::vector<Mirror>& mirrors() const { return _mirrors; }
+    // Something to say about the mirrors that are too many for the frame's settings, or nothing.
+    const std::string& leftOutMirrors() const { return _leftOutMirrors; }
 
     // Finds where the instances that are `wanted` run through each other and through themselves, as of
     // the last commit(). False when `cancelled` stopped it.
@@ -104,6 +118,11 @@ private:
         RTCScene bvh = nullptr;
         uint64_t builtVersion = 0;
         pxr::SdfPathVector order;  // as its placement says
+        pxr::SdfPath id;
+        // Its flat parts that mirror, as far as they are known: of which geometry, and which of its parts.
+        std::shared_ptr<const Mesh> flatsOf;
+        std::vector<char> flatParts;
+        std::vector<Flat> flats;
     };
 
     struct MeshEdit
@@ -114,6 +133,10 @@ private:
 
     void _buildMesh(Entry& entry);
     void _sortMeshes();
+    // Whether a mesh's parts mirror: the faces without a part first. Empty if none does.
+    std::vector<char> _mirrorParts(const Placement& placement) const;
+    // Finds what the frame's camera sees of the mirrors among these meshes, without their triangles.
+    void _findMirrors(const std::vector<Entry*>& shown, const Frame& frame);
 
     RTCDevice _device = nullptr;
     RTCScene _top = nullptr;
@@ -124,6 +147,10 @@ private:
     std::vector<Entry*> _sorted;  // the same ones
     std::vector<Entry> _extras;
     std::map<pxr::SdfPath, StyleEdits> _styles;
+    std::map<pxr::SdfPath, bool> _materialEdits;
+    std::set<pxr::SdfPath> _mirrorMaterials;
+    std::vector<Mirror> _mirrors;
+    std::string _leftOutMirrors;
     std::vector<Instance> _instances;
     size_t _builtCount = 0;
     uint64_t _commit = 0;  // different for every commit of any scene

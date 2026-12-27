@@ -7,6 +7,7 @@
 
 #include <pxr/pxr.h>
 #include <pxr/base/gf/matrix4d.h>
+#include <pxr/base/gf/range3d.h>
 #include <pxr/base/gf/vec3d.h>
 #include <pxr/base/tf/token.h>
 #include <pxr/base/gf/vec3f.h>
@@ -17,6 +18,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <optional>
 #include <vector>
 
 namespace ulr {
@@ -69,6 +71,17 @@ std::vector<int> weldPoints(const pxr::GfVec3f* points, size_t count, double dis
 
 class Surface;
 
+// What says which faces of a mesh are mirrors, where they are flat.
+struct MirrorSource
+{
+    std::optional<bool> isMirror;  // decides whatever the materials are
+    pxr::SdfPath material;
+    // Those of parts of the mesh that have another one, and the part of each face, -1 for none. May be null.
+    std::vector<pxr::SdfPath> partMaterials;
+    std::shared_ptr<const std::vector<int>> faceParts;
+    bool isDoubleSided = false;  // whether the backs of the faces mirror too
+};
+
 // Where a mesh is and how it is drawn. No instances hides it.
 struct Placement
 {
@@ -82,6 +95,7 @@ struct Placement
     pxr::SdfPathVector order;
     // Where it was before the frame, or null if it stands still or nothing asks.
     std::shared_ptr<const Motion> motion;
+    MirrorSource mirror;
 };
 
 class Mesh
@@ -112,6 +126,8 @@ public:
     int findEdge(int a, int b) const;
     // The largest coordinate on each axis, without its sign.
     const pxr::GfVec3d& extent() const { return _extent; }
+    // Around all points.
+    const pxr::GfRange3d& bounds() const { return _bounds; }
     // Changes with the geometry, and no other mesh ever has the same.
     uint64_t version() const { return _version; }
 
@@ -129,6 +145,7 @@ private:
     std::vector<Edge> _edges;
     size_t _sortedEdges = 0;  // the first ones; those that no face has follow
     pxr::GfVec3d _extent{0.0};
+    pxr::GfRange3d _bounds;
     uint64_t _version = 0;
     std::shared_ptr<const Surface> _surface;
     int _level = -1;  // of the surface; -1 before it is built

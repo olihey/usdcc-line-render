@@ -2,6 +2,7 @@
 
 #include "hydra/instancer.h"
 #include "hydra/lineStyle.h"
+#include "hydra/material.h"
 #include "hydra/mesh.h"
 #include "hydra/renderBuffer.h"
 #include "hydra/renderPass.h"
@@ -19,7 +20,7 @@
 
 PXR_NAMESPACE_OPEN_SCOPE
 
-TF_DEFINE_PRIVATE_TOKENS(_tokens, (writeSvg)(file));
+TF_DEFINE_PRIVATE_TOKENS(_tokens, (writeSvg)(file)(mtlx));
 
 HdUlrRenderDelegate::HdUlrRenderDelegate()
 {
@@ -55,7 +56,7 @@ TfTokenVector const& HdUlrRenderDelegate::GetSupportedRprimTypes() const
 TfTokenVector const& HdUlrRenderDelegate::GetSupportedSprimTypes() const
 {
     static const TfTokenVector types = {HdPrimTypeTokens->camera, HdPrimTypeTokens->extComputation,
-                                        HdUlrLineTokens->lineStyle};
+                                        HdPrimTypeTokens->material, HdUlrLineTokens->lineStyle};
     return types;
 }
 
@@ -72,7 +73,7 @@ HdRenderSettingDescriptorList HdUlrRenderDelegate::GetRenderSettingDescriptors()
 
 HdAovDescriptor HdUlrRenderDelegate::GetDefaultAovDescriptor(TfToken const& name) const
 {
-    if (name == HdAovTokens->color)
+    if (name == HdAovTokens->color || name == HdUlrAovTokens->reflection || name == HdUlrAovTokens->direct)
         return HdAovDescriptor(HdFormatFloat16Vec4, false, VtValue(GfVec4f(0.0f)));
     if (name == HdAovTokens->depth)
         return HdAovDescriptor(HdFormatFloat32, false, VtValue(1.0f));
@@ -90,6 +91,7 @@ VtDictionary HdUlrRenderDelegate::GetRenderStats() const
             {"built", VtValue(int(stats.built))},
             {"motionLines", VtValue(int(stats.motionLines))},
             {"multiples", VtValue(int(stats.multiples))},
+            {"mirrors", VtValue(int(stats.mirrors))},
             {"seconds", VtValue(stats.seconds)}};
 }
 
@@ -119,6 +121,16 @@ bool HdUlrRenderDelegate::InvokeCommand(TfToken const& command, HdCommandArgs co
     if (isRendering)
         _renderThread.StartRender();
     return isWritten;
+}
+
+TfToken HdUlrRenderDelegate::GetMaterialBindingPurpose() const
+{
+    return HdTokens->full;
+}
+
+TfTokenVector HdUlrRenderDelegate::GetMaterialRenderContexts() const
+{
+    return {_tokens->mtlx, TfToken()};
 }
 
 HdRenderPassSharedPtr HdUlrRenderDelegate::CreateRenderPass(HdRenderIndex* index,
@@ -156,6 +168,8 @@ HdSprim* HdUlrRenderDelegate::CreateSprim(TfToken const& typeId, SdfPath const& 
         return new HdCamera(sprimId);
     if (typeId == HdPrimTypeTokens->extComputation)
         return new HdExtComputation(sprimId);
+    if (typeId == HdPrimTypeTokens->material)
+        return new HdUlrMaterial(sprimId);
     if (typeId == HdUlrLineTokens->lineStyle)
         return new HdUlrLineStyle(sprimId);
     TF_CODING_ERROR("Unknown sprim type %s", typeId.GetText());

@@ -1,6 +1,7 @@
 #include "hydra/renderJob.h"
 
 #include "hydra/renderBuffer.h"
+#include "hydra/renderSettings.h"
 
 #include <pxr/base/gf/vec3f.h>
 #include <pxr/base/gf/vec4f.h>
@@ -15,6 +16,16 @@
 PXR_NAMESPACE_OPEN_SCOPE
 
 namespace {
+
+// The lines of one of the AOVs that are colors, or null for any other AOV.
+std::vector<float> const* FindColor(TfToken const& name, ulr::Image const& image)
+{
+    if (name == HdAovTokens->color)
+        return &image.color;
+    if (name == HdUlrAovTokens->reflection)
+        return &image.reflected;
+    return name == HdUlrAovTokens->direct ? &image.direct : nullptr;
+}
 
 GfVec4f ClearColor(VtValue const& value)
 {
@@ -69,6 +80,11 @@ void HdUlrRenderJob::Run(HdRenderThread* renderThread)
             WriteFile(file.path, svg);
         }
         _WriteAovs();
+        // Once, and not for every frame.
+        if (!stats.leftOutMirrors.empty() && stats.leftOutMirrors != _leftOutMirrors)
+            TF_WARN("usdcc Line: %s; '%s' sets how many do", stats.leftOutMirrors.c_str(),
+                    HdUlrSettingsTokens->mirrors.GetText());
+        _leftOutMirrors = stats.leftOutMirrors;
         std::lock_guard<std::mutex> lock(_statsMutex);
         _stats = stats;
         return true;
@@ -122,7 +138,7 @@ void HdUlrRenderJob::_WriteAovs()
             continue;
         if (size_t(buffer->GetWidth()) * buffer->GetHeight() == pixels)
         {
-            if (binding.aovName == HdAovTokens->color)
+            if (std::vector<float> const* lines = FindColor(binding.aovName, _image))
             {
                 // Premultiplied, over the clear color: transparent where a host asks for nothing,
                 // so that another image can lie underneath.
@@ -130,7 +146,7 @@ void HdUlrRenderJob::_WriteAovs()
                 std::vector<float> color(pixels * 4);
                 for (size_t p = 0; p < pixels; ++p)
                 {
-                    const float* line = &_image.color[p * 4];
+                    const float* line = &(*lines)[p * 4];
                     for (int i = 0; i < 4; ++i)
                         color[p * 4 + size_t(i)] = line[i] + clear[i] * (1.0f - line[3]);
                 }

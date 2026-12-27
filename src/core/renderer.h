@@ -14,6 +14,8 @@ struct RenderStats
     size_t instances = 0, segments = 0, strokes = 0;
     size_t built = 0;  // meshes whose triangles are new
     size_t motionLines = 0, multiples = 0;  // pieces of lines behind what moves, and meshes drawn again
+    size_t mirrors = 0;  // in the picture that show lines
+    std::string leftOutMirrors;  // see Scene
     double seconds = 0.0;
 };
 

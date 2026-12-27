@@ -78,6 +78,9 @@ void HdUlrRenderPass::_Execute(HdRenderPassStateSharedPtr const& renderPassState
     frame.window = window;
     frame.renderTags = renderTags;
     frame.lens = HdUlrReadLens(renderPassState->GetCamera(), *GetRenderIndex());
+    for (HdRenderPassAovBinding const& binding : aovBindings)
+        frame.inParts = frame.inParts || binding.aovName == HdUlrAovTokens->reflection ||
+                        binding.aovName == HdUlrAovTokens->direct;
 
     // A viewport must not write files while someone moves around in it. A host that renders for good
     // says so.

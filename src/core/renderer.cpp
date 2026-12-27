@@ -55,7 +55,9 @@ bool findStrokes(Scene& scene, const Frame& frame, const std::function<bool()>& 
     std::vector<char> wanted;
     for (const int base : styleBases)
         wanted.push_back(styles.draws(base + StyleTable::index(kLineIntersection, false)) ||
-                         styles.draws(base + StyleTable::index(kLineIntersection, true)));
+                         styles.draws(base + StyleTable::index(kLineIntersection, true)) ||
+                         (!scene.mirrors().empty() && styles.draws(base + StyleTable::reflectionOf(StyleTable::index(
+                                                                              kLineIntersection, false)))));
     if (!scene.intersect(wanted, cancelled))
         return false;
 
@@ -65,6 +67,8 @@ bool findStrokes(Scene& scene, const Frame& frame, const std::function<bool()>& 
     joinSegments(segments, styles, strokes, frame.settings.creaseAngle);
     stats->instances = scene.instances().size();
     stats->built = scene.builtCount();
+    stats->mirrors = styles.drawsReflections() ? scene.mirrors().size() : 0;
+    stats->leftOutMirrors = styles.drawsReflections() ? scene.leftOutMirrors() : std::string();
     stats->segments = segments.size();
     stats->strokes = strokes->strokes.size();
     return !cancelled();
@@ -120,6 +124,43 @@ void liftLines(const Frame& frame, Image* image)
     });
 }
 
+// The strokes as they are, on nothing but the sheet if it shows.
+bool drawLines(const Scene& scene, const Frame& frame, const Strokes& strokes, const StyleTable& styles,
+               const std::function<bool()>& cancelled, Image* image)
+{
+    if (!rasterize(strokes, styles, frame.window, image, cancelled))
+        return false;
+    // Where hidden lines are drawn, surfaces hide nothing.
+    const bool hides = frame.settings.hideOccluded && !styles.drawsHidden();
+    return !hasBlur(frame) || blurLines(frame, hides ? &scene : nullptr, cancelled, image);
+}
+
+// Image::reflected and Image::direct. `isWhole`: whether the color of the image has no sheet in it.
+bool drawParts(const Scene& scene, const Frame& frame, const StyleTable& styles, bool isWhole,
+               const std::function<bool()>& cancelled, Strokes* strokes, Image* image)
+{
+    const std::vector<Stroke> all = std::move(strokes->strokes);
+    std::vector<Stroke> parts[2];
+    for (const Stroke& stroke : all)
+        parts[StyleTable::isReflection(stroke.style) ? 0 : 1].push_back(stroke);
+    std::vector<float>* const colors[2] = {&image->reflected, &image->direct};
+    for (int i = 0; i < 2; ++i)
+    {
+        if (isWhole && parts[i].size() == all.size())
+        {
+            *colors[i] = image->color;
+            continue;
+        }
+        Image part;
+        part.reset(image->width, image->height);
+        strokes->strokes = std::move(parts[i]);
+        if (!strokes->strokes.empty() && !drawLines(scene, frame, *strokes, styles, cancelled, &part))
+            return false;
+        *colors[i] = std::move(part.color);
+    }
+    return true;
+}
+
 }  // namespace
 
 bool render(Scene& scene, const Frame& frame, const std::function<bool()>& cancelled, Image* image,
@@ -152,17 +193,17 @@ bool render(Scene& scene, const Frame& frame, const std::function<bool()>& cance
     if (hasHand)
         drawByHand(styles, pixelSize(frame), middleDistance(scene, frame), &strokes);
     cutDashes(styles, &strokes);
-    if (!rasterize(strokes, styles, frame.window, image, cancelled))
+    if (!drawLines(scene, frame, strokes, styles, cancelled, image))
         return false;
-    if (isBlurred)
+    if (frame.inParts)
     {
-        // Where hidden lines are drawn, surfaces hide nothing.
-        const bool hides = frame.settings.hideOccluded && !styles.drawsHidden();
-        if (!blurLines(frame, hides ? &scene : nullptr, cancelled, image))
+        const bool isWhole = !styles.paper().show;
+        styles.hideSheet();
+        if (!drawParts(scene, frame, styles, isWhole, cancelled, &strokes, image))
             return false;
-        if (frame.settings.styles.paper.show)
-            laySheet(frame.settings.styles.paper, frame.window, image);
     }
+    if (isBlurred && frame.settings.styles.paper.show)
+        laySheet(frame.settings.styles.paper, frame.window, image);
     liftLines(frame, image);
     stats->seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
     return true;
