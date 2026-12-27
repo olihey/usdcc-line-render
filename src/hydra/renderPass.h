@@ -35,6 +35,7 @@ private:
     GfRect2i _window;
     int _width = 0, _height = 0;
     TfTokenVector _renderTags;
+    ulr::Lens _lens;
     HdRenderPassAovBindingVector _aovBindings;
     std::vector<HdUlrSvgFile> _files;
     bool _isBehind = false;  // the camera or the scene has changed since, but that render is finished first

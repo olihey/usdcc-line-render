@@ -45,6 +45,7 @@ These come with the renderer, in [styles](styles), and an object asks for one by
 - [An airbrush and a spray can](#airbrush), with soft borders and drops.
 - [Paper](#paper) of five kinds, canvas among them, that pencil and paint feel, and that can be drawn too.
 - Hidden line removal with Embree, and anti-aliased lines from a deterministic CPU rasterizer.
+- [Depth of field](#depth-of-field): lines as blurred as the camera's lens makes what they are on.
 - [SVG files](#svg-files) with the same lines as strokes, to enlarge, print and edit.
 - Point instancers, nested ones included.
 - Meshes that a skeleton or blend shapes pose (UsdSkel), native instances of them included. Their points
@@ -89,6 +90,7 @@ a host has changed from the default wins over the prim. Styles of objects win ov
 | `line:curveTolerance` | 0.1 | Pixels that a curved surface may be off, where straight pieces stand for it |
 | `line:hideOccluded` | true | Hidden line removal. Without it every line counts as visible |
 | `line:visibility` | `rounding` | `rounding`, or `clip`: slower, and the same at any resolution |
+| `line:depthOfField` | false | Blurs lines as the camera's lens does. See [Depth of field](#depth-of-field) |
 | `line:svgFile` | | Where the command `writeSvg` writes to |
 
 A color, an opacity or dashes for one type only have a setting once a host sets it: they are not in the
@@ -469,6 +471,29 @@ one for the whole picture:
 - A sheet is made once and kept. Of the kinds other than `plain` that takes up to a second for a fine grain.
 - An [SVG file](#svg-files) has no sheet.
 - The kinds are made up to look right, not measured from real paper.
+
+## Depth of field
+
+With `line:depthOfField` a line is as blurred as what it is on. That is for lines over the picture of a renderer that
+has depth of field itself: sharp lines on a blurred ground look pasted on.
+
+- The camera says how much: its `fStop`, `focusDistance` and `focalLength`, with the lens that usdcc Render has too.
+  Without an f-stop or a focus distance, or without a perspective, everything is sharp. So it is if the
+  `RenderSettings` prim has USD's own `disableDepthOfField`.
+- A line that is spread gets wider and paler, and is as heavy as before. Lines of all media are blurred, after they are
+  drawn, and the grain of a pencil with them. The [sheet](#paper) is not: the drawing is blurred, and then lies on it.
+  Watercolor has the colors then that it has without a sheet.
+- A surface in front of a line and less blurred than it cuts the blur off: the lines of a blurred background do not
+  run into a sharp figure. With hidden lines shown, or without `line:hideOccluded`, surfaces hide nothing here either.
+- Depth and ids stay those of the sharp line, so picking finds it where it was.
+- Nothing is spread by more than an eighth of the picture's height.
+- What is beyond the picture's borders is not known: the picture counts as mirrored there.
+- One pixel has one distance, that of the nearest line in it. Lines of different distances that lie on each other in a
+  pixel are blurred alike.
+- A surface that has no lines of its own and is smaller than about 16 pixels may not cut off the blur behind it.
+- It takes the longer the more lines there are, and the more pixels. A picture full of blurred lines took up to 0.07 s more
+  at 1280 by 720, and 0.3 s at 3840 by 2160.
+- An [SVG file](#svg-files) has all lines sharp.
 
 ## SVG files
 

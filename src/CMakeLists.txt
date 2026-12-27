@@ -4,6 +4,7 @@ add_library(ulr_core STATIC
     core/curve.cpp
     core/hand.cpp
     core/intersection.cpp
+    core/lens.cpp
     core/mesh.cpp
     core/outline.cpp
     core/overlap.cpp

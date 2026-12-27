@@ -15,7 +15,7 @@ target_link_libraries(line_test PRIVATE usdImagingGL cameraUtil usdGeom usd hd)
 set_target_properties(line_test PROPERTIES BUILD_RPATH "${ULR_PXR_ROOT}/lib")
 add_dependencies(line_test hdUlr)
 foreach(case cube geometry authored_edges occlusion near_plane instances picking
-        nested_instances edits_while_rendering turning playing)
+        nested_instances edits_while_rendering turning playing focusing)
     foreach(method rounding clip)
         add_test(NAME ${case}.${method}
             COMMAND line_test ${case} "${CMAKE_CURRENT_SOURCE_DIR}/scenes" ${method})
@@ -123,6 +123,22 @@ endforeach()
 foreach(method rounding clip)
     add_test(NAME weight.picture.${method} COMMAND weight_test picture ${method})
     ulr_test_env(weight.picture.${method})
+endforeach()
+
+# Depth of field, by itself and in pictures.
+add_executable(lens_test lens_test.cpp)
+target_link_libraries(lens_test PRIVATE ulr_core usdImagingGL cameraUtil usdGeom usdRender usd hd)
+set_target_properties(lens_test PROPERTIES BUILD_RPATH "${ULR_PXR_ROOT}/lib")
+add_dependencies(lens_test hdUlr)
+foreach(case points lines paper stage parallel)
+    add_test(NAME lens.${case} COMMAND lens_test ${case})
+    ulr_test_env(lens.${case})
+endforeach()
+foreach(case picture covered unlined)
+    foreach(method rounding clip)
+        add_test(NAME lens.${case}.${method} COMMAND lens_test ${case} ${method})
+        ulr_test_env(lens.${case}.${method})
+    endforeach()
 endforeach()
 
 # The pencil and its paper, without Hydra.
