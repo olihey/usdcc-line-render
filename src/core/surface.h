@@ -23,6 +23,8 @@ public:
     // tolerance of 0 it is equally fine everywhere.
     virtual bool adapts() const { return false; }
     virtual MeshInput tessellate(int level, double tolerance = 0.0) const = 0;
+    // The faces that are flat, as triangles in the same plane at every level. They may reach further there.
+    virtual MeshInput flatFaces() const = 0;
 };
 
 // A sphere, cylinder, cone or capsule: a profile turned around an axis.
@@ -45,6 +47,7 @@ public:
     int finestLevel() const override { return 7; }
     // The face of a triangle is 0, or on a cylinder 1 at the bottom and 2 at the top.
     MeshInput tessellate(int level, double tolerance = 0.0) const override;
+    MeshInput flatFaces() const override;
 
 private:
     Kind _kind;

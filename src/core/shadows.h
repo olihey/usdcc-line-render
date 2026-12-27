@@ -9,6 +9,7 @@
 #pragma once
 
 #include "core/frame.h"
+#include "core/mirror.h"
 #include "core/scene.h"
 
 #include <pxr/base/gf/vec4d.h>
@@ -22,7 +23,9 @@ class Shadows
 {
 public:
     // `margin`: how far outside of the frame's window lines are followed, as a part of its size.
-    Shadows(const Scene& scene, const Frame& frame, double margin);
+    // With a mirror the frame is what its mirrored camera sees: nothing behind it hides a line then, and lines are
+    // only followed where the mirror is.
+    Shadows(const Scene& scene, const Frame& frame, double margin, const Mirror* mirror = nullptr);
 
     // The visible parts of the way from `a` to `b`, which both are in front of the near plane and
     // within the margin, in order. `faces` as for Scene::occluded().
@@ -43,8 +46,9 @@ private:
         double w;
     };
 
-    // The triangle's part behind the near plane: up to four corners.
-    int _corners(const Instance& instance, int triangle, Corner corners[4]) const;
+    // The triangle's part behind the near plane, and in front of the mirror: up to five corners.
+    static constexpr int kMostCorners = 5;
+    int _corners(const Instance& instance, int triangle, Corner corners[kMostCorners]) const;
     bool _hides(const Occluder& occluder, const Corner& a, const Corner& b, const Faces& faces, double* from,
                 double* to) const;
     pxr::GfVec4d _clip(const pxr::GfVec3d& p) const;
@@ -53,6 +57,7 @@ private:
     int _tileY(double y) const;
 
     const Scene& _scene;
+    const Mirror* _mirror;
     pxr::GfMatrix4d _worldToClip;
     pxr::GfVec4d _eye;  // a point, or for parallel rays the direction to the camera with w 0
     pxr::GfRect2i _window;

@@ -44,7 +44,7 @@ struct Contact
 struct Look
 {
     int layer = -1;  // of the drawing, or -1 for one that leaves no mark
-    bool isHidden = false;
+    int rank = 0;    // hidden lines have the lowest, then those in mirrors
     float width = 0.0f, opacity = 1.0f;
     int pattern = 0;  // the same for the same dashes, and 0 without any
     int hand = 0;     // the same for lines drawn by the same hand, and 0 for plain ones
@@ -62,7 +62,7 @@ std::vector<Look> findLooks(const StyleTable& styles)
             const LineStyle& line = styles.styles()[size_t(style)];
             Look& look = looks[size_t(style)];
             look.layer = int(layer);
-            look.isHidden = StyleTable::drawOrder(style) < kLineTypeCount;
+            look.rank = StyleTable::isHidden(style) ? 0 : StyleTable::isReflection(style) ? 1 : 2;
             look.width = line.width;
             look.opacity = layers[layer].opacity;
             const auto hand = std::find_if(hands.begin(), hands.end(),
@@ -80,7 +80,7 @@ bool covers(const Look& above, const Look& below)
 {
     if (above.layer < below.layer || (above.layer > below.layer && above.opacity < 1.0f))
         return false;
-    if (above.isHidden && !below.isHidden)
+    if (above.rank < below.rank)
         return false;
     if (above.pattern != 0 && (above.pattern != below.pattern || above.width != below.width))
         return false;
@@ -223,7 +223,7 @@ private:
         const auto key = [&](size_t i) {
             const int style = _in.strokes[i].style;
             const Look& look = _looks[size_t(style)];
-            return std::make_tuple(-look.layer, look.isHidden, -look.width, look.pattern != 0,
+            return std::make_tuple(-look.layer, -look.rank, -look.width, look.pattern != 0,
                                    -StyleTable::drawOrder(style), -lengths[i], i);
         };
         std::sort(_order.begin(), _order.end(), [&](size_t x, size_t y) { return key(x) < key(y); });
@@ -686,6 +686,7 @@ private:
                 point.primId = before.primId;
                 point.instanceId = before.instanceId;
                 point.elementId = before.elementId;
+                point.mirror = before.mirror;
                 point.turn = before.turn;
                 point.isSoft = before.isSoft;
             }

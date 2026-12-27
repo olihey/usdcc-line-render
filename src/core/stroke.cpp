@@ -224,7 +224,7 @@ private:
             const auto add = [&](int at) {
                 _out->points.push_back(
                     {s.p[at], s.depth[at], width, float(distance), s.primId, s.instanceId, s.elementId, s.place[at],
-                     s.turn, soft});
+                     s.turn, soft, kRoundNot, s.mirror});
             };
             add(from);
             _out->points.back().round = roundHere;

@@ -13,6 +13,8 @@ namespace {
 // What a hidden line looks like unless something asks for another look.
 constexpr float kHiddenWidth = 0.5f;  // of the settings' line
 const std::vector<float> kHiddenDashes = {6.0f, 4.0f};
+// And one in a mirror.
+constexpr float kReflectionOpacity = 0.5f;
 
 }  // namespace
 
@@ -181,6 +183,7 @@ StyleBinding StyleBinding::over(const StyleBinding& above) const
     result.all = choose(all, above.all);
     result.hidden = choose(hidden, above.hidden);
     result.under = choose(under, above.under);
+    result.reflection = choose(reflection, above.reflection);
     for (size_t t = 0; t < types.size(); ++t)
         result.types[t] = choose(types[t], above.types[t]);
     return result;
@@ -195,6 +198,8 @@ bool StyleBinding::operator<(const StyleBinding& other) const
         return less(hidden, other.hidden);
     if (under != other.under)
         return less(under, other.under);
+    if (reflection != other.reflection)
+        return less(reflection, other.reflection);
     return std::lexicographical_compare(types.begin(), types.end(), other.types.begin(), other.types.end(), less);
 }
 
@@ -213,6 +218,7 @@ int StyleTable::add(const StyleBinding& binding)
     const StyleEdits* const all = edits(binding.all);
     const StyleEdits* const hiddenEdits = edits(binding.hidden);
     const StyleEdits* const underEdits = edits(binding.under);
+    const StyleEdits* const reflectionEdits = edits(binding.reflection);
     _styles.resize(_styles.size() + size_t(kPerBinding));
     for (int t = 0; t < kLineTypeCount; ++t)
     {
@@ -242,6 +248,16 @@ int StyleTable::add(const StyleBinding& binding)
             underEdits->apply(&under);
         under.show = under.show && visible.show;
 
+        // And for a line in a mirror.
+        LineStyle reflection = visible;
+        reflection.opacity = kReflectionOpacity;
+        _settings.reflection.apply(&reflection);
+        reflection.show = reflectionEdits ? true : _settings.reflection.show.value_or(false);
+        if (reflectionEdits)
+            reflectionEdits->apply(&reflection);
+        reflection.show = reflection.show && visible.show;
+
+        _styles[size_t(known->second + reflectionOf(index(LineType(t), false)))] = std::move(reflection);
         _styles[size_t(known->second + underOf(index(LineType(t), false)))] = std::move(under);
         _styles[size_t(known->second + index(LineType(t), false))] = std::move(visible);
         _styles[size_t(known->second + index(LineType(t), true))] = std::move(hidden);
@@ -252,7 +268,15 @@ int StyleTable::add(const StyleBinding& binding)
 bool StyleTable::drawsHidden() const
 {
     for (size_t i = 0; i < _styles.size(); ++i)
-        if (int(i) % kPerBinding < kLineTypeCount && draws(int(i)))
+        if (isHidden(int(i)) && draws(int(i)))
+            return true;
+    return false;
+}
+
+bool StyleTable::drawsReflections() const
+{
+    for (size_t i = 0; i < _styles.size(); ++i)
+        if (isReflection(int(i)) && draws(int(i)))
             return true;
     return false;
 }

@@ -587,4 +587,60 @@ MeshInput Subdivision::tessellate(int level, double tolerance) const
     return result;
 }
 
+MeshInput Subdivision::flatFaces() const
+{
+    const VtVec3fArray& points = _cage.points;
+    const VtVec3iArray& triangles = _cage.triangles;
+    const auto point = [&](int i) { return GfVec3d(points[size_t(i)]); };
+    size_t faceCount = 0;
+    GfVec3d extent(0.0);
+    for (const int face : _cage.triangleFaces)
+        faceCount = std::max(faceCount, size_t(face) + 1);
+    for (const GfVec3f& p : points)
+        for (int i = 0; i < 3; ++i)
+            extent[i] = std::max(extent[i], double(std::abs(p[i])));
+    const double most = 8.0 * extent.GetLength() * 0x1p-24;  // what rounding explains
+
+    // The triangles of each face, and the faces around each point.
+    std::vector<std::vector<size_t>> ofFace(faceCount);
+    std::vector<std::vector<int>> around(points.size());
+    for (size_t t = 0; t < triangles.size(); ++t)
+    {
+        const int face = _cage.triangleFaces[t];
+        ofFace[size_t(face)].push_back(t);
+        for (int i = 0; i < 3; ++i)
+            if (std::vector<int>& faces = around[size_t(triangles[t][i])]; faces.empty() || faces.back() != face)
+                faces.push_back(face);
+    }
+    const auto isFlat = [&](size_t face) {
+        GfVec3d normal(0.0);
+        for (const size_t t : ofFace[face])
+        {
+            const GfVec3d a = point(triangles[t][0]);
+            normal += GfCross(point(triangles[t][1]) - a, point(triangles[t][2]) - a);
+        }
+        if (normal.Normalize() == 0.0)
+            return false;
+        const GfVec3d origin = point(triangles[ofFace[face].front()][0]);
+        for (const size_t own : ofFace[face])
+            for (int i = 0; i < 3; ++i)
+                for (const int other : around[size_t(triangles[own][i])])
+                    for (const size_t t : ofFace[size_t(other)])
+                        for (int k = 0; k < 3; ++k)
+                            if (std::abs(GfDot(normal, point(triangles[t][k]) - origin)) > most)
+                                return false;
+        return true;
+    };
+    MeshInput result;
+    result.points = points;
+    for (size_t face = 0; face < faceCount; ++face)
+        if (!ofFace[face].empty() && isFlat(face))
+            for (const size_t t : ofFace[face])
+            {
+                result.triangles.push_back(triangles[t]);
+                result.triangleFaces.push_back(int(face));
+            }
+    return result;
+}
+
 }  // namespace ulr

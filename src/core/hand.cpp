@@ -149,7 +149,7 @@ private:
         for (size_t s = 0; s < _in.strokes.size(); ++s)
         {
             const Stroke& stroke = _in.strokes[s];
-            if (!_styles.draws(stroke.style) || StyleTable::drawOrder(stroke.style) < kLineTypeCount)
+            if (!_styles.draws(stroke.style) || StyleTable::isHidden(stroke.style))
                 continue;
             for (size_t p = stroke.begin; p + 1 < stroke.end; ++p)
             {

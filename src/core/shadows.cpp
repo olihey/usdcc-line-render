@@ -61,17 +61,25 @@ bool coverAll(std::vector<std::pair<double, double>>* parts)
 
 }  // namespace
 
-Shadows::Shadows(const Scene& scene, const Frame& frame, double margin)
-    : _scene(scene), _worldToClip(frame.view * frame.projection), _window(frame.window)
+Shadows::Shadows(const Scene& scene, const Frame& frame, double margin, const Mirror* mirror)
+    : _scene(scene), _mirror(mirror), _worldToClip(frame.view * frame.projection), _window(frame.window)
 {
     const GfMatrix4d viewToWorld = frame.view.GetInverse();
     const bool parallel = frame.projection[3][3] != 0.0;
     const GfVec4d row = viewToWorld.GetRow(parallel ? 2 : 3);
     _eye = GfVec4d(row[0], row[1], row[2], parallel ? 0.0 : 1.0);
 
-    const double width = _window.GetWidth() * margin + 2.0, height = _window.GetHeight() * margin + 2.0;
+    double width = _window.GetWidth() * margin + 2.0, height = _window.GetHeight() * margin + 2.0;
     _originX = _window.GetMinX() + 0.5 * (_window.GetWidth() - width);
     _originY = _window.GetMinY() + 0.5 * (_window.GetHeight() - height);
+    if (mirror)
+    {
+        const GfVec2d size = (mirror->high() - mirror->low()) * 0.5;
+        width = size[0] * _window.GetWidth() + 2.0;
+        height = size[1] * _window.GetHeight() + 2.0;
+        _originX = _window.GetMinX() + (mirror->low()[0] * 0.5 + 0.5) * _window.GetWidth() - 1.0;
+        _originY = _window.GetMinY() + (mirror->low()[1] * 0.5 + 0.5) * _window.GetHeight() - 1.0;
+    }
     _tilesX = std::max(int(std::ceil(width / kTileSize)), 1);
     _tilesY = std::max(int(std::ceil(height / kTileSize)), 1);
 
@@ -93,7 +101,7 @@ Shadows::Shadows(const Scene& scene, const Frame& frame, double margin)
         for (size_t t = begin; t < end; ++t)
             for (size_t i = tasks[t].begin; i < tasks[t].end; ++i)
             {
-                Corner corners[4];
+                Corner corners[kMostCorners];
                 const int count = _corners(instances[size_t(tasks[t].instance)], int(i), corners);
                 if (count < 3)
                     continue;
@@ -165,7 +173,7 @@ GfVec3d Shadows::_pixel(const GfVec4d& clip) const
                    _window.GetMinY() + (clip[1] / clip[3] * 0.5 + 0.5) * _window.GetHeight(), clip[2] / clip[3]);
 }
 
-int Shadows::_corners(const Instance& instance, int triangle, Corner corners[4]) const
+int Shadows::_corners(const Instance& instance, int triangle, Corner corners[kMostCorners]) const
 {
     const GfVec3i& v = instance.mesh->triangles()[size_t(triangle)];
     Corner all[3];
@@ -189,13 +197,35 @@ int Shadows::_corners(const Instance& instance, int triangle, Corner corners[4])
             corners[count++] = {all[i].point * (1.0 - t) + all[j].point * t, all[i].w * (1.0 - t) + all[j].w * t};
         }
     }
-    return count;
+    if (!_mirror || count < 3)
+        return count;
+    Corner before[4];
+    double heights[4];
+    for (int i = 0; i < count; ++i)
+    {
+        before[i] = corners[i];
+        heights[i] = _mirror->height(corners[i].point) - _mirror->margin();
+    }
+    int left = 0;
+    for (int i = 0; i < count; ++i)
+    {
+        const int j = (i + 1) % count;
+        if (heights[i] > 0.0)
+            corners[left++] = before[i];
+        if ((heights[i] > 0.0) != (heights[j] > 0.0))
+        {
+            const double t = heights[i] / (heights[i] - heights[j]);
+            corners[left++] = {before[i].point * (1.0 - t) + before[j].point * t,
+                               before[i].w * (1.0 - t) + before[j].w * t};
+        }
+    }
+    return left;
 }
 
 bool Shadows::_hides(const Occluder& occluder, const Corner& a, const Corner& b, const Faces& faces, double* from,
                      double* to) const
 {
-    Corner corners[4];
+    Corner corners[kMostCorners];
     const Instance& instance = _scene.instances()[size_t(occluder.instance)];
     const int count = _corners(instance, occluder.triangle, corners);
     if (count < 3)
@@ -220,8 +250,8 @@ bool Shadows::_hides(const Occluder& occluder, const Corner& a, const Corner& b,
     // Behind the triangle, by more than rounding can explain.
     const GfVec3d origin = corners[0].point;
     GfVec3d normal = GfCross(corners[1].point - origin, corners[2].point - origin);
-    if (count == 4)
-        normal += GfCross(corners[2].point - origin, corners[3].point - origin);
+    for (int i = 3; i < count; ++i)
+        normal += GfCross(corners[i - 1].point - origin, corners[i].point - origin);
     if (normal.Normalize() == 0.0)
         return false;
     if (GfDot(normal, toEye(origin)) > 0.0)

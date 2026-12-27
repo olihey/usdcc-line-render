@@ -165,4 +165,25 @@ MeshInput RoundShape::tessellate(int level, double) const
     return result;
 }
 
+MeshInput RoundShape::flatFaces() const
+{
+    // The ends of a cylinder, at a level where they are as good as round.
+    MeshInput result = tessellate(5);
+    if (_kind != Kind::kCylinder)
+        return MeshInput();
+    VtVec3iArray triangles;
+    std::vector<int> faces;
+    for (size_t t = 0; t < result.triangles.size(); ++t)
+        if (result.triangleFaces[t] != 0)
+        {
+            triangles.push_back(result.triangles.AsConst()[t]);
+            faces.push_back(result.triangleFaces[t]);
+        }
+    result.triangles = std::move(triangles);
+    result.triangleFaces = std::move(faces);
+    result.trianglePolygons.clear();
+    result.smooth = false;
+    return result;
+}
+
 }  // namespace ulr

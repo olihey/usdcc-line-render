@@ -34,6 +34,8 @@ private:
     void _SyncGeometry(HdSceneDelegate* sceneDelegate, HdDirtyBits dirtyBits);
     // False when it is the same as before.
     bool _SetTopology(HdSceneDelegate* sceneDelegate);
+    // Reads what is dirty of what says where this is a mirror.
+    void _SyncMirror(HdSceneDelegate* sceneDelegate, HdDirtyBits dirtyBits);
     // Hands the pipeline the kind of geometry this is.
     void _Build(bool sameTopology);
 
@@ -46,6 +48,7 @@ private:
     std::shared_ptr<const ulr::RoundShape> _shape;  // null unless it was one
     std::shared_ptr<ulr::SubdivisionTopology> _subdivision;  // null unless it is one
     bool _isBuilt = false;
+    ulr::MirrorSource _mirror;
     ulr::StyleBinding _styles;  // of this prim and those above it, not of its instances
 };
 

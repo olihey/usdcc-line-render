@@ -256,9 +256,10 @@ void drawPart(const Piece& piece, const StyleLayer& look, Part part, Coverage* l
             if (distance <= std::max(halfWidth, 0.5f) && inside >= 0.5f && depth < image->depth[pixel])
             {
                 image->depth[pixel] = depth;
-                image->primId[pixel] = piece.a->primId;
-                image->instanceId[pixel] = piece.a->instanceId;
-                image->elementId[pixel] = piece.a->elementId;
+                const bool isReflection = piece.a->mirror[0] >= 0;
+                image->primId[pixel] = isReflection ? piece.a->mirror[0] : piece.a->primId;
+                image->instanceId[pixel] = isReflection ? piece.a->mirror[1] : piece.a->instanceId;
+                image->elementId[pixel] = isReflection ? piece.a->mirror[2] : piece.a->elementId;
             }
         }
     }
@@ -659,6 +660,9 @@ bool rasterize(const Strokes& strokes, const StyleTable& styles, const GfRect2i&
                 key = scramble(scramble(scramble(uint32_t(first.primId)) + uint32_t(first.instanceId)) +
                                uint32_t(first.elementId)) +
                       uint32_t(style.seed) * 0x2545f491u;
+                // A line keeps its brush whether it is in a mirror as well or not.
+                if (first.mirror[0] >= 0)
+                    key = scramble(key + 1u);
                 key += brushes[key]++ * 0x9e3779b9u;
             }
             // The square ends that are close to the piece that begins at a point, but not its own.
