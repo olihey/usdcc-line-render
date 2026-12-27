@@ -31,14 +31,21 @@ public:
     // Each instance of `prototypeId`, those of the instancers above included. None when it is hidden.
     HdUlrInstances ComputeInstances(SdfPath const& prototypeId) const;
 
+    // What `prototypeId` comes after others by, for ulr::Placement. USD numbers the prototypes of native
+    // instances in another order each time it opens a stage, and their numbers are part of the paths.
+    SdfPathVector ComputeOrder(SdfPath const& prototypeId) const;
+
 private:
     void _ReadStyles(HdRenderIndex const& index);
+    const HdUlrInstancer* _FindParent() const;
+    SdfPath _Rename(SdfPath path) const;
 
     bool _visible = true;
     TfHashMap<TfToken, VtValue, TfToken::HashFunctor> _primvars;
     // By the index of an instance, as in HdUlrInstances. A point instancer has one for all.
     std::vector<ulr::StyleBinding> _styles = std::vector<ulr::StyleBinding>(1);
     std::vector<int> _instanceStyles;
+    SdfPath _firstLocation;  // where the first of native instances is, empty for a point instancer
 };
 
 PXR_NAMESPACE_CLOSE_SCOPE

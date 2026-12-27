@@ -9,6 +9,7 @@
 #include <pxr/base/gf/vec3f.h>
 #include <pxr/base/gf/vec3h.h>
 #include <pxr/base/gf/vec4f.h>
+#include <pxr/base/tf/stringUtils.h>
 #include <pxr/base/vt/array.h>
 #include <pxr/imaging/hd/changeTracker.h>
 #include <pxr/imaging/hd/instancerTopologySchema.h>
@@ -72,6 +73,7 @@ void HdUlrInstancer::_ReadStyles(HdRenderIndex const& index)
 {
     _styles.assign(1, ulr::StyleBinding());
     _instanceStyles.clear();
+    _firstLocation = SdfPath();
     const HdSceneIndexBaseRefPtr scene = index.GetTerminalSceneIndex();
     if (!scene)
         return;
@@ -82,7 +84,10 @@ void HdUlrInstancer::_ReadStyles(HdRenderIndex const& index)
         return;
     std::map<ulr::StyleBinding, int> known;
     known.emplace(ulr::StyleBinding(), 0);
-    for (SdfPath const& location : source->GetTypedValue(0.0f))
+    const VtArray<SdfPath> locations = source->GetTypedValue(0.0f);
+    if (!locations.empty())
+        _firstLocation = locations.AsConst()[0];
+    for (SdfPath const& location : locations.AsConst())
     {
         const ulr::StyleBinding binding = HdUlrReadBinding(index, location);
         const auto [found, isNew] = known.emplace(binding, int(_styles.size()));
@@ -137,9 +142,7 @@ HdUlrInstances HdUlrInstancer::ComputeInstances(SdfPath const& prototypeId) cons
         instances.instanceStyles.push_back(hasStyles ? _instanceStyles[size_t(index)] : 0);
     }
 
-    if (GetParentId().IsEmpty())
-        return instances;
-    const auto* parent = static_cast<HdUlrInstancer*>(delegate->GetRenderIndex().GetInstancer(GetParentId()));
+    const HdUlrInstancer* const parent = _FindParent();
     if (!parent)
         return instances;
     const HdUlrInstances outer = parent->ComputeInstances(GetId());
@@ -156,6 +159,39 @@ HdUlrInstances HdUlrInstancer::ComputeInstances(SdfPath const& prototypeId) cons
                                          instances.instanceStyles[i]);
         }
     return all;
+}
+
+const HdUlrInstancer* HdUlrInstancer::_FindParent() const
+{
+    if (GetParentId().IsEmpty())
+        return nullptr;
+    HdSceneDelegate* delegate = const_cast<HdUlrInstancer*>(this)->GetDelegate();
+    return static_cast<const HdUlrInstancer*>(delegate->GetRenderIndex().GetInstancer(GetParentId()));
+}
+
+// The path of the first instance of what `path` is part of, which the author of the scene has chosen.
+SdfPath HdUlrInstancer::_Rename(SdfPath path) const
+{
+    for (const HdUlrInstancer* instancer = this; instancer; instancer = instancer->_FindParent())
+        if (!instancer->_firstLocation.IsEmpty())
+            path = path.ReplacePrefix(instancer->GetId(), instancer->_firstLocation);
+    // Hydra's copy of a prototype for one point instancer has a hash of that instancer's path as its name,
+    // with a prototype's number in it where the point instancer is part of an instance.
+    SdfPath plain = SdfPath::AbsoluteRootPath();
+    for (SdfPath const& prefix : path.GetPrefixes())
+        if (!TfStringStartsWith(prefix.GetName(), "ForInstancer"))
+            plain = plain.AppendChild(prefix.GetNameToken());
+    return plain;
+}
+
+SdfPathVector HdUlrInstancer::ComputeOrder(SdfPath const& prototypeId) const
+{
+    SdfPathVector order{_Rename(prototypeId)};
+    // Several point instancers may have the same prototype.
+    for (const HdUlrInstancer* instancer = this; instancer; instancer = instancer->_FindParent())
+        if (instancer->_firstLocation.IsEmpty())
+            order.push_back(instancer->_Rename(instancer->GetId()));
+    return order;
 }
 
 PXR_NAMESPACE_CLOSE_SCOPE

@@ -69,7 +69,7 @@ public:
     // False when `cancelled` stopped it.
     bool commit(const Frame& frame, const std::function<bool()>& cancelled);
 
-    // As of the last commit(), in the order of the meshes' paths.
+    // As of the last commit(), in the order that the meshes' placements ask for.
     const std::vector<Instance>& instances() const { return _instances; }
     // Around all of them, as of the same. Empty without any.
     pxr::GfRange3d bounds() const;
@@ -100,6 +100,7 @@ private:
         std::shared_ptr<Mesh> mesh;
         RTCScene bvh = nullptr;
         uint64_t builtVersion = 0;
+        pxr::SdfPathVector order;  // as its placement says
     };
 
     struct MeshEdit
@@ -109,6 +110,7 @@ private:
     };
 
     void _buildMesh(Entry& entry);
+    void _sortMeshes();
 
     RTCDevice _device = nullptr;
     RTCScene _top = nullptr;
@@ -116,6 +118,7 @@ private:
     std::map<pxr::SdfPath, MeshEdit> _meshEdits;
     std::map<pxr::SdfPath, std::optional<StyleEdits>> _styleEdits;  // none to remove it
     std::map<pxr::SdfPath, Entry> _meshes;
+    std::vector<Entry*> _sorted;  // the same ones
     std::map<pxr::SdfPath, StyleEdits> _styles;
     std::vector<Instance> _instances;
     size_t _builtCount = 0;

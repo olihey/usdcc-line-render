@@ -7,7 +7,9 @@
 #include <pxr/base/arch/math.h>
 #include <pxr/usd/usd/primRange.h>
 #include <pxr/usd/usd/references.h>
+#include <pxr/usd/usdGeom/cube.h>
 #include <pxr/usd/usdGeom/cylinder.h>
+#include <pxr/usd/usdGeom/pointInstancer.h>
 #include <pxr/usd/usdGeom/xform.h>
 #include <pxr/usd/usdRender/product.h>
 #include <pxr/usd/usdRender/settings.h>
@@ -695,6 +697,62 @@ void testShared()
     check(ink > 140.0 && ink < 250.0, "the dashes of two lines do not fill the gaps: " + std::to_string(ink));
 }
 
+// USD numbers the prototypes of instances in any order, which may not show in a file.
+void testRepeat()
+{
+    const std::string file = (folder / "repeat.svg").string();
+    // Two kinds of parts that share edges, with an instancer in one of them. `again` is instanced last.
+    const auto draw = [&](const char* again, std::string* prototype) {
+        UsdStageRefPtr stage = newStage();
+        for (const char* const name : {"/Plate", "/Brick"})
+        {
+            stage->CreateClassPrim(SdfPath(name));
+            UsdGeomCube::Define(stage, SdfPath(name + std::string("/Body"))).CreateSizeAttr().Set(1.0);
+        }
+        UsdGeomPointInstancer studs = UsdGeomPointInstancer::Define(stage, SdfPath("/Brick/Studs"));
+        for (const char* const name : {"/Brick/Studs/Low", "/Brick/Studs/High"})
+            UsdGeomCube::Define(stage, SdfPath(name)).CreateSizeAttr().Set(0.5);
+        studs.CreatePrototypesRel().SetTargets({SdfPath("/Brick/Studs/Low"), SdfPath("/Brick/Studs/High")});
+        studs.CreateProtoIndicesAttr().Set(VtIntArray{0, 1});
+        studs.CreatePositionsAttr().Set(VtVec3fArray{GfVec3f(0, 0.75f, 0), GfVec3f(0, 1.25f, 0)});
+        const auto place = [&](const char* name, const char* part, const GfVec3d& where) {
+            UsdGeomXform placed = UsdGeomXform::Define(stage, SdfPath(name));
+            placed.GetPrim().GetReferences().AddInternalReference(SdfPath(part));
+            placed.GetPrim().SetInstanceable(true);
+            UsdGeomXformCommonAPI(placed).SetTranslate(where);
+        };
+        UsdGeomXform world = UsdGeomXform::Define(stage, SdfPath("/World"));
+        UsdGeomXformCommonAPI(world).SetRotate(GfVec3f(25, 35, 0));
+        place("/World/A", "/Plate", GfVec3d(0, 0, 0));
+        place("/World/B", "/Brick", GfVec3d(1, 0, 0));
+        place("/World/C", "/Plate", GfVec3d(1, -1, 0));
+        const UsdPrim last = stage->GetPrimAtPath(SdfPath(again));
+        std::vector<UsdPrim> prims;
+        for (const UsdPrim& prim : stage->GetPrimAtPath(SdfPath("/World")).GetChildren())
+            if (prim.GetPrototype() == last.GetPrototype())
+                prims.push_back(prim);
+        for (const bool instanceable : {false, true})
+            for (const UsdPrim& prim : prims)
+                prim.SetInstanceable(instanceable);
+        *prototype = stage->GetPrimAtPath(SdfPath("/World/A")).GetPrototype().GetName() <
+                             stage->GetPrimAtPath(SdfPath("/World/B")).GetPrototype().GetName()
+                         ? "A"
+                         : "B";
+        Viewport viewport(stage, SdfPath("/Camera"));
+        viewport.set("line:hidden:show", VtValue(true));
+        viewport.render();
+        fs::remove(file);
+        check(viewport.invoke("writeSvg", {{"file", VtValue(file)}}), "writes a file");
+        return read(file);
+    };
+    std::printf("-- prototypes in another order\n");
+    std::string first, second;
+    const std::string one = draw("/World/A", &first), other = draw("/World/B", &second);
+    check(first != second, "the first is of " + first + ", then of " + second);
+    check(countOf(one, "<path") > 5, "draws the parts: " + std::to_string(countOf(one, "<path")) + " paths");
+    check(one == other, "the same file");
+}
+
 // A prism that stands for a cylinder: its rims are round in the file unless its sides have creases between them.
 void testRound()
 {
@@ -910,7 +968,8 @@ int main(int argc, char** argv)
     const std::string name = argc > 1 ? argv[1] : "";
     const std::map<std::string, std::function<void()>> cases = {
         {"writer", testWriter}, {"picture", testPicture},   {"shared", testShared},  {"ink", testInk},
-        {"round", testRound},   {"products", testProducts}, {"command", testCommand}};
+        {"round", testRound},   {"repeat", testRepeat},     {"products", testProducts},
+        {"command", testCommand}};
     const auto found = cases.find(name);
     if (found == cases.end() || argc < 3 || ((name == "picture" || name == "ink") && argc < 4))
     {
