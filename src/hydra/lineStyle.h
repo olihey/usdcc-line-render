@@ -65,7 +65,10 @@ PXR_NAMESPACE_OPEN_SCOPE
     (pastel)                                \
     (smudge)                                \
     (smudgeLength)                          \
-    (crayon)
+    (crayon)                                \
+    (airbrush)                              \
+    (softness)                              \
+    (speckle)
 
 TF_DECLARE_PUBLIC_TOKENS(HdUlrLineTokens, HDULR_LINE_TOKENS);
 

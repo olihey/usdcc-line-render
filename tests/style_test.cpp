@@ -443,6 +443,21 @@ void testSticks()
     testMedium("crayon", {{"line:touch", 0.9f}, {"line:darkness", 0.5f}, {"line:relief", 2.0f}, {"line:gloss", 0.9f}});
 }
 
+void testSpray()
+{
+    testMedium("airbrush", {{"line:load", 0.3f}, {"line:softness", 0.1f}, {"line:speckle", 0.9f}});
+    std::printf("-- the styles that come with the renderer\n");
+    const UsdStageRefPtr stage = panelStage();
+    Viewport viewport(stage, kCamera);
+    const Result plain = viewport.render();
+    for (const char* const name : {"Airbrush", "SprayCan"})
+    {
+        stage->GetPrimAtPath(SdfPath("/World/Panel")).GetReferences().SetReferences(
+            {SdfReference(ULR_STYLES_DIR "/spray.usda", SdfPath("/" + std::string(name)))});
+        check(viewport.render().color != plain.color, name);
+    }
+}
+
 // Paint, from each place that can ask for it, and the sheet under the picture.
 void testPaint()
 {
@@ -1124,6 +1139,7 @@ int main(int argc, char** argv)
         {"stage_geometry", testStageGeometry},
         {"values", testValues},     {"hand", testHand}, {"pencil", testPencil},
         {"sticks", testSticks},
+        {"spray", testSpray},
         {"paint", testPaint},
         {"watercolor", testWatercolor},
         {"swap", testSwap},

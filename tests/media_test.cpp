@@ -294,11 +294,57 @@ void testCrayon()
     check(rubbed.color == draw(line, settings).color, "a finger does nothing to wax");
 }
 
+void testAirbrush()
+{
+    Strokes line;
+    add(GfVec2d(40, 150), GfVec2d(600, 150), 30.0f, &line);
+    StyleSettings settings = with(Medium::kAirbrush, 30.0f);
+    settings.line.spray = {1.0f, 0.9f, 0.0f};
+    const Image mist = draw(line, settings);
+    check(isPicture(mist) && draw(line, settings).color == mist.color, "the same each time");
+    bool isFalling = true;
+    double steepest = 0.0;
+    for (int y = 151; y < 167; ++y)
+    {
+        const double inner = meanOf(mist, 3, 80, 560, y - 1, y), outer = meanOf(mist, 3, 80, 560, y, y + 1);
+        isFalling = isFalling && outer <= inner;
+        steepest = std::max(steepest, inner - outer);
+    }
+    check(isFalling && steepest < 0.15 && meanOf(mist, 3, 80, 560, 149, 151) > 0.85,
+          "dense in the middle, and thinner bit by bit to the sides: " + std::to_string(steepest));
+    check(unevennessOf(mist, 80, 560, 155, 156) < 1e-3, "without grain");
+    settings.paper.kind = PaperKind::kRough;
+    check(draw(line, settings).color == mist.color, "whatever the paper");
+    settings.line.spray.softness = 0.0f;
+    const Image hard = draw(line, settings);
+    check(meanOf(hard, 3, 80, 560, 162, 163) > 0.8 && meanOf(hard, 3, 80, 560, 167, 168) == 0.0, "or with a sharp border");
+
+    settings.line.spray = {1.0f, 0.9f, 0.6f};
+    const Image drops = draw(line, settings);
+    check(isPicture(drops) && unevennessOf(drops, 80, 560, 158, 162) > 0.1,
+          "drops at the border: " + std::to_string(unevennessOf(drops, 80, 560, 158, 162)));
+    check(meanOf(drops, 3, 0, kWidth, 0, 130) == 0.0, "and none beyond it");
+    settings.line.spray = {0.3f, 0.9f, 0.0f};
+    check(meanOf(draw(line, settings), 3, 80, 560, 149, 151) < 0.65, "less paint hides less");
+
+    // Every pass adds to what is there.
+    Strokes twice = line;
+    add(GfVec2d(40, 150), GfVec2d(600, 150), 30.0f, &twice);
+    const double once = meanOf(draw(line, settings), 3, 80, 560, 149, 151);
+    check(isNear(meanOf(draw(twice, settings), 3, 80, 560, 149, 151), 1.0 - (1.0 - once) * (1.0 - once), 1e-3),
+          "two passes hide more than one");
+    settings.line.spray = {1.0f, 0.9f, 0.1f};
+    const double inFile = opacityIn(toSvg(line, table(settings), kWindow, 0.1));
+    check(isNear(inFile, meanOf(draw(line, settings), 3, 80, 560, 135, 165), 0.05),
+          "a file has its tone: " + std::to_string(inFile));
+}
+
 }  // namespace
 
 int main(int argc, char** argv)
 {
-    const std::map<std::string, std::function<void()>> cases = {{"pastel", testPastel}, {"smudge", testSmudge}, {"crayon", testCrayon}};
+    const std::map<std::string, std::function<void()>> cases = {
+        {"pastel", testPastel}, {"smudge", testSmudge}, {"crayon", testCrayon}, {"airbrush", testAirbrush}};
     const auto found = argc > 1 ? cases.find(argv[1]) : cases.end();
     if (found == cases.end())
     {

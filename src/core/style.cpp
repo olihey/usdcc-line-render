@@ -39,6 +39,7 @@ std::array<float, 11> mediumOf(const LineStyle& s)
         const Pencil& p = s.crayon;
         return {5.0f, p.touch, p.darkness, p.load, p.soft, p.round, s.wax.relief, s.wax.gloss};
     }
+    case Medium::kAirbrush: return {6.0f, s.spray.load, s.spray.softness, s.spray.speckle};
     case Medium::kOil:
         return {2.0f,  o.load, o.runOut,      o.bristles,    o.relief,
                 o.gloss, o.mix,  o.mixColor[0], o.mixColor[1], o.mixColor[2]};
@@ -50,7 +51,7 @@ std::array<float, 11> mediumOf(const LineStyle& s)
 // Whether each line lies over the ones before it, not all of them as one. Watercolor that is wet runs together.
 bool buildsUp(const LineStyle& s)
 {
-    return s.buildup || stickOf(s) || s.medium == Medium::kOil;
+    return s.buildup || stickOf(s) || s.medium == Medium::kOil || s.medium == Medium::kAirbrush;
 }
 
 }  // namespace
@@ -143,13 +144,17 @@ void StyleEdits::apply(LineStyle* style) const
         style->smudge.length = *smudgeLength;
     // Of whatever brush it is.
     if (load)
-        style->oil.load = style->watercolor.load = *load;
+        style->oil.load = style->watercolor.load = style->spray.load = *load;
     if (runOut)
         style->oil.runOut = style->watercolor.runOut = *runOut;
     if (granulation)
         style->watercolor.granulation = *granulation;
     if (wetInWet)
         style->watercolor.wetInWet = *wetInWet;
+    if (softness)
+        style->spray.softness = *softness;
+    if (speckle)
+        style->spray.speckle = *speckle;
     if (bristles)
         style->oil.bristles = *bristles;
     if (relief)
@@ -252,7 +257,7 @@ std::vector<StyleLayer> StyleTable::layers() const
         const LineStyle& style = _styles[size_t(order[i])];
         if (i == 0 || look(order[i]) != look(order[i - 1]))
             layers.push_back({style.color, std::min(style.opacity, 1.0f), buildsUp(style), style.medium,
-                              style.pencil, style.pastel, style.smudge, style.crayon, style.wax, style.oil, style.watercolor, {}});
+                              style.pencil, style.pastel, style.smudge, style.crayon, style.wax, style.oil, style.watercolor, style.spray, {}});
         layers.back().styles.push_back(order[i]);
     }
     return layers;

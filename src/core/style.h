@@ -38,6 +38,7 @@ enum class Medium
     kWatercolor,  // pigment in water, which flows and dries on the paper
     kPastel,  // a soft stick of pigment, which hides what it covers
     kCrayon,  // a stick of wax, which has a body and lets some of what is under it through
+    kAirbrush,  // paint in the air, which leaves soft borders and drops
 };
 
 struct Pencil
@@ -86,6 +87,14 @@ struct Watercolor
     bool wetInWet = false;     // laid while the watercolor before it is still wet, so the two run into each other
 };
 
+// Paint from an airbrush or a spray can.
+struct Spray
+{
+    float load = 1.0f;      // how much paint arrives
+    float softness = 0.8f;  // the part of the width on which it gets thinner: 0 is a sharp border
+    float speckle = 0.1f;   // how much of it comes in drops
+};
+
 // What a sheet is made of.
 enum class PaperKind
 {
@@ -125,6 +134,7 @@ struct LineStyle
     Wax wax;
     Oil oil;
     Watercolor watercolor;
+    Spray spray;
 
     // What a hand does to a line. Lengths are multiples of the width too, so one number scales a look.
     float taper = 0.0f;         // the length on which an end that nothing hides becomes thin
@@ -175,6 +185,7 @@ struct StyleEdits
     std::optional<pxr::GfVec3f> mixColor;
     std::optional<float> granulation;  // of the watercolor
     std::optional<bool> wetInWet;
+    std::optional<float> softness, speckle;  // of the spray
 
     void apply(LineStyle* style) const;
 };
@@ -215,6 +226,7 @@ struct StyleLayer
     Wax wax;
     Oil oil;
     Watercolor watercolor;
+    Spray spray;
     std::vector<int> styles;  // in the order they are drawn in
 };
 

@@ -4,6 +4,7 @@
 #include "core/paint.h"
 #include "core/pencil.h"
 #include "core/ribbon.h"
+#include "core/spray.h"
 
 #include <pxr/base/work/loops.h>
 
@@ -389,7 +390,9 @@ std::string toSvg(const Strokes& strokes, const StyleTable& styles, const GfRect
         const std::string color =
             toHex(layer.medium == Medium::kOil ? oilTone(layer.oil, layer.color) : layer.color);
         const double tone =
-            double(layer.opacity) * (stickOf(layer) ? pencilTone(*stickOf(layer)) : 1.0);
+            double(layer.opacity) * (stickOf(layer)                       ? pencilTone(*stickOf(layer))
+                                     : layer.medium == Medium::kAirbrush ? sprayTone(layer.spray)
+                                                                         : 1.0);
         const std::string opacity = tone < 1.0 ? " opacity=\"" + toText(tone) + "\"" : "";
         std::string content;
         for (const Group& group : groups)

@@ -94,7 +94,10 @@ std::optional<ulr::Medium> ReadMedium(VtValue const& value)
         return ulr::Medium::kPastel;
     if (*name == HdUlrLineTokens->crayon)
         return ulr::Medium::kCrayon;
-    TF_WARN("usdcc Line: no medium '%s'; there are 'ink', 'pencil', 'pastel', 'crayon', 'oil' and 'watercolor'",
+    if (*name == HdUlrLineTokens->airbrush)
+        return ulr::Medium::kAirbrush;
+    TF_WARN("usdcc Line: no medium '%s'; there are 'ink', 'pencil', 'pastel', 'crayon', 'oil', 'watercolor' and "
+            "'airbrush'",
             name->GetText());
     return std::nullopt;
 }
@@ -163,6 +166,8 @@ ulr::StyleEdits HdUlrReadStyle(std::function<VtValue(TfToken const&)> const& get
     style.gloss = number(HdUlrLineTokens->gloss, 0.0f, 1.0f);
     style.mix = number(HdUlrLineTokens->mix, 0.0f, 1.0f);
     style.granulation = number(HdUlrLineTokens->granulation, 0.0f, 1.0f);
+    style.softness = number(HdUlrLineTokens->softness, 0.0f, 1.0f);
+    style.speckle = number(HdUlrLineTokens->speckle, 0.0f, 1.0f);
     style.wetInWet = Read<bool>(get(HdUlrLineTokens->wetInWet));
     style.mixColor = HdUlrReadColor(get(HdUlrLineTokens->mixColor));
     // Paint is mixed from it, and what is no color would spread.

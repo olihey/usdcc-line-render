@@ -30,6 +30,7 @@ roadmap are in [the research report](reports/USD%20Hydra%20line%20render%20deleg
   and a flat one for gouache.
 - [Watercolor](#watercolor) that flows before it dries: dark borders, pigment in the hollows of the paper, and
   colors that run into each other, with three styles, and one for ink washes.
+- [An airbrush and a spray can](#airbrush), with soft borders and drops.
 - [Paper](#paper) of five kinds, canvas among them, that pencil and paint feel, and that can be drawn too.
 - Hidden line removal with Embree, and anti-aliased lines from a deterministic CPU rasterizer.
 - [SVG files](#svg-files) with the same lines as strokes, to enlarge, print and edit.
@@ -63,6 +64,7 @@ a host has changed from the default wins over the prim. Styles of objects win ov
 | `line:smudge`, `line:smudgeLength` | | See [Pastel](#pastel-and-smudging). For one type or for hidden lines too |
 | `line:load`, `line:runOut`, `line:bristles`, `line:relief`, `line:gloss`, `line:mix`, `line:mixColor` | | See [Paint](#paint). For one type or for hidden lines too |
 | `line:granulation`, `line:wetInWet` | | See [Watercolor](#watercolor). For one type or for hidden lines too |
+| `line:softness`, `line:speckle` | | See [Airbrush](#airbrush). For one type or for hidden lines too |
 | `line:paper:kind` | `plain` | What pencil and paint lie on: `plain`, `coldPressed`, `rough`, `laid` or `canvas`. See [Paper](#paper) |
 | `line:paper:show` | false | Draws the sheet under the lines. The picture is opaque then |
 | `line:paper:color` | `0.93 0.92 0.87` | Of the sheet, linear |
@@ -368,6 +370,26 @@ hand:
 - A coat does not lift the dry ones under it, there are no back-runs to speak of, and nothing is measured from
   real pigments.
 
+## Airbrush
+
+[styles/spray.usda](styles/spray.usda) has `Airbrush` and `SprayCan`. A style of your own:
+
+| Attribute | Default | |
+|---|---|---|
+| `line:medium` | `ink` | `airbrush` |
+| `line:load` | 1 | How much paint arrives, up to 4 |
+| `line:softness` | 0.8 | The part of the width on which it gets thinner to the sides. 0 is a sharp border |
+| `line:speckle` | 0.1 | How much of the paint comes in drops |
+
+- Nothing touches the [paper](#paper), so its grain does not show. The sheet is drawn under it all the same.
+- No paint gets further than half of `line:width` from the middle of a line, and little gets that far: lines look
+  thinner than they are. Give them about twice the width they would have in ink.
+- Each stroke adds to the ones before it, so corners and crossings are denser.
+- Drops are about 2 pixels apart, or 9 % of a wide line's width. They belong to a stroke, not to an object: paint
+  is for stills.
+- Picking finds a line in all of its width.
+- An [SVG file](#svg-files) has no soft border. A line has its mean tone there, in all of its width.
+
 ## Paper
 
 Ink does not feel what it lies on. A pencil, paint and watercolor do, and what that is are [settings](#settings),
@@ -548,7 +570,8 @@ renders a product with `line:productType = "svg"` as one more picture.
   surfaces, `visibility` turns edges into visible and hidden segments, `shadows` is its variant without
   rays, `outline` closes the gaps that triangles leave in the outline of a curved surface, `stroke` joins
   the segments and cuts the dashes, `style` says how they look and `rasterizer` draws them, with the paper and
-  the sticks from `pencil`, the finger from `smudge`, the brush from `paint` and the water from `wash`. For a file,
+  the sticks from `pencil`, the finger from `smudge`, the drops from `spray`, the brush from `paint` and the water
+  from `wash`. For a file,
   `overlap` makes one line of those that lie on each other or meet, `curve` makes them smooth and `svg`
   writes them.
 - `src/hydra`: the render delegate around it.
