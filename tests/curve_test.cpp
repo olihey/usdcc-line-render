@@ -628,6 +628,37 @@ void testSubdivision()
 
 }  // namespace
 
+// Surfaces seen nearly edge-on, where a slight error turns a triangle away.
+void testShallow()
+{
+    std::printf("-- a surface seen nearly edge-on\n");
+    // Waves from left to right that grow from the near side to the far one, so that the triangles do too.
+    const int count = 12;
+    const double height = 0.25;
+    UsdStageRefPtr stage = newStage();
+    Cage waves = sheet(count, false, 1);
+    for (int x = 0; x <= count; ++x)
+        for (int y = 0; y <= count; ++y)
+            waves.points[size_t(x * (count + 1) + y)] =
+                GfVec3f(float(x - count / 2) * 0.7f, float(y - count / 2) * 0.7f,
+                        float(height * y / count * std::sin(1.9 * x)));
+    UsdGeomMesh mesh = addCage(stage, "/Waves", waves);
+    Viewport viewport(stage, kCamera);
+    viewport.set("line:border:show", VtValue(false));
+    // Along the view they rise by no more than this.
+    const double steepest = std::atan(height / (0.7 * count)) * 180.0 / M_PI;
+    int pixels = 0;
+    std::string numbers;
+    for (int i = 0; i < 40; ++i)
+    {
+        UsdGeomXformCommonAPI(mesh).SetRotate(GfVec3f(float(-90.0 + steepest * (1.02 + 0.02 * i)), 0, 0));
+        const int found = viewport.render().linePixels();
+        numbers += " " + std::to_string(found);
+        pixels += found;
+    }
+    check(pixels == 0, "no part of it turns away, so it has no line:" + numbers);
+}
+
 // What subdivision needs beside the triangles is kept only for a mesh that changes its shape.
 void testReshape()
 {
@@ -663,7 +694,7 @@ int main(int argc, char** argv)
         method = argv[2];
     const std::map<std::string, std::function<void()>> cases = {
         {"error", testError}, {"edges", testEdges}, {"adaptive", testAdaptive}, {"shapes", testShapes}, {"zoom", testZoom},
-        {"subdivision", testSubdivision}, {"reshape", testReshape},
+        {"subdivision", testSubdivision}, {"reshape", testReshape}, {"shallow", testShallow},
     };
     const auto found = cases.find(name);
     if (found == cases.end())

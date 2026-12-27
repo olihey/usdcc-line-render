@@ -55,6 +55,9 @@ struct MeshInput
     pxr::VtIntArray forcedPairs, conditionalPairs, suppressedPairs;
     // A subdivision surface is smooth across its edges, except where its points are split.
     bool smooth = false;
+    // Of a smooth surface, for each point: which way it faces there, or zero where it has a crease or an
+    // end. May be empty.
+    std::vector<pxr::GfVec3f> normals;
 };
 
 // For each point the first one at the same place, as far as rounding can tell.
@@ -80,6 +83,10 @@ public:
 
     const std::vector<pxr::GfVec3f>& points() const { return _points; }
     const std::vector<pxr::GfVec3i>& triangles() const { return _triangles; }
+    // As in MeshInput. Empty if the surface is not smooth.
+    const std::vector<pxr::GfVec3f>& normals() const { return _normals; }
+    // The three edges of a triangle of a mesh with normals, -1 for one it shares with too many others.
+    const pxr::GfVec3i& edgesOf(int triangle) const { return _triangleEdges[size_t(triangle)]; }
     const std::vector<int>& triangleFaces() const { return _triangleFaces; }
     const std::vector<pxr::GfVec3d>& triangleNormals() const { return _triangleNormals; }
     // By their points, so in the same order every time.
@@ -114,6 +121,8 @@ private:
     std::shared_ptr<const Surface> _surface;
     int _level = -1;  // of the surface; -1 before it is built
     double _tolerance = 0.0;
+    std::vector<pxr::GfVec3f> _normals;
+    std::vector<pxr::GfVec3i> _triangleEdges;
 };
 
 }  // namespace ulr

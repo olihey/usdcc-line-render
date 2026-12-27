@@ -344,6 +344,10 @@ private:
                 const double d1 = GfDot(inward, to - in.p[s]) + _touching;
                 if (d0 < 0.0 && d1 < 0.0)
                     return;
+                // From a corner that they have in common straight out of the triangle: they only touch.
+                const auto isOnSide = [&](int v) { return _own && (v == in.v[s] || v == in.v[(s + 1) % 3]); };
+                if ((d1 < 0.0 && isOnSide(edge.a)) || (d0 < 0.0 && isOnSide(edge.b)))
+                    return;
                 if (d0 < 0.0)
                     t0 = std::max(t0, d0 / (d0 - d1));
                 else if (d1 < 0.0)

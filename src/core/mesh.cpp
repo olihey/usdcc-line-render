@@ -28,6 +28,9 @@ constexpr double kCellWidth = 64.0;
 
 using Cell = std::array<int64_t, 3>;
 
+// The cosine of the angle between two normals that count as one.
+constexpr float kSameNormal = 0.9999f;
+
 struct CellHash
 {
     size_t operator()(const Cell& cell) const
@@ -210,6 +213,8 @@ void Mesh::_build(const MeshInput& input)
     _triangleFaces.clear();
     _triangleNormals.clear();
     _edges.clear();
+    _normals.clear();
+    _triangleEdges.clear();
 
     // Points at one place become the first of them.
     const size_t pointCount = input.points.size();
@@ -319,6 +324,23 @@ void Mesh::_build(const MeshInput& input)
     _markPairs(input.suppressedPairs.cdata(), input.suppressedPairs.size() / 2, weld, kEdgeSuppressed);
     // Last: it may add edges.
     _markPairs(input.forcedPairs.cdata(), input.forcedPairs.size() / 2, weld, kEdgeForced);
+
+    if (input.normals.size() == pointCount && pointCount > 0)
+    {
+        _normals = input.normals;
+        // Points of a seam have a normal only if they agree on it.
+        for (size_t i = 0; i < pointCount; ++i)
+            if (const size_t first = size_t(weld[i]); first != i && GfDot(_normals[i], _normals[first]) < kSameNormal)
+                _normals[first] = GfVec3f(0.0f);
+        _triangleEdges.assign(_triangles.size(), GfVec3i(-1));
+        for (size_t e = 0; e < _sortedEdges; ++e)
+            for (const int tri : _edges[e].tri)
+                if (tri >= 0 && !(_edges[e].kinds & kEdgeNonManifold))
+                {
+                    GfVec3i& edges = _triangleEdges[size_t(tri)];
+                    edges[edges[0] < 0 ? 0 : edges[1] < 0 ? 1 : 2] = int(e);
+                }
+    }
 
     // They have grown one by one, and stay as long as the mesh.
     _triangles.shrink_to_fit();

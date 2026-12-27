@@ -518,8 +518,8 @@ MeshInput Subdivision::tessellate(int level, double tolerance) const
         interpolate.Interpolate(l, points, next);
         points = std::move(next);
     }
-    std::vector<Point> onSurface(points.size());
-    interpolate.Limit(points, onSurface);
+    std::vector<Point> onSurface(points.size()), alongU(points.size()), alongV(points.size());
+    interpolate.Limit(points, onSurface, alongU, alongV);
 
     MeshInput result;
     const Patchwork patchwork(refiner, level, refined.finest, refined.twins, _faceErrors, tolerance);
@@ -538,6 +538,11 @@ MeshInput Subdivision::tessellate(int level, double tolerance) const
     for (const int point : _topology->_straightPairs)
         pairs[1].push_back(refined.finest[0][size_t(point)]);
 
+    const Far::TopologyLevel& finest = refiner.GetLevel(level);
+    const auto isRound = [&](int point) {
+        const Far::ConstIndexArray edges = finest.GetVertexEdges(point);
+        return std::none_of(edges.begin(), edges.end(), [&](int edge) { return finest.IsEdgeInfSharp(edge); });
+    };
     // Only the points that are left.
     std::vector<int> numbers(onSurface.size(), -1);
     std::vector<GfVec3f> used;
@@ -547,6 +552,10 @@ MeshInput Subdivision::tessellate(int level, double tolerance) const
         {
             number = int(used.size());
             used.push_back(GfVec3f(onSurface[size_t(point)].p));
+            GfVec3f normal(0.0f);
+            if (finest.GetVertexSharpness(point) == 0.0f && !finest.IsVertexBoundary(point) && isRound(point))
+                normal = GfVec3f(GfCross(alongU[size_t(point)].p, alongV[size_t(point)].p).GetNormalized());
+            result.normals.push_back(normal);
         }
         return number;
     };

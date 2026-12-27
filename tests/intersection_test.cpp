@@ -342,6 +342,30 @@ void testTouching()
     checkLength("box in a box, three sides the same", cube, box({-1, -1, -1}, {0, 0, 0}), 0.0);
     checkLength("diamond on its corner", diamond(2), sheet(3, 4, -2), 0.0);
     checkLength("ball inside a box", ball(1, 32), box(GfVec3f(-2), GfVec3f(2)), 0.0);
+
+    // Triangles around a point, seen from above, can't run through each other. But they are so flat that
+    // rounding has some of them lie in the plane of others.
+    std::mt19937 random(1);
+    std::uniform_real_distribution<double> between(-1.0, 1.0);
+    int crossed = 0;
+    for (int i = 0; i < 2000; ++i)
+    {
+        const double height = std::pow(10.0, -4.0 + between(random));
+        const GfVec3d middle(100.0, 100.0, 100.0);
+        const int sides = 20;
+        Shape flat;
+        flat.points.push_back(GfVec3f(middle));
+        for (int side = 0; side < sides; ++side)
+        {
+            const double angle = 2.0 * M_PI * (side + 0.3 * between(random)) / sides, r = 1.5 + 0.5 * between(random);
+            flat.points.push_back(GfVec3f(middle + GfVec3d(r * std::cos(angle), r * std::sin(angle), height * between(random))));
+            flat.triangles.push_back(GfVec3i(0, side + 1, (side + 1) % sides + 1));
+        }
+        World world;
+        world.add(flat);
+        crossed += world.length() > 0.0;
+    }
+    check(crossed == 0, "flat triangles around a point: " + std::to_string(crossed) + " of 2000 cross");
 }
 
 void testReuse()
