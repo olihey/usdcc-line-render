@@ -91,6 +91,8 @@ public:
     // Whether something lies between `from`, a point on `faces`, and `to`. Those don't count, nor do
     // triangles in whose plane `from` lies, as far as rounding can tell.
     bool occluded(const pxr::GfVec3d& from, const pxr::GfVec3d& to, const Faces& faces) const;
+    // Which part of the way from one place to another is free of surfaces. 1 is all of it.
+    double firstHit(const pxr::GfVec3d& from, const pxr::GfVec3d& to) const;
 
 private:
     struct Entry

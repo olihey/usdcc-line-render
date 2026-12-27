@@ -249,6 +249,14 @@ int StyleTable::add(const StyleBinding& binding)
     return known->second;
 }
 
+bool StyleTable::drawsHidden() const
+{
+    for (size_t i = 0; i < _styles.size(); ++i)
+        if (int(i) % kPerBinding < kLineTypeCount && draws(int(i)))
+            return true;
+    return false;
+}
+
 bool StyleTable::hasHand() const
 {
     for (size_t i = 0; i < _styles.size(); ++i)

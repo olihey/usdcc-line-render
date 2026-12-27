@@ -370,6 +370,44 @@ void testTurning()
     check(viewport.render().color == Viewport(stage, SdfPath("/Camera")).render().color, "an edit is in the picture");
 }
 
+// The focus moves, while a frame takes longer than one of its steps.
+void testFocusing()
+{
+    std::printf("-- a focus that moves\n");
+    UsdStageRefPtr stage = newStage();
+    UsdGeomXformCommonAPI(addSheet(stage)).SetRotate(GfVec3f(40, 0, 0));
+    const SdfPath path("/Camera");
+    const UsdGeomCamera camera(stage->GetPrimAtPath(path));
+    camera.GetProjectionAttr().Set(UsdGeomTokens->perspective);
+    camera.GetHorizontalApertureAttr().Set(50.0f);
+    camera.GetVerticalApertureAttr().Set(50.0f);
+    camera.CreateFocalLengthAttr().Set(50.0f);
+    camera.CreateFStopAttr().Set(5.0f);
+    const auto focus = [&](float distance) { camera.CreateFocusDistanceAttr().Set(distance); };
+    const auto fresh = [&] {
+        Viewport viewport(stage, path);
+        viewport.set("line:depthOfField", VtValue(true));
+        return viewport.render().color;
+    };
+    Viewport viewport(stage, path);
+    viewport.set("line:depthOfField", VtValue(true));
+    focus(2.0f);
+    const std::vector<float> near = viewport.render().color;
+    for (const float distance : {3.0f, 5.0f, 9.0f})
+    {
+        focus(distance);
+        viewport.step();
+    }
+    const std::vector<float> far = viewport.render().color;
+    check(far != near, "the picture changes with the focus alone");
+    check(far == fresh(), "it ends with the last one");
+    focus(5.0f);
+    viewport.step();
+    focus(2.0f);
+    viewport.step();
+    check(viewport.render().color == near, "back where it was, it is");
+}
+
 // Points that change with the time, while a frame takes longer than one of its steps.
 void testPlaying()
 {
@@ -470,6 +508,7 @@ int main(int argc, char** argv)
         {"edits_while_rendering", testEditsWhileRendering},
         {"turning", testTurning},
         {"playing", testPlaying},
+        {"focusing", testFocusing},
     };
     const auto found = cases.find(name);
     if (found == cases.end())

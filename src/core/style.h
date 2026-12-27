@@ -299,6 +299,8 @@ public:
         const LineStyle& s = _styles[size_t(style)];
         return s.show && s.width > 0.0f && s.opacity > 0.0f;
     }
+    // Whether any hidden line leaves a mark.
+    bool drawsHidden() const;
     // Whether any style that leaves a mark is one by hand.
     bool hasHand() const;
     // Every style that leaves a mark, from the first layer to the last one drawn.

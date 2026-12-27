@@ -141,6 +141,8 @@ HdRenderSettingDescriptorList HdUlrSettingDescriptors()
     list.push_back({"Hide Occluded Lines", HdUlrSettingsTokens->hideOccluded, VtValue(defaults.hideOccluded)});
     list.push_back({"Visibility (rounding, clip)", HdUlrSettingsTokens->visibility,
                     VtValue(HdUlrSettingsTokens->rounding)});
+    list.push_back({"Depth of Field (as the camera's f-stop and focus distance)", HdUlrSettingsTokens->depthOfField,
+                    VtValue(defaults.depthOfField)});
     list.push_back({"File for Write SVG", HdUlrSettingsTokens->svgFile, VtValue(std::string())});
     return list;
 }
@@ -163,6 +165,19 @@ VtDictionary HdUlrReadStageSettings(HdRenderIndex const& index)
         if (auto const source = HdSampledDataSource::Cast(all->Get(name)))
             settings["line:" + name.GetString()] = source->GetValue(0.0f);
     return settings;
+}
+
+ulr::Lens HdUlrReadLens(HdCamera const* camera, HdRenderIndex const& index)
+{
+    // UsdGeomCamera: an f-stop of 0 is no defocusing. Of the lengths, Hydra has all in the scene's unit.
+    const auto isSet = [](float value) { return std::isfinite(value) && value > 0.0f; };
+    if (!camera || camera->GetProjection() != HdCamera::Perspective || !isSet(camera->GetFStop()) ||
+        !isSet(camera->GetFocusDistance()) || !isSet(camera->GetFocalLength()))
+        return {};
+    if (HdRenderSettingsSchema const settings = HdUlrFindRenderSettings(index))
+        if (auto const disabled = settings.GetDisableDepthOfField(); disabled && disabled->GetTypedValue(0.0f))
+            return {};
+    return {0.5 * double(camera->GetFocalLength()) / double(camera->GetFStop()), double(camera->GetFocusDistance())};
 }
 
 ulr::Settings HdUlrReadSettings(HdRenderDelegate const& delegate, VtDictionary const& stageSettings)
@@ -206,6 +221,7 @@ ulr::Settings HdUlrReadSettings(HdRenderDelegate const& delegate, VtDictionary c
     settings.curveTolerance =
         std::max(finder.find(HdUlrSettingsTokens->curveTolerance, settings.curveTolerance), 0.001f);
     settings.hideOccluded = finder.find(HdUlrSettingsTokens->hideOccluded, settings.hideOccluded);
+    settings.depthOfField = finder.find(HdUlrSettingsTokens->depthOfField, settings.depthOfField);
     const TfToken method = finder.find(HdUlrSettingsTokens->visibility, HdUlrSettingsTokens->rounding);
     if (method == HdUlrSettingsTokens->clip)
         settings.visibility = ulr::Visibility::kClip;

@@ -6,6 +6,7 @@
 #include <pxr/pxr.h>
 #include <pxr/base/tf/staticTokens.h>
 #include <pxr/base/vt/dictionary.h>
+#include <pxr/imaging/hd/camera.h>
 #include <pxr/imaging/hd/renderDelegate.h>
 #include <pxr/imaging/hd/renderIndex.h>
 #include <pxr/imaging/hd/renderSettingsSchema.h>
@@ -17,6 +18,7 @@ PXR_NAMESPACE_OPEN_SCOPE
     ((curveTolerance, "line:curveTolerance")) \
     ((hideOccluded, "line:hideOccluded"))     \
     ((visibility, "line:visibility"))         \
+    ((depthOfField, "line:depthOfField"))     \
     ((svgFile, "line:svgFile"))               \
     ((grainSize, "line:grain:size"))          \
     ((grainAnchor, "line:grain:anchor"))      \
@@ -46,6 +48,10 @@ HdRenderSettingsSchema HdUlrFindRenderSettings(HdRenderIndex const& index);
 
 // The `line:*` attributes of the active RenderSettings prim that have a value.
 VtDictionary HdUlrReadStageSettings(HdRenderIndex const& index);
+
+// The lens of a camera, or none where there is no camera, it is no perspective one, it has no f-stop or focus distance,
+// or the active RenderSettings prim disables depth of field.
+ulr::Lens HdUlrReadLens(HdCamera const* camera, HdRenderIndex const& index);
 
 // A setting that the host has changed from its default wins, then the prim's, then the default.
 ulr::Settings HdUlrReadSettings(HdRenderDelegate const& delegate, VtDictionary const& stageSettings);

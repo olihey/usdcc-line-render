@@ -75,6 +75,7 @@ void HdUlrRenderPass::_Execute(HdRenderPassStateSharedPtr const& renderPassState
     frame.height = height;
     frame.window = window;
     frame.renderTags = renderTags;
+    frame.lens = HdUlrReadLens(renderPassState->GetCamera(), *GetRenderIndex());
 
     // A viewport must not write files while someone moves around in it. A host that renders for good
     // says so.
@@ -91,7 +92,7 @@ void HdUlrRenderPass::_Execute(HdRenderPassStateSharedPtr const& renderPassState
         width == _width && height == _height && renderTags == _renderTags && aovBindings == _aovBindings &&
         files == _files)
     {
-        if (sceneVersion == _sceneVersion && view == _view && projection == _projection)
+        if (sceneVersion == _sceneVersion && view == _view && projection == _projection && frame.lens == _lens)
         {
             if (_isBehind)
                 _job->KeepFrame();
@@ -116,6 +117,7 @@ void HdUlrRenderPass::_Execute(HdRenderPassStateSharedPtr const& renderPassState
     _width = width;
     _height = height;
     _renderTags = renderTags;
+    _lens = frame.lens;
     _aovBindings = aovBindings;
     _files = files;
     _isBehind = false;

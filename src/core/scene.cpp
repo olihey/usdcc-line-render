@@ -120,6 +120,25 @@ void reportError(void*, RTCError, const char* message)
     TF_RUNTIME_ERROR("usdcc Line: Embree: %s", message ? message : "unknown error");
 }
 
+RTCRay rayBetween(const GfVec3d& from, const GfVec3d& to)
+{
+    const GfVec3d direction = to - from;
+    RTCRay ray;
+    ray.org_x = float(from[0]);
+    ray.org_y = float(from[1]);
+    ray.org_z = float(from[2]);
+    ray.dir_x = float(direction[0]);
+    ray.dir_y = float(direction[1]);
+    ray.dir_z = float(direction[2]);
+    ray.tnear = 0.0f;
+    ray.tfar = 1.0f;
+    ray.time = 0.0f;
+    ray.mask = ~0u;
+    ray.id = 0;
+    ray.flags = 0;
+    return ray;
+}
+
 }  // namespace
 
 // Points and most translations and instancer positions are floats.
@@ -335,20 +354,7 @@ bool Scene::occluded(const GfVec3d& from, const GfVec3d& to, const Faces& faces)
 {
     if (!_top)
         return false;
-    const GfVec3d direction = to - from;
-    RTCRay ray;
-    ray.org_x = float(from[0]);
-    ray.org_y = float(from[1]);
-    ray.org_z = float(from[2]);
-    ray.dir_x = float(direction[0]);
-    ray.dir_y = float(direction[1]);
-    ray.dir_z = float(direction[2]);
-    ray.tnear = 0.0f;
-    ray.tfar = 1.0f;
-    ray.time = 0.0f;
-    ray.mask = ~0u;
-    ray.id = 0;
-    ray.flags = 0;
+    RTCRay ray = rayBetween(from, to);
 
     OcclusionContext context;
     rtcInitRayQueryContext(&context.base);
@@ -364,6 +370,17 @@ bool Scene::occluded(const GfVec3d& from, const GfVec3d& to, const Faces& faces)
     args.filter = ignoreFaces;
     rtcOccluded1(_top, &ray, &args);
     return ray.tfar < 0.0f;  // Embree's sign for a hit
+}
+
+double Scene::firstHit(const GfVec3d& from, const GfVec3d& to) const
+{
+    if (!_top)
+        return 1.0;
+    RTCRayHit ray;
+    ray.ray = rayBetween(from, to);
+    ray.hit.geomID = RTC_INVALID_GEOMETRY_ID;
+    rtcIntersect1(_top, &ray);
+    return ray.hit.geomID == RTC_INVALID_GEOMETRY_ID ? 1.0 : double(ray.ray.tfar);
 }
 
 }  // namespace ulr
