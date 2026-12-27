@@ -266,6 +266,7 @@ void HdUlrMesh::Sync(HdSceneDelegate* sceneDelegate, HdRenderParam* renderParam,
             for (ulr::StyleBinding const& above : instances.styles)
                 _placement.styles.push_back(_styles.over(above));
             _placement.instanceStyles = std::move(instances.instanceStyles);
+            _placement.order = instancer->ComputeOrder(id);
         }
     }
     _placement.primId = GetPrimId();

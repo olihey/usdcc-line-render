@@ -12,6 +12,7 @@
 #include <pxr/base/gf/vec3i.h>
 #include <pxr/base/vt/array.h>
 #include <pxr/base/vt/types.h>
+#include <pxr/usd/sdf/path.h>
 
 #include <cstdint>
 #include <memory>
@@ -76,6 +77,8 @@ struct Placement
     std::vector<int> instanceStyles;
     int primId = -1;
     pxr::TfToken renderTag;
+    // What the mesh comes after others by, one after the other. Its own path where there is nothing.
+    pxr::SdfPathVector order;
 };
 
 class Mesh

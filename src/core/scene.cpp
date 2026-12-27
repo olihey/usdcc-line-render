@@ -248,12 +248,18 @@ void Scene::applyEdits()
     std::lock_guard<std::mutex> lock(_editMutex);
     if (!_meshEdits.empty())
         _instances.clear();  // they point into the meshes
+    bool sameOrder = true;
     for (auto& [id, edit] : _meshEdits)
     {
         if (edit.mesh)
         {
+            Entry& entry = _meshes[id];
+            // Often it is the same mesh, whose placement is still the one from before.
+            if (!entry.mesh || entry.order != edit.placement.order)
+                sameOrder = false;
+            entry.order = edit.placement.order;
             edit.mesh->placement = std::move(edit.placement);
-            _meshes[id].mesh = std::move(edit.mesh);
+            entry.mesh = std::move(edit.mesh);
             continue;
         }
         const auto found = _meshes.find(id);
@@ -262,8 +268,11 @@ void Scene::applyEdits()
         if (found->second.bvh)
             rtcReleaseScene(found->second.bvh);
         _meshes.erase(found);
+        sameOrder = false;
     }
     _meshEdits.clear();
+    if (!sameOrder)
+        _sortMeshes();
     for (const auto& [id, style] : _styleEdits)
         if (style)
             _styles[id] = *style;
@@ -276,6 +285,31 @@ const StyleEdits* Scene::findStyle(const SdfPath& id) const
 {
     const auto found = _styles.find(id);
     return found == _styles.end() ? nullptr : &found->second;
+}
+
+// Where two lines are at the same place, the first one is drawn, so the order may not differ between two runs.
+void Scene::_sortMeshes()
+{
+    struct Item
+    {
+        const SdfPath* id;
+        Entry* entry;
+    };
+    std::vector<Item> items;
+    items.reserve(_meshes.size());
+    for (auto& [id, entry] : _meshes)
+        items.push_back({&id, &entry});
+    // They are in the order of their paths, which stays for those that are alike.
+    std::stable_sort(items.begin(), items.end(), [](const Item& a, const Item& b) {
+        const SdfPathVector &x = a.entry->order, &y = b.entry->order;
+        const SdfPath &first = x.empty() ? *a.id : x[0], &second = y.empty() ? *b.id : y[0];
+        if (first != second)
+            return first < second;
+        return x < y;
+    });
+    _sorted.clear();
+    for (const Item& item : items)
+        _sorted.push_back(item.entry);
 }
 
 void Scene::_buildMesh(Entry& entry)
@@ -314,14 +348,14 @@ bool Scene::commit(const Frame& frame, const std::function<bool()>& cancelled)
     _instances.clear();
     std::vector<Entry*> shown;
     std::vector<std::pair<Entry*, Fineness>> outdated;  // with what to build
-    for (auto& [id, entry] : _meshes)
+    for (Entry* const entry : _sorted)
     {
-        const Mesh& mesh = *entry.mesh;
+        const Mesh& mesh = *entry->mesh;
         const TfTokenVector& tags = frame.renderTags;
         if (mesh.placement.instances.empty() ||
             (!tags.empty() && std::find(tags.begin(), tags.end(), mesh.placement.renderTag) == tags.end()))
             continue;
-        shown.push_back(&entry);
+        shown.push_back(entry);
     }
     std::vector<Fineness> fineness(shown.size());
     WorkParallelForN(
