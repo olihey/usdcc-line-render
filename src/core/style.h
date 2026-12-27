@@ -83,6 +83,7 @@ struct Watercolor
 {
     float load = 1.0f;         // how wet the brush is: with less it leaves the hollows of the paper dry
     float runOut = 0.0f;       // how much of that is gone at the end of a stroke
+    float bristles = 0.0f;     // how much the hairs of the brush part, and hold more or less pigment
     float granulation = 0.5f;  // how much the pigment settles in the hollows of the paper
     bool wetInWet = false;     // laid while the watercolor before it is still wet, so the two run into each other
 };

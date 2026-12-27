@@ -38,6 +38,7 @@ struct BrushTouch
     double length = 0.0;    // of the whole stroke
     double side = 0.0;      // pixels to the side of its middle
     double half = 0.0;      // half its width there
+    double usual = 0.0;     // the width of its style
     double distance = 0.0;  // pixels to its middle, which is more than to the side beyond its ends
     double coverage = 0.0;  // how much of the pixel the stroke covers
     uint32_t key = 0;       // the same for all of a stroke

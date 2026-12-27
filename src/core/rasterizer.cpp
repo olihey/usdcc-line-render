@@ -249,6 +249,7 @@ void blend(const StyleLayer& layer, const Ground& ground, Coverage* coverage, co
                 touch.length = double(mark.piece->length);
                 touch.side = double(mark.side);
                 touch.half = 0.5 * double(mark.a->width + (mark.a[1].width - mark.a->width) * mark.t);
+                touch.usual = double(mark.piece->usual);
                 touch.distance = double(mark.distance);
                 touch.coverage = double(covered);
                 touch.key = mark.piece->key;
