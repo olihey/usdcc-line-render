@@ -518,6 +518,41 @@ void testUnder()
     }
 }
 
+// Ink that runs out of its lines, from each place that can ask for it.
+void testBleed()
+{
+    std::printf("-- ink that bleeds\n");
+    const UsdStageRefPtr stage = panelStage();
+    UsdPrim panel = stage->GetPrimAtPath(SdfPath("/World/Panel"));
+    Viewport viewport(stage, kCamera);
+    viewport.set("line:width", VtValue(4.0f));
+    const Result plain = viewport.render();
+    viewport.set("line:bleed", VtValue(1.5f));
+    const Result frayed = viewport.render();
+    check(across(frayed, 80, 120, 100) > across(plain, 80, 120, 100), "a setting asks for it");
+    check(frayed.primId == plain.primId, "and picking finds the line where it was");
+    UsdPrim style = addStyle(stage, "/Styles/Own");
+    bind(panel, "line:style", "/Styles/Own");
+    for (const float value : {0.0f, -3.0f})
+    {
+        set(style, "line:bleed", SdfValueTypeNames->Float, VtValue(value));
+        check(viewport.render().color == plain.color, "a style wins over it, with " + std::to_string(value));
+    }
+    for (const float value : {std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity(), 1e30f})
+    {
+        set(style, "line:bleed", SdfValueTypeNames->Float, VtValue(value));
+        const Result result = viewport.render();
+        check(std::all_of(result.color.begin(), result.color.end(), [](float c) { return c >= 0.0f && c <= 1.0f; }),
+              "a picture with " + std::to_string(value));
+    }
+    panel.RemoveProperty(TfToken("line:style"));
+    viewport.set("line:bleed", VtValue(0.0f));
+    viewport.set("line:width", VtValue(1.5f));
+    std::printf("-- the style that comes with the renderer\n");
+    panel.GetReferences().SetReferences({SdfReference(ULR_STYLES_DIR "/ink.usda", SdfPath("/BleedingInk"))});
+    check(across(viewport.render(), 80, 120, 100) > 5.0f, "BleedingInk");
+}
+
 // Paint, from each place that can ask for it, and the sheet under the picture.
 void testPaint()
 {
@@ -1201,6 +1236,7 @@ int main(int argc, char** argv)
         {"sticks", testSticks},
         {"spray", testSpray},
         {"under", testUnder},
+        {"bleed", testBleed},
         {"paint", testPaint},
         {"watercolor", testWatercolor},
         {"swap", testSwap},

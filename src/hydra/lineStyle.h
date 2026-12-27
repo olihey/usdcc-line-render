@@ -68,6 +68,7 @@ PXR_NAMESPACE_OPEN_SCOPE
     (smudgeLength)                          \
     (crayon)                                \
     (airbrush)                              \
+    (bleed)                                 \
     (softness)                              \
     (speckle)
 

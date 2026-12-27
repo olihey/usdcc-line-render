@@ -168,6 +168,7 @@ ulr::StyleEdits HdUlrReadStyle(std::function<VtValue(TfToken const&)> const& get
     style.granulation = number(HdUlrLineTokens->granulation, 0.0f, 1.0f);
     style.softness = number(HdUlrLineTokens->softness, 0.0f, 1.0f);
     style.speckle = number(HdUlrLineTokens->speckle, 0.0f, 1.0f);
+    style.bleed = number(HdUlrLineTokens->bleed, 0.0f, 4.0f);
     style.wetInWet = Read<bool>(get(HdUlrLineTokens->wetInWet));
     style.mixColor = HdUlrReadColor(get(HdUlrLineTokens->mixColor));
     // Paint is mixed from it, and what is no color would spread.

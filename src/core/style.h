@@ -135,6 +135,7 @@ struct LineStyle
     Oil oil;
     Watercolor watercolor;
     Spray spray;
+    float bleed = 0.0f;  // how far ink runs out of a line at most, as a multiple of the width
 
     // What a hand does to a line. Lengths are multiples of the width too, so one number scales a look.
     float taper = 0.0f;         // the length on which an end that nothing hides becomes thin
@@ -186,6 +187,7 @@ struct StyleEdits
     std::optional<float> granulation;  // of the watercolor
     std::optional<bool> wetInWet;
     std::optional<float> softness, speckle;  // of the spray
+    std::optional<float> bleed;              // of the ink
 
     void apply(LineStyle* style) const;
 };
@@ -227,6 +229,7 @@ struct StyleLayer
     Oil oil;
     Watercolor watercolor;
     Spray spray;
+    float bleed;
     std::vector<int> styles;  // in the order they are drawn in
 };
 
