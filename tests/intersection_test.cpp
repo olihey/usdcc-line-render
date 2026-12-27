@@ -603,6 +603,77 @@ void testInstances()
 
 }  // namespace
 
+// A ray has to get the same answer whatever its thread has asked before, or a picture would not be the same
+// every time. Close to the sides of triangles that is hard.
+void testRays()
+{
+    std::printf("-- rays\n");
+    std::mt19937 random(3);
+    const auto number = [&](double low, double high) { return low + (high - low) * double(random()) / 4294967296.0; };
+    const auto goOn = [] { return false; };
+    const auto fill = [&](ulr::Scene* scene, const Shape& shape, const GfMatrix4d& transform) {
+        // The first one is what the points are on. It is out of the way.
+        const GfMatrix4d places[] = {transform * GfMatrix4d().SetTranslate(GfVec3d(0, 0, 50)), transform};
+        for (int i = 0; i < 2; ++i)
+        {
+            ulr::MeshInput input;
+            input.points.assign(shape.points.begin(), shape.points.end());
+            input.triangles.assign(shape.triangles.begin(), shape.triangles.end());
+            const auto mesh = std::make_shared<ulr::Mesh>();
+            mesh->build(input);
+            ulr::Placement placement;
+            placement.instances = {places[i]};
+            placement.styles = {{}};
+            placement.instanceStyles = {0};
+            scene->setMesh(SdfPath(i == 0 ? "/A" : "/B"), mesh, placement);
+        }
+        scene->applyEdits();
+        ulr::Frame frame;
+        frame.width = frame.height = 100;
+        scene->commit(frame, goOn);
+    };
+    // What a thread asks here makes it forget what it has asked of another scene.
+    ulr::Scene other;
+    fill(&other, sheet(1.0f, 1, 0.0f), GfMatrix4d(1.0));
+    const ulr::Faces faces{{0, 0}, {0, 1}};
+    check(other.occluded(GfVec3d(0.2, 0.1, -1), GfVec3d(0.2, 0.1, 1), faces), "a sheet hides what is behind it");
+
+    for (const double away : {0.0, 700.0, 90000.0})
+    {
+        const Shape shape = ball(1.0, 24);
+        const GfMatrix4d transform = turned(33.0, GfVec3d(away, -away, 0.3 * away), GfVec3d(1, 2, 3));
+        ulr::Scene scene;
+        fill(&scene, shape, transform);
+        int different = 0, hidden = 0;
+        for (int i = 0; i < 60000; ++i)
+        {
+            const GfVec3i& t = shape.triangles[random() % shape.triangles.size()];
+            const int side = int(random() % 3);
+            const auto point = [&](int k) {
+                return transform.Transform(GfVec3d(shape.points[size_t(t[(side + k) % 3])]));
+            };
+            const GfVec3d a = point(0), b = point(1), c = point(2);
+            const double along = number(0.0, 1.0), size = std::pow(10.0, number(-9.0, -2.0));
+            const double beside = random() % 2 ? size : -size;
+            const GfVec3d at = a * (1.0 - along) + b * along + (c - a) * beside, middle = (a + b + c) / 3.0;
+            GfVec3d way;
+            for (int k = 0; k < 3; ++k)
+                way[k] = number(-1.0, 1.0);
+            const GfVec3d from = at - way, to = at + way * 5.0;
+            other.occluded(GfVec3d(0.2, 0.1, -1), GfVec3d(0.2, 0.1, 1), faces);
+            const bool first = scene.occluded(from, to, faces);
+            other.occluded(GfVec3d(0.2, 0.1, -1), GfVec3d(0.2, 0.1, 1), faces);
+            // Now with this very triangle as the last one that hid something.
+            scene.occluded(middle - (at - middle) * 1e-3 + way * 1e-3, middle - way * 1e-3, faces);
+            hidden += first;
+            different += scene.occluded(from, to, faces) != first;
+        }
+        std::printf("%d of 60000 points are hidden\n", hidden);
+        check(different == 0 && hidden > 1000,
+              std::to_string(different) + " answers differ, " + std::to_string(int(away)) + " away");
+    }
+}
+
 int main(int argc, char** argv)
 {
     const std::string name = argc > 1 ? argv[1] : "";
@@ -611,6 +682,7 @@ int main(int argc, char** argv)
     const std::map<std::string, std::function<void()>> cases = {
         {"any", testAny},         {"exact", testExact},   {"touching", testTouching},   {"reuse", testReuse},
         {"picture", testPicture}, {"styles", testStyles}, {"instances", testInstances}, {"edges", testEdges},
+        {"rays", testRays},
     };
     const auto found = cases.find(name);
     if (found == cases.end())
