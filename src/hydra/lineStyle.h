@@ -64,7 +64,8 @@ PXR_NAMESPACE_OPEN_SCOPE
     (wetInWet)                              \
     (pastel)                                \
     (smudge)                                \
-    (smudgeLength)
+    (smudgeLength)                          \
+    (crayon)
 
 TF_DECLARE_PUBLIC_TOKENS(HdUlrLineTokens, HDULR_LINE_TOKENS);
 

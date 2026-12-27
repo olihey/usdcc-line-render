@@ -1,18 +1,21 @@
 #usda 1.0
 (
-    doc = """Line styles in charcoal, chalk, colored pencil and pastel. Reference one on the prim whose lines it is for:
+    doc = """Line styles in charcoal, chalk, colored pencil, pastel and wax crayon. Reference one on the prim whose
+lines it is for:
 
     def Xform "World" (
         prepend references = @drymedia.usda@</Charcoal>
     )
 
-`Pastel` is the medium "pastel", the others are "pencil" with other values. All lengths but the width are multiples
-of the width, so the width alone scales a look. The paper is one for the whole picture, with these settings:
+`Pastel` is the medium "pastel" and `WaxCrayon` is "crayon". The others are "pencil" with other
+values. All lengths but the width are multiples of the width, so the width alone scales a look. The paper is one for
+the whole picture, with these settings:
 
     Charcoal        line:paper:kind = "rough", line:grain:size = 3.5, and the same for SmudgedCharcoal
     Chalk           line:paper:kind = "plain", line:grain:size = 2.5, line:paper:color = (0.045, 0.085, 0.065)
     ColoredPencil   line:paper:kind = "coldPressed", line:grain:size = 2.5
     Pastel          line:paper:kind = "coldPressed", line:grain:size = 3.5, line:paper:color = (0.42, 0.36, 0.3)
+    WaxCrayon       line:paper:kind = "plain", line:grain:size = 3.5
 
 line:paper:show draws that paper too. Chalk needs a dark ground, that one or a host's."""
 )
@@ -188,6 +191,40 @@ def "Pastel" (
         {
             color3f line:color = (0.05, 0.14, 0.42)
             float line:width = 25
+        }
+    }
+}
+
+def "WaxCrayon" (
+    doc = "A child's wax crayons: bright, greasy and full of holes."
+)
+{
+    rel line:style = <LineStyles/Line>
+    rel line:outline:style = <LineStyles/Outline>
+
+    def Scope "LineStyles"
+    {
+        def LineStyle "Line"
+        {
+            token line:medium = "crayon"
+            color3f line:color = (0.75, 0.03, 0.02)
+            float line:width = 13
+            float line:touch = 0.74
+            float line:extend = 0.3
+            float line:breakAngle = 60
+            float line:taper = 0.6
+            float line:tip = 0.9
+            float line:pressure = 0.3
+            float line:wobble = 0.35
+            float line:wobbleLength = 14
+        }
+        def LineStyle "Outline" (
+            inherits = <../Line>
+        )
+        {
+            color3f line:color = (0.02, 0.09, 0.5)
+            float line:width = 19
+            float line:touch = 0.8
         }
     }
 }

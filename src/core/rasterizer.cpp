@@ -208,6 +208,9 @@ struct Target
     std::vector<float>* reach = nullptr;
 };
 
+// How high a crayon's wax stands where it is thickest, in pixels.
+constexpr float kWaxHeight = 0.8f;
+
 // Lays what was drawn over the target, and makes the coverage empty again. Watercolor goes to the wash, as the
 // pigment `slot` of its coat: it is not in the picture before it has dried.
 void blend(const StyleLayer& layer, const Ground& ground, Coverage* coverage, const Image& image,
@@ -258,6 +261,25 @@ void blend(const StyleLayer& layer, const Ground& ground, Coverage* coverage, co
                                                                 mark.piece->key);
                 alpha = float(coatAt(layer.pastel, std::min(touch, 0.99), ground.at(x, y, mark))) * layer.opacity;
             }
+            else if (layer.medium == Medium::kCrayon)
+            {
+                const Mark& mark = coverage->marks[coverage->index(x, y)];
+                const double half = 0.5 * double(mark.a->width + (mark.a[1].width - mark.a->width) * mark.t);
+                const double along =
+                    double(mark.a->distance + (mark.a[1].distance - mark.a->distance) * mark.t - mark.piece->from);
+                const double touch = double(covered) * streakAt(along, double(mark.side) / std::max(half, 1e-3),
+                                                                mark.piece->key);
+                const WaxDab dab = waxAt(layer.crayon, std::min(touch, 0.99), ground.at(x, y, mark),
+                                         double(relief->body[pixel]), x, y);
+                alpha = float(dab.cover) * layer.opacity;
+                if (color[3] > 0.0f)
+                    paint = waxColor(paint, GfVec3f(color[0], color[1], color[2]) / color[3], double(color[3]));
+                const float thick = float(dab.thick) * layer.opacity;
+                relief->height[pixel] += kWaxHeight * layer.wax.relief * thick;
+                relief->body[pixel] += 0.5f * thick;
+                relief->gloss[pixel] += (layer.wax.gloss - relief->gloss[pixel]) * alpha;
+                relief->share[pixel] += (1.0f - relief->share[pixel]) * alpha;
+            }
             else if (layer.medium == Medium::kOil)
             {
                 const Mark& mark = coverage->marks[coverage->index(x, y)];
@@ -286,7 +308,7 @@ void blend(const StyleLayer& layer, const Ground& ground, Coverage* coverage, co
                 float& before = (*target.reach)[pixel];
                 before = reach * alpha + before * (1.0f - alpha);
             }
-            else if (layer.medium != Medium::kOil && relief->isSet())
+            else if (!hasBody(layer) && relief->isSet())
                 relief->share[pixel] *= 1.0f - alpha;
             for (int i = 0; i < 3; ++i)
                 color[i] = paint[i] * alpha + color[i] * (1.0f - alpha);
@@ -472,11 +494,10 @@ bool rasterize(const Strokes& strokes, const StyleTable& styles, const GfRect2i&
             strokesOf[size_t(layerOf[size_t(strokes.strokes[i].style)])].push_back(uint32_t(i));
 
     Ground ground{&styles.paper(), nullptr, {}, strokes.points.data()};
-    // What feels the paper, and of that what has a body.
+    // What feels the paper.
     const auto hasMarks = [](const StyleLayer& layer) { return layer.medium != Medium::kInk; };
-    const auto isPaint = [](const StyleLayer& layer) { return layer.medium == Medium::kOil; };
     const auto isWash = [](const StyleLayer& layer) { return layer.medium == Medium::kWatercolor; };
-    const auto isRubbed = [](const StyleLayer& layer) { return stickOf(layer) && layer.smudge.amount > 0.0f; };
+    const auto isRubbed = [](const StyleLayer& layer) { return isDust(layer) && layer.smudge.amount > 0.0f; };
     if (std::any_of(layers.begin(), layers.end(), hasMarks))
     {
         ground.sheet = findSheet(styles.paper());
@@ -484,7 +505,7 @@ bool rasterize(const Strokes& strokes, const StyleTable& styles, const GfRect2i&
             ground.anchors = findGrainAnchors(strokes, styles);
     }
     Relief relief;
-    if (std::any_of(layers.begin(), layers.end(), isPaint))
+    if (std::any_of(layers.begin(), layers.end(), hasBody<StyleLayer>))
     {
         const size_t pixels = size_t(image->width) * size_t(image->height);
         relief.height.assign(pixels, 0.0f);

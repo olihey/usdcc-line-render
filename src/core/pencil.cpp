@@ -382,6 +382,26 @@ double streakAt(double along, double across, uint32_t key)
     return 1.0 + 0.3 * (fine - 0.5) + 0.3 * (broad - 0.5);
 }
 
+WaxDab waxAt(const Pencil& crayon, double touch, const Height& height, double before, int x, int y)
+{
+    // How far wax lifts the ground, in deviations of its height, and how much of a crayon's layer is lumps.
+    constexpr double kFills = 0.9, kLumps = 0.8, kLumpSize = 2.4;
+    Height ground = height;
+    ground.height += kFills * std::min(before, 1.5);
+    WaxDab dab;
+    dab.cover = coatAt(crayon, touch, ground);
+    const double lump = flatNoise(double(x) / kLumpSize, double(y) / kLumpSize, 77u);
+    dab.thick = dab.cover * (1.0 + kLumps * (lump - 0.5));
+    return dab;
+}
+
+GfVec3f waxColor(const GfVec3f& color, const GfVec3f& under, double covered)
+{
+    constexpr float kLetsThrough = 0.45f;
+    const float part = kLetsThrough * float(std::clamp(covered, 0.0, 1.0));
+    return color * (1.0f - part) + GfCompMult(color, under) * part;
+}
+
 double pencilTone(const Pencil& pencil)
 {
     constexpr int kSteps = 32;

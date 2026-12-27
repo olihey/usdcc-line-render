@@ -234,11 +234,71 @@ void testSmudge()
     check(isPicture(mixed) && at(mixed, 5, 5)[3] == 1.0f, "over paint, and on the sheet");
 }
 
+void testCrayon()
+{
+    Strokes line;
+    add(GfVec2d(40, 150), GfVec2d(600, 150), 20.0f, &line);
+    StyleSettings settings = with(Medium::kCrayon, 20.0f);
+    settings.line.wax = {0.0f, 0.0f};
+    const Image once = draw(line, settings);
+    const double tone = meanOf(once, 3, 80, 560, 145, 155);
+    check(isPicture(once) && draw(line, settings).color == once.color, "the same each time");
+    // The part of the pixels that are neither paper nor as dark as it gets.
+    const auto between = [](const Image& image, float most) {
+        size_t count = 0;
+        for (int y = 145; y < 155; ++y)
+            for (int x = 80; x < 560; ++x)
+                count += at(image, x, y)[3] > 0.15f * most && at(image, x, y)[3] < 0.85f * most;
+        return double(count) / 4800.0;
+    };
+    StyleSettings pencil = with(Medium::kPencil, 20.0f);
+    pencil.line.pencil.touch = settings.line.crayon.touch;
+    const double grey = between(draw(line, pencil), 0.88f), waxy = between(once, 0.97f);
+    check(waxy < 0.8 * grey, "wax or paper, with less between than a pencil has: " + std::to_string(waxy) + " to " +
+                                  std::to_string(grey));
+
+    // Three strokes over each other fill what one leaves open, more than on their own each would.
+    Strokes thrice = line;
+    add(GfVec2d(40, 150), GfVec2d(600, 150), 20.0f, &thrice);
+    add(GfVec2d(40, 150), GfVec2d(600, 150), 20.0f, &thrice);
+    const double filled = meanOf(draw(thrice, settings), 3, 80, 560, 145, 155);
+    check(filled > tone + 0.04, "more strokes fill the hollows: " + std::to_string(tone) + " to " + std::to_string(filled));
+
+    // Yellow over blue lets the blue through, and is not opaque as a pastel is.
+    const GfVec3f over = waxColor(GfVec3f(0.9f, 0.8f, 0.1f), GfVec3f(0.05f, 0.1f, 0.7f), 1.0);
+    const GfVec3f alone = waxColor(GfVec3f(0.9f, 0.8f, 0.1f), GfVec3f(0.05f, 0.1f, 0.7f), 0.0);
+    check(alone == GfVec3f(0.9f, 0.8f, 0.1f) && over[0] < 0.6f && over[0] > 0.3f && over[1] > over[2],
+          "a color shows through another");
+
+    settings.line.wax = {1.0f, 0.0f};
+    const Image lit = draw(line, settings);
+    double darkest = 1.0, brightest = 0.0;
+    bool isCovered = true;
+    for (int y = 145; y < 155; ++y)
+        for (int x = 80; x < 560; ++x)
+        {
+            isCovered = isCovered && at(lit, x, y)[3] == at(once, x, y)[3];
+            if (at(once, x, y)[3] < 0.5f)
+                continue;
+            const double bright = double(at(lit, x, y)[2]) / double(at(once, x, y)[2]);
+            darkest = std::min(darkest, bright);
+            brightest = std::max(brightest, bright);
+        }
+    check(isCovered && darkest < 0.85 && brightest > 1.1,
+          "its lumps are lit: " + std::to_string(darkest) + " to " + std::to_string(brightest));
+    settings.line.wax = {1.0f, 1.0f};
+    check(isPicture(draw(line, settings)) && draw(line, settings).color != lit.color, "and shine");
+    settings.line.smudge.amount = 1.0f;
+    const Image rubbed = draw(line, settings);
+    settings.line.smudge.amount = 0.0f;
+    check(rubbed.color == draw(line, settings).color, "a finger does nothing to wax");
+}
+
 }  // namespace
 
 int main(int argc, char** argv)
 {
-    const std::map<std::string, std::function<void()>> cases = {{"pastel", testPastel}, {"smudge", testSmudge}};
+    const std::map<std::string, std::function<void()>> cases = {{"pastel", testPastel}, {"smudge", testSmudge}, {"crayon", testCrayon}};
     const auto found = argc > 1 ? cases.find(argv[1]) : cases.end();
     if (found == cases.end())
     {
