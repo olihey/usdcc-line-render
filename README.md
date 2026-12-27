@@ -24,7 +24,8 @@ roadmap are in [the research report](reports/USD%20Hydra%20line%20render%20deleg
 - [Styles](#line-styles) by the type of a line and by object: width, color, opacity and dashes, also
   for hidden lines.
 - [Line and wash](#line-and-wash): two media over each other from one line.
-- [Lines by hand](#lines-by-hand), as pen, brush or marker draws them, with six ink styles to start from.
+- [Lines by hand](#lines-by-hand), as pen, brush or marker draws them, with seven ink styles to start from,
+  one of them with ink that [runs into the paper](#ink-that-bleeds).
 - [A pencil](#pencil) on paper with grain, with three styles, and more for charcoal, chalk, colored pencil,
   [pastel](#pastel-and-smudging), which a finger can smudge, and [wax crayon](#wax-crayon).
 - [Oil paint](#paint) from a brush with hairs, which stands on the picture and is lit, with three styles,
@@ -67,6 +68,7 @@ a host has changed from the default wins over the prim. Styles of objects win ov
 | `line:smudge`, `line:smudgeLength` | | See [Pastel](#pastel-and-smudging). For one type or for hidden lines too |
 | `line:load`, `line:runOut`, `line:bristles`, `line:relief`, `line:gloss`, `line:mix`, `line:mixColor` | | See [Paint](#paint). For one type or for hidden lines too |
 | `line:granulation`, `line:wetInWet` | | See [Watercolor](#watercolor). For one type or for hidden lines too |
+| `line:bleed` | 0 | See [Ink that bleeds](#ink-that-bleeds). For one type or for hidden lines too |
 | `line:softness`, `line:speckle` | | See [Airbrush](#airbrush). For one type or for hidden lines too |
 | `line:paper:kind` | `plain` | What pencil and paint lie on: `plain`, `coldPressed`, `rough`, `laid` or `canvas`. See [Paper](#paper) |
 | `line:paper:show` | false | Draws the sheet under the lines. The picture is opaque then |
@@ -183,8 +185,8 @@ def Xform "World"
 
 ## Lines by hand
 
-[styles/ink.usda](styles/ink.usda) has six styles: `TechnicalPen`, `GPen`, `CalligraphyNib`, `BrushPen`,
-`ArchitectSketch` and `FeltMarker`. It is installed in `plugin/usd/hdUlr/resources/styles`. Reference one on
+[styles/ink.usda](styles/ink.usda) has seven styles: `TechnicalPen`, `GPen`, `CalligraphyNib`, `BrushPen`,
+`ArchitectSketch`, `FeltMarker` and `BleedingInk`. It is installed in `plugin/usd/hdUlr/resources/styles`. Reference one on
 the prim whose lines it is for:
 
 ```usda
@@ -242,6 +244,19 @@ lengths are multiples of the line's width: one number scales the whole look.
   on large forms, and shallow creases have less. For the same look at any distance set both to 0.
 - Where lines of two objects lie on each other or go on into each other they are one stroke, in the picture
   as in an [SVG file](#svg-files).
+
+## Ink that bleeds
+
+`line:bleed` lets ink run out of a line, as a fountain pen does on cheap paper. It is how far at most, as a
+multiple of `line:width`, up to 4. The border frays: wide bulges with thin threads that run out of them, paler further out.
+`BleedingInk` in [styles/ink.usda](styles/ink.usda) has it.
+
+- The line itself stays as it is, so picking finds it where it was.
+- Nothing is simulated, and the [paper](#paper) makes no difference. The fraying belongs to a stroke and to the place
+  in the picture, so it changes when an object moves.
+- It is for the medium `ink` only. Watercolor has its own way to [flow](#watercolor).
+- A line with `line:flatEnds` runs out at its sides, but not at its ends.
+- An [SVG file](#svg-files) has the line without it.
 
 ## Pencil
 
@@ -598,10 +613,9 @@ renders a product with `line:productType = "svg"` as one more picture.
   surfaces, `visibility` turns edges into visible and hidden segments, `shadows` is its variant without
   rays, `outline` closes the gaps that triangles leave in the outline of a curved surface, `stroke` joins
   the segments and cuts the dashes, `style` says how they look and `rasterizer` draws them, with the paper and
-  the sticks from `pencil`, the finger from `smudge`, the drops from `spray`, the brush from `paint` and the water
-  from `wash`. For a file,
-  `overlap` makes one line of those that lie on each other or meet, `curve` makes them smooth and `svg`
-  writes them.
+  the sticks from `pencil`, the finger from `smudge`, the drops from `spray`, the frayed borders from `feather`, the
+  brush from `paint` and the water from `wash`. For a file, `overlap` makes one line of those that lie on each
+  other or meet, `curve` makes them smooth and `svg` writes them.
 - `src/hydra`: the render delegate around it.
 - `tests`: renders small scenes through `UsdImagingGLEngine`, as a host does.
 - `tools/ci`: what the release workflow runs.

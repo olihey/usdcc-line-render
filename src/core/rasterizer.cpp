@@ -1,5 +1,6 @@
 #include "core/rasterizer.h"
 
+#include "core/feather.h"
 #include "core/noise.h"
 #include "core/paint.h"
 #include "core/pencil.h"
@@ -90,6 +91,9 @@ struct Relief
     bool isSet() const { return !height.empty(); }
 };
 
+// Whether ink runs out of the lines of a layer.
+bool bleeds(const StyleLayer& layer) { return layer.medium == Medium::kInk && layer.bleed > 0.0f; }
+
 void drawPiece(const Piece& piece, const StyleLayer& look, Coverage* layer, Image* image)
 {
     const Pencil* const pencil = stickOf(look);
@@ -100,7 +104,8 @@ void drawPiece(const Piece& piece, const StyleLayer& look, Coverage* layer, Imag
     const float lengthSquared = along.GetLengthSq();
     const float length = std::sqrt(lengthSquared);
     const float widest = 0.5f * std::max(piece.a->width, piece.b->width);
-    const float reach = widest + 0.5f;  // half a pixel is the filter
+    const float runs = bleeds(look) ? look.bleed * piece.usual : 0.0f;
+    const float reach = widest + std::max(runs, 0.5f);  // half a pixel is the filter
     const bool flat = (piece.flatStart || piece.flatEnd) && length > 0.0f;
 
     const int firstRow = std::max(bounds.minY, int(std::floor(std::min(a[1], a[1] + along[1]) - reach)));
@@ -155,6 +160,14 @@ void drawPiece(const Piece& piece, const StyleLayer& look, Coverage* layer, Imag
                                     : std::min(across, 1.0f);
             if (isSpray)
                 coverage *= float(mistAt(look.spray, double(distance), double(halfWidth)));
+            if (runs > 0.0f && coverage < 1.0f && distance > 0.0f)
+            {
+                const GfVec2f middle = a + along * t;
+                const GfVec2f border = middle + (a + offset - middle) * (halfWidth / distance);
+                const double ink = featherAt(border, double(distance - halfWidth), double(runs), piece.key);
+                // A thin line has less ink to lose.
+                coverage = std::max(coverage, float(ink * std::min(2.0 * double(halfWidth), 1.0)));
+            }
             coverage *= inside;
             if (piece.start)
                 coverage *= insideEnd(a + offset, piece.start->p, piece.start[1].p);
@@ -560,7 +573,7 @@ bool rasterize(const Strokes& strokes, const StyleTable& styles, const GfRect2i&
             line = stroke.line;
             const LineStyle& style = styles.styles()[size_t(stroke.style)];
             uint32_t key = 0;
-            if (hasMarks(layers[layer]) && layers[layer].medium != Medium::kPencil)
+            if ((hasMarks(layers[layer]) && layers[layer].medium != Medium::kPencil) || bleeds(layers[layer]))
             {
                 key = scramble(scramble(scramble(uint32_t(first.primId)) + uint32_t(first.instanceId)) +
                                uint32_t(first.elementId)) +
@@ -580,7 +593,8 @@ bool rasterize(const Strokes& strokes, const StyleTable& styles, const GfRect2i&
                     piece.start = &first;
                 if (stroke.flatEnd && !piece.flatEnd && last.distance - piece.b->distance < width)
                     piece.end = &last;
-                const float reach = 0.5f * std::max(piece.a->width, piece.b->width) + 1.5f;
+                const float reach = 0.5f * std::max(piece.a->width, piece.b->width) + 1.5f +
+                                    (bleeds(layers[layer]) ? layers[layer].bleed * style.width : 0.0f);
                 const float low = std::min(piece.a->p[1], piece.b->p[1]) - reach;
                 const float high = std::max(piece.a->p[1], piece.b->p[1]) + reach;
                 if (high < float(all.minY) || low > float(all.maxY + 1))

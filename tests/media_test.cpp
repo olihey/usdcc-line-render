@@ -372,13 +372,48 @@ void testUnder()
           "a file has groups for them, which come first");
 }
 
+void testBleed()
+{
+    Strokes line;
+    add(GfVec2d(100, 150), GfVec2d(540, 150), 10.0f, &line);
+    StyleSettings settings = with(Medium::kInk, 10.0f);
+    const Image sharp = draw(line, settings);
+    settings.line.bleed = 1.5f;
+    const Image frayed = draw(line, settings);
+    check(isPicture(frayed) && draw(line, settings).color == frayed.color, "the same each time");
+    bool isMore = true;
+    for (size_t i = 3; i < sharp.color.size(); i += 4)
+        isMore = isMore && frayed.color[i] >= sharp.color[i];
+    check(isMore && meanOf(frayed, 3, 120, 520, 146, 154) == 1.0, "ink runs out of a line, and all of the line stays");
+    const double near = meanOf(frayed, 3, 120, 520, 156, 158), far = meanOf(frayed, 3, 120, 520, 163, 165);
+    check(near > 0.3 && far > 0.0 && far < 0.5 * near,
+          "less of it further out: " + std::to_string(near) + ", " + std::to_string(far));
+    check(unevennessOf(frayed, 120, 520, 159, 162) > 0.1,
+          "the border frays: " + std::to_string(unevennessOf(frayed, 120, 520, 159, 162)));
+    check(meanOf(frayed, 3, 0, kWidth, 171, kHeight) == 0.0 && meanOf(frayed, 3, 0, kWidth, 0, 129) == 0.0,
+          "no further than it may");
+    check(meanOf(frayed, 3, 85, 94, 145, 155) > 0.0 && meanOf(frayed, 3, 0, 79, 0, kHeight) == 0.0, "at its ends too");
+    settings.paper.kind = PaperKind::kRough;
+    check(draw(line, settings).color == frayed.color, "whatever the paper");
+    settings.line.seed = 3;
+    check(draw(line, settings).color != frayed.color, "another seed frays otherwise");
+    settings.line.seed = 0;
+    check(toSvg(line, table(settings), kWindow, 0.1) == toSvg(line, table(with(Medium::kInk, 10.0f)), kWindow, 0.1),
+          "a file has the line without it");
+    settings.line.medium = Medium::kPencil;
+    const Image pencil = draw(line, settings);
+    settings.line.bleed = 0.0f;
+    check(draw(line, settings).color == pencil.color, "a pencil does not bleed");
+}
+
 }  // namespace
 
 int main(int argc, char** argv)
 {
     const std::map<std::string, std::function<void()>> cases = {
         {"pastel", testPastel}, {"smudge", testSmudge}, {"crayon", testCrayon}, {"airbrush", testAirbrush},
-        {"under", testUnder}};
+        {"under", testUnder},
+        {"bleed", testBleed}};
     const auto found = argc > 1 ? cases.find(argv[1]) : cases.end();
     if (found == cases.end())
     {
