@@ -34,6 +34,11 @@ std::array<float, 11> mediumOf(const LineStyle& s)
         return {s.medium == Medium::kPencil ? 1.0f : 4.0f, p.touch, p.darkness, p.load, p.soft, p.round,
                 s.smudge.amount, isSmudged ? s.smudge.length : 0.0f};
     }
+    case Medium::kCrayon:
+    {
+        const Pencil& p = s.crayon;
+        return {5.0f, p.touch, p.darkness, p.load, p.soft, p.round, s.wax.relief, s.wax.gloss};
+    }
     case Medium::kOil:
         return {2.0f,  o.load, o.runOut,      o.bristles,    o.relief,
                 o.gloss, o.mix,  o.mixColor[0], o.mixColor[1], o.mixColor[2]};
@@ -129,9 +134,9 @@ void StyleEdits::apply(LineStyle* style) const
         style->medium = *medium;
     // Of whatever stick it is.
     if (touch)
-        style->pencil.touch = style->pastel.touch = *touch;
+        style->pencil.touch = style->pastel.touch = style->crayon.touch = *touch;
     if (darkness)
-        style->pencil.darkness = style->pastel.darkness = *darkness;
+        style->pencil.darkness = style->pastel.darkness = style->crayon.darkness = *darkness;
     if (smudge)
         style->smudge.amount = *smudge;
     if (smudgeLength)
@@ -148,9 +153,9 @@ void StyleEdits::apply(LineStyle* style) const
     if (bristles)
         style->oil.bristles = *bristles;
     if (relief)
-        style->oil.relief = *relief;
+        style->oil.relief = style->wax.relief = *relief;
     if (gloss)
-        style->oil.gloss = *gloss;
+        style->oil.gloss = style->wax.gloss = *gloss;
     if (mix)
         style->oil.mix = *mix;
     if (mixColor)
@@ -247,7 +252,7 @@ std::vector<StyleLayer> StyleTable::layers() const
         const LineStyle& style = _styles[size_t(order[i])];
         if (i == 0 || look(order[i]) != look(order[i - 1]))
             layers.push_back({style.color, std::min(style.opacity, 1.0f), buildsUp(style), style.medium,
-                              style.pencil, style.pastel, style.smudge, style.oil, style.watercolor, {}});
+                              style.pencil, style.pastel, style.smudge, style.crayon, style.wax, style.oil, style.watercolor, {}});
         layers.back().styles.push_back(order[i]);
     }
     return layers;

@@ -37,6 +37,7 @@ enum class Medium
     kOil,     // paint with a body, from a brush with hairs
     kWatercolor,  // pigment in water, which flows and dries on the paper
     kPastel,  // a soft stick of pigment, which hides what it covers
+    kCrayon,  // a stick of wax, which has a body and lets some of what is under it through
 };
 
 struct Pencil
@@ -54,6 +55,13 @@ struct Smudge
 {
     float amount = 0.0f;  // the part of the dust that is loose and spreads
     float length = 1.0f;  // how far, as a multiple of the line's width
+};
+
+// The wax of a crayon.
+struct Wax
+{
+    float relief = 1.0f;  // how high it stands, for the light that falls on it. 0 lies flat
+    float gloss = 0.3f;   // how much it shines
 };
 
 // Paint as a brush leaves it. Lengths are multiples of the line's width.
@@ -112,6 +120,9 @@ struct LineStyle
     Pencil pencil;
     Pencil pastel = {0.75f, 0.97f, 3.5f, 0.5f, 4.0f};  // softer, and as broad at its sides as in the middle
     Smudge smudge;
+    // Hard and smooth: it touches the bumps of the paper and nothing else, but leaves a lot there.
+    Pencil crayon = {0.6f, 0.97f, 6.0f, 0.12f, 3.0f};
+    Wax wax;
     Oil oil;
     Watercolor watercolor;
 
@@ -158,9 +169,9 @@ struct StyleEdits
     std::optional<int> copies, seed;
     std::optional<bool> flatEnds, buildup;
     std::optional<Medium> medium;
-    std::optional<float> touch, darkness;  // of the pencil or the pastel
+    std::optional<float> touch, darkness;  // of the pencil, the pastel or the crayon
     std::optional<float> smudge, smudgeLength;
-    std::optional<float> load, runOut, bristles, relief, gloss, mix;  // of the paint
+    std::optional<float> load, runOut, bristles, relief, gloss, mix;  // of the paint, and two of the wax
     std::optional<pxr::GfVec3f> mixColor;
     std::optional<float> granulation;  // of the watercolor
     std::optional<bool> wetInWet;
@@ -200,6 +211,8 @@ struct StyleLayer
     Pencil pencil;
     Pencil pastel;
     Smudge smudge;
+    Pencil crayon;
+    Wax wax;
     Oil oil;
     Watercolor watercolor;
     std::vector<int> styles;  // in the order they are drawn in
@@ -209,7 +222,27 @@ struct StyleLayer
 template <class Look>
 const Pencil* stickOf(const Look& look)
 {
-    return look.medium == Medium::kPencil ? &look.pencil : look.medium == Medium::kPastel ? &look.pastel : nullptr;
+    switch (look.medium)
+    {
+    case Medium::kPencil: return &look.pencil;
+    case Medium::kPastel: return &look.pastel;
+    case Medium::kCrayon: return &look.crayon;
+    default: return nullptr;
+    }
+}
+
+// Whether a finger can rub it. Wax sticks to the paper.
+template <class Look>
+bool isDust(const Look& look)
+{
+    return look.medium == Medium::kPencil || look.medium == Medium::kPastel;
+}
+
+// Whether it stands on the picture, and light falls on it.
+template <class Look>
+bool hasBody(const Look& look)
+{
+    return look.medium == Medium::kOil || look.medium == Medium::kCrayon;
 }
 
 // The finished styles of one frame.

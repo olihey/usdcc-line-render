@@ -335,7 +335,7 @@ void testPencil()
     bind(panel, "line:style", "/Styles/Lead");
     set(style, "line:medium", SdfValueTypeNames->Token, VtValue(TfToken("ink")));
     check(viewport.render().color == plain.color, "a style wins over it");
-    set(style, "line:medium", SdfValueTypeNames->Token, VtValue(TfToken("crayon")));
+    set(style, "line:medium", SdfValueTypeNames->Token, VtValue(TfToken("quill")));
     check(viewport.render().color == drawn.color, "one that does not exist asks for nothing");
     set(style, "line:touch", SdfValueTypeNames->Float, VtValue(0.2f));
     const float light = all(viewport.render());
@@ -389,7 +389,7 @@ void testPencil()
         check(sums.back() > 0.0f && result.color != plain.color, name);
     }
     check(sums[1] > sums[0] && sums[1] > sums[2], "the soft one is the darkest");
-    for (const char* const name : {"Charcoal", "Chalk", "ColoredPencil", "SmudgedCharcoal", "Pastel"})
+    for (const char* const name : {"Charcoal", "Chalk", "ColoredPencil", "SmudgedCharcoal", "Pastel", "WaxCrayon"})
     {
         panel.GetReferences().SetReferences({SdfReference(ULR_STYLES_DIR "/drymedia.usda", SdfPath("/" + std::string(name)))});
         const Result result = viewport.render();
@@ -440,6 +440,7 @@ void testSticks()
 {
     testMedium("pencil", {{"line:touch", 0.9f}, {"line:darkness", 0.5f}, {"line:smudge", 0.5f}});
     testMedium("pastel", {{"line:touch", 0.4f}, {"line:darkness", 0.5f}, {"line:smudge", 0.5f}});
+    testMedium("crayon", {{"line:touch", 0.9f}, {"line:darkness", 0.5f}, {"line:relief", 2.0f}, {"line:gloss", 0.9f}});
 }
 
 // Paint, from each place that can ask for it, and the sheet under the picture.

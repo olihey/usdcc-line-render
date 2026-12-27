@@ -24,8 +24,8 @@ roadmap are in [the research report](reports/USD%20Hydra%20line%20render%20deleg
 - [Styles](#line-styles) by the type of a line and by object: width, color, opacity and dashes, also
   for hidden lines.
 - [Lines by hand](#lines-by-hand), as pen, brush or marker draws them, with six ink styles to start from.
-- [A pencil](#pencil) on paper with grain, with three styles, and five more for charcoal, chalk, colored pencil and
-  [pastel](#pastel-and-smudging), which a finger can smudge.
+- [A pencil](#pencil) on paper with grain, with three styles, and more for charcoal, chalk, colored pencil,
+  [pastel](#pastel-and-smudging), which a finger can smudge, and [wax crayon](#wax-crayon).
 - [Oil paint](#paint) from a brush with hairs, which stands on the picture and is lit, with three styles,
   and a flat one for gouache.
 - [Watercolor](#watercolor) that flows before it dries: dark borders, pigment in the hollows of the paper, and
@@ -226,7 +226,8 @@ lines by hand:
 | `line:darkness` | 0.88 | How dark one stroke gets at most. Less is a harder lead |
 
 [styles/drymedia.usda](styles/drymedia.usda) has `Charcoal`, `Chalk` and `ColoredPencil`: the same medium with wider
-lines, more pressure and other colors. It has `SmudgedCharcoal` and `Pastel` too, see [below](#pastel-and-smudging). They want these [settings](#settings), and `line:paper:show` draws the ground
+lines, more pressure and other colors. It has `SmudgedCharcoal`, `Pastel` and
+`WaxCrayon` too, see [below](#pastel-and-smudging). They want these [settings](#settings), and `line:paper:show` draws the ground
 too:
 
 | Style | `line:paper:kind` | `line:grain:size` | `line:paper:color` |
@@ -235,6 +236,7 @@ too:
 | `Chalk` | `plain` | 2.5 | `0.045 0.085 0.065`, or another dark one |
 | `ColoredPencil` | `coldPressed` | 2.5 | |
 | `Pastel` | `coldPressed` | 3.5 | `0.42 0.36 0.3`, or another in the middle |
+| `WaxCrayon` | `plain` | 3.5 | |
 
 - No texture lies over a line. The paper has a height, and the lead leaves something wherever that is high enough
   for the pressure. So light lines are grainy and heavy ones nearly solid, and the hollows stay white.
@@ -270,6 +272,25 @@ What a pencil or a pastel left can be rubbed with a finger:
 - The haze has no depth and no id: picking finds the line.
 - It spreads evenly to all sides. There is no finger that goes one way.
 - An [SVG file](#svg-files) has no haze.
+
+## Wax crayon
+
+`line:medium = "crayon"` is a hard stick that leaves a layer of wax:
+
+| Attribute | Default | |
+|---|---|---|
+| `line:touch` | 0.6 | How hard it is pressed: the part of the paper it touches |
+| `line:darkness` | 0.97 | How much of the paper the wax hides where it touches |
+| `line:relief` | 1 | How high the wax stands, up to 4. 0 lies flat, and no light falls on it |
+| `line:gloss` | 0.3 | How much it shines where it faces the light |
+
+- It touches the bumps of the paper and nothing else, so a line is bright wax with holes in it. Their borders
+  are sharper than the grain of a pencil.
+- Wax fills the hollows. Where strokes cross, the next one finds more to stick to and leaves fewer holes.
+- A color over another lets a little of it through. It takes the wax under it for that, not the paper: on a dark
+  sheet a crayon has the color it has on a white one.
+- Wax stands in lumps, which are lit as [paint](#paint) is.
+- A finger does not smudge it, and a crayon does not push the wax that is there around or pick it up.
 
 ## Paint
 

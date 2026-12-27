@@ -92,7 +92,10 @@ std::optional<ulr::Medium> ReadMedium(VtValue const& value)
         return ulr::Medium::kWatercolor;
     if (*name == HdUlrLineTokens->pastel)
         return ulr::Medium::kPastel;
-    TF_WARN("usdcc Line: no medium '%s'; there are 'ink', 'pencil', 'pastel', 'oil' and 'watercolor'", name->GetText());
+    if (*name == HdUlrLineTokens->crayon)
+        return ulr::Medium::kCrayon;
+    TF_WARN("usdcc Line: no medium '%s'; there are 'ink', 'pencil', 'pastel', 'crayon', 'oil' and 'watercolor'",
+            name->GetText());
     return std::nullopt;
 }
 
