@@ -436,12 +436,18 @@ private:
     // From 0 to 1, how much the piece between two points is a part of the curve through the first one.
     double _bendOf(size_t point, size_t other, bool isFlat) const
     {
-        constexpr double kLeast = 0.25;  // of the first turn, which the second one has at a full part
+        // Of the first turn. The last turn of a round corner is half of those before it. A side that bends a little,
+        // as on a pane of curved glass, has less and is no part of the corner.
+        constexpr double kNone = 0.125, kFull = 0.5;
         if (roundAt(other) == kRoundNot)
             return 1.0;
         const GfVec3d turn = _turnAt(point, isFlat);
         const double most = turn.GetLengthSq();
-        return most > 0.0 ? std::clamp(GfDot(turn, _turnAt(other, isFlat)) / (kLeast * most), 0.0, 1.0) : 1.0;
+        if (most == 0.0)
+            return 1.0;
+        const double ratio = GfDot(turn, _turnAt(other, isFlat)) / most;
+        const double part = std::clamp((ratio - kNone) / (kFull - kNone), 0.0, 1.0);
+        return part * part * (3.0 - 2.0 * part);
     }
 
     template <class Add>
