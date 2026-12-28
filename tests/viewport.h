@@ -87,7 +87,14 @@ public:
             all.push_back(TfToken(aov));
         _engine.SetRendererAovs(all);
     }
-    bool isConverged() const { return _engine.IsConverged(); }
+    // Whether the renderer says that this picture is the last one for the view of the last step. It may come to
+    // say so between two steps. The engine, which render() asks, says so with a graphics device only at its next
+    // step.
+    bool isDone()
+    {
+        HdRenderBuffer* const buffer = _engine.GetAovRenderBuffer(HdAovTokens->color);
+        return buffer && buffer->IsConverged();
+    }
 
     void set(const char* setting, const VtValue& value) { _engine.SetRendererSetting(TfToken(setting), value); }
 
