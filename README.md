@@ -256,7 +256,7 @@ def Scope "Styles"
 
 ## Styles in usdcc
 
-![The Line Styles panel beside a viewport that draws a scene with a brush pen](docs/panel.jpg)
+![The Line Styles panel beside a viewport that draws a smeared ball and crate with a brush pen](docs/panel.jpg)
 
 [usdcc/line_styles](usdcc/line_styles) is a plugin for [usdcc](https://github.com/olihey/usdcc) with a side
 panel, Line Styles, that writes all of the above for the selected prims. Every change is one undo step
