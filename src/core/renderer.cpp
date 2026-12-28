@@ -164,12 +164,26 @@ bool drawParts(const Scene& scene, const Frame& frame, StyleTable& styles, bool 
     return true;
 }
 
+// Pixels that a curve may be off in a preview. The time goes into finding lines and not into drawing them, and coarser
+// surfaces have far fewer edges and faces to look at.
+constexpr float kPreviewTolerance = 1.0f;
+
+Settings previewOf(Settings settings)
+{
+    settings.curveTolerance = std::max(settings.curveTolerance, kPreviewTolerance);
+    settings.depthOfField = false;
+    return settings;
+}
+
 }  // namespace
 
-bool render(Scene& scene, const Frame& frame, const std::function<bool()>& cancelled, Image* image,
+bool render(Scene& scene, const Frame& wanted, const std::function<bool()>& cancelled, Image* image,
             RenderStats* stats)
 {
     const auto start = std::chrono::steady_clock::now();
+    Frame frame = wanted;
+    if (frame.settings.preview)
+        frame.settings = previewOf(frame.settings);
     image->reset(frame.width, frame.height);
     // No lens blurs the sheet: the drawing is blurred, and then lies on it.
     const bool isBlurred = hasBlur(frame);

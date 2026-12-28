@@ -522,6 +522,12 @@ class "LineSettingsAPI" (
         displayName = "Outline Width"
         doc = "Pixels, of the lines where a surface turns away from the camera. 0 is the width of all lines."
     )
+    bool line:preview = 0 (
+        customData = {
+            string userDocBrief = "Draws pictures faster, with coarser curves and no depth of field."
+        }
+        doc = "Draws pictures faster, with coarser curves and no depth of field. SVG files stay the same."
+    )
     int line:reflection:mirrors = 8 (
         customData = {
             string userDocBrief = "The most mirrors that show lines, up to 64: the largest ones of the scene."

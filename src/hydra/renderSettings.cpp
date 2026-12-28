@@ -197,6 +197,8 @@ HdRenderSettingDescriptorList HdUlrSettingDescriptors()
                     VtValue(HdUlrSettingsTokens->rounding)});
     list.push_back({"Depth of Field (as the camera's f-stop and focus distance)", HdUlrSettingsTokens->depthOfField,
                     VtValue(defaults.depthOfField)});
+    list.push_back({"Preview (faster: coarser curves, no depth of field)", HdUlrSettingsTokens->preview,
+                    VtValue(defaults.preview)});
     const ulr::MotionSettings& motion = defaults.motion;
     list.push_back({"Motion (none, lines, multiples)", HdUlrSettingsTokens->motion, VtValue(HdUlrLineTokens->none)});
     list.push_back({"Motion Length (frames)", HdUlrSettingsTokens->motionLength, VtValue(motion.length)});
@@ -303,6 +305,7 @@ ulr::Settings HdUlrReadSettings(HdRenderDelegate const& delegate, VtDictionary c
         TF_WARN("usdcc Line: no way '%s' to round meshes; using 'svg'", round.GetText());
     settings.hideOccluded = finder.find(HdUlrSettingsTokens->hideOccluded, settings.hideOccluded);
     settings.depthOfField = finder.find(HdUlrSettingsTokens->depthOfField, settings.depthOfField);
+    settings.preview = finder.find(HdUlrSettingsTokens->preview, settings.preview);
     const TfToken method = finder.find(HdUlrSettingsTokens->visibility, HdUlrSettingsTokens->rounding);
     if (method == HdUlrSettingsTokens->clip)
         settings.visibility = ulr::Visibility::kClip;

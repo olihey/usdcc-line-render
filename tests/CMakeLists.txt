@@ -180,6 +180,18 @@ foreach(case picture covered unlined)
     endforeach()
 endforeach()
 
+# Pictures that are drawn faster.
+add_executable(preview_test preview_test.cpp)
+target_link_libraries(preview_test PRIVATE usdImagingGL cameraUtil usdGeom usdRender usd hd)
+set_target_properties(preview_test PROPERTIES BUILD_RPATH "${ULR_PXR_ROOT}/lib")
+add_dependencies(preview_test hdUlr)
+foreach(case picture stage files)
+    foreach(method rounding clip)
+        add_test(NAME preview.${case}.${method} COMMAND preview_test ${case} ${method})
+        ulr_test_env(preview.${case}.${method})
+    endforeach()
+endforeach()
+
 # Lines in flat mirrors, by themselves and in pictures.
 add_executable(mirror_test mirror_test.cpp)
 target_link_libraries(mirror_test PRIVATE ulr_core usdImagingGL cameraUtil usdGeom usdShade usd hd)

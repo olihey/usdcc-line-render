@@ -292,6 +292,9 @@ class "LineSettingsAPI" (
     bool line:depthOfField = false (
         doc = "Blurs lines as the camera's lens does."
     )
+    bool line:preview = false (
+        doc = "Draws pictures faster, with coarser curves and no depth of field. SVG files stay the same."
+    )
     bool line:outline:show = true (
         displayName = "Show Outline Lines"
         doc = "Whether to draw the lines where a surface turns away from the camera."

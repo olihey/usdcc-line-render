@@ -106,6 +106,7 @@ a host has changed from the default wins over the prim. Styles of objects win ov
 | `line:hideOccluded` | true | Hidden line removal. Without it every line counts as visible |
 | `line:visibility` | `rounding` | `rounding`, or `clip`: slower, and the same at any resolution |
 | `line:depthOfField` | false | Blurs lines as the camera's lens does. See [Depth of field](#depth-of-field) |
+| `line:preview` | false | Draws faster, with coarser curves and no depth of field. See [Preview](#preview) |
 | `line:motion` | `none` | What shows that something moves: `none`, `lines` or `multiples`. See [Motion](#motion) |
 | `line:motion:length`, `:subframes`, `:threshold` and others | | See [Motion](#motion) |
 | `line:svgFile` | | Where the command `writeSvg` writes to |
@@ -130,6 +131,23 @@ The active prim is the one in the stage's metadata `renderSettingsPrimPath`, or 
 as `usdrecord` with `--renderSettingsPrimPath`. `line:svgFile` is a setting for hosts only.
 
 With the [schemas](#schemas) a host can list these attributes, so that nobody has to know their names.
+
+## Preview
+
+`line:preview` draws pictures faster, for playing an animation or turning the camera in a viewport. It is one setting
+for the whole renderer, and nothing changes on prims or line styles.
+
+- Curves may be a pixel off, or more if `line:curveTolerance` says so. Now and then a line that lies close behind
+  a curved surface shows through it.
+- No line is blurred, even if the stage asks for `line:depthOfField`.
+- All types of lines are drawn, with their own styles, and anti-aliased: that costs next to nothing.
+- [SVG files](#svg-files) are the same as without it.
+
+At 1920 by 1080 on an Apple M5 Pro, a kitchen took about 30 ms a frame instead of 66, and a dancer on a stage with
+depth of field about 80 ms instead of 330.
+
+It is meant for a host to set. A stage's `RenderSettings` prim can turn it on too, but then a host can't turn it off:
+to the renderer, a setting at its default is one that the host leaves alone.
 
 ## Schemas
 
