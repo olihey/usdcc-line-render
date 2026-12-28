@@ -71,7 +71,7 @@ std::vector<int> weldPoints(const pxr::GfVec3f* points, size_t count, double dis
 
 class Surface;
 
-// What says which faces of a mesh are mirrors, where they are flat.
+// What says which faces of a mesh are mirrors, where they are flat. Its materials also say which are clear.
 struct MirrorSource
 {
     std::optional<bool> isMirror;  // decides whatever the materials are
@@ -96,6 +96,8 @@ struct Placement
     // Where it was before the frame, or null if it stands still or nothing asks.
     std::shared_ptr<const Motion> motion;
     MirrorSource mirror;
+    // How much of what is behind the mesh shows through it, from 0 to 1, whatever its materials are.
+    std::optional<float> transmission;
 };
 
 class Mesh

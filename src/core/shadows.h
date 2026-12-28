@@ -6,6 +6,8 @@
 // by how far rounding can have moved the points, which is known for each instance, and never by a
 // distance along the way to the camera. Triangles of one mesh share their points, so between them
 // there is no gap to close: a contour just beside another face of its own mesh stays.
+//
+// What is clear hides nothing. It throws a shadow of its own kind, in which a line is seen through it.
 #pragma once
 
 #include "core/frame.h"
@@ -18,6 +20,13 @@
 #include <vector>
 
 namespace ulr {
+
+// A part of a way, and what it is seen through.
+struct SightPart
+{
+    double from, to;
+    Sight sight;
+};
 
 class Shadows
 {
@@ -32,12 +41,17 @@ public:
     void visible(const pxr::GfVec3d& a, const pxr::GfVec3d& b, const Faces& faces,
                  std::vector<std::pair<double, double>>* parts) const;
 
+    // The clear surfaces before the same way: parts in order that make up all of it, and no two that follow each
+    // other are seen through the same.
+    void covers(const pxr::GfVec3d& a, const pxr::GfVec3d& b, const Faces& faces, std::vector<SightPart>* parts) const;
+
 private:
     struct Occluder
     {
         int instance, triangle;
         float minX, minY, maxX, maxY;  // pixels
         float minDepth;
+        float clear;  // see clearOf(): above 0 it hides nothing
     };
 
     struct Corner
@@ -51,6 +65,10 @@ private:
     int _corners(const Instance& instance, int triangle, Corner corners[kMostCorners]) const;
     bool _hides(const Occluder& occluder, const Corner& a, const Corner& b, const Faces& faces, double* from,
                 double* to) const;
+    // Calls `use` with the index of each occluder that may be before the way between two points, once, until it
+    // says false. After each tile it calls `next`, which may say false too.
+    template <class Use, class Next>
+    void _forOccluders(const pxr::GfVec3d& a, const pxr::GfVec3d& b, const Faces& faces, Use&& use, Next&& next) const;
     pxr::GfVec4d _clip(const pxr::GfVec3d& p) const;
     pxr::GfVec3d _pixel(const pxr::GfVec4d& clip) const;  // and depth, -1 to 1
     int _tileX(double x) const;
@@ -67,6 +85,7 @@ private:
     // The occluders of tile i: _entries from _starts[i] to _starts[i + 1].
     std::vector<size_t> _starts;
     std::vector<uint32_t> _entries;
+    bool _hasClear = false;
 };
 
 }  // namespace ulr

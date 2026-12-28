@@ -198,7 +198,9 @@ void coverOutlines(const std::vector<OutlinePiece>& pieces, std::vector<Cover>* 
             to = to > 1.0 - gap ? 1.0 : to;
             if (from > end)
                 put(end, from, whole.style);
-            put(from, to, first->style);
+            // Behind clear surfaces it is as pale as the outline.
+            const int level = StyleTable::levelOf(whole.style);
+            put(from, to, level > 0 ? StyleTable::throughOf(first->style, level) : first->style);
             end = to;
         }
         if (end < 1.0)

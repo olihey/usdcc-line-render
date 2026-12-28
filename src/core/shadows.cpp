@@ -4,6 +4,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <tuple>
 
 using namespace pxr;
 
@@ -17,6 +18,9 @@ constexpr double kBoxMargin = 0.05;
 // What is left of a float's rounding where only doubles are involved, with room to spare.
 constexpr double kDoubleRounding = 0x1p-24;
 constexpr size_t kTrianglesPerTask = 4096;
+// How many times the rounding of the points two triangles of a clear surface may be apart, where the way to the
+// camera goes through both, and still be one sheet there.
+constexpr double kSameSheet = 8.0;
 
 // Which occluders a line has met: each can be in many tiles.
 class Met
@@ -121,11 +125,13 @@ Shadows::Shadows(const Scene& scene, const Frame& frame, double margin, const Mi
                 found[t].push_back({tasks[t].instance, int(i), float(low[0] - kBoxMargin), float(low[1] - kBoxMargin),
                                     float(high[0] + kBoxMargin), float(high[1] + kBoxMargin),
                                     // Rounded towards the camera.
-                                    std::nextafter(float(low[2]), -INFINITY)});
+                                    std::nextafter(float(low[2]), -INFINITY),
+                                    clearOf(instances[size_t(tasks[t].instance)], int(i))});
             }
     });
     for (const std::vector<Occluder>& part : found)
         _occluders.insert(_occluders.end(), part.begin(), part.end());
+    _hasClear = std::any_of(_occluders.begin(), _occluders.end(), [](const Occluder& o) { return o.clear > 0.0f; });
 
     const auto forTiles = [&](const Occluder& o, auto&& use) {
         for (int y = _tileY(o.minY); y <= _tileY(o.maxY); ++y)
@@ -293,21 +299,16 @@ bool Shadows::_hides(const Occluder& occluder, const Corner& a, const Corner& b,
     return true;
 }
 
-void Shadows::visible(const GfVec3d& a, const GfVec3d& b, const Faces& faces,
-                      std::vector<std::pair<double, double>>* parts) const
+template <class Use, class Next>
+void Shadows::_forOccluders(const GfVec3d& a, const GfVec3d& b, const Faces& faces, Use&& use, Next&& next) const
 {
-    parts->clear();
-    const GfVec4d clipA = _clip(a), clipB = _clip(b);
-    const Corner cornerA{a, clipA[3]}, cornerB{b, clipB[3]};
-    const GfVec3d pixelA = _pixel(clipA), pixelB = _pixel(clipB);
+    const GfVec3d pixelA = _pixel(_clip(a)), pixelB = _pixel(_clip(b));
     const GfVec2d low(std::min(pixelA[0], pixelB[0]), std::min(pixelA[1], pixelB[1]));
     const GfVec2d high(std::max(pixelA[0], pixelB[0]), std::max(pixelA[1], pixelB[1]));
     const float maxDepth = std::nextafter(float(std::max(pixelA[2], pixelB[2])), INFINITY);
 
     thread_local Met met;
     met.clear(_occluders.size());
-    thread_local std::vector<std::pair<double, double>> hidden;
-    hidden.clear();
     // The tiles under the line, a row at a time.
     const GfVec3d along = pixelB - pixelA;
     for (int y = _tileY(low[1]); y <= _tileY(high[1]); ++y)
@@ -324,7 +325,6 @@ void Shadows::visible(const GfVec3d& a, const GfVec3d& b, const Faces& faces,
         for (int x = _tileX(x0 - 0.01); x <= _tileX(x1 + 0.01); ++x)
         {
             const size_t tile = size_t(y) * size_t(_tilesX) + size_t(x);
-            const size_t before = hidden.size();
             for (size_t i = _starts[tile]; i < _starts[tile + 1]; ++i)
             {
                 const Occluder& o = _occluders[_entries[i]];
@@ -336,18 +336,42 @@ void Shadows::visible(const GfVec3d& a, const GfVec3d& b, const Faces& faces,
                 if ((o.instance == faces.instance[0] && o.triangle == faces.triangle[0]) ||
                     (o.instance == faces.instance[1] && o.triangle == faces.triangle[1]))
                     continue;
-                std::pair<double, double> part;
-                if (!_hides(o, cornerA, cornerB, faces, &part.first, &part.second))
-                    continue;
-                if (part.first <= 0.0 && part.second >= 1.0)
+                if (!use(o))
                     return;
-                hidden.push_back(part);
             }
-            // Many small triangles hide a line as well as a large one does.
-            if (hidden.size() > before && coverAll(&hidden))
+            if (!next())
                 return;
         }
     }
+}
+
+void Shadows::visible(const GfVec3d& a, const GfVec3d& b, const Faces& faces,
+                      std::vector<std::pair<double, double>>* parts) const
+{
+    parts->clear();
+    const Corner cornerA{a, _clip(a)[3]}, cornerB{b, _clip(b)[3]};
+    thread_local std::vector<std::pair<double, double>> hidden;
+    hidden.clear();
+    size_t before = 0;  // how many there were at the last tile
+    bool isHidden = false;
+    _forOccluders(
+        a, b, faces,
+        [&](const Occluder& o) {
+            std::pair<double, double> part;
+            if (o.clear > 0.0f || !_hides(o, cornerA, cornerB, faces, &part.first, &part.second))
+                return true;
+            isHidden = part.first <= 0.0 && part.second >= 1.0;
+            hidden.push_back(part);
+            return !isHidden;
+        },
+        [&] {
+            // Many small triangles hide a line as well as a large one does.
+            isHidden = hidden.size() > before && coverAll(&hidden);
+            before = hidden.size();
+            return !isHidden;
+        });
+    if (isHidden)
+        return;
     std::sort(hidden.begin(), hidden.end());
     double reached = 0.0;
     for (const auto& part : hidden)
@@ -358,6 +382,108 @@ void Shadows::visible(const GfVec3d& a, const GfVec3d& b, const Faces& faces,
     }
     if (reached < 1.0)
         parts->push_back({reached, 1.0});
+}
+
+void Shadows::covers(const GfVec3d& a, const GfVec3d& b, const Faces& faces, std::vector<SightPart>* parts) const
+{
+    parts->clear();
+    parts->push_back({0.0, 1.0, Sight()});
+    if (!_hasClear)
+        return;
+    // A clear triangle and the part of the way that is behind it.
+    struct Pane
+    {
+        double from, to;
+        int instance;
+        float clear;
+        GfVec3d point, normal;  // its plane, with a normal one long
+        double rounding;
+    };
+    thread_local std::vector<Pane> panes;
+    panes.clear();
+    const Corner cornerA{a, _clip(a)[3]}, cornerB{b, _clip(b)[3]};
+    _forOccluders(
+        a, b, faces,
+        [&](const Occluder& o) {
+            Pane pane;
+            if (!(o.clear > 0.0f) || !_hides(o, cornerA, cornerB, faces, &pane.from, &pane.to))
+                return true;
+            const Instance& instance = _scene.instances()[size_t(o.instance)];
+            const GfVec3i& v = instance.mesh->triangles()[size_t(o.triangle)];
+            const auto point = [&](int k) {
+                return instance.transform.Transform(GfVec3d(instance.mesh->points()[size_t(v[k])]));
+            };
+            pane.instance = o.instance;
+            pane.clear = o.clear;
+            pane.point = point(0);
+            pane.normal = GfCross(point(1) - pane.point, point(2) - pane.point).GetNormalized();
+            pane.rounding = instance.rounding;
+            panes.push_back(pane);
+            return true;
+        },
+        [] { return true; });
+    if (panes.empty())
+        return;
+
+    // In the order of the triangles, so that the parts are the same every time.
+    std::sort(panes.begin(), panes.end(), [](const Pane& x, const Pane& y) {
+        return std::tie(x.from, x.to, x.instance, x.clear) < std::tie(y.from, y.to, y.instance, y.clear);
+    });
+    thread_local std::vector<double> cuts;
+    cuts.assign({0.0, 1.0});
+    for (const Pane& pane : panes)
+    {
+        cuts.push_back(pane.from);
+        cuts.push_back(pane.to);
+    }
+    std::sort(cuts.begin(), cuts.end());
+    cuts.erase(std::unique(cuts.begin(), cuts.end()), cuts.end());
+
+    // A clear surface that the way to the camera goes through, and where.
+    struct Sheet
+    {
+        const Pane* pane;
+        GfVec3d place;
+    };
+    thread_local std::vector<Sheet> met;
+    parts->clear();
+    const double rounding = std::max(_scene.instances()[size_t(faces.instance[0])].rounding,
+                                     _scene.instances()[size_t(faces.instance[1])].rounding);
+    size_t first = 0;  // of the panes that may still be before a part
+    for (size_t i = 0; i + 1 < cuts.size(); ++i)
+    {
+        const double from = cuts[i], to = cuts[i + 1];
+        const GfVec3d point = a + (b - a) * (0.5 * (from + to));
+        const GfVec3d toEye = GfVec3d(_eye[0], _eye[1], _eye[2]) - point * _eye[3];
+        Sight sight;
+        met.clear();
+        while (first < panes.size() && panes[first].to <= from)
+            ++first;
+        for (size_t k = first; k < panes.size() && panes[k].from <= from; ++k)
+        {
+            const Pane& pane = panes[k];
+            if (pane.to < to)
+                continue;
+            // Where the way to the camera goes through it.
+            const double toward = GfDot(pane.normal, toEye);
+            const GfVec3d place =
+                toward != 0.0 ? point + toEye * (GfDot(pane.normal, pane.point - point) / toward) : point;
+            // Two triangles of a surface that touch there are one sheet.
+            const double doubt = kSameSheet * kRoundingSafety * (pane.rounding + rounding);
+            if (std::any_of(met.begin(), met.end(), [&](const Sheet& other) {
+                    return other.pane->instance == pane.instance &&
+                           isSameCrossing(other.place, other.pane->normal, place, pane.normal, doubt);
+                }))
+                continue;
+            met.push_back({&pane, place});
+            ++sight.panes;
+            sight.through *= pane.clear;
+        }
+        if (!parts->empty() && parts->back().sight.panes == sight.panes && parts->back().sight.through == sight.through)
+            parts->back().to = to;
+        else
+            parts->push_back({from, to, sight});
+    }
 }
 
 }  // namespace ulr

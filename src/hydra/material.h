@@ -1,4 +1,5 @@
-// Materials. All that counts here is whether something is a mirror where it is flat.
+// Materials. All that counts here is whether something is a mirror where it is flat, and how much of what is behind
+// it shows through.
 #pragma once
 
 #include <pxr/pxr.h>

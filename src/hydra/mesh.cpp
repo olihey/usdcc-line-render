@@ -31,7 +31,9 @@ TF_DEFINE_PRIVATE_TOKENS(_tokens,
                          ((conditionalEdges, "line:conditionalEdges"))
                          ((suppressedEdges, "line:suppressedEdges"))
                          // Whether its flat faces are mirrors, whatever its materials are.
-                         ((mirror, "line:mirror")));
+                         ((mirror, "line:mirror"))
+                         // How much of what is behind it shows through, from 0 to 1, whatever its materials are.
+                         ((transmission, "line:transmission")));
 
 namespace {
 
@@ -441,6 +443,11 @@ void HdUlrMesh::_SyncMirror(HdSceneDelegate* sceneDelegate, HdDirtyBits dirtyBit
         _mirror.material = sceneDelegate->GetMaterialId(id);
     if (HdChangeTracker::IsDoubleSidedDirty(dirtyBits, id))
         _mirror.isDoubleSided = sceneDelegate->GetDoubleSided(id);
+    if (HdChangeTracker::IsPrimvarDirty(dirtyBits, id, _tokens->transmission))
+    {
+        const VtValue value = VtValue::Cast<float>(sceneDelegate->Get(id, _tokens->transmission));
+        _transmission = value.IsHolding<float>() ? std::optional<float>(value.UncheckedGet<float>()) : std::nullopt;
+    }
     if (!HdChangeTracker::IsPrimvarDirty(dirtyBits, id, _tokens->mirror))
         return;
     const VtValue value = VtValue::Cast<bool>(sceneDelegate->Get(id, _tokens->mirror));
@@ -490,6 +497,7 @@ void HdUlrMesh::Sync(HdSceneDelegate* sceneDelegate, HdRenderParam* renderParam,
     _placement.primId = GetPrimId();
     _placement.renderTag = GetRenderTag();
     _placement.mirror = _mirror;
+    _placement.transmission = _transmission;
     static_cast<HdUlrRenderParam*>(renderParam)->EditScene()->setMesh(id, _mesh, _placement);
 
     *dirtyBits &= HdChangeTracker::Varying;

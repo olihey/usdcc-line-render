@@ -54,10 +54,12 @@ bool findStrokes(Scene& scene, const Frame& frame, const std::function<bool()>& 
     // Where surfaces meet, for the instances that show it.
     std::vector<char> wanted;
     for (const int base : styleBases)
-        wanted.push_back(styles.draws(base + StyleTable::index(kLineIntersection, false)) ||
-                         styles.draws(base + StyleTable::index(kLineIntersection, true)) ||
-                         (!scene.mirrors().empty() && styles.draws(base + StyleTable::reflectionOf(StyleTable::index(
-                                                                              kLineIntersection, false)))));
+    {
+        const int visible = base + StyleTable::index(kLineIntersection, false);
+        wanted.push_back(styles.draws(visible) || styles.draws(base + StyleTable::index(kLineIntersection, true)) ||
+                         (!scene.mirrors().empty() && styles.draws(StyleTable::reflectionOf(visible))) ||
+                         (scene.hasClear() && styles.drawsThrough(visible)));
+    }
     if (!scene.intersect(wanted, cancelled))
         return false;
 

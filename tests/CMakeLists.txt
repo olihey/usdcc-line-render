@@ -171,6 +171,22 @@ foreach(case copy covered fine picture styles parts shapes)
     endforeach()
 endforeach()
 
+# Lines behind clear surfaces, by themselves and in pictures.
+add_executable(through_test through_test.cpp)
+target_link_libraries(through_test PRIVATE ulr_core usdImagingGL cameraUtil usdGeom usdShade usd hd)
+set_target_properties(through_test PROPERTIES BUILD_RPATH "${ULR_PXR_ROOT}/lib")
+add_dependencies(through_test hdUlr)
+foreach(case table materials)
+    add_test(NAME through.${case} COMMAND through_test ${case})
+    ulr_test_env(through.${case})
+endforeach()
+foreach(case pane levels seams solid ball bindings mirror picture styles)
+    foreach(method rounding clip)
+        add_test(NAME through.${case}.${method} COMMAND through_test ${case} ${method})
+        ulr_test_env(through.${case}.${method})
+    endforeach()
+endforeach()
+
 # The pencil and its paper, without Hydra.
 add_executable(pencil_test pencil_test.cpp)
 target_link_libraries(pencil_test PRIVATE ulr_core)
