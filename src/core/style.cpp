@@ -257,6 +257,8 @@ int StyleTable::add(const StyleBinding& binding)
         if (reflectionEdits)
             reflectionEdits->apply(&reflection);
         reflection.show = reflection.show && visible.show;
+        if (!_settings.reflection.opacity && !(reflectionEdits && reflectionEdits->opacity))
+            _wholeReflections[known->second + reflectionOf(index(LineType(t), false))] = visible.opacity;
 
         _styles[size_t(known->second + reflectionOf(index(LineType(t), false)))] = std::move(reflection);
         _styles[size_t(known->second + underOf(index(LineType(t), false)))] = std::move(under);
@@ -291,6 +293,14 @@ int StyleTable::addNone()
         _styles.resize(_styles.size() + size_t(kPerBinding), none);
     }
     return _none;
+}
+
+bool StyleTable::showReflectionsWhole()
+{
+    bool isChanged = false;
+    for (const auto& [style, opacity] : _wholeReflections)
+        isChanged = std::exchange(_styles[size_t(style)].opacity, opacity) != opacity || isChanged;
+    return isChanged;
 }
 
 bool StyleTable::drawsHidden() const

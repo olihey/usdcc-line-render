@@ -136,7 +136,7 @@ bool drawLines(const Scene& scene, const Frame& frame, const Strokes& strokes, c
 }
 
 // Image::reflected and Image::direct. `isWhole`: whether the color of the image has no sheet in it.
-bool drawParts(const Scene& scene, const Frame& frame, const StyleTable& styles, bool isWhole,
+bool drawParts(const Scene& scene, const Frame& frame, StyleTable& styles, bool isWhole,
                const std::function<bool()>& cancelled, Strokes* strokes, Image* image)
 {
     const std::vector<Stroke> all = std::move(strokes->strokes);
@@ -144,9 +144,10 @@ bool drawParts(const Scene& scene, const Frame& frame, const StyleTable& styles,
     for (const Stroke& stroke : all)
         parts[StyleTable::isReflection(stroke.style) ? 0 : 1].push_back(stroke);
     std::vector<float>* const colors[2] = {&image->reflected, &image->direct};
+    const bool isPaler = styles.showReflectionsWhole();
     for (int i = 0; i < 2; ++i)
     {
-        if (isWhole && parts[i].size() == all.size())
+        if (isWhole && parts[i].size() == all.size() && !(i == 0 && isPaler))
         {
             *colors[i] = image->color;
             continue;

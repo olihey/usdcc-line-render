@@ -312,6 +312,10 @@ public:
     const Paper& paper() const { return _settings.paper; }
     // What is drawn after this feels the paper, but the sheet is not in the picture.
     void hideSheet() { _settings.paper.show = false; }
+    // Lines in mirrors as strong as the visible ones, but for those that something gives an opacity: for a picture
+    // of theirs alone, which a host takes from the light in the mirror.
+    // Whether that changes any.
+    bool showReflectionsWhole();
     // Whether a line of this style leaves a mark.
     bool draws(int style) const
     {
@@ -336,6 +340,7 @@ private:
     std::map<std::pair<int, float>, int> _faded;
     int _none = -1;
     std::vector<LineStyle> _styles;
+    std::map<int, float> _wholeReflections;  // the opacity of the visible line, by the style of a paler one
 };
 
 }  // namespace ulr

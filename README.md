@@ -80,7 +80,7 @@ a host has changed from the default wins over the prim. Styles of objects win ov
 | `line:under:width`, `:color`, `:medium` and others | | As the visible line's |
 | `line:reflection:show` | false | Draws lines in flat mirrors too. See [Lines in mirrors](#lines-in-mirrors) |
 | `line:reflection:width` | 0 | Pixels. 0 is as wide as the visible line |
-| `line:reflection:opacity` | 0.5 | |
+| `line:reflection:opacity` | 0.5 | 0.5 is for lines that are laid over a picture. In an [AOV of their own](#over-a-floor-that-shines) they are whole |
 | `line:reflection:color`, `:dashes`, `:medium` and others | | As the visible line's |
 | `line:reflection:mirrors` | 8 | The most mirrors that show lines: the largest ones of the scene. Up to 64 |
 | `line:creaseAngle` | 30 | Degrees between two faces' normals |
@@ -673,12 +673,16 @@ result = line:direct + (1 - alpha of line:direct) * (picture - alpha of line:ref
 ```
 
 In usdcc Render the reflected light is the AOV `lpe:C<R[SG]>.*[LO]`. All of it has to be in linear light, before bloom and
-tone mapping. `line:reflection:opacity` should be 1 then.
+tone mapping.
 
+- `line:reflection` has the lines as strong as the visible ones of their type, and not half as strong, unless
+  `line:reflection:opacity` or a style gives them an opacity. What the mirror reflects is what makes them pale.
 - Asking for them does not change `color`. The lines are drawn once more for them, but not found again.
-- One laid over the other gives `color`, but for pixels where a reflected line and another one of the same color and
-  opacity both cover a part, for paint, whose light depends on what lies beside it, and for hidden lines, which are below
-  those in mirrors.
+- The render stats have the number of `mirrors` that show lines. While it is 0 there is nothing to take away, and a host
+  need not ask another renderer for its reflected light.
+- With an opacity that is given, one laid over the other gives `color`, but for pixels where a reflected line and another
+  one of the same color and opacity both cover a part, for paint, whose light depends on what lies beside it, and for
+  hidden lines, which are below those in mirrors.
 - `usdrecord` writes the color only, so they are for hosts that ask Hydra for AOVs.
 
 ## SVG files
