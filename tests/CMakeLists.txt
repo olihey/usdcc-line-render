@@ -38,6 +38,31 @@ foreach(case defaults types hidden dashes opacity widths prims inheritance edits
     endforeach()
 endforeach()
 
+# The same without the schemas, as in a host that does not have them: this folder is the delegate's alone.
+foreach(case prims inheritance edits instances values stage_settings stage_geometry)
+    add_test(NAME style.schemaless.${case} COMMAND style_test ${case} rounding)
+    ulr_test_env(style.schemaless.${case})
+    set_tests_properties(style.schemaless.${case} PROPERTIES
+        ENVIRONMENT "PXR_PLUGINPATH_NAME=${ULR_PLUGIN_DIR}/hdUlr/resources")
+endforeach()
+
+# The schemas: what they say, and that they change no picture.
+add_executable(schema_test schema_test.cpp)
+target_link_libraries(schema_test PRIVATE ulr_core usdImagingGL cameraUtil usdGeom usdRender usd hd)
+set_target_properties(schema_test PROPERTIES BUILD_RPATH "${ULR_PXR_ROOT}/lib")
+add_dependencies(schema_test hdUlr)
+target_compile_definitions(schema_test PRIVATE ULR_SCHEMAS_DIR="${PROJECT_SOURCE_DIR}/schemas")
+foreach(case generated names defaults)
+    add_test(NAME schema.${case} COMMAND schema_test ${case})
+    ulr_test_env(schema.${case})
+endforeach()
+foreach(case unset types frames)
+    foreach(method rounding clip)
+        add_test(NAME schema.${case}.${method} COMMAND schema_test ${case} ${method})
+        ulr_test_env(schema.${case}.${method})
+    endforeach()
+endforeach()
+
 # Faces and points as real files have them.
 add_executable(mesh_test mesh_test.cpp)
 target_link_libraries(mesh_test PRIVATE ulr_core usdImagingGL cameraUtil usdGeom usd hd)

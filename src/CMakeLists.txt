@@ -84,5 +84,14 @@ file(WRITE "${ULR_PLUGIN_DIR}/plugInfo.json" "{ \"Includes\": [ \"*/resources/\"
 install(TARGETS hdUlr LIBRARY DESTINATION plugin/usd RUNTIME DESTINATION plugin/usd)
 install(FILES "${ULR_PLUGIN_DIR}/hdUlr/resources/plugInfo.json"
         DESTINATION plugin/usd/hdUlr/resources)
+# Schemas for what the delegate reads, so that a host can list it: a plugin of its own, without a library. The
+# delegate works without it. tools/generate_schemas.py makes the first two files from the third.
+set(_ulr_schemas "${PROJECT_SOURCE_DIR}/schemas")
+foreach(file plugInfo.json generatedSchema.usda usdccLine/schema.usda)
+    configure_file("${_ulr_schemas}/${file}" "${ULR_PLUGIN_DIR}/usdccLine/resources/${file}" COPYONLY)
+endforeach()
+install(FILES "${_ulr_schemas}/plugInfo.json" "${_ulr_schemas}/generatedSchema.usda"
+        DESTINATION plugin/usd/usdccLine/resources)
+install(FILES "${_ulr_schemas}/usdccLine/schema.usda" DESTINATION plugin/usd/usdccLine/resources/usdccLine)
 # Line styles to reference in a stage.
 install(DIRECTORY "${PROJECT_SOURCE_DIR}/styles" DESTINATION plugin/usd/hdUlr/resources)
