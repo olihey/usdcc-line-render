@@ -1,0 +1,395 @@
+// The codeless schemas in schemas/: whether they say what the renderer does, and whether a picture is the same
+// with them as without them. A schema gives a prim every attribute it declares, and none of those may count until
+// someone authors it.
+#include "viewport.h"
+
+#include "core/style.h"
+#include "hydra/lineStyle.h"
+#include "hydra/renderSettings.h"
+
+#include <pxr/usd/sdf/attributeSpec.h>
+#include <pxr/usd/sdf/layer.h>
+#include <pxr/usd/sdf/primSpec.h>
+#include <pxr/usd/sdf/types.h>
+#include <pxr/usd/usd/attribute.h>
+#include <pxr/usd/usd/primDefinition.h>
+#include <pxr/usd/usd/relationship.h>
+#include <pxr/usd/usd/schemaRegistry.h>
+#include <pxr/usd/usdRender/settings.h>
+
+#include <functional>
+#include <map>
+#include <set>
+
+namespace {
+
+// The delegate's tokens, which a plugin does not hand out.
+TF_DEFINE_PRIVATE_TOKENS(_style, HDULR_LINE_TOKENS);
+TF_DEFINE_PRIVATE_TOKENS(_settings, HDULR_SETTINGS_TOKENS);
+
+const SdfPath kCamera("/Camera");
+const std::string kInstance = "__INSTANCE_NAME__:";
+
+const UsdPrimDefinition* definition(const char* name)
+{
+    const UsdSchemaRegistry& registry = UsdSchemaRegistry::GetInstance();
+    const TfToken type(name);
+    const UsdPrimDefinition* const concrete = registry.FindConcretePrimDefinition(type);
+    return concrete ? concrete : registry.FindAppliedAPIPrimDefinition(type);
+}
+
+std::set<std::string> names(const char* schema)
+{
+    std::set<std::string> found;
+    if (const UsdPrimDefinition* const d = definition(schema))
+        for (const TfToken& name : d->GetPropertyNames())
+            found.insert(name.GetString());
+    return found;
+}
+
+VtValue fallback(const char* schema, const std::string& name)
+{
+    VtValue value;
+    const UsdPrimDefinition* const d = definition(schema);
+    if (d)
+        d->GetAttributeFallbackValue(TfToken(name), &value);
+    return value;
+}
+
+// The whole text. GetDocumentation() has its first sentence.
+template <class Definition>
+std::string documentation(const Definition& of)
+{
+    std::string all;
+    of.GetMetadata(SdfFieldKeys->Documentation, &all);
+    return all;
+}
+
+std::string text(const VtValue& value) { return value.GetTypeName() + " " + TfStringify(value); }
+
+// The files in the repository are generated. This finds a schema.usda that was edited after that.
+void testGenerated()
+{
+    std::printf("-- the generated files are those of schema.usda\n");
+    const SdfLayerRefPtr source = SdfLayer::FindOrOpen(ULR_SCHEMAS_DIR "/usdccLine/schema.usda");
+    check(bool(source), "schema.usda opens");
+    if (!source)
+        return;
+    int schemas = 0;
+    for (const SdfPrimSpecHandle& prim : source->GetRootPrims())
+    {
+        const std::string schema = prim->GetName();
+        if (schema == "GLOBAL")
+            continue;
+        ++schemas;
+        const UsdPrimDefinition* const d = definition(schema.c_str());
+        check(d != nullptr, schema + " is registered");
+        if (!d)
+            continue;
+        std::set<std::string> declared = names(schema.c_str());
+        // USD keeps the first sentence only for a schema with instances.
+        const bool isMultiple = schema == "LineTypeAPI";
+        const std::string said = isMultiple ? d->GetDocumentation() : documentation(*d);
+        check(!said.empty() && (isMultiple ? TfStringStartsWith(prim->GetDocumentation(), said)
+                                           : prim->GetDocumentation() == said),
+              schema + " has its text");
+        for (const SdfPropertySpecHandle& property : prim->GetProperties())
+        {
+            const std::string name = (isMultiple ? "line:" + kInstance : "") + property->GetName();
+            const UsdPrimDefinition::Property own = d->GetPropertyDefinition(TfToken(name));
+            bool same = declared.erase(name) == 1 && own && documentation(own) == property->GetDocumentation() &&
+                        !documentation(own).empty() && own.GetSpecType() == property->GetSpecType();
+            if (const SdfAttributeSpecHandle attribute = TfDynamic_cast<SdfAttributeSpecHandle>(property); same && attribute)
+            {
+                const UsdPrimDefinition::Attribute ownAttribute(own);
+                VtTokenArray choices;
+                own.GetMetadata(SdfFieldKeys->AllowedTokens, &choices);
+                same = ownAttribute.GetTypeName() == attribute->GetTypeName() &&
+                       fallback(schema.c_str(), name) == attribute->GetDefaultValue() &&
+                       choices == attribute->GetAllowedTokens();
+            }
+            if (!same)
+                check(false, schema + "." + name + ": run tools/generate_schemas.py");
+        }
+        // A LineStyle has those of the schemas that are built in.
+        check(schema == "LineStyle" ? !declared.empty() : declared.empty(), schema + " has nothing else");
+    }
+    check(schemas == 11, "all of them: " + std::to_string(schemas));
+}
+
+// Every name the renderer knows is in a schema, and every name in a schema is one it knows.
+void testNames()
+{
+    std::printf("-- the names\n");
+    std::set<std::string> known, relationships;
+    // What is no attribute of a style: names in Hydra, and the values of tokens.
+    const std::set<TfToken> other = {
+        _style->lineStyle, _style->line, _style->lineBinding, _style->motion, _style->motionJoints,
+        _style->motionFigure, _style->ink, _style->pencil, _style->oil, _style->watercolor, _style->pastel,
+        _style->crayon, _style->airbrush, _style->none, _style->lines, _style->multiples};
+    for (const TfToken& token : _style->allTokens)
+        if (other.count(token) == 0)
+            (TfStringEndsWith(token.GetString(), "style") ? relationships : known).insert("line:" + token.GetString());
+    std::set<std::string> style = names("LineStyle");
+    check(style == known, "of a style's attributes: " + std::to_string(style.size()) + " of " +
+                              std::to_string(known.size()));
+
+    std::vector<std::string> kinds = {"hidden", "under", "reflection", "through"};
+    for (int t = 0; t < ulr::kLineTypeCount; ++t)
+    {
+        kinds.push_back(ulr::lineTypeName(ulr::LineType(t)));
+        relationships.insert("line:" + kinds.back() + ":style");
+    }
+    check(names("LineStyleBindingAPI") == relationships, "of the relationships");
+    check(names("LineMotionAPI") == std::set<std::string>{"line:motion", "line:motion:joints"}, "of a prim's motion");
+
+    std::set<std::string> settings, declared;
+    for (const TfToken& token : _settings->allTokens)
+        if (TfStringStartsWith(token.GetString(), "line:") && token != _settings->svgFile)
+            settings.insert(token.GetString());
+    std::set<std::string> ofType;
+    for (const std::string& name : style)
+    {
+        if (name != "line:show" && name != "line:width")
+            ofType.insert("line:" + kInstance + name.substr(5));
+        else
+            for (const std::string& kind : kinds)
+                settings.insert("line:" + kind + name.substr(4));
+    }
+    for (const char* const schema : {"LineSettingsAPI", "LinePaperAPI", "LineMotionSettingsAPI"})
+        for (const std::string& name : names(schema))
+            check(declared.insert(name).second, name + " is in one schema");
+    check(declared == settings, "of the settings: " + std::to_string(declared.size()) + " of " +
+                                    std::to_string(settings.size()));
+    check(names("LineTypeAPI") == ofType, "of a type's attributes");
+    for (const std::string& kind : kinds)
+        check(UsdSchemaRegistry::IsAllowedAPISchemaInstanceName(TfToken("LineTypeAPI"), TfToken(kind)),
+              "a type may be " + kind);
+}
+
+void testDefaults()
+{
+    std::printf("-- the defaults\n");
+    const ulr::LineStyle line;
+    const std::map<std::string, VtValue> own = {
+        {"show", VtValue(line.show)}, {"width", VtValue(line.width)}, {"color", VtValue(line.color)},
+        {"opacity", VtValue(line.opacity)}, {"dashes", VtValue(VtFloatArray())}, {"medium", VtValue(_style->ink)},
+        {"bleed", VtValue(line.bleed)}, {"taper", VtValue(line.taper)}, {"tip", VtValue(line.tip)},
+        {"gap", VtValue(line.gap)}, {"extend", VtValue(line.extend)}, {"breakAngle", VtValue(line.breakAngle)},
+        {"pressure", VtValue(line.pressure)}, {"wobble", VtValue(line.wobble)},
+        {"wobbleLength", VtValue(line.wobbleLength)}, {"nibAngle", VtValue(line.nibAngle)},
+        {"nibContrast", VtValue(line.nibContrast)}, {"distanceWeight", VtValue(line.distanceWeight)},
+        {"fullDistance", VtValue(line.fullDistance)}, {"shapeWeight", VtValue(line.shapeWeight)},
+        {"copies", VtValue(line.copies)}, {"seed", VtValue(line.seed)}, {"flatEnds", VtValue(line.flatEnds)},
+        {"buildup", VtValue(line.buildup)}, {"touch", VtValue(line.pencil.touch)},
+        {"darkness", VtValue(line.pencil.darkness)}, {"smudge", VtValue(line.smudge.amount)},
+        {"smudgeLength", VtValue(line.smudge.length)}, {"load", VtValue(line.oil.load)},
+        {"runOut", VtValue(line.oil.runOut)}, {"bristles", VtValue(line.oil.bristles)},
+        {"relief", VtValue(line.oil.relief)}, {"gloss", VtValue(line.oil.gloss)}, {"mix", VtValue(line.oil.mix)},
+        {"mixColor", VtValue(line.oil.mixColor)}, {"granulation", VtValue(line.watercolor.granulation)},
+        {"wetInWet", VtValue(line.watercolor.wetInWet)}, {"softness", VtValue(line.spray.softness)},
+        {"speckle", VtValue(line.spray.speckle)}};
+    check(own.size() == names("LineStyle").size(), "of all attributes of a style");
+    for (const auto& [name, value] : own)
+    {
+        const VtValue said = fallback("LineStyle", "line:" + name);
+        check(said == value, "line:" + name + ": " + text(said) + ", and the renderer's " + text(value));
+        if (name != "show" && name != "width")
+            check(fallback("LineTypeAPI", "line:" + kInstance + name) == value, "  and of one type");
+    }
+
+    // What the renderer tells a host. Colors are a text there, and tokens too.
+    UsdImagingGLEngine engine(engineParameters());
+    engine.SetRendererPlugin(TfToken("HdUlrRendererPlugin"));
+    std::map<std::string, VtValue> settings;
+    for (const UsdImagingGLRendererSetting& setting : engine.GetRendererSettingsList())
+        settings[setting.key.GetString()] = setting.defValue;
+    int compared = 0;
+    for (const char* const schema : {"LineSettingsAPI", "LinePaperAPI", "LineMotionSettingsAPI"})
+        for (const std::string& name : names(schema))
+        {
+            const auto found = settings.find(name);
+            if (found == settings.end())
+                continue;
+            ++compared;
+            VtValue said = fallback(schema, name);
+            if (said.IsHolding<GfVec3f>())
+            {
+                const GfVec3f c = said.UncheckedGet<GfVec3f>();
+                said = TfStringPrintf("%g %g %g", c[0], c[1], c[2]);
+            }
+            check(TfStringify(said) == TfStringify(found->second),
+                  name + ": " + text(said) + ", and the host's " + text(found->second));
+        }
+    check(compared > 30, "settings that were compared: " + std::to_string(compared));
+}
+
+// Two panels, one behind the other, so that there are hidden lines too.
+UsdStageRefPtr panels()
+{
+    const UsdStageRefPtr stage = newStage();
+    setPairs(addPanel(stage, "/World/Panel", 3.0f, 0.0f), "line:forcedEdges", {1, 4});
+    addPanel(stage, "/World/Behind", 1.5f, -1.0f);
+    return stage;
+}
+
+float reddest(const Result& result)
+{
+    float most = 0.0f;
+    for (size_t p = 0; p < result.color.size(); p += 4)
+        most = std::max(most, result.color[p]);
+    return most;
+}
+
+float sum(const Result& result)
+{
+    float all = 0.0f;
+    for (size_t p = 3; p < result.color.size(); p += 4)
+        all += result.color[p];
+    return all;
+}
+
+template <class T>
+void author(const UsdPrim& prim, const char* name, const SdfValueTypeName& type, const T& value)
+{
+    // Straight into the layer, as a file has it: the stage would insist on the schema's type.
+    const SdfPrimSpecHandle spec = SdfCreatePrimInLayer(prim.GetStage()->GetEditTarget().GetLayer(), prim.GetPath());
+    SdfAttributeSpec::New(spec, name, type)->SetDefaultValue(VtValue(value));
+}
+
+// What a schema declares and nobody authored says nothing.
+void testUnset()
+{
+    std::printf("-- what is not authored\n");
+    const UsdStageRefPtr stage = panels();
+    const UsdPrim world = stage->OverridePrim(SdfPath("/World"));
+    const UsdPrim thick = stage->DefinePrim(SdfPath("/Styles/Thick"), TfToken("LineStyle"));
+    const UsdPrim red = stage->DefinePrim(SdfPath("/Styles/Red"), TfToken("LineStyle"));
+    const UsdPrim settings = UsdRenderSettings::Define(stage, SdfPath("/Render")).GetPrim();
+    check(thick.GetAttribute(TfToken("line:width")).IsDefined(), "a LineStyle has its attributes");
+    Viewport viewport(stage, kCamera);
+    viewport.activate("/Render");
+    const Result first = viewport.render();
+    const std::vector<float> plain = first.color;
+
+    const auto apply = [&](const UsdPrim& prim, const char* api) {
+        check(prim.ApplyAPI(TfToken(api)), std::string(api) + " can be applied");
+    };
+    apply(world, "LineStyleBindingAPI");
+    apply(world, "LineMotionAPI");
+    check(viewport.render().color == plain, "applying the schemas for a prim changes nothing");
+    for (const char* const api : {"LineLookAPI", "LineHandAPI", "LineDryMediaAPI", "LinePaintAPI", "LineSettingsAPI",
+                                  "LinePaperAPI", "LineMotionSettingsAPI"})
+        apply(settings, api);
+    for (const char* const kind : {"outline", "border", "hidden", "motion", "reflection"})
+        check(settings.ApplyAPI(TfToken("LineTypeAPI"), TfToken(kind)), std::string("LineTypeAPI:") + kind);
+    check(viewport.render().color == plain, "nor do those for the settings");
+
+    world.GetRelationship(TfToken("line:style")).SetTargets({SdfPath("/Styles/Thick")});
+    check(viewport.render().color == plain, "nor does an empty style");
+    thick.GetAttribute(TfToken("line:width")).Set(6.0f);
+    const Result wide = viewport.render();
+    check(sum(wide) > 3.0f * sum(first), "a width does");
+    // A style for one type that says only a color keeps the width of the style for all.
+    red.GetAttribute(TfToken("line:color")).Set(GfVec3f(1, 0, 0));
+    world.GetRelationship(TfToken("line:border:style")).SetTargets({SdfPath("/Styles/Red")});
+    const Result both = viewport.render();
+    check(reddest(both) > 0.99f && std::abs(sum(both) - sum(wide)) < 0.01f * sum(wide),
+          "a style leaves its width to the one for all lines");
+    red.GetAttribute(TfToken("line:width")).Set(1.0f);
+    check(sum(viewport.render()) < 0.8f * sum(wide), "until it has one");
+    red.GetAttribute(TfToken("line:width")).Clear();
+    check(viewport.render().color == both.color, "and again when that is cleared");
+    red.GetAttribute(TfToken("line:width")).Block();
+    check(viewport.render().color == both.color, "or blocked");
+
+    // The settings, one after the other.
+    world.GetRelationship(TfToken("line:style")).ClearTargets(true);
+    world.GetRelationship(TfToken("line:border:style")).ClearTargets(true);
+    check(viewport.render().color == plain, "without the styles it is as before");
+    settings.GetAttribute(TfToken("line:width")).Set(6.0f);
+    check(viewport.render().color == wide.color, "a width among the settings does what the style's did");
+    settings.GetAttribute(TfToken("line:border:color")).Set(GfVec3f(1, 0, 0));
+    check(viewport.render().color == both.color, "and a color of one type leaves it as it is");
+}
+
+// Files from before there were schemas may have a value in another type, which the renderer converts.
+void testTypes()
+{
+    std::printf("-- values of another type than the schema's\n");
+    const auto draw = [](const std::function<void(const UsdPrim&, const UsdPrim&)>& edit) {
+        const UsdStageRefPtr stage = panels();
+        const UsdPrim style = stage->DefinePrim(SdfPath("/Styles/One"), TfToken("LineStyle"));
+        stage->GetPrimAtPath(SdfPath("/World/Panel"))
+            .CreateRelationship(TfToken("line:style"), true)
+            .SetTargets({style.GetPath()});
+        const UsdPrim settings = UsdRenderSettings::Define(stage, SdfPath("/Render")).GetPrim();
+        settings.ApplyAPI(TfToken("LineSettingsAPI"));
+        settings.ApplyAPI(TfToken("LineTypeAPI"), TfToken("border"));
+        edit(style, settings);
+        Viewport viewport(stage, kCamera);
+        viewport.activate("/Render");
+        return viewport.render().color;
+    };
+    const auto nothing = draw([](const UsdPrim&, const UsdPrim&) {});
+    const auto expected = draw([](const UsdPrim& style, const UsdPrim& settings) {
+        author(style, "line:width", SdfValueTypeNames->Float, 4.0f);
+        author(style, "line:copies", SdfValueTypeNames->Int, 1);
+        author(settings, "line:border:dashes", SdfValueTypeNames->FloatArray, VtFloatArray{3, 2});
+        author(settings, "line:creaseAngle", SdfValueTypeNames->Float, 20.0f);
+    });
+    const auto other = draw([](const UsdPrim& style, const UsdPrim& settings) {
+        author(style, "line:width", SdfValueTypeNames->Double, 4.0);
+        author(style, "line:copies", SdfValueTypeNames->Float, 1.0f);
+        author(settings, "line:border:dashes", SdfValueTypeNames->String, std::string("3 2"));
+        author(settings, "line:creaseAngle", SdfValueTypeNames->Int, 20);
+    });
+    check(expected != nothing, "the values show");
+    check(other == expected, "and count in either type");
+}
+
+// Values that change with the frame, through attributes of a schema.
+void testFrames()
+{
+    std::printf("-- values that change with the frame\n");
+    const UsdStageRefPtr stage = panels();
+    const UsdPrim style = stage->DefinePrim(SdfPath("/Styles/One"), TfToken("LineStyle"));
+    const UsdPrim panel = stage->GetPrimAtPath(SdfPath("/World/Panel"));
+    panel.ApplyAPI(TfToken("LineStyleBindingAPI"));
+    panel.GetRelationship(TfToken("line:style")).SetTargets({style.GetPath()});
+    const UsdAttribute width = style.GetAttribute(TfToken("line:width"));
+    width.Set(2.0f, UsdTimeCode(1));
+    width.Set(6.0f, UsdTimeCode(2));
+    width.Set(VtValue(SdfValueBlock()), UsdTimeCode(3));
+    Viewport viewport(stage, kCamera);
+    const auto at = [&](double frame) {
+        viewport.setFrame(frame);
+        return sum(viewport.render());
+    };
+    const float narrow = at(1), wide = at(2), none = at(3);
+    check(wide > 2.0f * narrow && none < narrow, "are seen: " + std::to_string(narrow) + ", " + std::to_string(wide) +
+                                                     ", " + std::to_string(none));
+    check(at(2) == wide && at(1) == narrow, "also backwards, after a frame without a value");
+}
+
+}  // namespace
+
+int main(int argc, char** argv)
+{
+    const std::string name = argc > 1 ? argv[1] : "";
+    if (argc > 2)
+        method = argv[2];
+    const std::map<std::string, std::function<void()>> cases = {
+        {"generated", testGenerated}, {"names", testNames}, {"defaults", testDefaults},
+        {"unset", testUnset},         {"types", testTypes}, {"frames", testFrames},
+    };
+    const auto found = cases.find(name);
+    if (found == cases.end())
+    {
+        std::printf("no case named '%s'\n", name.c_str());
+        return 2;
+    }
+    found->second();
+    std::printf("%d failed\n", failures);
+    return failures == 0 ? 0 : 1;
+}

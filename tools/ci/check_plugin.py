@@ -1,4 +1,4 @@
-"""Checks the installed plugin over OpenUSD: that OpenUSD finds and loads hdUlr, and that it
+"""Checks the installed plugin over OpenUSD: that OpenUSD finds and loads hdUlr and finds its schemas, and that it
 draws a scene's lines, and only lines, as usdcc's own check of the pack does.
 
     python tools/ci/check_plugin.py <scene.usda>
@@ -53,6 +53,9 @@ def main():
     assert plugin.Load(), "hdUlr failed to load"
     listed = {t.typeName for t in Plug.Registry.GetAllDerivedTypes(Tf.Type.FindByName("HdRendererPlugin"))}
     assert "HdUlrRendererPlugin" in listed, f"HdUlrRendererPlugin missing from {listed}"
+
+    for schema in "LineStyle", "LineStyleBindingAPI", "LineSettingsAPI":
+        assert Usd.SchemaRegistry.GetTypeFromSchemaTypeName(schema), f"OpenUSD did not find the schema {schema}"
 
     picture = os.path.join(tempfile.mkdtemp(), "check.png")
     stage = Usd.Stage.Open(scene)

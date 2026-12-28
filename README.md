@@ -130,6 +130,8 @@ def RenderSettings "Settings"
 The active prim is the one in the stage's metadata `renderSettingsPrimPath`, or the one a host chooses, such
 as `usdrecord` with `--renderSettingsPrimPath`. `line:svgFile` is a setting for hosts only.
 
+With the [schemas](#schemas) a host can list these attributes, so that nobody has to know their names.
+
 ## Preview
 
 `line:preview` draws pictures faster, for playing an animation or turning the camera in a viewport. It is one setting
@@ -146,6 +148,37 @@ depth of field about 80 ms instead of 330.
 
 It is meant for a host to set. A stage's `RenderSettings` prim can turn it on too, but then a host can't turn it off:
 to the renderer, a setting at its default is one that the host leaves alone.
+
+## Schemas
+
+The plugin `usdccLine` beside the delegate has codeless schemas for all of this. Where a host finds it, its editor can
+list the attributes with their types, defaults, choices and a text for each. The delegate does not need it, and files are the
+same with and without it.
+
+| Schema | For | |
+|---|---|---|
+| `LineStyle` | a prim type | All attributes of a [style](#line-styles) |
+| `LineStyleBindingAPI` | any prim | `line:style`, `line:outline:style` and the other relationships |
+| `LineMotionAPI` | any prim | `line:motion` and `line:motion:joints` |
+| `LineSettingsAPI` | `RenderSettings` | Which lines there are, how wide each type is, and how they are found |
+| `LineLookAPI`, `LineHandAPI`, `LineDryMediaAPI`, `LinePaintAPI` | `RenderSettings` | The look of all lines. A `LineStyle` has these built in |
+| `LineTypeAPI:<type>` | `RenderSettings` | The look of one type: `outline`, `hidden`, `under` and so on |
+| `LinePaperAPI` | `RenderSettings` | `line:paper:*` and `line:grain:*` |
+| `LineMotionSettingsAPI` | `RenderSettings` | `line:motion` and `line:motion:*` |
+
+- An editor shows the default of an attribute that nobody set. That is what applies if nothing else says otherwise: a style
+  without a `line:width` shows 1.5, and still takes its width from the [styles and settings](#line-styles) further up.
+- Some defaults depend on the medium, such as `line:darkness`. The text of the attribute says so.
+- A value of another type than the schema's still counts, such as a `double` for a width.
+- There are none for the `primvars:line:*` of a mesh and for `line:productType`.
+- USD reads schemas when it starts, so a host has to be started again after they are installed.
+
+[schemas/usdccLine/schema.usda](schemas/usdccLine/schema.usda) is the source. After an edit, this writes the other two files
+of the folder. It needs OpenUSD's Python and the package `jinja2`:
+
+```bash
+PYTHONPATH=$HOME/deps/usd-26.11/lib/python3.13/site-packages python3 tools/generate_schemas.py
+```
 
 ## Coarse meshes
 
@@ -176,7 +209,7 @@ the top one down, with lines in mirrors below all of them, and hidden lines at t
 | `motion` | Behind what moves, and where it was. See [Motion](#motion) |
 
 A `LineStyle` prim says what lines look like, and any prim asks for one by a relationship. It then goes
-for everything below that prim, until another one there says otherwise. No schema has to be installed.
+for everything below that prim, until another one there says otherwise. No schema has to be installed, but there are [some](#schemas).
 
 ```usda
 def Xform "World"
@@ -925,6 +958,7 @@ renders a product with `line:productType = "svg"` as one more picture.
   brush from `paint` and the water from `wash`. For a file, `overlap` makes one line of those that lie on each
   other or meet, `curve` makes them smooth and `svg` writes them.
 - `src/hydra`: the render delegate around it.
+- `schemas`: the codeless [schemas](#schemas), and `tools/generate_schemas.py` for them.
 - `tests`: renders small scenes through `UsdImagingGLEngine`, as a host does.
 - `tools/ci`: what the release workflow runs.
 - `tests/corpus`: CAD and LEGO scenes that are hard to hide lines in, checked against an exact answer.

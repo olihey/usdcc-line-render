@@ -1,0 +1,615 @@
+#usda 1.0
+(
+    """What usdcc Line reads from a stage, as codeless schemas: a host that finds them can list the attributes, with
+    their types, defaults and choices. The renderer needs none of them. It reads only what someone authored, so
+    a default here is what applies where nothing else says otherwise, and never wins over a style or a setting.
+
+    After an edit run tools/generate_schemas.py, which writes generatedSchema.usda and plugInfo.json beside this
+    folder. tests/schema_test.cpp compares all of it with the renderer."""
+    subLayers = [
+        @usd/schema.usda@
+    ]
+)
+
+over "GLOBAL" (
+    customData = {
+        string libraryName = "usdccLine"
+        string libraryPath = "."
+        bool skipCodeGeneration = true
+    }
+)
+{
+}
+
+class LineStyle "LineStyle" (
+    inherits = </Typed>
+    prepend apiSchemas = ["LineLookAPI", "LineHandAPI", "LineDryMediaAPI", "LinePaintAPI"]
+    doc = "What lines look like. A prim asks for it with a relationship of LineStyleBindingAPI. What it leaves out comes from the next one of these: the style for all lines, the setting for the type of line, the setting for all lines."
+)
+{
+}
+
+class "LineLookAPI" (
+    inherits = </APISchemaBase>
+    doc = "The look of lines. On a RenderSettings prim it goes for all lines that have no style."
+    customData = {
+        token apiSchemaType = "singleApply"
+        token[] apiSchemaCanOnlyApplyTo = ["LineStyle", "RenderSettings"]
+    }
+)
+{
+    bool line:show = true (
+        doc = "Whether the lines are drawn."
+    )
+    float line:width = 1.5 (
+        doc = "Pixels. All other lengths of a style are multiples of it, so it scales the whole look."
+    )
+    color3f line:color = (0, 0, 0) (
+        doc = "Linear."
+    )
+    float line:opacity = 1 (
+        doc = "From 0 to 1. For watercolor it is how much pigment is in the water."
+    )
+    float[] line:dashes = [] (
+        doc = "The lengths of dashes and gaps in turn, as multiples of the width. Empty is a solid line, and a dash of length 0 a round dot: [10, 3, 0, 3] is a center line."
+    )
+    token line:medium = "ink" (
+        allowedTokens = ["ink", "pencil", "pastel", "crayon", "oil", "watercolor", "airbrush"]
+        doc = "What the lines are drawn with. All but ink and airbrush feel the paper."
+    )
+    float line:bleed = 0 (
+        doc = "For ink: how far it runs out of a line at most, as a multiple of the width, up to 4."
+    )
+}
+
+class "LineHandAPI" (
+    inherits = </APISchemaBase>
+    doc = "Lines as a hand draws them. All lengths are multiples of the line's width."
+    customData = {
+        token apiSchemaType = "singleApply"
+        token[] apiSchemaCanOnlyApplyTo = ["LineStyle", "RenderSettings"]
+    }
+)
+{
+    float line:taper = 0 (
+        doc = "The length on which an end runs out. An end that something hides stays wide."
+    )
+    float line:tip = 0 (
+        doc = "How wide a line is at such an end, as a part of its width."
+    )
+    float line:gap = 0 (
+        doc = "What stays free where a line goes behind another one."
+    )
+    float line:extend = 0 (
+        doc = "How far a line goes past a corner. A negative one stops before it."
+    )
+    float line:breakAngle = 180 (
+        doc = "Degrees. A sharper turn ends one stroke and starts another."
+    )
+    float line:pressure = 0 (
+        doc = "How much the width goes up and down, from 0 to 1."
+    )
+    float line:wobble = 0 (
+        doc = "How far a line strays to each side."
+    )
+    float line:wobbleLength = 50 (
+        doc = "From one bulge of the wobble, or of the pressure, to the next."
+    )
+    float line:nibContrast = 0 (
+        doc = "0 for a round nib, 1 for a flat one without a thickness."
+    )
+    float line:nibAngle = 40 (
+        doc = "Degrees from the horizontal, of the nib's long side."
+    )
+    float line:distanceWeight = 0 (
+        doc = "How much lines get thinner with distance, from 0 to 1. With 1, one twice as far is half as wide."
+    )
+    float line:fullDistance = 0 (
+        doc = "Where a line has its own width then, in the scene's unit. 0 is as far as the scene's middle."
+    )
+    float line:shapeWeight = 0 (
+        doc = "From -1 to 1: how much of the width a line loses by the shape of the surface."
+    )
+    int line:copies = 1 (
+        doc = "How often a line is drawn, up to 16 times. Without a wobble the copies lie on each other."
+    )
+    int line:seed = 0 (
+        doc = "Another number gives another wobble. One that changes with the frame makes lines boil."
+    )
+    bool line:flatEnds = false (
+        doc = "Ends are cut off square."
+    )
+    bool line:buildup = false (
+        doc = "Strokes that are not opaque get darker where they overlap."
+    )
+}
+
+class "LineDryMediaAPI" (
+    inherits = </APISchemaBase>
+    doc = "Pencil, pastel and crayon."
+    customData = {
+        token apiSchemaType = "singleApply"
+        token[] apiSchemaCanOnlyApplyTo = ["LineStyle", "RenderSettings"]
+    }
+)
+{
+    float line:touch = 0.6 (
+        doc = "How hard the stick is pressed: the part of the paper it touches in the middle of a line. A pastel has 0.75 where nothing is said."
+    )
+    float line:darkness = 0.88 (
+        doc = "How dark one stroke gets at most. A pastel and a crayon have 0.97 where nothing is said."
+    )
+    float line:smudge = 0 (
+        doc = "For pencil and pastel: how much of the dust is loose and spreads, from 0 to 1."
+    )
+    float line:smudgeLength = 1 (
+        doc = "How far most of the dust gets, as a multiple of the width."
+    )
+}
+
+class "LinePaintAPI" (
+    inherits = </APISchemaBase>
+    doc = "Oil, watercolor and airbrush, and the wax of a crayon."
+    customData = {
+        token apiSchemaType = "singleApply"
+        token[] apiSchemaCanOnlyApplyTo = ["LineStyle", "RenderSettings"]
+    }
+)
+{
+    float line:load = 1 (
+        doc = "How much paint the brush or the can holds, up to 4. For watercolor, how wet the brush is."
+    )
+    float line:runOut = 0 (
+        doc = "For oil and watercolor: how much of that is gone at the end of a stroke, from 0 to 1."
+    )
+    float line:bristles = 0.5 (
+        doc = "For oil and watercolor: how unevenly the hairs hold paint, which makes the streaks along a stroke. Watercolor has 0 where nothing is said."
+    )
+    float line:relief = 1 (
+        doc = "For oil and crayon: how high it stands, up to 4. 0 lies flat, and no light falls on it."
+    )
+    float line:gloss = 0.15 (
+        doc = "For oil and crayon: how much it shines where it faces the light, from 0 to 1. A crayon has 0.3 where nothing is said."
+    )
+    float line:mix = 0 (
+        doc = "For oil: how much of a second color is on the brush, not mixed through."
+    )
+    color3f line:mixColor = (1, 1, 1) (
+        doc = "For oil: that second color, linear."
+    )
+    float line:granulation = 0.5 (
+        doc = "For watercolor: how much of the pigment sinks into the hollows of the paper. 0 stains it evenly."
+    )
+    bool line:wetInWet = false (
+        doc = "For watercolor: laid while the watercolor before it is still wet, so that the two run into each other."
+    )
+    float line:softness = 0.8 (
+        doc = "For airbrush: the part of the width on which it gets thinner to the sides. 0 is a sharp border."
+    )
+    float line:speckle = 0.1 (
+        doc = "For airbrush: how much of the paint comes in drops, from 0 to 1."
+    )
+}
+
+class "LineStyleBindingAPI" (
+    inherits = </APISchemaBase>
+    doc = "The styles a prim asks for, for itself and all below it, until another prim there says otherwise."
+    customData = {
+        token apiSchemaType = "singleApply"
+    }
+)
+{
+    rel line:style (
+        displayName = "Style"
+        doc = "The LineStyle of all lines. No target asks for no style, whatever the prims above say."
+    )
+    rel line:outline:style (
+        displayName = "Outline Style"
+        doc = "The LineStyle of the lines where a surface turns away from the camera."
+    )
+    rel line:authored:style (
+        displayName = "Authored Style"
+        doc = "The LineStyle of the lines on an edge of primvars:line:forcedEdges."
+    )
+    rel line:border:style (
+        displayName = "Border Style"
+        doc = "The LineStyle of the lines on the open edge of a surface."
+    )
+    rel line:crease:style (
+        displayName = "Crease Style"
+        doc = "The LineStyle of the lines on a sharp edge, or one between two parts of a mesh."
+    )
+    rel line:intersection:style (
+        displayName = "Intersection Style"
+        doc = "The LineStyle of the lines where two surfaces run through each other."
+    )
+    rel line:motion:style (
+        displayName = "Motion Style"
+        doc = "The LineStyle of the lines behind what moves, and where it was."
+    )
+    rel line:hidden:style (
+        displayName = "Hidden Style"
+        doc = "The LineStyle of hidden lines, which it shows."
+    )
+    rel line:under:style (
+        displayName = "Under Style"
+        doc = "The LineStyle of another line under each visible one, such as a wash under a pen."
+    )
+    rel line:reflection:style (
+        displayName = "Reflection Style"
+        doc = "The LineStyle of the lines in flat mirrors, which it shows."
+    )
+    rel line:through:style (
+        displayName = "Through Style"
+        doc = "The LineStyle of the lines behind clear surfaces, which it shows."
+    )
+}
+
+class "LineMotionAPI" (
+    inherits = </APISchemaBase>
+    doc = "What shows that a prim moves, for itself and all below it."
+    customData = {
+        token apiSchemaType = "singleApply"
+    }
+)
+{
+    token line:motion (
+        allowedTokens = ["none", "lines", "multiples"]
+        doc = "Lines behind it, or its outline again where it was. Without a value the prims above say it, and then the setting."
+    )
+    token[] line:motion:joints (
+        displayName = "Joints"
+        doc = "For multiples of a skeleton: the joints that are drawn again, by one part of their path each."
+    )
+}
+
+class "LineSettingsAPI" (
+    inherits = </APISchemaBase>
+    doc = "Which lines there are, and how wide each type is. LineTypeAPI has the rest of the look of a type."
+    customData = {
+        token apiSchemaType = "singleApply"
+        token[] apiSchemaCanOnlyApplyTo = ["RenderSettings"]
+    }
+)
+{
+    float line:creaseAngle = 30 (
+        doc = "Degrees between two faces' normals. The edge of a larger one is a crease."
+    )
+    float line:curveTolerance = 0.1 (
+        doc = "Pixels that a curved surface may be off, where straight pieces stand for it."
+    )
+    token line:roundMeshes = "svg" (
+        allowedTokens = ["svg", "always", "never"]
+        doc = "Where lines are round that a coarse mesh stands for: in SVG files only, always or never."
+    )
+    bool line:hideOccluded = true (
+        doc = "Hidden line removal. Without it every line counts as visible."
+    )
+    token line:visibility = "rounding" (
+        allowedTokens = ["rounding", "clip"]
+        doc = "How hidden lines are found. clip is slower, and the same at any resolution."
+    )
+    bool line:depthOfField = false (
+        doc = "Blurs lines as the camera's lens does."
+    )
+    bool line:preview = false (
+        doc = "Draws pictures faster, with coarser curves and no depth of field. SVG files stay the same."
+    )
+    bool line:outline:show = true (
+        displayName = "Show Outline Lines"
+        doc = "Whether to draw the lines where a surface turns away from the camera."
+    )
+    float line:outline:width = 0 (
+        displayName = "Outline Width"
+        doc = "Pixels, of the lines where a surface turns away from the camera. 0 is the width of all lines."
+    )
+    bool line:authored:show = true (
+        displayName = "Show Authored Lines"
+        doc = "Whether to draw the lines on an edge of primvars:line:forcedEdges."
+    )
+    float line:authored:width = 0 (
+        displayName = "Authored Width"
+        doc = "Pixels, of the lines on an edge of primvars:line:forcedEdges. 0 is the width of all lines."
+    )
+    bool line:border:show = true (
+        displayName = "Show Border Lines"
+        doc = "Whether to draw the lines on the open edge of a surface."
+    )
+    float line:border:width = 0 (
+        displayName = "Border Width"
+        doc = "Pixels, of the lines on the open edge of a surface. 0 is the width of all lines."
+    )
+    bool line:crease:show = true (
+        displayName = "Show Crease Lines"
+        doc = "Whether to draw the lines on a sharp edge, or one between two parts of a mesh."
+    )
+    float line:crease:width = 0 (
+        displayName = "Crease Width"
+        doc = "Pixels, of the lines on a sharp edge, or one between two parts of a mesh. 0 is the width of all lines."
+    )
+    bool line:intersection:show = true (
+        displayName = "Show Intersection Lines"
+        doc = "Whether to draw the lines where two surfaces run through each other."
+    )
+    float line:intersection:width = 0 (
+        displayName = "Intersection Width"
+        doc = "Pixels, of the lines where two surfaces run through each other. 0 is the width of all lines."
+    )
+    bool line:motion:show = true (
+        displayName = "Show Motion Lines"
+        doc = "Whether to draw the lines behind what moves, and where it was."
+    )
+    float line:motion:width = 0 (
+        displayName = "Motion Width"
+        doc = "Pixels, of the lines behind what moves, and where it was. 0 is the width of all lines."
+    )
+    bool line:hidden:show = false (
+        displayName = "Show Hidden Lines"
+        doc = "Whether to draw hidden lines too."
+    )
+    float line:hidden:width = 0 (
+        displayName = "Hidden Width"
+        doc = "Pixels. 0 is half the width of all lines."
+    )
+    bool line:under:show = false (
+        displayName = "Show Lines Under"
+        doc = "Whether to draw another line under each visible one, such as a wash under a pen."
+    )
+    float line:under:width = 0 (
+        displayName = "Under Width"
+        doc = "Pixels. 0 is as wide as the visible line."
+    )
+    bool line:reflection:show = false (
+        displayName = "Show Lines in Mirrors"
+        doc = "Whether to draw lines in flat mirrors too."
+    )
+    float line:reflection:width = 0 (
+        displayName = "Width in Mirrors"
+        doc = "Pixels. 0 is as wide as the visible line."
+    )
+    int line:reflection:mirrors = 8 (
+        displayName = "Most Mirrors"
+        doc = "The most mirrors that show lines, up to 64: the largest ones of the scene."
+    )
+    bool line:through:show = false (
+        displayName = "Show Lines behind Clear Surfaces"
+        doc = "Whether to draw lines behind clear surfaces too."
+    )
+    float line:through:width = 0 (
+        displayName = "Width behind Clear Surfaces"
+        doc = "Pixels. 0 is as wide as the visible line."
+    )
+    float line:through:fade = 1 (
+        displayName = "Fade behind Clear Surfaces"
+        doc = "How much paler a line is behind a clear surface. 1 is by what the surface holds back, 0 not at all."
+    )
+}
+
+class "LinePaperAPI" (
+    inherits = </APISchemaBase>
+    doc = "What pencil, crayon and paint lie on: one sheet for the whole picture."
+    customData = {
+        token apiSchemaType = "singleApply"
+        token[] apiSchemaCanOnlyApplyTo = ["RenderSettings"]
+    }
+)
+{
+    token line:paper:kind = "plain" (
+        allowedTokens = ["plain", "coldPressed", "rough", "laid", "canvas"]
+        displayName = "Paper"
+        doc = "What pencil and paint lie on."
+    )
+    bool line:paper:show = false (
+        displayName = "Show Paper"
+        doc = "Whether to draw the sheet under the lines. The picture is opaque then."
+    )
+    color3f line:paper:color = (0.93, 0.92, 0.87) (
+        displayName = "Paper Color"
+        doc = "Of the sheet, linear."
+    )
+    float line:grain:size = 1.5 (
+        displayName = "Grain Size"
+        doc = "Pixels from a bump of the paper to the next hollow, or from one thread or rib to the next."
+    )
+    token line:grain:anchor = "paper" (
+        allowedTokens = ["paper", "line"]
+        displayName = "Grain Stays On"
+        doc = "Whether the grain stays in its place in the picture, or moves with the lines."
+    )
+    int line:grain:seed = 0 (
+        displayName = "Grain Seed"
+        doc = "Another number gives another sheet."
+    )
+}
+
+class "LineMotionSettingsAPI" (
+    inherits = </APISchemaBase>
+    doc = "Lines and copies behind what moves."
+    customData = {
+        token apiSchemaType = "singleApply"
+        token[] apiSchemaCanOnlyApplyTo = ["RenderSettings"]
+    }
+)
+{
+    token line:motion = "none" (
+        allowedTokens = ["none", "lines", "multiples"]
+        doc = "What shows that something moves: lines behind it, or its outline again where it was. A prim with LineMotionAPI may say otherwise for itself."
+    )
+    float line:motion:length = 3 (
+        displayName = "Length"
+        doc = "Frames to look back. The lines are as long as the way of that time, and the furthest copy is that old."
+    )
+    int line:motion:subframes = 1 (
+        displayName = "Subframes"
+        doc = "Times that are looked at in each frame, up to 16. More follow a fast turn better."
+    )
+    float line:motion:threshold = 4 (
+        displayName = "Threshold"
+        doc = "Pixels a frame. What is slower has no lines and no copies, and lines get shorter towards it."
+    )
+    float line:motion:spacing = 7 (
+        displayName = "Spacing"
+        doc = "Pixels from one line to the next, along the outline."
+    )
+    float line:motion:spacingDisarray = 0.6 (
+        displayName = "Spacing Disarray"
+        doc = "How uneven that is, from 0 to 1."
+    )
+    int line:motion:group = 3 (
+        displayName = "Group"
+        doc = "Lines come in groups of this many."
+    )
+    float line:motion:groupSpacing = 3 (
+        displayName = "Group Spacing"
+        doc = "How many spacings are between two groups."
+    )
+    float line:motion:lengthDisarray = 0.6 (
+        displayName = "Length Disarray"
+        doc = "How much shorter a line may be than the longest, from 0 to 1."
+    )
+    float line:motion:offset = 3 (
+        displayName = "Offset"
+        doc = "Pixels between the outline and where a line starts."
+    )
+    float line:motion:widthDisarray = 0.5 (
+        displayName = "Width Disarray"
+        doc = "How much thinner a line may be than the style says, from 0 to 1."
+    )
+    bool line:motion:replace = false (
+        displayName = "Replace Rear Outline"
+        doc = "Leaves out the rear outline where lines stand for it."
+    )
+    bool line:motion:whole = false (
+        displayName = "Whole Figures"
+        doc = "The prims of one figure count as one, so no motion line runs over it. The figure is the prim that has line:motion, with all below it."
+    )
+    int line:motion:count = 3 (
+        displayName = "Multiples"
+        doc = "How many copies multiples draws, up to 16."
+    )
+}
+
+class "LineTypeAPI" (
+    inherits = </APISchemaBase>
+    doc = "The look of one type of line, for lines that have no style: the instance name says which. What is left out is as for all lines, and in mirrors the opacity is 0.5. The attributes are those of a LineStyle, but for show and width, which LineSettingsAPI has."
+    customData = {
+        token apiSchemaType = "multipleApply"
+        token[] apiSchemaCanOnlyApplyTo = ["RenderSettings"]
+        token propertyNamespacePrefix = "line"
+        token[] apiSchemaAllowedInstanceNames = ["outline", "authored", "border", "crease", "intersection", "motion", "hidden", "under", "reflection", "through"]
+    }
+)
+{
+    color3f color = (0, 0, 0) (
+        doc = "Linear."
+    )
+    float opacity = 1 (
+        doc = "From 0 to 1. For watercolor it is how much pigment is in the water."
+    )
+    float[] dashes = [] (
+        doc = "The lengths of dashes and gaps in turn, as multiples of the width. Empty is a solid line, and a dash of length 0 a round dot: [10, 3, 0, 3] is a center line."
+    )
+    token medium = "ink" (
+        allowedTokens = ["ink", "pencil", "pastel", "crayon", "oil", "watercolor", "airbrush"]
+        doc = "What the lines are drawn with. All but ink and airbrush feel the paper."
+    )
+    float bleed = 0 (
+        doc = "For ink: how far it runs out of a line at most, as a multiple of the width, up to 4."
+    )
+    float taper = 0 (
+        doc = "The length on which an end runs out. An end that something hides stays wide."
+    )
+    float tip = 0 (
+        doc = "How wide a line is at such an end, as a part of its width."
+    )
+    float gap = 0 (
+        doc = "What stays free where a line goes behind another one."
+    )
+    float extend = 0 (
+        doc = "How far a line goes past a corner. A negative one stops before it."
+    )
+    float breakAngle = 180 (
+        doc = "Degrees. A sharper turn ends one stroke and starts another."
+    )
+    float pressure = 0 (
+        doc = "How much the width goes up and down, from 0 to 1."
+    )
+    float wobble = 0 (
+        doc = "How far a line strays to each side."
+    )
+    float wobbleLength = 50 (
+        doc = "From one bulge of the wobble, or of the pressure, to the next."
+    )
+    float nibContrast = 0 (
+        doc = "0 for a round nib, 1 for a flat one without a thickness."
+    )
+    float nibAngle = 40 (
+        doc = "Degrees from the horizontal, of the nib's long side."
+    )
+    float distanceWeight = 0 (
+        doc = "How much lines get thinner with distance, from 0 to 1. With 1, one twice as far is half as wide."
+    )
+    float fullDistance = 0 (
+        doc = "Where a line has its own width then, in the scene's unit. 0 is as far as the scene's middle."
+    )
+    float shapeWeight = 0 (
+        doc = "From -1 to 1: how much of the width a line loses by the shape of the surface."
+    )
+    int copies = 1 (
+        doc = "How often a line is drawn, up to 16 times. Without a wobble the copies lie on each other."
+    )
+    int seed = 0 (
+        doc = "Another number gives another wobble. One that changes with the frame makes lines boil."
+    )
+    bool flatEnds = false (
+        doc = "Ends are cut off square."
+    )
+    bool buildup = false (
+        doc = "Strokes that are not opaque get darker where they overlap."
+    )
+    float touch = 0.6 (
+        doc = "How hard the stick is pressed: the part of the paper it touches in the middle of a line. A pastel has 0.75 where nothing is said."
+    )
+    float darkness = 0.88 (
+        doc = "How dark one stroke gets at most. A pastel and a crayon have 0.97 where nothing is said."
+    )
+    float smudge = 0 (
+        doc = "For pencil and pastel: how much of the dust is loose and spreads, from 0 to 1."
+    )
+    float smudgeLength = 1 (
+        doc = "How far most of the dust gets, as a multiple of the width."
+    )
+    float load = 1 (
+        doc = "How much paint the brush or the can holds, up to 4. For watercolor, how wet the brush is."
+    )
+    float runOut = 0 (
+        doc = "For oil and watercolor: how much of that is gone at the end of a stroke, from 0 to 1."
+    )
+    float bristles = 0.5 (
+        doc = "For oil and watercolor: how unevenly the hairs hold paint, which makes the streaks along a stroke. Watercolor has 0 where nothing is said."
+    )
+    float relief = 1 (
+        doc = "For oil and crayon: how high it stands, up to 4. 0 lies flat, and no light falls on it."
+    )
+    float gloss = 0.15 (
+        doc = "For oil and crayon: how much it shines where it faces the light, from 0 to 1. A crayon has 0.3 where nothing is said."
+    )
+    float mix = 0 (
+        doc = "For oil: how much of a second color is on the brush, not mixed through."
+    )
+    color3f mixColor = (1, 1, 1) (
+        doc = "For oil: that second color, linear."
+    )
+    float granulation = 0.5 (
+        doc = "For watercolor: how much of the pigment sinks into the hollows of the paper. 0 stains it evenly."
+    )
+    bool wetInWet = false (
+        doc = "For watercolor: laid while the watercolor before it is still wet, so that the two run into each other."
+    )
+    float softness = 0.8 (
+        doc = "For airbrush: the part of the width on which it gets thinner to the sides. 0 is a sharp border."
+    )
+    float speckle = 0.1 (
+        doc = "For airbrush: how much of the paint comes in drops, from 0 to 1."
+    )
+}
