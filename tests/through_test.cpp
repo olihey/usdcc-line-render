@@ -364,10 +364,10 @@ void testLevels()
         const ulr::Frame frame = front(isParallel);
         const Object bar = object("Bar", box(GfVec3d(-2.4, 1.0, 0.8), GfVec3d(2.4, 1.6, 1.2)),
                                   GfMatrix4d().SetRotate(GfRotation(GfVec3d(1, 0, 0), 20)));
-        const Object far = clear(object("Far", sheet(-1.5, 0.5, 0.3, 1.9, -1)), 0.5f);
-        const Object near = clear(object("Near", sheet(-0.5, 1.5, 0.1, 1.7, -2)), 0.75f);
+        const Object farPane = clear(object("Far", sheet(-1.5, 0.5, 0.3, 1.9, -1)), 0.5f);
+        const Object nearPane = clear(object("Near", sheet(-0.5, 1.5, 0.1, 1.7, -2)), 0.75f);
         const Box farImage = imageOf(frame, -1.5, 0.5, 0.3, 1.9, -1), nearImage = imageOf(frame, -0.5, 1.5, 0.1, 1.7, -2);
-        const std::vector<ulr::Segment> lines = linesOf({bar, far, near}, frame);
+        const std::vector<ulr::Segment> lines = linesOf({bar, farPane, nearPane}, frame);
         const auto expected = [&](const GfVec2d& p) {
             const double inFar = farImage.depthOf(p), inNear = nearImage.depthOf(p);
             if (std::abs(inFar) < kBorder || std::abs(inNear) < kBorder)
