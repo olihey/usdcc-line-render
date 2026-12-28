@@ -10,6 +10,7 @@
 #include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <iterator>
 #include <limits>
 #include <utility>
 
@@ -58,7 +59,8 @@ void ignoreFaces(const RTCFilterFunctionNArguments* args)
         const unsigned triangle = RTCHitN_primID(args->hit, args->N, i);
         const Faces& faces = context->faces;
         const Instance& instance = (*context->instances)[index];
-        const float clear = clearOf(instance, int(triangle));
+        const float clear = clearAt(instance, int(triangle), double(RTCHitN_u(args->hit, args->N, i)),
+                                    double(RTCHitN_v(args->hit, args->N, i)));
         if ((int(index) == faces.instance[0] && int(triangle) == faces.triangle[0]) ||
             (int(index) == faces.instance[1] && int(triangle) == faces.triangle[1]) ||
             (clear > 0.0f && !context->sight))
@@ -67,11 +69,8 @@ void ignoreFaces(const RTCFilterFunctionNArguments* args)
             continue;
         }
         const GfVec3i& v = instance.mesh->triangles()[triangle];
-        const auto point = [&](int k) {
-            return instance.transform.Transform(GfVec3d(instance.mesh->points()[size_t(v[k])]));
-        };
-        const GfVec3d a = point(0);
-        const GfVec3d normal = GfCross(point(1) - a, point(2) - a).GetNormalized();
+        const GfVec3d a = instance.point(v[0]);
+        const GfVec3d normal = GfCross(instance.point(v[1]) - a, instance.point(v[2]) - a).GetNormalized();
         // The point lies on it.
         if (std::abs(GfDot(normal, context->from - a)) <= kRoundingSafety * (instance.rounding + context->rounding))
         {
@@ -106,8 +105,10 @@ void ignoreClear(const RTCFilterFunctionNArguments* args)
 {
     const auto* instances = reinterpret_cast<const OcclusionContext*>(args->context)->instances;
     for (unsigned i = 0; i < args->N; ++i)
-        if (args->valid[i] != 0 && clearOf((*instances)[RTCHitN_instID(args->hit, args->N, i, 0)],
-                                           int(RTCHitN_primID(args->hit, args->N, i))) > 0.0f)
+        if (args->valid[i] != 0 && clearAt((*instances)[RTCHitN_instID(args->hit, args->N, i, 0)],
+                                           int(RTCHitN_primID(args->hit, args->N, i)),
+                                           double(RTCHitN_u(args->hit, args->N, i)),
+                                           double(RTCHitN_v(args->hit, args->N, i))) > 0.0f)
             args->valid[i] = 0;
 }
 
@@ -162,11 +163,11 @@ struct Fineness
     double tolerance = 0.0;  // in the surface's own space
 };
 
-// The most pixels on screen for a unit of a surface's space, wherever a camera shows it. `low` and `high` are what
-// of the picture counts, and with a mirror it is the mirrored camera.
-double pixelsFor(const Mesh& mesh, const Frame& frame, const GfVec2d& low, const GfVec2d& high, const Mirror* mirror)
+// The most pixels on screen for a unit of a space, wherever a camera shows one of its instances with these bounds.
+// `low` and `high` are what of the picture counts, and with a mirror it is the mirrored camera.
+double pixelsFor(const GfRange3d& bounds, const GfMatrix4d* instances, size_t count, const Frame& frame,
+                 const GfVec2d& low, const GfVec2d& high, const Mirror* mirror)
 {
-    const GfRange3d bounds = mesh.surface()->bounds();
     const bool parallel = frame.projection[3][3] != 0.0;
     // The distance of the near plane, before which nothing is seen.
     const GfVec4d nearest = GfVec4d(0.0, 0.0, -1.0, 1.0) * frame.projection.GetInverse();
@@ -175,8 +176,9 @@ double pixelsFor(const Mesh& mesh, const Frame& frame, const GfVec2d& low, const
     const double pixels = 0.5 * std::max(std::abs(frame.projection[0][0]) * frame.window.GetWidth(),
                                          std::abs(frame.projection[1][1]) * frame.window.GetHeight());
     double most = 0.0;
-    for (const GfMatrix4d& instance : mesh.placement.instances)
+    for (size_t index = 0; index < count; ++index)
     {
+        const GfMatrix4d& instance = instances[index];
         const GfMatrix4d toClip = instance * frame.view * frame.projection;
         int outside = ~0;  // a bit for each plane that all corners are beyond
         double closest = HUGE_VAL;
@@ -204,15 +206,25 @@ double pixelsFor(const Mesh& mesh, const Frame& frame, const GfVec2d& low, const
     return most;
 }
 
+// The same for what a frame shows, in its mirrors too.
+double pixelsFor(const GfRange3d& bounds, const GfMatrix4d* instances, size_t count, const Frame& frame,
+                 const std::vector<Mirror>& mirrors)
+{
+    double most = pixelsFor(bounds, instances, count, frame, GfVec2d(-1.0), GfVec2d(1.0), nullptr);
+    for (const Mirror& mirror : mirrors)
+        most = std::max(most, pixelsFor(bounds, instances, count, mirror.reflect(frame), mirror.low(), mirror.high(),
+                                        &mirror));
+    return most;
+}
+
 // The coarsest level of a mesh's surface that is good enough wherever the frame shows it, in a mirror too, and how
 // far off the surface may be there. It depends on nothing but the frame, so a view looks the same whatever was
 // seen before.
 Fineness finenessFor(const Mesh& mesh, const Frame& frame, const std::vector<Mirror>& mirrors)
 {
     const Surface& surface = *mesh.surface();
-    double most = pixelsFor(mesh, frame, GfVec2d(-1.0), GfVec2d(1.0), nullptr);
-    for (const Mirror& mirror : mirrors)
-        most = std::max(most, pixelsFor(mesh, mirror.reflect(frame), mirror.low(), mirror.high(), &mirror));
+    const std::vector<GfMatrix4d>& instances = mesh.placement.instances;
+    const double most = pixelsFor(surface.bounds(), instances.data(), instances.size(), frame, mirrors);
     Fineness result;
     int& level = result.level;
     while (level < surface.finestLevel() && surface.error(level) * most > frame.settings.curveTolerance)
@@ -221,6 +233,27 @@ Fineness finenessFor(const Mesh& mesh, const Frame& frame, const std::vector<Mir
     if (const double tolerance = frame.settings.curveTolerance / most; std::isfinite(tolerance) && tolerance > 0.0)
         result.tolerance = std::exp2(0.5 * std::floor(2.0 * std::log2(tolerance)));
     return result;
+}
+
+// See ClearPart. By all triangles of a mesh, as a part of it that is larger in the texture than the rest is no
+// different for most meshes.
+double finenessOf(const Mesh& mesh, const ClearMap& map, const GfVec2f* coordinates)
+{
+    double onMap = 0.0, onMesh = 0.0;
+    const std::vector<GfVec3i>& triangles = mesh.triangles();
+    for (size_t t = 0; t < triangles.size(); ++t)
+    {
+        const GfVec2d a(coordinates[3 * t]), b(coordinates[3 * t + 1]), c(coordinates[3 * t + 2]);
+        const auto point = [&](int k) { return GfVec3d(mesh.points()[size_t(triangles[t][k])]); };
+        const GfVec3d origin = point(0);
+        const double part = std::abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]));
+        const double area = GfCross(point(1) - origin, point(2) - origin).GetLength();
+        if (!std::isfinite(part) || !std::isfinite(area))
+            continue;
+        onMap += part;
+        onMesh += area;
+    }
+    return onMesh > 0.0 && onMap > 0.0 ? 0.5 * std::log2(onMap * map.density() / onMesh) : 0.0;
 }
 
 void reportError(void*, RTCError, const char* message)
@@ -328,10 +361,10 @@ void Scene::setMirrorMaterial(const SdfPath& id, bool isMirror)
     _materialEdits[id] = isMirror;
 }
 
-void Scene::setClearMaterial(const SdfPath& id, float transmission)
+void Scene::setClearMaterial(const SdfPath& id, ClearMaterial material)
 {
     std::lock_guard<std::mutex> lock(_editMutex);
-    _clearEdits[id] = transmission;
+    _clearEdits[id] = std::move(material);
 }
 
 void Scene::applyEdits()
@@ -377,12 +410,20 @@ void Scene::applyEdits()
         else
             _mirrorMaterials.erase(id);
     _materialEdits.clear();
-    for (const auto& [id, transmission] : _clearEdits)
-        if (transmission > 0.0f)
-            _clearMaterials[id] = std::min(transmission, 1.0f);
+    if (_clearEdits.empty())
+        return;
+    for (auto& [id, material] : _clearEdits)
+        if (material.load || material.through > 0.0f)
+            _clearMaterials[id] = std::move(material);
         else
             _clearMaterials.erase(id);
     _clearEdits.clear();
+    // Maps that no material has any more.
+    std::set<std::string> keys;
+    for (const auto& [id, material] : _clearMaterials)
+        keys.insert(material.key);
+    for (auto map = _maps.begin(); map != _maps.end();)
+        map = keys.count(map->first) ? std::next(map) : _maps.erase(map);
 }
 
 void Scene::setExtras(std::vector<std::shared_ptr<Mesh>> meshes)
@@ -533,6 +574,27 @@ void Scene::_findMirrors(const std::vector<Entry*>& shown, const Frame& frame)
                       " largest that show lines. The first one left out is on " + nameOf(planes[most]);
 }
 
+void Scene::_loadMaps(const std::set<SdfPath>& materials)
+{
+    std::vector<std::pair<const ClearMaterial*, std::shared_ptr<const ClearMap>>> wanted;
+    std::set<std::string> keys;
+    for (const SdfPath& id : materials)
+        if (const auto found = _clearMaterials.find(id);
+            found != _clearMaterials.end() && found->second.load && !_maps.count(found->second.key) &&
+            keys.insert(found->second.key).second)
+            wanted.push_back({&found->second, nullptr});
+    WorkParallelForN(
+        wanted.size(),
+        [&](size_t begin, size_t end) {
+            for (size_t i = begin; i < end; ++i)
+                if (const std::shared_ptr<const ClearMap> map = wanted[i].first->load(); map && map->isClear())
+                    wanted[i].second = map;
+        },
+        1);
+    for (auto& [material, map] : wanted)
+        _maps[material->key] = std::move(map);
+}
+
 void Scene::_findClear(const std::vector<Entry*>& shown, const Frame& frame)
 {
     _hasClear = false;
@@ -541,22 +603,55 @@ void Scene::_findClear(const std::vector<Entry*>& shown, const Frame& frame)
     for (size_t i = 0; i < shown.size() && !isAsked; ++i)
         for (const StyleBinding& binding : shown[i]->mesh->placement.styles)
             isAsked = isAsked || !binding.through.IsEmpty();
+    std::set<SdfPath> materials;
     for (Entry* const entry : shown)
     {
         entry->clear.clear();
-        if (!isAsked)
-            continue;
         const Placement& placement = entry->mesh->placement;
-        const auto clearOf = [&](const SdfPath& material) {
-            const auto found = _clearMaterials.find(material);
-            const float clear =
-                placement.transmission ? *placement.transmission : found != _clearMaterials.end() ? found->second : 0.0f;
-            return clear > 0.0f ? std::min(clear, 1.0f) : 0.0f;  // and for what is no number
+        if (!isAsked || placement.transmission)
+            continue;
+        materials.insert(placement.mirror.material);
+        materials.insert(placement.mirror.partMaterials.begin(), placement.mirror.partMaterials.end());
+    }
+    if (!isAsked)
+        return;
+    _loadMaps(materials);
+    for (Entry* const entry : shown)
+    {
+        const Mesh& mesh = *entry->mesh;
+        const Placement& placement = mesh.placement;
+        if (entry->finenessOf != mesh.version())
+            entry->finenesses.clear();
+        entry->finenessOf = mesh.version();
+        const auto partOf = [&](const SdfPath& id) {
+            ClearPart part;
+            const auto found = _clearMaterials.find(id);
+            const ClearMaterial* const material = found != _clearMaterials.end() ? &found->second : nullptr;
+            const float through = placement.transmission ? *placement.transmission
+                                  : material             ? material->through
+                                                         : 0.0f;
+            part.through = through > 0.0f ? std::min(through, 1.0f) : 0.0f;  // and for what is no number
+            if (placement.transmission || !material || !material->load)
+                return part;
+            // Without the map or a place on it nothing is known, and what is not known hides.
+            part.through = 0.0f;
+            const auto map = _maps.find(material->key);
+            part.coordinates = mesh.findCoordinates(material->coordinates);
+            if (map == _maps.end() || !map->second || !part.coordinates)
+                return part;
+            part.map = map->second;
+            auto known = std::find_if(entry->finenesses.begin(), entry->finenesses.end(),
+                                      [&](const auto& one) { return one.first == part.map; });
+            if (known == entry->finenesses.end())
+                known = entry->finenesses.insert(known, {part.map, finenessOf(mesh, *part.map, part.coordinates)});
+            part.fineness = known->second;
+            return part;
         };
-        std::vector<float> parts = {clearOf(placement.mirror.material)};
+        std::vector<ClearPart> parts = {partOf(placement.mirror.material)};
         for (const SdfPath& material : placement.mirror.partMaterials)
-            parts.push_back(clearOf(material));
-        if (std::none_of(parts.begin(), parts.end(), [](float part) { return part > 0.0f; }))
+            parts.push_back(partOf(material));
+        if (std::none_of(parts.begin(), parts.end(),
+                         [](const ClearPart& part) { return part.map || part.through > 0.0f; }))
             continue;
         entry->clear = std::move(parts);
         _hasClear = true;
@@ -585,7 +680,6 @@ bool Scene::commit(const Frame& frame, const std::function<bool()>& cancelled)
         shown.push_back(entry);
     }
     _findMirrors(shown, frame);
-    _findClear(shown, frame);
     std::vector<Fineness> fineness(shown.size());
     WorkParallelForN(
         shown.size(),
@@ -617,6 +711,7 @@ bool Scene::commit(const Frame& frame, const std::function<bool()>& cancelled)
             },
             1);
     }
+    _findClear(shown, frame);
 
     if (_top)
         rtcReleaseScene(_top);
@@ -628,12 +723,16 @@ bool Scene::commit(const Frame& frame, const std::function<bool()>& cancelled)
     {
         const Mesh& mesh = *entry->mesh;
         const Placement& placement = mesh.placement;
+        const bool hasMap = std::any_of(entry->clear.begin(), entry->clear.end(),
+                                        [](const ClearPart& part) { return bool(part.map); });
         for (size_t i = 0; i < placement.instances.size(); ++i)
         {
             const GfMatrix4d& instance = placement.instances[i];
             const unsigned index = unsigned(_instances.size());
             _instances.push_back({&mesh, instance, int(i), roundingOf(mesh, instance), placement.instanceStyles[i],
                                   entry->clear.empty() ? nullptr : &entry->clear});
+            if (hasMap)
+                _instances.back().pixels = std::log2(pixelsFor(mesh.bounds(), &instance, 1, frame, _mirrors));
             if (!entry->bvh)
                 continue;
             RTCGeometry geometry = rtcNewGeometry(_device, RTC_GEOMETRY_TYPE_INSTANCE);
@@ -715,15 +814,15 @@ bool Scene::_trace(const GfVec3d& from, const GfVec3d& to, const Faces& faces, S
         return false;
     const Instance& instance = _instances[size_t(context.hitInstance)];
     const GfVec3i& v = instance.mesh->triangles()[size_t(context.hitTriangle)];
-    const auto point = [&](int k) {
-        return instance.transform.Transform(GfVec3d(instance.mesh->points()[size_t(v[k])]));
-    };
+    // One with a map hides here, and not everywhere.
+    if (const ClearPart* const part = clearPartOf(instance, context.hitTriangle); part && part->map)
+        return true;
     last.commit = _commit;
     last.instance = context.hitInstance;
     last.triangle = context.hitTriangle;
-    last.a = point(0);
-    last.ab = point(1) - last.a;
-    last.ac = point(2) - last.a;
+    last.a = instance.point(v[0]);
+    last.ab = instance.point(v[1]) - last.a;
+    last.ac = instance.point(v[2]) - last.a;
     last.normal = GfCross(last.ab, last.ac);
     last.area2 = last.normal.GetLength();
     last.longest = std::max({last.ab.GetLength(), last.ac.GetLength(), (last.ac - last.ab).GetLength()});

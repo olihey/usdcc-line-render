@@ -8,6 +8,7 @@
 #include <pxr/pxr.h>
 #include <pxr/base/gf/matrix4d.h>
 #include <pxr/base/gf/range3d.h>
+#include <pxr/base/gf/vec2f.h>
 #include <pxr/base/gf/vec3d.h>
 #include <pxr/base/tf/token.h>
 #include <pxr/base/gf/vec3f.h>
@@ -46,6 +47,16 @@ struct Edge
     bool flipped = false;   // the second triangle winds the other way
 };
 
+// Coordinates of a texture on a mesh, by their name. They need not go on from one triangle to the next.
+struct TextureCoordinates
+{
+    pxr::TfToken name;
+    std::vector<pxr::GfVec2f> corners;  // three for each triangle
+    // For each corner of each face, holes too, in the order the points of its triangles go round it. Only a surface
+    // that is refined needs them.
+    std::vector<pxr::GfVec2f> faceCorners;
+};
+
 // What a mesh is built from. Pairs are point indices, two for each edge.
 struct MeshInput
 {
@@ -62,6 +73,7 @@ struct MeshInput
     // Of a smooth surface, for each point: which way it faces there, or zero where it has a crease or an
     // end. May be empty.
     std::vector<pxr::GfVec3f> normals;
+    std::vector<TextureCoordinates> coordinates;  // those that something asks for
 };
 
 // For each point the first one at the same place, as far as rounding can tell.
@@ -121,6 +133,8 @@ public:
     // The three edges of a triangle of a mesh with normals, -1 for one it shares with too many others.
     const pxr::GfVec3i& edgesOf(int triangle) const { return _triangleEdges[size_t(triangle)]; }
     const std::vector<int>& triangleFaces() const { return _triangleFaces; }
+    // Three for each triangle, or null if it has none with this name.
+    const pxr::GfVec2f* findCoordinates(const pxr::TfToken& name) const;
     const std::vector<pxr::GfVec3d>& triangleNormals() const { return _triangleNormals; }
     // By their points, so in the same order every time.
     const std::vector<Edge>& edges() const { return _edges; }
@@ -143,6 +157,7 @@ private:
     std::vector<pxr::GfVec3f> _points;
     std::vector<pxr::GfVec3i> _triangles;
     std::vector<int> _triangleFaces;
+    std::vector<TextureCoordinates> _coordinates;
     std::vector<pxr::GfVec3d> _triangleNormals;  // unit length, by the winding
     std::vector<Edge> _edges;
     size_t _sortedEdges = 0;  // the first ones; those that no face has follow

@@ -2,6 +2,7 @@
 // they are here because they hide lines.
 #pragma once
 
+#include "core/clearMap.h"
 #include "core/frame.h"
 #include "core/intersection.h"
 #include "core/mesh.h"
@@ -27,6 +28,16 @@ namespace ulr {
 // of one point; a plane goes through three.
 constexpr double kRoundingSafety = 2.0;
 
+// How much of what is behind it a part of a mesh lets through.
+struct ClearPart
+{
+    float through = 0.0f;  // everywhere, if there is no map
+    std::shared_ptr<const ClearMap> map;
+    const pxr::GfVec2f* coordinates = nullptr;  // of the corners of all the mesh's triangles, with a map
+    // 2 to the power of it are the values of the map along a unit of the mesh's space, more or less.
+    double fineness = 0.0;
+};
+
 // One placed mesh.
 struct Instance
 {
@@ -36,21 +47,49 @@ struct Instance
     // How far a point may be from where it was meant to be, by the rounding of floats alone.
     double rounding = 0.0;
     int styles = 0;  // of its mesh's
-    // How much of what is behind them the parts of its mesh let through, the faces without a part first. Null if
-    // all of it hides what is behind.
-    const std::vector<float>* clear = nullptr;
+    // The parts of its mesh, the faces without a part first. Null if all of it hides what is behind.
+    const std::vector<ClearPart>* clear = nullptr;
+    // 2 to the power of it are the pixels along a unit of the mesh's space where it is closest. Only if one of its
+    // parts has a map.
+    double pixels = 0.0;
+
+    pxr::GfVec3d point(int index) const
+    {
+        return transform.Transform(pxr::GfVec3d(mesh->points()[size_t(index)]));
+    }
 };
 
-// How much of what is behind a triangle shows through it. 0 hides it.
-inline float clearOf(const Instance& instance, int triangle)
+// The part a triangle is of, or null if it hides all that is behind it.
+inline const ClearPart* clearPartOf(const Instance& instance, int triangle)
 {
     if (!instance.clear)
-        return 0.0f;
+        return nullptr;
     const MirrorSource& source = instance.mesh->placement.mirror;
     const int face = instance.mesh->triangleFaces()[size_t(triangle)];
     const bool isPart = source.faceParts && face >= 0 && size_t(face) < source.faceParts->size();
     const size_t part = isPart ? size_t((*source.faceParts)[size_t(face)] + 1) : 0;
-    return part < instance.clear->size() ? (*instance.clear)[part] : 0.0f;
+    if (part >= instance.clear->size())
+        return nullptr;
+    const ClearPart& found = (*instance.clear)[part];
+    return found.map || found.through > 0.0f ? &found : nullptr;
+}
+
+// The level of its map that an instance is seen with.
+inline int levelOf(const Instance& instance, const ClearPart& part)
+{
+    return part.map->levelFor(part.fineness - instance.pixels);
+}
+
+// How much shows through a triangle at a place on it, as the parts of its second and third corner in it.
+inline float clearAt(const Instance& instance, int triangle, double second, double third)
+{
+    const ClearPart* const part = clearPartOf(instance, triangle);
+    if (!part || !part->map)
+        return part ? part->through : 0.0f;
+    const pxr::GfVec2f* const corners = part->coordinates + 3 * size_t(triangle);
+    return part->map->at(pxr::GfVec2d(corners[0]) * (1.0 - second - third) + pxr::GfVec2d(corners[1]) * second +
+                             pxr::GfVec2d(corners[2]) * third,
+                         levelOf(instance, *part));
 }
 
 // Whether a ray meets two planes at one place, as far as a rounding of the points tells: two triangles of one
@@ -100,7 +139,12 @@ public:
     // Whether what has a material is a mirror where it is flat. Without a word it is none.
     void setMirrorMaterial(const pxr::SdfPath& id, bool isMirror);
     // How much of what is behind a material shows through it, from 0 to 1. Without a word it is nothing.
-    void setClearMaterial(const pxr::SdfPath& id, float transmission);
+    void setClearMaterial(const pxr::SdfPath& id, float transmission)
+    {
+        setClearMaterial(id, {transmission, {}, {}, {}});
+    }
+    // The same with a map, which shows on meshes that have the coordinates it asks for.
+    void setClearMaterial(const pxr::SdfPath& id, ClearMaterial material);
     // Only while nothing draws the scene.
     void applyEdits();
     // Meshes that are in the scene on top of its own, after them, from the next commit() on and until others
@@ -158,7 +202,10 @@ private:
         std::shared_ptr<const Mesh> flatsOf;
         std::vector<char> flatParts;
         std::vector<Flat> flats;
-        std::vector<float> clear;  // see Instance
+        std::vector<ClearPart> clear;  // see Instance
+        // The finenesses of its maps, and of which geometry they are.
+        uint64_t finenessOf = 0;
+        std::vector<std::pair<std::shared_ptr<const ClearMap>, double>> finenesses;
     };
 
     struct MeshEdit
@@ -176,8 +223,10 @@ private:
     std::vector<char> _mirrorParts(const Placement& placement) const;
     // Finds what the frame's camera sees of the mirrors among these meshes, without their triangles.
     void _findMirrors(const std::vector<Entry*>& shown, const Frame& frame);
-    // Says which parts of these meshes are clear, if the frame asks for the lines behind them.
+    // Says which parts of these meshes are clear, if the frame asks for the lines behind them. They must be built.
     void _findClear(const std::vector<Entry*>& shown, const Frame& frame);
+    // Makes the maps of these materials, unless they are there.
+    void _loadMaps(const std::set<pxr::SdfPath>& materials);
 
     RTCDevice _device = nullptr;
     RTCScene _top = nullptr;
@@ -190,7 +239,8 @@ private:
     std::map<pxr::SdfPath, StyleEdits> _styles;
     std::map<pxr::SdfPath, bool> _materialEdits;
     std::set<pxr::SdfPath> _mirrorMaterials;
-    std::map<pxr::SdfPath, float> _clearEdits, _clearMaterials;
+    std::map<pxr::SdfPath, ClearMaterial> _clearEdits, _clearMaterials;
+    std::map<std::string, std::shared_ptr<const ClearMap>> _maps;  // by their keys. Null where nothing shows through
     bool _hasClear = false;
     std::vector<Mirror> _mirrors;
     std::string _leftOutMirrors;

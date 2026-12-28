@@ -32,7 +32,11 @@ protected:
 
 private:
     // Reads what is dirty of the geometry, and builds it if that is not what it was.
-    void _SyncGeometry(HdSceneDelegate* sceneDelegate, HdDirtyBits dirtyBits);
+    void _SyncGeometry(HdSceneDelegate* sceneDelegate, HdRenderParam* renderParam, HdDirtyBits dirtyBits);
+    // Reads the texture coordinates that the materials ask for. False when they are the same as before.
+    bool _SyncCoordinates(HdSceneDelegate* sceneDelegate, HdRenderParam* renderParam, HdDirtyBits dirtyBits);
+    // Gives them to the corners of the triangles.
+    void _PlaceCoordinates(std::vector<GfVec3i> const& corners);
     // False when it is the same as before.
     bool _SetTopology(HdSceneDelegate* sceneDelegate);
     // Reads what is dirty of what says where this is a mirror, and how clear it is.
@@ -51,6 +55,13 @@ private:
     ulr::MeshInput _input;
     HdMeshTopology _topology;
     ulr::Polygons _polygons;  // its faces
+    struct Coordinates
+    {
+        TfToken name;
+        VtVec2fArray values;
+        HdInterpolation interpolation;
+    };
+    std::vector<Coordinates> _coordinates;  // those that its materials ask for
     std::shared_ptr<const ulr::RoundShape> _shape;  // null unless it was one
     std::shared_ptr<ulr::SubdivisionTopology> _subdivision;  // null unless it is one
     bool _isBuilt = false;

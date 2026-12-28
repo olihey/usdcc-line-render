@@ -1,8 +1,11 @@
 #include "hydra/material.h"
 
+#include "hydra/lineStyle.h"
 #include "hydra/renderParam.h"
+#include "hydra/texture.h"
 
 #include <pxr/base/gf/vec3f.h>
+#include <pxr/base/tf/diagnostic.h>
 #include <pxr/base/tf/staticTokens.h>
 #include <pxr/imaging/hd/materialConnectionSchema.h>
 #include <pxr/imaging/hd/materialNetworkSchema.h>
@@ -15,6 +18,7 @@
 #include <pxr/imaging/hd/tokens.h>
 
 #include <algorithm>
+#include <map>
 #include <optional>
 #include <string>
 
@@ -29,7 +33,9 @@ constexpr float kMostRoughness = 0.05f;
 // Of the light that falls straight on it. Plain plastic or glass has 0.04.
 constexpr float kLeastReflectance = 0.05f;
 
-// The inputs of a surface shader that are plain values.
+float brightness(GfVec3f const& color) { return 0.2126f * color[0] + 0.7152f * color[1] + 0.0722f * color[2]; }
+
+// The inputs of a surface shader.
 class Inputs
 {
 public:
@@ -38,15 +44,24 @@ public:
     {
     }
 
+    // For the ones with a texture, the same number everywhere.
+    void setTextured(const char* name, float value) { _textured[name] = value; }
+    bool isConnected(const char* name) const
+    {
+        HdMaterialConnectionVectorSchema const connected =
+            _connections ? _connections.Get(TfToken(name)) : HdMaterialConnectionVectorSchema(nullptr);
+        return connected && connected.GetNumElements() > 0;
+    }
+
     // Nothing if something is connected, as its value is different from place to place.
     template <class T>
     std::optional<T> get(const char* name, T const& fallback) const
     {
         const TfToken token(name);
-        if (_connections)
-            if (HdMaterialConnectionVectorSchema const connected = _connections.Get(token);
-                connected && connected.GetNumElements() > 0)
-                return std::nullopt;
+        if (const auto textured = _textured.find(name); textured != _textured.end())
+            return T(textured->second);
+        if (isConnected(name))
+            return std::nullopt;
         HdMaterialNodeParameterSchema const parameter =
             _parameters ? _parameters.Get(token) : HdMaterialNodeParameterSchema(nullptr);
         HdSampledDataSourceHandle const source = parameter ? parameter.GetValue() : nullptr;
@@ -59,6 +74,7 @@ public:
 private:
     HdMaterialNodeParameterContainerSchema _parameters;
     HdMaterialConnectionVectorContainerSchema _connections;
+    std::map<std::string, float> _textured;
 };
 
 using Part = std::optional<float>;  // of the light, or nothing where it is not known
@@ -81,7 +97,7 @@ Part mix(Part const& a, Part const& b, Part const& amount)
 
 Part brightnessOf(std::optional<GfVec3f> const& color)
 {
-    return color ? Part(0.2126f * (*color)[0] + 0.7152f * (*color)[1] + 0.0722f * (*color)[2]) : std::nullopt;
+    return color ? Part(brightness(*color)) : std::nullopt;
 }
 
 // What the border of a clear material reflects of the light that falls straight on it.
@@ -193,7 +209,74 @@ struct Look
 {
     bool isMirror = false;
     float transmission = 0.0f;
+    std::optional<HdUlrClearTexture> texture;  // if it is not the same everywhere
+    std::string problem;  // why what may be clear hides, if it does so for want of something that is not known
 };
+
+// How clear a surface is from place to place, where a texture says it. Nothing if none does.
+//
+// All that transmissionOf() does with an input that is no threshold goes evenly from its value at 0 to that at 1. So
+// these are enough to have all others.
+std::optional<HdUlrClearTexture> clearTextureOf(HdMaterialNetworkSchema const& network, HdMaterialNodeSchema const& node,
+                                                std::string const& shader, Inputs const& in, std::string* problem)
+{
+    HdUlrClearTexture result;
+    std::vector<const char*> names;
+    // The one that cuts out most often comes first: others have to lie on the surface as it does.
+    for (const char* const name : {"opacity", "geometry_opacity", "transmission", "transmission_weight",
+                                   "transmission_color", "metalness", "base_metalness"})
+    {
+        const bool isPreview = shader.find("UsdPreviewSurface") != std::string::npos;
+        if (!in.isConnected(name) || (isPreview && std::string(name) != "opacity"))
+            continue;
+        std::optional<HdUlrValue> const value = HdUlrFollow(network, node, TfToken(name), problem);
+        if (!value || value->parts.empty())
+            continue;
+        HdUlrChannel channel;
+        for (size_t i = 0; i < channel.sum.size(); ++i)
+            channel.sum[i] = value->parts.size() < 3 ? value->parts[0][i]
+                                                     : brightness({value->parts[0][i], value->parts[1][i],
+                                                                   value->parts[2][i]});
+        // Numbers that come through a node are as good as a texture that is the same everywhere.
+        if (!value->texture)
+            channel.texture.path.clear();
+        else if (!result.channels.empty() && !result.channels[0].texture.liesAs(*value->texture))
+        {
+            *problem = "textures that lie on it in different ways";
+            continue;
+        }
+        else
+            channel.texture = *value->texture;
+        names.push_back(name);
+        result.channels.push_back(channel);
+    }
+    if (names.empty())
+        return std::nullopt;
+    // Numbers first go into what the corners are.
+    Inputs with = in;
+    for (size_t i = names.size(); i-- > 0;)
+        if (result.channels[i].texture.path.empty())
+        {
+            with.setTextured(names[i], std::clamp(result.channels[i].sum[4], 0.0f, 1.0f));
+            names.erase(names.begin() + std::ptrdiff_t(i));
+            result.channels.erase(result.channels.begin() + std::ptrdiff_t(i));
+        }
+    for (size_t corner = 0; corner < size_t(1) << names.size(); ++corner)
+    {
+        for (size_t i = 0; i < names.size(); ++i)
+            with.setTextured(names[i], corner >> i & 1 ? 1.0f : 0.0f);
+        result.ofCorners.push_back(transmissionOf(shader, with));
+    }
+    if (std::optional<float> const threshold = in.get<float>("opacityThreshold", 0.0f);
+        threshold && *threshold > 0.0f && !names.empty() && std::string(names[0]) == "opacity" &&
+        shader.find("UsdPreviewSurface") != std::string::npos)
+    {
+        // Cut out where the opacity is below it. What is left is all there.
+        result.ofCorners = {1.0f, 0.0f};
+        result.cut = ulr::ClearMap::Cut{1.0f - *threshold, 0.0f};
+    }
+    return result;
+}
 
 // That of the shader of a network, or nothing if there is none.
 std::optional<Look> lookOf(HdMaterialNetworkSchema const& network)
@@ -208,7 +291,15 @@ std::optional<Look> lookOf(HdMaterialNetworkSchema const& network)
         return std::nullopt;
     const std::string name = shader->GetTypedValue(0.0f).GetString();
     const Inputs inputs(node);
-    return Look{isMirror(name, inputs), transmissionOf(name, inputs)};
+    Look look{isMirror(name, inputs), transmissionOf(name, inputs), std::nullopt, {}};
+    look.texture = clearTextureOf(network, node, name, inputs, &look.problem);
+    // Only numbers after all.
+    if (look.texture && look.texture->channels.empty())
+    {
+        look.transmission = look.texture->ofCorners[0];
+        look.texture.reset();
+    }
+    return look;
 }
 
 }  // namespace
@@ -223,9 +314,32 @@ void HdUlrMaterial::Sync(HdSceneDelegate* sceneDelegate, HdRenderParam* renderPa
     std::optional<Look> look = lookOf(material.GetMaterialNetwork(_tokens->mtlx));
     if (!look)
         look = lookOf(material.GetMaterialNetwork());
-    ulr::Scene* const edits = static_cast<HdUlrRenderParam*>(renderParam)->EditScene();
-    edits->setMirrorMaterial(GetId(), look.value_or(Look()).isMirror);
-    edits->setClearMaterial(GetId(), look.value_or(Look()).transmission);
+    if (!look)
+        look = Look();
+    ulr::ClearMaterial clear;
+    clear.through = look->transmission;
+    // What is wrong is only told when a picture needs it, and once.
+    std::string problem;
+    if (!look->problem.empty() && (look->texture || !(look->transmission > 0.0f)))
+        problem = "usdcc Line: <" + GetId().GetString() + "> hides lines behind it that may show through: it uses " +
+                  look->problem + ", which is not supported";
+    if (look->texture || !problem.empty())
+    {
+        clear.key = (look->texture ? look->texture->Key() : std::string()) + problem;
+        clear.coordinates = look->texture ? look->texture->channels[0].texture.coordinates : TfToken();
+        clear.load = [texture = look->texture, problem]() -> std::shared_ptr<const ulr::ClearMap> {
+            if (!problem.empty())
+                TF_WARN("%s", problem.c_str());
+            return texture ? texture->Load() : nullptr;
+        };
+    }
+    HdUlrRenderParam* const param = static_cast<HdUlrRenderParam*>(renderParam);
+    // Meshes have been read without the coordinates that it needs now.
+    if (param->SetCoordinates(GetId(), clear.coordinates))
+        HdUlrDirtyPlacements(sceneDelegate->GetRenderIndex());
+    ulr::Scene* const edits = param->EditScene();
+    edits->setMirrorMaterial(GetId(), look->isMirror);
+    edits->setClearMaterial(GetId(), std::move(clear));
     *dirtyBits = Clean;
 }
 
@@ -234,6 +348,7 @@ void HdUlrMaterial::Finalize(HdRenderParam* renderParam)
     ulr::Scene* const edits = static_cast<HdUlrRenderParam*>(renderParam)->EditScene();
     edits->setMirrorMaterial(GetId(), false);
     edits->setClearMaterial(GetId(), 0.0f);
+    static_cast<HdUlrRenderParam*>(renderParam)->SetCoordinates(GetId(), TfToken());
 }
 
 PXR_NAMESPACE_CLOSE_SCOPE

@@ -1,0 +1,257 @@
+#usda 1.0
+(
+    defaultPrim = "World"
+    upAxis = "Y"
+    doc = """Leaves on square cards, cut out by the alpha of a texture, before a fence. /Render/Settings asks for the lines
+    behind clear surfaces, and with them for what is behind the cut-outs."""
+)
+
+def Xform "World"
+{
+    def Camera "Camera"
+    {
+        float focalLength = 50
+        float horizontalAperture = 36
+        float verticalAperture = 24
+        float2 clippingRange = (1, 60)
+        double3 xformOp:translate = (0, 2.2, 11)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    def Xform "Fence"
+    {
+        def Cube "Post0"
+        {
+            double size = 1
+            float3 xformOp:scale = (0.35, 3.6, 0.12)
+            double3 xformOp:translate = (-4, 1.6, -2)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+
+        def Cube "Post1"
+        {
+            double size = 1
+            float3 xformOp:scale = (0.35, 3.6, 0.12)
+            double3 xformOp:translate = (-3, 1.6, -2)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+
+        def Cube "Post2"
+        {
+            double size = 1
+            float3 xformOp:scale = (0.35, 3.6, 0.12)
+            double3 xformOp:translate = (-2, 1.6, -2)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+
+        def Cube "Post3"
+        {
+            double size = 1
+            float3 xformOp:scale = (0.35, 3.6, 0.12)
+            double3 xformOp:translate = (-1, 1.6, -2)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+
+        def Cube "Post4"
+        {
+            double size = 1
+            float3 xformOp:scale = (0.35, 3.6, 0.12)
+            double3 xformOp:translate = (0, 1.6, -2)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+
+        def Cube "Post5"
+        {
+            double size = 1
+            float3 xformOp:scale = (0.35, 3.6, 0.12)
+            double3 xformOp:translate = (1, 1.6, -2)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+
+        def Cube "Post6"
+        {
+            double size = 1
+            float3 xformOp:scale = (0.35, 3.6, 0.12)
+            double3 xformOp:translate = (2, 1.6, -2)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+
+        def Cube "Post7"
+        {
+            double size = 1
+            float3 xformOp:scale = (0.35, 3.6, 0.12)
+            double3 xformOp:translate = (3, 1.6, -2)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+
+        def Cube "Post8"
+        {
+            double size = 1
+            float3 xformOp:scale = (0.35, 3.6, 0.12)
+            double3 xformOp:translate = (4, 1.6, -2)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+
+        def Cube "Low"
+        {
+            double size = 1
+            float3 xformOp:scale = (9, 0.25, 0.08)
+            double3 xformOp:translate = (0, 0.8, -2.15)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+
+        def Cube "High"
+        {
+            double size = 1
+            float3 xformOp:scale = (9, 0.25, 0.08)
+            double3 xformOp:translate = (0, 2.6, -2.15)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:scale"]
+        }
+    }
+
+    def Xform "Leaves"
+    {
+        def "Leaf0" (
+            prepend references = </Card>
+        )
+        {
+            float3 xformOp:rotateXYZ = (0, -20, 12)
+            float3 xformOp:scale = (1.5, 1.5, 1.5)
+            double3 xformOp:translate = (-2.6, 1.7, 1.5)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ", "xformOp:scale"]
+        }
+
+        def "Leaf1" (
+            prepend references = </Card>
+        )
+        {
+            float3 xformOp:rotateXYZ = (0, 25, -35)
+            float3 xformOp:scale = (1.3, 1.3, 1.3)
+            double3 xformOp:translate = (-0.9, 2.6, 0.6)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ", "xformOp:scale"]
+        }
+
+        def "Leaf2" (
+            prepend references = </Card>
+        )
+        {
+            float3 xformOp:rotateXYZ = (0, 10, 8)
+            float3 xformOp:scale = (1.4, 1.4, 1.4)
+            double3 xformOp:translate = (0.7, 1.5, 2.0)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ", "xformOp:scale"]
+        }
+
+        def "Leaf3" (
+            prepend references = </Card>
+        )
+        {
+            float3 xformOp:rotateXYZ = (0, -35, 40)
+            float3 xformOp:scale = (1.6, 1.6, 1.6)
+            double3 xformOp:translate = (2.4, 2.5, 0.9)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ", "xformOp:scale"]
+        }
+
+        def "Leaf4" (
+            prepend references = </Card>
+        )
+        {
+            float3 xformOp:rotateXYZ = (0, 15, -70)
+            float3 xformOp:scale = (1.2, 1.2, 1.2)
+            double3 xformOp:translate = (1.2, 3.4, -0.8)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ", "xformOp:scale"]
+        }
+
+        def "Leaf5" (
+            prepend references = </Card>
+        )
+        {
+            float3 xformOp:rotateXYZ = (0, -10, 65)
+            float3 xformOp:scale = (1.1, 1.1, 1.1)
+            double3 xformOp:translate = (-1.9, 3.6, -0.4)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ", "xformOp:scale"]
+        }
+
+        def "Leaf6" (
+            prepend references = </Card>
+        )
+        {
+            float3 xformOp:rotateXYZ = (0, 50, -15)
+            float3 xformOp:scale = (1.0, 1.0, 1.0)
+            double3 xformOp:translate = (2.9, 0.9, 1.8)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ", "xformOp:scale"]
+        }
+
+        def "Leaf7" (
+            prepend references = </Card>
+        )
+        {
+            float3 xformOp:rotateXYZ = (0, 30, 100)
+            float3 xformOp:scale = (0.9, 0.9, 0.9)
+            double3 xformOp:translate = (-0.6, 0.9, 1.2)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ", "xformOp:scale"]
+        }
+    }
+}
+
+class Mesh "Card" (
+    prepend apiSchemas = ["MaterialBindingAPI"]
+)
+{
+    uniform bool doubleSided = 1
+    int[] faceVertexCounts = [4]
+    int[] faceVertexIndices = [0, 1, 2, 3]
+    rel material:binding = </Leaf>
+    point3f[] points = [(-0.5, -0.5, 0), (0.5, -0.5, 0), (0.5, 0.5, 0), (-0.5, 0.5, 0)]
+    texCoord2f[] primvars:st = [(0, 0), (1, 0), (1, 1), (0, 1)] (
+        interpolation = "vertex"
+    )
+    uniform token subdivisionScheme = "none"
+}
+
+def Material "Leaf"
+{
+    token outputs:surface.connect = </Leaf/Surface.outputs:surface>
+
+    def Shader "Surface"
+    {
+        uniform token info:id = "UsdPreviewSurface"
+        color3f inputs:diffuseColor.connect = </Leaf/Texture.outputs:rgb>
+        float inputs:opacity.connect = </Leaf/Texture.outputs:a>
+        float inputs:opacityThreshold = 0.5
+        token outputs:surface
+    }
+
+    def Shader "Texture"
+    {
+        uniform token info:id = "UsdUVTexture"
+        asset inputs:file = @textures/leaf.png@
+        float2 inputs:st.connect = </Leaf/St.outputs:result>
+        float outputs:a
+        float3 outputs:rgb
+    }
+
+    def Shader "St"
+    {
+        uniform token info:id = "UsdPrimvarReader_float2"
+        string inputs:varname = "st"
+        float2 outputs:result
+    }
+}
+
+def Scope "Render"
+{
+    def RenderSettings "Settings"
+    {
+        rel camera = </World/Camera>
+        bool line:through:show = 1
+        uniform int2 resolution = (1200, 800)
+    }
+
+    def RenderSettings "Opaque" (
+        doc = "Without the lines behind clear surfaces: every card hides as a whole."
+    )
+    {
+        rel camera = </World/Camera>
+        uniform int2 resolution = (1200, 800)
+    }
+}

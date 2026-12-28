@@ -51,7 +51,8 @@ private:
         int instance, triangle;
         float minX, minY, maxX, maxY;  // pixels
         float minDepth;
-        float clear;  // see clearOf(): above 0 it hides nothing
+        // How much shows through it, and above 0 it hides nothing. kByPlace if it has a map.
+        float clear;
     };
 
     struct Corner
@@ -65,6 +66,11 @@ private:
     int _corners(const Instance& instance, int triangle, Corner corners[kMostCorners]) const;
     bool _hides(const Occluder& occluder, const Corner& a, const Corner& b, const Faces& faces, double* from,
                 double* to) const;
+    static constexpr float kByPlace = -1.0f;
+    // For one with a map that is before the way between two points from `from` to `to`: which parts let how much
+    // through, as parts of all of the way.
+    void _look(const Occluder& occluder, const pxr::GfVec3d& a, const pxr::GfVec3d& b, double from, double to,
+               std::vector<ClearMap::Piece>* pieces) const;
     // Calls `use` with the index of each occluder that may be before the way between two points, once, until it
     // says false. After each tile it calls `next`, which may say false too.
     template <class Use, class Next>

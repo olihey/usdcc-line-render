@@ -1,7 +1,7 @@
 # Lines behind clear surfaces
 
 The design of [lines behind clear surfaces](../README.md#lines-behind-clear-surfaces). Step 1 is built,
-[steps 2 to 4](#in-steps) are not. It is phase 4 of
+and of step 2 the first part. [What is left](#in-steps) is not. It is phase 4 of
 [the research report](../reports/USD%20Hydra%20line%20render%20delegate.md#transparency-is-tractable-refraction-through-curved-glass-is-research),
 its mode (b): what is behind a pane of glass, in a case or under a sheet of tracing paper has its lines, and they are
 paler the less the surfaces before them let through. Nothing is bent, so this is exact for a thin sheet and a way of
@@ -52,11 +52,25 @@ A part of a mesh, if its material says so. What it lets through is a number from
 | OpenPBR | The same with `geometry_opacity`, `transmission_weight`, `transmission_color` and `base_metalness` |
 | Any other | Nothing |
 
-Only numbers count. Where a texture or another node gives one of these values, the surface lets nothing through.
-A value that is connected to an input of the material itself is read there.
+A value that is connected to an input of the material itself is read there. One that comes from a texture is
+[a map](#textures). Where another node gives one of these values, the surface lets nothing through.
 
 `primvars:line:transmission`, a constant `float` on the mesh, decides instead of the materials for all of it: for
 a mesh without one, with one the renderer can't read, or to hide what a material would show (`0`).
+
+### Textures
+
+| | |
+|---|---|
+| Read | `UsdUVTexture` with `UsdPrimvarReader_float2` and `UsdTransform2d`. MaterialX `image` and `tiledimage` with `geompropvalue`, `texcoord` and `place2d` |
+| Between an image and the surface | MaterialX nodes that pick a channel, convert, invert or multiply |
+| Several textures | One map, if they lie on the mesh in the same way |
+| Cut-out | With an `opacityThreshold` above 0, or if nearly all values are either 1 or one lower number and those between are at a border. Then each place is there or it is a hole |
+| Any other map | Counts in eighths from place to place |
+| Anything else | Hides, with one warning for a material that says why, and only if a frame asks for lines behind clear surfaces |
+
+A hole in a cut-out is no special case: it is as glass that holds back nothing. So it needs `line:through:show` too, and
+old stages look as before.
 
 ### Levels
 
@@ -87,7 +101,14 @@ nothing. Then each part of a line that is visible so is split once more, by the 
 5. **The outline of a curved clear surface** has triangles of its own surface before it here and there, as straight
    pieces stand for the curve. So it is looked at a little to both sides in the picture, and the clearer side is the
    answer: off the surface there is nothing before it.
-6. **The style** of a part is the visible one, one of the eight levels, or the hidden one. `StyleTable` has the
+6. **A textured surface** has a `ClearMap` (src/core/clearMap.cpp) and texture coordinates for each corner of its
+   triangles. A ray asks for the value where it hits a triangle. With `clip`, the shadow of a line on a flat triangle
+   is a straight way in the map too: `cross()` gives the pieces of it that have one value each. They are calculated
+   from cell to cell, as between four values a way is a parabola, so nothing is too short to be found.
+7. **How fine a map is** depends on the frame. It has sizes that are half as large each, and an instance uses the one
+   where a value is about a pixel. For a cut-out a smaller one has how much of each value's area is cut out, so that a
+   leaf far away is as large as one that is close.
+8. **The style** of a part is the visible one, one of the eight levels, or the hidden one. `StyleTable` has the
    levels as sets of styles after hidden, visible, under and reflection.
 
 Lines behind clear surfaces are drawn after hidden lines and those in mirrors, the palest first, and before all others.
@@ -101,13 +122,24 @@ What else changed:
 | `Scene::firstHit()` | With depth of field, a line behind glass is as blurred as its own place, so this ray passes clear surfaces too |
 | `closeGaps()`, `coverOutlines()` | A piece of an outline that turns out visible, or stands in for another one, takes the level at its own place |
 | Intersections | Also found if only lines behind clear surfaces show them |
-| Materials | `lookOf()` reads a mirror and what a surface lets through from the same network |
+| Materials | `lookOf()` reads a mirror and what a surface lets through from the same network. `HdUlrFollow()` (src/hydra/texture.cpp) follows a value to its textures |
+| Files | Read by Hio on the thread that draws, when a frame asks for these lines for the first time, and kept until no material has them |
+| Meshes | Read only the texture coordinates that some material asks for. If a new one does, they are read again |
+| Subdivision surfaces | Texture coordinates are carried to the smaller faces |
 
 Depth and ids at such a line are its own, and not those of the glass: a click picks what is behind the pane.
 
 ## Limits
 
-- **No textures.** A leaf on a card with a cut-out map hides all that is behind the card. That is step 2.
+- **No outline of a cut-out.** A leaf on a card has the card's square border, and no line where the texture ends. That
+  is the second part of step 2.
+- **Textures that are not read**: `<UDIM>` tiles, images that change with time, patterns that are calculated,
+  coordinates that other nodes make or change, and maps on spheres, cones and other shapes without coordinates.
+- **Texture coordinates on a subdivision surface** are halved from edge to edge. They are not smooth within a face, as
+  `faceVaryingLinearInterpolation` may ask for.
+- **A cut-out mirror** mirrors where it is cut out too, and so do the copies that motion multiples draw hide there.
+- **A texture's size** follows from the closest place of an instance. A large floor with a pattern has it as fine in the
+  distance as in front.
 - **Nothing is bent.** Behind a solid of glass the lines are where they would be without it. A renderer that traces
   rays has them elsewhere.
 - **Frosted glass shows sharp lines.** The roughness is not read.
@@ -122,8 +154,8 @@ Depth and ids at such a line are its own, and not those of the glass: a click pi
   goes on behind the pane.
 - **Without `line:hideOccluded`** every line is visible, and none is paler.
 - **A host that compares depths** puts these lines behind the glass, if its picture has the glass's depth there.
-- **Time.** With nothing clear, or without the setting, there is none. Else each visible part of a line is looked at once more: `rounding` sends up to twice
-  the rays, three times for the outline of a clear surface, and `clip` goes through the triangles before the part
+- **Time.** With nothing clear, or without the setting, there is none. Else each visible part of a line is looked at
+  once more: `rounding` sends up to twice the rays, three times for the outline of a clear surface, and `clip` goes through the triangles before the part
   again. This is not measured on a large stage yet.
 
 ## Tests
@@ -146,6 +178,22 @@ Depth and ids at such a line are its own, and not those of the glass: a click pi
   own input, each setting, a style on a prim and on one above it, ids, depth, picking and an SVG file.
 - With `line:through:show` off again, the picture is the one from before.
 
+`tests/cutout_test.cpp` has these for textures:
+
+- **A way through a map** has what its places have: 400 random maps and ways, with all kinds of wrapping, compared at 500
+  places each.
+- **A map is the same as geometry.** What is behind a card with a square hole in its texture is what is behind four
+  sheets around a real hole, to 0.1 pixels with `clip` and 0.3 with `rounding`: with and without perspective, from the
+  front and from the side.
+- A round hole, two cards with a hole each, a map from black to white, a hole in glass, a hole behind which a mirror is.
+- A slit of a pixel is found by `clip`, and a texture with noise finer than a pixel is as one without.
+- Coordinates on polygons with a bay, left-handed ones, and on subdivision surfaces at several levels.
+- In pictures: 20 materials for UsdPreviewSurface and 14 for MaterialX that show which way a texture lies, seven kinds of
+  coordinates, face subsets, instances, and a change of the file, the coordinates, the threshold and the setting.
+
+Storm shows the same holes in all of these materials that both read. It differs where something is missing: it shows
+all through a surface whose texture, tiles or coordinates it can't find, and here such a surface hides.
+
 By hand: [tests/scenes/glass.usda](../tests/scenes/glass.usda), a case of glass, a tinted pane and a ball of glass,
 looks as it should. With its second `RenderSettings` prim, which leaves the setting out, the picture is the same as
 before the change, to the byte, and so are those of `bricks.usda` and `styles.usda`.
@@ -156,9 +204,8 @@ Each can be reviewed and used without the next.
 
 1. Clear surfaces by the numbers of their materials and by `primvars:line:transmission`, with settings, styles, both
    kinds of visibility and SVG files.
-2. Textures: `opacity` and the others from a `UsdUVTexture` or a MaterialX image, and with them cut-outs. A line is
-   looked at more closely only where a textured surface is before it, and the border of a cut-out is found by halving.
-   The renderer reads no textures and no texture coordinates so far.
+2. Textures: `opacity` and the others from a `UsdUVTexture` or a MaterialX image. First what is behind them, which is
+   built. Then the outline of a cut-out: its border is a line, and the lines of the card end where it is cut away.
 3. Counting surfaces, the report's mode (a): a style by how many are before a line, hidden lines included, with a
    solid counted once. A tint by `transmission_color`, Fresnel and `displayOpacity`.
 4. The lines behind clear surfaces as an AOV of their own, as those in mirrors are, clear surfaces in mirrors, and the

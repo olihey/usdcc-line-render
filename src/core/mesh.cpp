@@ -211,6 +211,14 @@ void Mesh::_build(const MeshInput& input)
     _points.clear();
     _triangles.clear();
     _triangleFaces.clear();
+    _coordinates.clear();
+    std::vector<const std::vector<GfVec2f>*> ofTriangles;  // those of the input, for each of these
+    for (const TextureCoordinates& coordinates : input.coordinates)
+        if (coordinates.corners.size() == input.triangles.size() * 3)
+        {
+            _coordinates.push_back({coordinates.name, {}, {}});
+            ofTriangles.push_back(&coordinates.corners);
+        }
     _triangleNormals.clear();
     _edges.clear();
     _normals.clear();
@@ -255,6 +263,11 @@ void Mesh::_build(const MeshInput& input)
         polygons.push_back(polygon);
         _triangles.push_back(triangle);
         _triangleFaces.push_back(face);
+        for (size_t i = 0; i < _coordinates.size(); ++i)
+        {
+            const auto first = ofTriangles[i]->begin() + std::ptrdiff_t(3 * t);
+            _coordinates[i].corners.insert(_coordinates[i].corners.end(), first, first + 3);
+        }
         _triangleNormals.push_back(normal);
         for (int side = 0; side < 3; ++side)
         {
@@ -348,8 +361,18 @@ void Mesh::_build(const MeshInput& input)
     // They have grown one by one, and stay as long as the mesh.
     _triangles.shrink_to_fit();
     _triangleFaces.shrink_to_fit();
+    for (TextureCoordinates& coordinates : _coordinates)
+        coordinates.corners.shrink_to_fit();
     _triangleNormals.shrink_to_fit();
     _edges.shrink_to_fit();
+}
+
+const GfVec2f* Mesh::findCoordinates(const TfToken& name) const
+{
+    for (const TextureCoordinates& coordinates : _coordinates)
+        if (coordinates.name == name && !coordinates.corners.empty())
+            return coordinates.corners.data();
+    return nullptr;
 }
 
 int Mesh::findEdge(int a, int b) const

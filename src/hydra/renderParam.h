@@ -10,6 +10,9 @@
 #include <atomic>
 #include <cmath>
 #include <cstdint>
+#include <map>
+#include <mutex>
+#include <set>
 
 PXR_NAMESPACE_OPEN_SCOPE
 
@@ -45,11 +48,40 @@ public:
     // 0 before any mesh was asked.
     uint64_t GetSampling() const { return _sampling.load(); }
 
+    // The texture coordinates that a material asks its meshes for, or an empty name for none. True if meshes must be
+    // read again, as one has asked for this material and got another answer.
+    bool SetCoordinates(SdfPath const& material, TfToken const& name)
+    {
+        std::lock_guard<std::mutex> lock(_coordinatesMutex);
+        const auto found = _coordinates.find(material);
+        if ((found == _coordinates.end() ? TfToken() : found->second) == name)
+            return false;
+        if (name.IsEmpty())
+            _coordinates.erase(found);
+        else
+            _coordinates[material] = name;
+        // Those that are there already do no harm.
+        if (name.IsEmpty() || !_asked.count(material))
+            return false;
+        _asked.clear();
+        return true;
+    }
+    TfToken GetCoordinates(SdfPath const& material)
+    {
+        std::lock_guard<std::mutex> lock(_coordinatesMutex);
+        _asked.insert(material);
+        const auto found = _coordinates.find(material);
+        return found == _coordinates.end() ? TfToken() : found->second;
+    }
+
 private:
     ulr::Scene* _scene;
     HdRenderThread* _renderThread;
     std::atomic<int> _sceneVersion{1};
     std::atomic<uint64_t> _sampling{0};
+    std::mutex _coordinatesMutex;
+    std::map<SdfPath, TfToken> _coordinates;  // by material
+    std::set<SdfPath> _asked;                 // the materials that meshes have been read with
 };
 
 PXR_NAMESPACE_CLOSE_SCOPE

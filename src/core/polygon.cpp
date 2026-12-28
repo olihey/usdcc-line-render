@@ -154,10 +154,12 @@ private:
 }  // namespace
 
 void triangulate(const Polygons& polygons, const VtVec3fArray& points, VtVec3iArray* triangles,
-                 std::vector<int>* faces)
+                 std::vector<int>* faces, std::vector<GfVec3i>* corners)
 {
     triangles->clear();
     faces->clear();
+    if (corners)
+        corners->clear();
     const std::vector<int> holes = [&] {
         std::vector<int> sorted(polygons.holes.cbegin(), polygons.holes.cend());
         std::sort(sorted.begin(), sorted.end());
@@ -172,12 +174,15 @@ void triangulate(const Polygons& polygons, const VtVec3fArray& points, VtVec3iAr
         if (count < 0 || begin + size_t(count) > polygons.indices.size())
             break;  // what follows has no place
         const int* const indices = polygons.indices.cdata() + begin;
+        const int first = int(begin);
         begin += size_t(count);
         if (count < 3 || std::binary_search(holes.begin(), holes.end(), int(f)))
             continue;
         const auto emit = [&](int a, int b, int c) {
             const GfVec3i t(face[size_t(a)], face[size_t(b)], face[size_t(c)]);
             triangles->push_back(polygons.leftHanded ? GfVec3i(t[0], t[2], t[1]) : t);
+            if (corners)
+                corners->push_back(GfVec3i(first) + (polygons.leftHanded ? GfVec3i(a, c, b) : GfVec3i(a, b, c)));
             faces->push_back(int(f));
         };
         face.assign(indices, indices + count);
