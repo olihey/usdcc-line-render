@@ -80,12 +80,14 @@ target_compile_definitions(hdUlr PRIVATE MFB_PACKAGE_NAME=hdUlr MFB_ALT_PACKAGE_
 # Relative to the plugin root, which is the resources folder's parent.
 set(PLUG_INFO_LIBRARY_PATH "../hdUlr${CMAKE_SHARED_LIBRARY_SUFFIX}")
 configure_file(hydra/plugInfo.json.in "${ULR_PLUGIN_DIR}/hdUlr/resources/plugInfo.json" @ONLY)
+# How usdcc lays out the settings. It finds the file in a pack by this name.
+configure_file(hydra/rendererHints.json "${ULR_PLUGIN_DIR}/hdUlr/resources/rendererHints.json" COPYONLY)
 # USD reads <dir>/plugInfo.json for every folder on PXR_PLUGINPATH_NAME; this one only points
 # at the plugin's own. It is not installed: an OpenUSD install's plugin/usd has its own.
 file(WRITE "${ULR_PLUGIN_DIR}/plugInfo.json" "{ \"Includes\": [ \"*/resources/\" ] }\n")
 
 install(TARGETS hdUlr LIBRARY DESTINATION plugin/usd RUNTIME DESTINATION plugin/usd)
-install(FILES "${ULR_PLUGIN_DIR}/hdUlr/resources/plugInfo.json"
+install(FILES "${ULR_PLUGIN_DIR}/hdUlr/resources/plugInfo.json" hydra/rendererHints.json
         DESTINATION plugin/usd/hdUlr/resources)
 
 # Smear frames for every renderer: a scene index filter in a USD plugin of its own. A machine that only renders

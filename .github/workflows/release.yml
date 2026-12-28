@@ -298,7 +298,7 @@ jobs:
         shell: pwsh
         run: |
           $plugin = "$env:RUNNER_TEMP\install\plugin\usd"
-          foreach ($file in 'hdUlr.dll', 'hdUlr\resources\plugInfo.json', 'hdUlr\resources\styles\ink.usda', 'usdccLine\resources\generatedSchema.usda', 'usdccSmear.dll', 'usdccSmear\resources\plugInfo.json') {
+          foreach ($file in 'hdUlr.dll', 'hdUlr\resources\plugInfo.json', 'hdUlr\resources\rendererHints.json', 'hdUlr\resources\styles\ink.usda', 'usdccLine\resources\generatedSchema.usda', 'usdccSmear.dll', 'usdccSmear\resources\plugInfo.json') {
             if (-not (Test-Path "$plugin\$file")) { throw "The install has no $file" }
           }
           foreach ($file in 'usdcc-plugin.json', 'python\usdcc_line_styles\__init__.py') {
@@ -322,6 +322,7 @@ jobs:
           test -f "$RUNNER_TEMP/install/plugin/usd/usdccSmear.$extension"
           test -f "$RUNNER_TEMP/install/plugin/usd/usdccSmear/resources/plugInfo.json"
           test -f "$RUNNER_TEMP/install/plugin/usd/hdUlr/resources/plugInfo.json"
+          test -f "$RUNNER_TEMP/install/plugin/usd/hdUlr/resources/rendererHints.json"
           test -f "$RUNNER_TEMP/install/plugin/usd/hdUlr/resources/styles/ink.usda"
           test -f "$RUNNER_TEMP/install/plugin/usd/hdUlr/resources/styles/pencil.usda"
           test -f "$RUNNER_TEMP/install/plugin/usd/usdccLine/resources/generatedSchema.usda"
