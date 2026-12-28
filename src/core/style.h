@@ -6,6 +6,7 @@
 #include <pxr/base/gf/vec3f.h>
 #include <pxr/usd/sdf/path.h>
 
+#include <algorithm>
 #include <array>
 #include <functional>
 #include <map>
@@ -25,6 +26,10 @@ enum LineType : int
     kLineOutline,       // where a surface turns away from the camera
     kLineTypeCount,
 };
+
+// A line that is seen through something clear is paler, the less of it comes through. Its opacity goes down in this
+// many steps: lines of one opacity are drawn as one, and a step keeps them together.
+constexpr int kThroughLevels = 8;
 
 // "outline", say: what settings, stages and files call it.
 const char* lineTypeName(LineType type);
@@ -197,7 +202,7 @@ struct StyleEdits
 // root path, which no style has, asks for none whatever those say.
 struct StyleBinding
 {
-    pxr::SdfPath all, hidden, under, reflection;
+    pxr::SdfPath all, hidden, under, reflection, through;
     std::array<pxr::SdfPath, kLineTypeCount> types;
 
     // This one, completed by what `above` says.
@@ -213,6 +218,10 @@ struct StyleSettings
     std::array<StyleEdits, kLineTypeCount> types;
     StyleEdits hidden, under;
     StyleEdits reflection;  // of lines in mirrors
+    StyleEdits through;     // of lines behind clear surfaces
+    // How much of its opacity such a line loses with what the surfaces before it hold back: all of that at 1, and
+    // nothing at 0, where all of them look the same.
+    float throughFade = 1.0f;
     Paper paper;
 };
 
@@ -267,8 +276,9 @@ class StyleTable
 {
 public:
     // For each binding: a style for every type of hidden lines, one for every type of visible ones, one for what is
-    // drawn under each of these, and one for every type in a mirror. A later step wins: the settings, the settings
-    // for the type, the prim's style, the prim's style for the type.
+    // drawn under each of these, one for every type in a mirror, and kThroughLevels for every type behind clear
+    // surfaces. A later step wins: the settings, the settings for the type, the prim's style, the prim's style for
+    // the type.
     //
     // A hidden line has the color and the opacity of the visible line of its type. Unless something
     // asks for more it is not shown; if it is, it is dashed and half as wide as `settings.line`.
@@ -277,6 +287,9 @@ public:
     // visible one but for what is said about it, and is not shown unless something asks for it.
     //
     // A line in a mirror is as the visible one of its type too, but paler, and not shown unless something asks for it.
+    //
+    // So is a line behind clear surfaces. Its opacity is that of its style times what the surfaces let through, to
+    // the nearest of the levels.
     using Find = std::function<const StyleEdits*(const pxr::SdfPath&)>;
     StyleTable(const StyleSettings& settings, Find find);
 
@@ -288,17 +301,23 @@ public:
     static bool isVisible(int style) { return style % kPerBinding / kLineTypeCount == 1; }
     // Of a line in a mirror.
     static int reflectionOf(int visibleStyle) { return visibleStyle + 2 * kLineTypeCount; }
-    // Hidden lines first, then those in mirrors, then what lies under all visible ones, then these. Of each, the
-    // types in their order.
+    // Of a line behind clear surfaces that let so much of it through: from 1, the least, to kThroughLevels.
+    static int throughOf(int visibleStyle, int level) { return visibleStyle + (2 + level) * kLineTypeCount; }
+    // Hidden lines first, then those in mirrors, then those behind clear surfaces, the palest first, then what lies
+    // under all visible ones, then these. Of each, the types in their order.
     static int drawOrder(int style)
     {
-        constexpr int kOrder[] = {0, 3, 2, 1};
-        const int i = style % kPerBinding;
-        return kOrder[i / kLineTypeCount] * kLineTypeCount + i % kLineTypeCount;
+        constexpr int kOrder[] = {0, kThroughLevels + 3, kThroughLevels + 2, 1};
+        const int i = style % kPerBinding, set = i / kLineTypeCount;
+        return (set < 4 ? kOrder[set] : set - 2) * kLineTypeCount + i % kLineTypeCount;
     }
     static bool isHidden(int style) { return style % kPerBinding / kLineTypeCount == 0; }
     static bool isUnder(int style) { return style % kPerBinding / kLineTypeCount == 2; }
     static bool isReflection(int style) { return style % kPerBinding / kLineTypeCount == 3; }
+    static bool isThrough(int style) { return style % kPerBinding / kLineTypeCount >= 4; }
+    static LineType typeOf(int style) { return LineType(style % kPerBinding % kLineTypeCount); }
+    // See throughOf(). 0 for a style of anything else.
+    static int levelOf(int style) { return std::max(style % kPerBinding / kLineTypeCount - 3, 0); }
 
     const std::vector<LineStyle>& styles() const { return _styles; }
     const Paper& paper() const { return _settings.paper; }
@@ -314,13 +333,17 @@ public:
     bool drawsHidden() const;
     // Whether any line in a mirror does.
     bool drawsReflections() const;
+    // Whether any line behind clear surfaces does.
+    bool drawsThrough() const;
+    // Whether a line of this visible style does there, at any level.
+    bool drawsThrough(int visibleStyle) const;
     // Whether any style that leaves a mark is one by hand.
     bool hasHand() const;
     // Every style that leaves a mark, from the first layer to the last one drawn.
     std::vector<StyleLayer> layers() const;
 
 private:
-    static constexpr int kPerBinding = 4 * kLineTypeCount;
+    static constexpr int kPerBinding = (4 + kThroughLevels) * kLineTypeCount;
 
     StyleSettings _settings;
     Find _find;

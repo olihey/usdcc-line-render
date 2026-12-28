@@ -14,6 +14,7 @@
 #include <pxr/imaging/hd/sceneIndex.h>
 #include <pxr/imaging/hd/tokens.h>
 
+#include <algorithm>
 #include <optional>
 #include <string>
 
@@ -152,8 +153,50 @@ bool isMirror(std::string const& shader, Inputs const& in)
     return ofCoat + (1.0f - ofCoat) * base.sharp() >= kLeastReflectance;
 }
 
-// Whether the shader of a network makes one, or nothing if there is none.
-std::optional<bool> isMirror(HdMaterialNetworkSchema const& network)
+// How much of what is behind a surface shows through it, from 0 to 1. Light is not bent on its way, so this is
+// right for a thin sheet, and for a solid it is what stands for it in a drawing.
+float transmissionOf(std::string const& shader, Inputs const& in)
+{
+    const auto number = [&](const char* name, float fallback) { return in.get<float>(name, fallback); };
+    const auto color = [&](const char* name) { return brightnessOf(in.get<GfVec3f>(name, GfVec3f(1.0f))); };
+    const auto rest = [](Part const& part) { return part ? Part(1.0f - *part) : std::nullopt; };
+    Part through;
+    if (shader == "UsdPreviewSurface" || startsWith(shader, "ND_UsdPreviewSurface_surfaceshader"))
+    {
+        Part const opacity = number("opacity", 1.0f), threshold = number("opacityThreshold", 0.0f);
+        // With a threshold it is cut out: all there, or not at all.
+        if (opacity && threshold && *threshold > 0.0f)
+            through = *opacity < *threshold ? 1.0f : 0.0f;
+        else if (threshold)
+            through = rest(opacity);
+    }
+    else if (startsWith(shader, "ND_standard_surface_surfaceshader"))
+    {
+        Part const body = times(times(rest(number("metalness", 0.0f)), number("transmission", 0.0f)),
+                                color("transmission_color"));
+        // Where the surface is not there, all comes through.
+        through = mix(Part(1.0f), body, color("opacity"));
+    }
+    else if (startsWith(shader, "ND_open_pbr_surface_surfaceshader"))
+    {
+        Part const body = times(times(rest(number("base_metalness", 0.0f)), number("transmission_weight", 0.0f)),
+                                color("transmission_color"));
+        through = mix(Part(1.0f), body, number("geometry_opacity", 1.0f));
+    }
+    // What is not known hides.
+    const float known = through.value_or(0.0f);
+    return known > 0.0f ? std::min(known, 1.0f) : 0.0f;
+}
+
+// What counts of a material.
+struct Look
+{
+    bool isMirror = false;
+    float transmission = 0.0f;
+};
+
+// That of the shader of a network, or nothing if there is none.
+std::optional<Look> lookOf(HdMaterialNetworkSchema const& network)
 {
     // Each of these is empty if the one before is.
     HdTokenDataSourceHandle const path =
@@ -163,7 +206,9 @@ std::optional<bool> isMirror(HdMaterialNetworkSchema const& network)
     HdTokenDataSourceHandle const shader = node.GetNodeIdentifier();
     if (!shader)
         return std::nullopt;
-    return isMirror(shader->GetTypedValue(0.0f).GetString(), Inputs(node));
+    const std::string name = shader->GetTypedValue(0.0f).GetString();
+    const Inputs inputs(node);
+    return Look{isMirror(name, inputs), transmissionOf(name, inputs)};
 }
 
 }  // namespace
@@ -175,16 +220,20 @@ void HdUlrMaterial::Sync(HdSceneDelegate* sceneDelegate, HdRenderParam* renderPa
     HdContainerDataSourceHandle const prim = scene ? scene->GetPrim(GetId()).dataSource : nullptr;
     HdMaterialSchema const material = prim ? HdMaterialSchema::GetFromParent(prim) : HdMaterialSchema(nullptr);
     // The one in MaterialX, or if there is none the one for all renderers.
-    std::optional<bool> isOne = isMirror(material.GetMaterialNetwork(_tokens->mtlx));
-    if (!isOne)
-        isOne = isMirror(material.GetMaterialNetwork());
-    static_cast<HdUlrRenderParam*>(renderParam)->EditScene()->setMirrorMaterial(GetId(), isOne.value_or(false));
+    std::optional<Look> look = lookOf(material.GetMaterialNetwork(_tokens->mtlx));
+    if (!look)
+        look = lookOf(material.GetMaterialNetwork());
+    ulr::Scene* const edits = static_cast<HdUlrRenderParam*>(renderParam)->EditScene();
+    edits->setMirrorMaterial(GetId(), look.value_or(Look()).isMirror);
+    edits->setClearMaterial(GetId(), look.value_or(Look()).transmission);
     *dirtyBits = Clean;
 }
 
 void HdUlrMaterial::Finalize(HdRenderParam* renderParam)
 {
-    static_cast<HdUlrRenderParam*>(renderParam)->EditScene()->setMirrorMaterial(GetId(), false);
+    ulr::Scene* const edits = static_cast<HdUlrRenderParam*>(renderParam)->EditScene();
+    edits->setMirrorMaterial(GetId(), false);
+    edits->setClearMaterial(GetId(), 0.0f);
 }
 
 PXR_NAMESPACE_CLOSE_SCOPE

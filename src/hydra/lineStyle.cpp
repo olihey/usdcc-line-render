@@ -199,6 +199,7 @@ ulr::StyleBinding HdUlrReadBinding(HdRenderIndex const& index, SdfPath const& id
     binding.hidden = read(HdUlrLineTokens->hiddenStyle);
     binding.under = read(HdUlrLineTokens->underStyle);
     binding.reflection = read(HdUlrLineTokens->reflectionStyle);
+    binding.through = read(HdUlrLineTokens->throughStyle);
     for (int t = 0; t < ulr::kLineTypeCount; ++t)
         binding.types[size_t(t)] = read(TfToken(std::string(ulr::lineTypeName(ulr::LineType(t))) + ":style"));
     return binding;

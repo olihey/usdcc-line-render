@@ -36,6 +36,34 @@ struct Instance
     // How far a point may be from where it was meant to be, by the rounding of floats alone.
     double rounding = 0.0;
     int styles = 0;  // of its mesh's
+    // How much of what is behind them the parts of its mesh let through, the faces without a part first. Null if
+    // all of it hides what is behind.
+    const std::vector<float>* clear = nullptr;
+};
+
+// How much of what is behind a triangle shows through it. 0 hides it.
+inline float clearOf(const Instance& instance, int triangle)
+{
+    if (!instance.clear)
+        return 0.0f;
+    const MirrorSource& source = instance.mesh->placement.mirror;
+    const int face = instance.mesh->triangleFaces()[size_t(triangle)];
+    const bool isPart = source.faceParts && face >= 0 && size_t(face) < source.faceParts->size();
+    const size_t part = isPart ? size_t((*source.faceParts)[size_t(face)] + 1) : 0;
+    return part < instance.clear->size() ? (*instance.clear)[part] : 0.0f;
+}
+
+// Whether a ray meets two planes at one place, as far as a rounding of the points tells: two triangles of one
+// surface that it meets at once, where they touch. `onFirst` and `onSecond` are where it meets each.
+bool isSameCrossing(const pxr::GfVec3d& onFirst, const pxr::GfVec3d& firstNormal, const pxr::GfVec3d& onSecond,
+                    const pxr::GfVec3d& secondNormal, double rounding);
+
+// What a place is seen through from another one.
+struct Sight
+{
+    bool isHidden = false;  // by something that is not clear
+    int panes = 0;          // the clear surfaces on the way. One that the way meets where two of its triangles touch is one
+    float through = 1.0f;   // what all of them let through of what is behind
 };
 
 // The rounding of an instance of a mesh.
@@ -71,6 +99,8 @@ public:
     void removeStyle(const pxr::SdfPath& id);
     // Whether what has a material is a mirror where it is flat. Without a word it is none.
     void setMirrorMaterial(const pxr::SdfPath& id, bool isMirror);
+    // How much of what is behind a material shows through it, from 0 to 1. Without a word it is nothing.
+    void setClearMaterial(const pxr::SdfPath& id, float transmission);
     // Only while nothing draws the scene.
     void applyEdits();
 
@@ -89,6 +119,9 @@ public:
     const std::vector<Mirror>& mirrors() const { return _mirrors; }
     // Something to say about the mirrors that are too many for the frame's settings, or nothing.
     const std::string& leftOutMirrors() const { return _leftOutMirrors; }
+    // Whether any surface is clear, as of the last commit(). None is unless the frame asks for the lines behind them:
+    // without that they hide as all others do.
+    bool hasClear() const { return _hasClear; }
 
     // Finds where the instances that are `wanted` run through each other and through themselves, as of
     // the last commit(). False when `cancelled` stopped it.
@@ -103,9 +136,11 @@ public:
     const StyleEdits* findStyle(const pxr::SdfPath& id) const;
 
     // Whether something lies between `from`, a point on `faces`, and `to`. Those don't count, nor do
-    // triangles in whose plane `from` lies, as far as rounding can tell.
+    // triangles in whose plane `from` lies, as far as rounding can tell, nor does what is clear.
     bool occluded(const pxr::GfVec3d& from, const pxr::GfVec3d& to, const Faces& faces) const;
-    // Which part of the way from one place to another is free of surfaces. 1 is all of it.
+    // The same, with the clear surfaces on the way.
+    Sight sight(const pxr::GfVec3d& from, const pxr::GfVec3d& to, const Faces& faces) const;
+    // Which part of the way from one place to another is free of surfaces that are not clear. 1 is all of it.
     double firstHit(const pxr::GfVec3d& from, const pxr::GfVec3d& to) const;
 
 private:
@@ -120,6 +155,7 @@ private:
         std::shared_ptr<const Mesh> flatsOf;
         std::vector<char> flatParts;
         std::vector<Flat> flats;
+        std::vector<float> clear;  // see Instance
     };
 
     struct MeshEdit
@@ -129,11 +165,16 @@ private:
     };
 
     void _buildMesh(Entry& entry);
+    // Whether something that is not clear lies on a way, as for occluded(), and what is clear there if `sight` is
+    // not null.
+    bool _trace(const pxr::GfVec3d& from, const pxr::GfVec3d& to, const Faces& faces, Sight* sight) const;
     void _sortMeshes();
     // Whether a mesh's parts mirror: the faces without a part first. Empty if none does.
     std::vector<char> _mirrorParts(const Placement& placement) const;
     // Finds what the frame's camera sees of the mirrors among these meshes, without their triangles.
     void _findMirrors(const std::vector<Entry*>& shown, const Frame& frame);
+    // Says which parts of these meshes are clear, if the frame asks for the lines behind them.
+    void _findClear(const std::vector<Entry*>& shown, const Frame& frame);
 
     RTCDevice _device = nullptr;
     RTCScene _top = nullptr;
@@ -145,6 +186,8 @@ private:
     std::map<pxr::SdfPath, StyleEdits> _styles;
     std::map<pxr::SdfPath, bool> _materialEdits;
     std::set<pxr::SdfPath> _mirrorMaterials;
+    std::map<pxr::SdfPath, float> _clearEdits, _clearMaterials;
+    bool _hasClear = false;
     std::vector<Mirror> _mirrors;
     std::string _leftOutMirrors;
     std::vector<Instance> _instances;

@@ -47,6 +47,7 @@ These come with the renderer, in [styles](styles), and an object asks for one by
 - Hidden line removal with Embree, and anti-aliased lines from a deterministic CPU rasterizer.
 - [Depth of field](#depth-of-field): lines as blurred as the camera's lens makes what they are on.
 - [Lines in flat mirrors](#lines-in-mirrors), such as a polished floor, where a renderer that traces rays has the reflection.
+- [Lines behind clear surfaces](#lines-behind-clear-surfaces), such as a pane of glass: paler the less it lets through.
 - [SVG files](#svg-files) with the same lines as strokes, to enlarge, print and edit.
 - Point instancers, nested ones included.
 - Meshes that a skeleton or blend shapes pose (UsdSkel), native instances of them included. Their points
@@ -81,6 +82,10 @@ a host has changed from the default wins over the prim. Styles of objects win ov
 | `line:reflection:opacity` | 0.5 | |
 | `line:reflection:color`, `:dashes`, `:medium` and others | | As the visible line's |
 | `line:reflection:mirrors` | 8 | The most mirrors that show lines: the largest ones of the scene. Up to 64 |
+| `line:through:show` | false | Draws lines behind clear surfaces too. See [Lines behind clear surfaces](#lines-behind-clear-surfaces) |
+| `line:through:width` | 0 | Pixels. 0 is as wide as the visible line |
+| `line:through:fade` | 1 | How much paler a line is behind a clear surface. 1: by what the surface holds back. 0: not at all |
+| `line:through:color`, `:opacity`, `:dashes`, `:medium` and others | | As the visible line's |
 | `line:creaseAngle` | 30 | Degrees between two faces' normals |
 | `line:medium`, `line:touch`, `line:darkness` | | See [Pencil](#pencil). For one type or for hidden lines too |
 | `line:smudge`, `line:smudgeLength` | | See [Pastel](#pastel-and-smudging). For one type or for hidden lines too |
@@ -185,8 +190,8 @@ def Scope "Styles"
 - A relationship without a target asks for no style, whatever the prims above say.
 - A style on a native instance, or above it, goes for the prims inside it too, unless those have
   one of their own. A point instancer hands nothing to prototypes that are elsewhere in the stage.
-- A style for hidden lines shows them, whatever `line:hidden:show` says. The same goes for `line:under:style`
-  and `line:reflection:style`.
+- A style for hidden lines shows them, whatever `line:hidden:show` says. The same goes for `line:under:style`,
+  `line:reflection:style` and `line:through:style`.
 - An `intersection` line belongs to both objects. The wider of their two styles is drawn, or nothing if
   one of them shows none.
 - Edges that meet are joined into strokes, and dashes run on around their corners.
@@ -567,6 +572,8 @@ shows the lines of its object in mirrors, whatever `line:reflection:show` says.
   [depth of field](#depth-of-field) the line is as blurred as the mirror, and not as what it reflects.
 - Each mirror in view can take as long as finding the lines of the picture does.
 
+- Clear surfaces hide nothing in a mirror, if [lines behind them](#lines-behind-clear-surfaces) are drawn.
+
 ### Over a floor that shines
 
 Lines that are simply laid over a renderer's picture darken all that is there. That is wrong for a line in a mirror that
@@ -595,9 +602,62 @@ tone mapping. `line:reflection:opacity` should be 1 then.
   those in mirrors.
 - `usdrecord` writes the color only, so they are for hosts that ask Hydra for AOVs.
 
+## Lines behind clear surfaces
+
+With `line:through:show`, a surface that lets light through does not hide the lines behind it. They are paler by what
+all such surfaces on the way hold back: half as strong behind a pane that lets through half, a quarter behind two.
+
+[tests/scenes/glass.usda](tests/scenes/glass.usda) has a case of glass, a tinted pane and a ball of glass.
+
+What a part of a mesh lets through comes from its material:
+
+| Surface | Lets through |
+|---|---|
+| `UsdPreviewSurface` | `1 - opacity`. With an `opacityThreshold` above 0: all, if `opacity` is below it, and nothing if not |
+| MaterialX `standard_surface` | `1 - opacity`, and of the rest `transmission`, times how bright `transmission_color` is, times `1 - metalness` |
+| OpenPBR surface | The same with `geometry_opacity`, `transmission_weight`, `transmission_color` and `base_metalness` |
+
+Its values are numbers. Where a texture or another node gives one of them, the surface lets nothing through.
+
+`primvars:line:transmission`, a constant `float` from 0 to 1, decides instead of the materials for a whole mesh:
+
+```usda
+def Mesh "Pane"
+{
+    uniform float primvars:line:transmission = 0.5
+}
+```
+
+An object can look different behind clear surfaces, or be hidden there with a style that has `line:show = false`:
+
+```usda
+def Xform "Engine"
+{
+    rel line:style = </Styles/Pen>
+    rel line:through:style = </Styles/PenBehindGlass>
+}
+```
+
+What that style leaves out comes from `line:through:*`, and then from the visible line of the same type. Such a style
+shows the lines of its object behind clear surfaces, whatever `line:through:show` says.
+
+- The opacity of the line is multiplied by what the surfaces let through, rounded to eighths. Less than a sixteenth
+  hides the line. `line:through:fade` makes the lines less pale, and with 0 they are as strong as all others.
+- Every surface on the way counts. A solid of glass has two, so what is behind it is as pale as behind two panes.
+- Nothing is bent. That is right for a thin sheet. Behind a solid of glass, a renderer that traces rays has the lines
+  elsewhere.
+- Textures are not read, so a cut-out map on a card hides what is behind the card. Neither are the roughness, so
+  frosted glass shows sharp lines, nor `displayOpacity`.
+- Glass at a flat angle lets through as much as seen from the front.
+- Hidden lines are the same behind clear surfaces as elsewhere, and no lines are [under](#line-and-wash) the others
+  there.
+- Depth and ids at such a line are its own, so a click picks what is behind the glass.
+
+[docs/lines-through-glass.md](docs/lines-through-glass.md) has the design and what is to come.
+
 ## SVG files
 
-An SVG file has the visible lines, those in mirrors and the hidden ones if they are shown, in their colors, widths and
+An SVG file has the visible lines, those in mirrors, those behind clear surfaces and the hidden ones if they are shown, in their colors, widths and
 dashes, over nothing. One unit is one pixel. There are two ways to get one:
 
 - A `RenderProduct` with `line:productType = "svg"`, for a host that renders files, such as `usdrecord`.
@@ -629,8 +689,8 @@ An existing file is replaced, and a folder that is not there is made.
 Round lines are smooth: the file has Bézier curves in place of the straight pieces of a picture, for
 outlines and for edges alike. Corners stay sharp and straight lines straight.
 
-In the file every type of line has a group with a name, such as `outline`, `hidden-crease` or
-`reflection-outline`, and is split
+In the file every type of line has a group with a name, such as `outline`, `hidden-crease`,
+`reflection-outline` or `through-outline`, and is split
 further only where colors or widths differ. A line is one path. If its width changes it is a filled path
 along its border, as SVG has no other way, and its middle is not in the file. A dashed one has a second path
 for its round ends and its dots.
@@ -679,7 +739,7 @@ a curve. For a large print, ask for a high resolution or a small tolerance.
   with triangles that have no area.
 - `rounding` looks at a line every 3 pixels, and can miss what is shorter. `clip` does not. The
   [corpus of difficult scenes](tests/corpus/README.md) compares the two.
-- Transparency, refraction, and reflections in curved mirrors.
+- Textured opacity and cut-outs, refraction, and reflections in curved mirrors.
 
 ## Build
 
@@ -750,7 +810,7 @@ renders a product with `line:productType = "svg"` as one more picture.
   edges, `scene` holds the ray tracing structure, `intersection` finds where surfaces run through
   each other, with a tree of boxes from `boxtree`, `mirror` finds the flat mirrors and what the camera sees in them, `surface` and `subdivision` make triangles of curved
   surfaces, `visibility` turns edges into visible and hidden segments, `shadows` is its variant without
-  rays, `outline` closes the gaps that triangles leave in the outline of a curved surface, `stroke` joins
+  rays, and both say what clear surfaces are before a line, `outline` closes the gaps that triangles leave in the outline of a curved surface, `stroke` joins
   the segments and cuts the dashes, `round` bends them where a coarse mesh stands for something round, `style` says how they look and `rasterizer` draws them, with the paper and
   the sticks from `pencil`, the finger from `smudge`, the drops from `spray`, the frayed borders from `feather`, the
   brush from `paint` and the water from `wash`. For a file, `overlap` makes one line of those that lie on each

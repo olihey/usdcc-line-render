@@ -98,6 +98,8 @@ ulr::StyleEdits ReadStyle(SettingFinder const& settings, std::string const& kind
 
 // The kind of line that is in a mirror.
 const std::string kReflection = "reflection";
+// The kind of line that is behind something clear.
+const std::string kThrough = "through";
 // More mirrors than this take too long.
 constexpr int kMostMirrors = 64;
 // The color of ulr::Paper, as a text.
@@ -139,6 +141,11 @@ HdRenderSettingDescriptorList HdUlrSettingDescriptors()
                     VtValue(0.0f)});
     list.push_back({"Opacity in Mirrors", StyleSetting(kReflection, HdUlrLineTokens->opacity), VtValue(0.5f)});
     list.push_back({"Most Mirrors", HdUlrSettingsTokens->mirrors, VtValue(defaults.mirrors)});
+    list.push_back({"Show Lines behind Clear Surfaces", StyleSetting(kThrough, HdUlrLineTokens->show), VtValue(false)});
+    list.push_back({"Width behind Clear Surfaces (0: as outside)", StyleSetting(kThrough, HdUlrLineTokens->width),
+                    VtValue(0.0f)});
+    list.push_back({"Fade behind Clear Surfaces (0: not at all, 1: by what they hold back)",
+                    HdUlrSettingsTokens->throughFade, VtValue(defaults.styles.throughFade)});
     list.push_back({"Paper Grain (pixels)", HdUlrSettingsTokens->grainSize, VtValue(defaults.styles.paper.grain)});
     list.push_back({"Grain Stays On (paper, line)", HdUlrSettingsTokens->grainAnchor,
                     VtValue(HdUlrSettingsTokens->paper)});
@@ -203,6 +210,10 @@ ulr::Settings HdUlrReadSettings(HdRenderDelegate const& delegate, VtDictionary c
     settings.styles.under = ReadStyle(finder, "under");
     settings.styles.reflection = ReadStyle(finder, kReflection);
     settings.mirrors = std::clamp(finder.find(HdUlrSettingsTokens->mirrors, settings.mirrors), 0, kMostMirrors);
+    settings.styles.through = ReadStyle(finder, kThrough);
+    if (const float fade = finder.find(HdUlrSettingsTokens->throughFade, settings.styles.throughFade);
+        std::isfinite(fade))
+        settings.styles.throughFade = std::clamp(fade, 0.0f, 1.0f);
     ulr::Paper& paper = settings.styles.paper;
     const float grain = finder.find(HdUlrSettingsTokens->grainSize, paper.grain);
     if (std::isfinite(grain))

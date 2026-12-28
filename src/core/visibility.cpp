@@ -521,13 +521,48 @@ struct Line
     LineType type = kLineOutline;
 };
 
+// What a place is seen as: hidden, with nothing before it, or behind clear surfaces that let so much of it through,
+// from 1 to kThroughLevels.
+constexpr int kLevelHidden = -1;
+
+int levelOf(const Sight& sight)
+{
+    if (sight.isHidden)
+        return kLevelHidden;
+    if (sight.panes == 0)
+        return 0;
+    // Too little to be seen is none.
+    const int level = int(std::lround(sight.through * kThroughLevels));
+    return level < 1 ? kLevelHidden : std::min(level, kThroughLevels);
+}
+
+// Of two that are not hidden, the one that is seen through less.
+const Sight& clearer(const Sight& a, const Sight& b)
+{
+    if ((a.panes == 0) != (b.panes == 0))
+        return a.panes == 0 ? a : b;
+    return a.through != b.through ? (a.through > b.through ? a : b) : a.panes <= b.panes ? a : b;
+}
+
+// The style of a part of a line that nothing hides, at a level above kLevelHidden. One that is not drawn behind
+// clear surfaces is hidden there.
+int styleAt(const Context& context, const Line& line, int level)
+{
+    if (level == 0)
+        return line.visibleStyle;
+    const int style = line.visibleStyle < 0 ? -1 : StyleTable::throughOf(line.visibleStyle, level);
+    return style >= 0 && context.styles.draws(style) ? style : line.hiddenStyle;
+}
+
 // A line cut to what the camera sees of it. Parts of its way go from 0 to 1 on screen.
 class Traced
 {
 public:
     Traced(const Context& context, const Line& source)
         : _context(context), _source(source), _shown(context.shown[size_t(source.instance)]),
-          _isMeasured(!source.shape)
+          _isMeasured(!source.shape),
+          // In a mirror, what is clear hides nothing, and that is all.
+          _hasCover(context.settings.hideOccluded && !context.view.mirror && context.scene.hasClear())
     {
         const View& view = context.view;
         const GfVec4d fullA = homogeneous(source.a) * view.worldToClip;
@@ -558,6 +593,69 @@ public:
     int samples() const { return std::clamp(int(std::ceil(lengthOf(0.0, 1.0) / kSampleSpacing)), 1, kMaxSamples); }
 
     bool isVisible(double s) const { return _isVisible(s, GfVec2d(0.0)); }
+
+    // Whether clear surfaces may be before it.
+    bool hasCover() const { return _hasCover; }
+
+    // What a place is seen as, by a ray.
+    int levelAt(double s) const
+    {
+        if (!_hasCover)
+            return isVisible(s) ? 0 : kLevelHidden;
+        const Sight on = _sightAt(s, GfVec2d(0.0));
+        if (on.isHidden || on.panes == 0 || !_isOwnRim())
+            return levelOf(on);
+        const GfVec2d aside = _aside();
+        const Sight sides[2] = {_sightAt(s, aside), _sightAt(s, -aside)};
+        if (sides[0].isHidden || sides[1].isHidden)
+            return levelOf(sides[0].isHidden ? sides[1].isHidden ? on : sides[1] : sides[0]);
+        return levelOf(clearer(sides[0], sides[1]));
+    }
+
+    // The same for the middle of a part, by whatever the frame finds visible parts with.
+    int levelIn(double from, double to) const
+    {
+        if (!_context.shadows || !_hasCover)
+            return levelAt(0.5 * (from + to));
+        thread_local std::vector<SightPart> covers;
+        findCovers(&covers);
+        const double middle = 0.5 * (_line.toSpace(from) + _line.toSpace(to));
+        for (const SightPart& cover : covers)
+            if (middle <= cover.to)
+                return levelOf(cover.sight);
+        return 0;
+    }
+
+    // The clear surfaces before the parts of the way, in space: see Shadows::covers().
+    void findCovers(std::vector<SightPart>* parts) const
+    {
+        const Shadows& shadows = *_context.shadows;
+        if (!_isOwnRim())
+        {
+            shadows.covers(_pointAt(0.0), _pointAt(1.0), _source.faces, parts);
+            return;
+        }
+        const GfVec2d aside = _aside();
+        thread_local std::vector<SightPart> sides[2];
+        for (int i = 0; i < 2; ++i)
+        {
+            const GfVec2d moved = aside * (i == 0 ? 1.0 : -1.0);
+            shadows.covers(_moved(0.0, moved), _moved(1.0, moved), _source.faces, &sides[i]);
+        }
+        parts->clear();
+        for (size_t i = 0, k = 0; i < sides[0].size() && k < sides[1].size();)
+        {
+            const SightPart &a = sides[0][i], &b = sides[1][k];
+            const double from = parts->empty() ? 0.0 : parts->back().to, to = std::min(a.to, b.to);
+            const Sight& sight = clearer(a.sight, b.sight);
+            if (!parts->empty() && levelOf(parts->back().sight) == levelOf(sight))
+                parts->back().to = to;
+            else
+                parts->push_back({from, to, sight});
+            i += a.to <= to ? 1 : 0;
+            k += b.to <= to ? 1 : 0;
+        }
+    }
 
     // The parts that no triangle hides, in space.
     void findVisible(std::vector<std::pair<double, double>>* parts) const
@@ -603,7 +701,7 @@ public:
         return true;
     }
 
-    Segment segment(double from, double to, bool isVisible)
+    Segment segment(double from, double to, int style)
     {
         const View& view = _context.view;
         const Instance& instance = *_shown.instance;
@@ -633,7 +731,7 @@ public:
                 segment.normal[i] = GfVec3f(shown.toMesh.GetTranspose().TransformDir(normal).GetNormalized());
             }
         segment.group = _source.group;
-        segment.style = isVisible ? _source.visibleStyle : _source.hiddenStyle;
+        segment.style = style;
         segment.primId = instance.mesh->placement.primId;
         segment.instanceId = instance.index;
         segment.elementId = _source.triangle >= 0 ? instance.mesh->triangleFaces()[size_t(_source.triangle)] : -1;
@@ -659,6 +757,24 @@ public:
     }
 
 private:
+    // Whether the line is the outline of a curved surface that is clear. Its own triangles lie before it here and
+    // there, as they do with any curved surface, but they hide nothing: so it is looked at a little to both sides,
+    // and on one of them they are not.
+    bool _isOwnRim() const { return _source.outline && _shown.instance->clear; }
+    GfVec2d _aside() const
+    {
+        const GfVec2d across = acrossOutline(_shown, *_source.outline, _context.view, _line.ndc(0.5));
+        return _context.view.toNdc(across * kFold * _context.settings.curveTolerance);
+    }
+    // What a point is seen through, or one that is `aside` of it on screen.
+    Sight _sightAt(double s, const GfVec2d& aside) const
+    {
+        const GfVec3d ndc = _line.ndc(s) + GfVec3d(aside[0], aside[1], 0.0);
+        const GfVec3d point = aside == GfVec2d(0.0) ? _pointAt(s) : _moved(s, aside);
+        const GfVec3d end = project(GfVec4d(ndc[0], ndc[1], -1.0, 1.0) * _context.view.clipToWorld);
+        return _context.scene.sight(point, end, _source.faces);
+    }
+
     // Cuts off what is behind the mirror or on it.
     bool _clipToMirror()
     {
@@ -808,6 +924,7 @@ private:
     bool _isSeen = false;
     Turn _turn;
     bool _isMeasured;
+    bool _hasCover;
 };
 
 // A part of the way on screen, visible or hidden, or known to be hidden by the very rim of something only.
@@ -815,7 +932,15 @@ struct Part
 {
     double from, to;
     bool isVisible, isFolded;
+    // Of a visible one: 0 with nothing before it, or what the clear surfaces before it let through. See levelOf().
+    int level = 0;
 };
+
+// The style of a part of a line.
+int styleOf(const Context& context, const Line& line, const Part& part)
+{
+    return part.isVisible ? styleAt(context, line, part.level) : line.hiddenStyle;
+}
 
 // The visible and the hidden parts of a line, in order. Of a curved outline all of them are needed, however
 // short, or it can't be followed from edge to edge.
@@ -830,60 +955,112 @@ void findParts(const Context& context, const Traced& traced, bool needsAll, std:
         if (context.view.mirror)
             traced.findReflected(&visible);
         for (const auto& [from, to] : visible)
-            parts->push_back({traced.line().toScreen(from), traced.line().toScreen(to), true, false});
+            parts->push_back({traced.line().toScreen(from), traced.line().toScreen(to), true, false, 0});
         return;
     }
     if (context.shadows)
     {
         thread_local std::vector<std::pair<double, double>> visible;
         traced.findVisible(&visible);
-        const auto add = [&](double from, double to, bool isVisible) {
-            const double s0 = traced.line().toScreen(from), s1 = traced.line().toScreen(to);
-            const bool isLong = (from == 0.0 && to == 1.0) || traced.lengthOf(s0, s1) >= kShortest;
-            if (isLong || needsAll)
-                parts->push_back({s0, s1, isVisible && isLong, !isLong});
+        const auto lengthOf = [&](double from, double to) {
+            return traced.lengthOf(traced.line().toScreen(from), traced.line().toScreen(to));
+        };
+        const auto add = [&](double from, double to, bool isVisible, int level) {
+            const bool isLong = (from == 0.0 && to == 1.0) || lengthOf(from, to) >= kShortest;
+            if (!isLong && !needsAll)
+                return;
+            const Part part{traced.line().toScreen(from), traced.line().toScreen(to), isVisible && isLong, !isLong,
+                            level};
+            // Hidden by one thing and then by another is hidden all the same.
+            if (!parts->empty() && !part.isVisible && !part.isFolded && !parts->back().isVisible &&
+                !parts->back().isFolded && parts->back().to == part.from)
+                parts->back().to = part.to;
+            else
+                parts->push_back(part);
+        };
+        thread_local std::vector<SightPart> covers;
+        if (traced.hasCover() && !visible.empty())
+            traced.findCovers(&covers);
+        // A visible part, cut where it goes behind something clear or comes out again.
+        const auto addVisible = [&](double from, double to) {
+            if (!traced.hasCover())
+            {
+                add(from, to, true, 0);
+                return;
+            }
+            struct Piece
+            {
+                double from, to;
+                int level;
+            };
+            thread_local std::vector<Piece> pieces;
+            pieces.clear();
+            for (const SightPart& cover : covers)
+            {
+                const Piece piece{std::max(from, cover.from), std::min(to, cover.to), levelOf(cover.sight)};
+                if (piece.from >= piece.to)
+                    continue;
+                if (pieces.empty())
+                    pieces.push_back(piece);
+                // What is too short to see is as the one before it, or as the next if it is the first.
+                else if (pieces.back().level == piece.level || lengthOf(piece.from, piece.to) < kShortest)
+                    pieces.back().to = piece.to;
+                else if (pieces.size() == 1 && lengthOf(pieces[0].from, pieces[0].to) < kShortest)
+                    pieces[0] = {pieces[0].from, piece.to, piece.level};
+                else
+                    pieces.push_back(piece);
+            }
+            for (const Piece& piece : pieces)
+                add(piece.from, piece.to, piece.level != kLevelHidden, std::max(piece.level, 0));
         };
         double end = 0.0;  // of the visible part before
         for (const auto& [from, to] : visible)
         {
             if (from > end)
-                add(end, from, false);
-            add(from, to, true);
+                add(end, from, false, 0);
+            addVisible(from, to);
             end = to;
         }
         if (end < 1.0)
-            add(end, 1.0, false);
+            add(end, 1.0, false, 0);
         return;
     }
 
     const int samples = traced.samples();
     const auto at = [&](int i) { return (i + 0.5) / samples; };
-    bool wasVisible = traced.isVisible(at(0));
+    const auto add = [&](double from, double to, int level) {
+        parts->push_back({from, to, level != kLevelHidden, false, std::max(level, 0)});
+    };
+    int was = traced.levelAt(at(0));
     double start = 0.0;
     for (int i = 1; i < samples; ++i)
     {
-        const bool isVisible = traced.isVisible(at(i));
-        if (isVisible == wasVisible)
+        const int level = traced.levelAt(at(i));
+        if (level == was)
             continue;
         double low = at(i - 1), high = at(i);
         for (int k = 0; k < kBisections; ++k)
         {
             const double middle = 0.5 * (low + high);
-            (traced.isVisible(middle) == wasVisible ? low : high) = middle;
+            (traced.levelAt(middle) == was ? low : high) = middle;
         }
         const double change = 0.5 * (low + high);
-        parts->push_back({start, change, wasVisible, false});
+        add(start, change, was);
         start = change;
-        wasVisible = isVisible;
+        was = level;
     }
-    parts->push_back({start, 1.0, wasVisible, false});
+    add(start, 1.0, was);
 }
 
 bool isDrawn(const Context& context, int style) { return style >= 0 && context.styles.draws(style); }
 
 void addEdge(const Context& context, const Line& line, Found* out)
 {
-    const bool drawsVisible = isDrawn(context, line.visibleStyle), drawsHidden = isDrawn(context, line.hiddenStyle);
+    // Also where it is behind something clear.
+    const bool drawsVisible =
+        isDrawn(context, line.visibleStyle) || (line.visibleStyle >= 0 && context.scene.hasClear() &&
+                                                !context.view.mirror && context.styles.drawsThrough(line.visibleStyle));
+    const bool drawsHidden = isDrawn(context, line.hiddenStyle);
     if (!drawsVisible && !drawsHidden)
         return;
     Traced traced(context, line);
@@ -896,17 +1073,19 @@ void addEdge(const Context& context, const Line& line, Found* out)
     findParts(context, traced, isOutline, &parts);
     for (const Part& part : parts)
     {
-        const bool hasSegment = part.isVisible ? drawsVisible : drawsHidden;
+        const int style = styleOf(context, line, part);
+        const bool hasSegment = isDrawn(context, style);
         if (isOutline)
         {
             const Mesh& mesh = *context.shown[size_t(line.instance)].instance->mesh;
             out->outlines.push_back({out->segments.size(), hasSegment, line.group,
                                      int(line.outline - mesh.edges().data()),
-                                     {traced.pointAt(0, part.from), traced.pointAt(1, part.to)}, line.visibleStyle,
-                                     part.isVisible, &part != &parts.front(), part.from, part.to, part.isFolded});
+                                     {traced.pointAt(0, part.from), traced.pointAt(1, part.to)},
+                                     part.isVisible ? style : line.visibleStyle, part.isVisible,
+                                     &part != &parts.front(), part.from, part.to, part.isFolded});
         }
         if (hasSegment)
-            out->segments.push_back(traced.segment(part.from, part.to, part.isVisible));
+            out->segments.push_back(traced.segment(part.from, part.to, style));
     }
 }
 
@@ -1016,8 +1195,8 @@ public:
         }
         Traced traced(_context, line);
         for (const Part& part : parts)
-            if (isDrawn(_context, part.isVisible ? line.visibleStyle : line.hiddenStyle))
-                out->segments.push_back(traced.segment(part.from, part.to, part.isVisible));
+            if (const int style = styleOf(_context, line, part); isDrawn(_context, style))
+                out->segments.push_back(traced.segment(part.from, part.to, style));
     }
 
     // The outlines that are behind this line, under the other surface. `isNear` is for each of the two, whether an
@@ -1181,6 +1360,15 @@ void finishOutlines(const Context& context, const Found* found, size_t count, Gr
         const Line line = lineOf(piece);
         return Traced(context, line).isFolded(piece.from, piece.to);
     });
+    // What has become visible may be behind something clear, as the pieces beside it.
+    if (context.scene.hasClear() && !context.view.mirror)
+        for (OutlinePiece& piece : all)
+            if (piece.visible && piece.folded)
+            {
+                const Line line = lineOf(piece);
+                const int level = Traced(context, line).levelIn(piece.from, piece.to);
+                piece.visibleStyle = level == kLevelHidden ? line.hiddenStyle : styleAt(context, line, level);
+            }
     // The ones that are visible now get a segment, in its place among the others. Those without one are done.
     size_t next = 0;
     bool isAfter = true;  // whether the piece before is still there
@@ -1202,7 +1390,7 @@ void finishOutlines(const Context& context, const Found* found, size_t count, Gr
         else
         {
             const Line line = lineOf(piece);
-            group->segments.push_back(Traced(context, line).segment(piece.from, piece.to, true));
+            group->segments.push_back(Traced(context, line).segment(piece.from, piece.to, piece.visibleStyle));
         }
         piece.segment = group->segments.size() - 1;
         piece.hasSegment = true;

@@ -26,6 +26,7 @@ PXR_NAMESPACE_OPEN_SCOPE
     ((hiddenStyle, "hidden:style"))         \
     ((underStyle, "under:style"))           \
     ((reflectionStyle, "reflection:style")) \
+    ((throughStyle, "through:style"))       \
     (show)                                  \
     (width)                                 \
     (color)                                 \

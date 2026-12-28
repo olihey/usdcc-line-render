@@ -374,15 +374,18 @@ std::string toSvg(const Strokes& strokes, const StyleTable& styles, const GfRect
         {
             if (linesOf[size_t(style)].empty())
                 continue;
-            const int order = StyleTable::drawOrder(style);
+            // Behind clear surfaces, all levels that look the same are one group.
+            const int order =
+                StyleTable::isThrough(style) ? -1 - int(StyleTable::typeOf(style)) : StyleTable::drawOrder(style);
             const float strokeWidth = styles.styles()[size_t(style)].width;
             const auto [found, isNew] = known.emplace(std::make_pair(order, strokeWidth), groups.size());
             if (isNew)
             {
-                const std::string type = lineTypeName(LineType(order % kLineTypeCount));
+                const std::string type = lineTypeName(StyleTable::typeOf(style));
                 const char* const part = StyleTable::isHidden(style)       ? "hidden-"
                                          : StyleTable::isUnder(style)      ? "under-"
                                          : StyleTable::isReflection(style) ? "reflection-"
+                                         : StyleTable::isThrough(style)    ? "through-"
                                                                            : "";
                 groups.push_back({part + type, strokeWidth, {}});
             }

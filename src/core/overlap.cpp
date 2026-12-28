@@ -44,7 +44,7 @@ struct Contact
 struct Look
 {
     int layer = -1;  // of the drawing, or -1 for one that leaves no mark
-    int rank = 0;    // hidden lines have the lowest, then those in mirrors
+    int rank = 0;    // hidden lines have the lowest, then those in mirrors, then those behind clear surfaces
     float width = 0.0f, opacity = 1.0f;
     int pattern = 0;  // the same for the same dashes, and 0 without any
     int hand = 0;     // the same for lines drawn by the same hand, and 0 for plain ones
@@ -62,7 +62,10 @@ std::vector<Look> findLooks(const StyleTable& styles)
             const LineStyle& line = styles.styles()[size_t(style)];
             Look& look = looks[size_t(style)];
             look.layer = int(layer);
-            look.rank = StyleTable::isHidden(style) ? 0 : StyleTable::isReflection(style) ? 1 : 2;
+            look.rank = StyleTable::isHidden(style)       ? 0
+                        : StyleTable::isReflection(style) ? 1
+                        : StyleTable::isThrough(style)    ? 2
+                                                          : 3;
             look.width = line.width;
             look.opacity = layers[layer].opacity;
             const auto hand = std::find_if(hands.begin(), hands.end(),
