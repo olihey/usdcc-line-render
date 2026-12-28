@@ -17,6 +17,9 @@ constexpr int kSteps = 8;
 constexpr double kOnBorder = 0.02;
 // More values than that on one way, and the map is not looked at: it is as good as one value there.
 constexpr double kMostSteps = 1e5;
+// Values along a way below which a piece of it is only there by rounding: where a value is right at the cut, both sides
+// of it may be the same.
+constexpr double kNoPiece = 1e-6;
 // How far a value may be from one of the two of a cut-out, as a part of their difference, and how many others may be
 // away from any border between them.
 constexpr float kLikeOne = 0.125f;
@@ -233,9 +236,17 @@ void ClearMap::cross(const GfVec2d& from, const GfVec2d& to, int number, std::ve
         pieces->push_back({0.0, 1.0, _through(_levels.back().cut, _levels.back().values[0])});
         return;
     }
+    const double wayLength = (b - a).GetLength();
     const auto add = [&](double start, double end, float through) {
         if (!(start < end))
             return;
+        if ((end - start) * wayLength < kNoPiece)
+        {
+            // It is as the one before it, or as the next if it is the first.
+            if (!pieces->empty())
+                pieces->back().to = end;
+            return;
+        }
         if (!pieces->empty() && pieces->back().through == through)
             pieces->back().to = end;
         else

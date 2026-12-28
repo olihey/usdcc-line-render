@@ -75,6 +75,20 @@ void testMap()
                                                           " of " + std::to_string(places) + " are wrong, " +
                                                           std::to_string(gaps) + " gaps");
 
+    // Values that are right at the cut, as those of a black and white texture often are at half its size.
+    size_t splits = 0;
+    for (const float beside : {0.0f, 1.0f})
+        for (int i = 0; i < 2000; ++i)
+        {
+            const Map map(5, 1, {beside, beside, 0.5f, beside, beside},
+                          {{Map::Wrap::kClamp, Map::Wrap::kClamp}, 0.0, GfMatrix3d(1.0)}, Map::Cut{0.5f, 0.0f});
+            std::vector<Map::Piece> pieces;
+            const GfVec2d from(0.1 + 0.3 * part(random), part(random)), to(0.6 + 0.3 * part(random), part(random));
+            map.cross(from, to, 0, &pieces);
+            splits += pieces.size() != 1 ? 1 : 0;
+        }
+    check(splits == 0, "none is cut for nothing: " + std::to_string(splits) + " of 4000 are");
+
     std::printf("-- levels\n");
     const auto disc = mapOf(100, [](const GfVec2d& p) { return (p - GfVec2d(0.5)).GetLength() < 0.3 ? 1.0 : 0.0; });
     check(disc->levelCount() == 8, "down to one value");
