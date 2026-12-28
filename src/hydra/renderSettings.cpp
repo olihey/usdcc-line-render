@@ -53,6 +53,12 @@ public:
         return _isEmptyText(host) ? VtValue() : host;
     }
 
+    // Whether the host or the stage says something else than the default.
+    bool isGiven(TfToken const& key) const
+    {
+        return _isChanged(key, _delegate.GetRenderSetting(key)) || _stageSettings.count(key.GetString()) > 0;
+    }
+
     template <class T>
     T find(TfToken const& key, T const& fallback) const
     {
@@ -202,6 +208,9 @@ ulr::Settings HdUlrReadSettings(HdRenderDelegate const& delegate, VtDictionary c
     settings.styles.hidden = ReadStyle(finder, "hidden");
     settings.styles.under = ReadStyle(finder, "under");
     settings.styles.reflection = ReadStyle(finder, kReflection);
+    // The default is for a line over a picture only.
+    if (!finder.isGiven(StyleSetting(kReflection, HdUlrLineTokens->opacity)))
+        settings.styles.reflection.opacity.reset();
     settings.mirrors = std::clamp(finder.find(HdUlrSettingsTokens->mirrors, settings.mirrors), 0, kMostMirrors);
     ulr::Paper& paper = settings.styles.paper;
     const float grain = finder.find(HdUlrSettingsTokens->grainSize, paper.grain);

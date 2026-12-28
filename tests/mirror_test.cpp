@@ -731,6 +731,35 @@ void testParts()
     Viewport viewport(scene.stage, SdfPath("/Camera"));
     const std::vector<float> without = viewport.render().color;
     viewport.set(kShow, VtValue(true));
+    const std::vector<float> pale = viewport.render().color;
+    viewport.addColors({kReflection, kDirect});
+    std::printf("-- how strong they are\n");
+    check(difference(viewport.render().color, pale) == 0.0, "asking for them changes nothing in the picture");
+    const std::vector<float> strong = viewport.color(kReflection);
+    const auto most = [](const std::vector<float>& color) {
+        float alpha = 0.0f;
+        for (size_t i = 3; i < color.size(); i += 4)
+            alpha = std::max(alpha, color[i]);
+        return alpha;
+    };
+    check(most(strong) == 1.0f, "a line in a mirror is as strong as another by itself: " + text(most(strong)));
+    viewport.set("line:opacity", VtValue(0.75f));
+    viewport.render();
+    check(most(viewport.color(kReflection)) == 0.75f, "also if that is not whole");
+    viewport.set("line:opacity", VtValue(1.0f));
+    const UsdPrim faint = scene.style("/Faint");
+    faint.CreateAttribute(TfToken("line:opacity"), SdfValueTypeNames->Float).Set(0.25f);
+    const TfToken styleOf("line:reflection:style");
+    for (const UsdPrim& prim : scene.stage->GetPseudoRoot().GetChildren())
+        prim.CreateRelationship(styleOf).SetTargets({SdfPath("/Faint")});
+    viewport.render();
+    check(most(viewport.color(kReflection)) == 0.25f,
+          "unless a style of the object says otherwise: " + text(most(viewport.color(kReflection))));
+    for (UsdPrim prim : scene.stage->GetPseudoRoot().GetChildren())
+        prim.RemoveProperty(styleOf);
+    std::printf("-- with an opacity\n");
+    viewport.set("line:reflection:opacity", VtValue(0.4f));
+    viewport.addColors({});
     const std::vector<float> with = viewport.render().color;
     viewport.addColors({kReflection, kDirect});
     // A half has 11 bits.
