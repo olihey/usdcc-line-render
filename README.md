@@ -254,6 +254,29 @@ def Scope "Styles"
 
 [tests/scenes/styles.usda](tests/scenes/styles.usda) uses all of this.
 
+## Styles in usdcc
+
+![The Line Styles panel beside a viewport that draws a scene with a brush pen](docs/panel.jpg)
+
+[usdcc/line_styles](usdcc/line_styles) is a plugin for [usdcc](https://github.com/olihey/usdcc) with a side
+panel, Line Styles, that writes all of the above for the selected prims. Every change is one undo step
+in the layer that is edited.
+
+- **Preset** draws the selection, and what is below it, in one of the [styles](#styles) that come with the
+  renderer. Its `LineStyle` prims are copied into the stage, to `LineStyles/<preset>` below the default
+  prim, so the stage needs no other file. A preset that is in the stage already is used as it is there.
+- **Lines** has a row for each relationship, from `line:style` to `line:through:style`. A row says
+  what the prims above ask for, and sets a style of the stage, a new one, or no style.
+- **Style** has the width, color, opacity and dashes of one style, and whether its lines show. A value
+  that is off is left to the next style. Colors show as on a screen and are written linear. A value with
+  time samples only shows. Select sends the style's prim to the Attribute Editor, which has all of its other values.
+- Only what is authored counts, as for the renderer: the defaults of the [schemas](#schemas) are not values. The
+  panel works without them too.
+- The Attribute Editor's dialog for a target of these relationships offers `LineStyle` prims only.
+
+It is installed in `plugin/usdcc/line_styles`. A usdcc that knows of such a folder loads it with the pack, as a part of
+the plugin usdcc Line. Any other loads it from a checkout, see [Run](#run).
+
 ## Line and wash
 
 A line can have another one under it, at the same place but with a look of its own. `line:under:style` asks for it:
@@ -1005,6 +1028,19 @@ In [usdcc](https://github.com/olihey/usdcc) 26.12.10 on macOS it draws in viewpo
 picking, edits, undo, playback and `writeSvg`, and in final renders. These do not write SVG files: usdcc
 renders a product with `line:productType = "svg"` as one more picture.
 
+The [Line Styles panel](#styles-in-usdcc) loads from this checkout, also beside a pack without it.
+It is then in View > Side Panels. Tried in usdcc 26.12.11 on macOS:
+
+```bash
+usdcc --plugin-path $PWD/usdcc tests/scenes/bricks.usda
+```
+
+What it does to a stage has tests of its own, which need OpenUSD's Python only:
+
+```bash
+PYTHONPATH=$HOME/deps/usd-26.11/lib/python3.13/site-packages python3.13 -m unittest discover -s tests/usdcc -p "*_test.py"
+```
+
 ## Layout
 
 - `src/core`: the line pipeline, without Hydra. `polygon` cuts faces into triangles, `mesh` finds the
@@ -1018,6 +1054,8 @@ renders a product with `line:productType = "svg"` as one more picture.
   other or meet, `curve` makes them smooth and `svg` writes them.
 - `src/hydra`: the render delegate around it.
 - `schemas`: the codeless [schemas](#schemas), and `tools/generate_schemas.py` for them.
+- `usdcc/line_styles`: the Line Styles panel for usdcc, in Python. `styles` is what it does to a stage,
+  with OpenUSD alone, and `panel` is the window. `tests/usdcc` tests the first.
 - `tests`: renders small scenes through `UsdImagingGLEngine`, as a host does.
 - `tools/ci`: what the release workflow runs.
 - `tests/corpus`: CAD and LEGO scenes that are hard to hide lines in, checked against an exact answer.
