@@ -204,6 +204,37 @@ ulr::StyleBinding HdUlrReadBinding(HdRenderIndex const& index, SdfPath const& id
     return binding;
 }
 
+std::optional<ulr::MotionKind> HdUlrReadMotionKind(VtValue const& value)
+{
+    const std::optional<TfToken> name = Read<TfToken>(value);
+    if (!name || name->IsEmpty())
+        return std::nullopt;
+    if (*name == HdUlrLineTokens->none)
+        return ulr::MotionKind::kNone;
+    if (*name == HdUlrLineTokens->lines)
+        return ulr::MotionKind::kLines;
+    if (*name == HdUlrLineTokens->multiples)
+        return ulr::MotionKind::kMultiples;
+    TF_WARN("usdcc Line: no motion '%s'; there are 'none', 'lines' and 'multiples'", name->GetText());
+    return std::nullopt;
+}
+
+HdUlrMotion HdUlrReadMotion(HdRenderIndex const& index, SdfPath const& id)
+{
+    HdUlrMotion motion;
+    HdContainerDataSourceHandle const container = ReadContainer(index, id, HdUlrLineTokens->lineBinding);
+    if (!container)
+        return motion;
+    const auto read = [&](TfToken const& name) {
+        auto const source = HdSampledDataSource::Cast(container->Get(name));
+        return source ? source->GetValue(0.0f) : VtValue();
+    };
+    motion.kind = HdUlrReadMotionKind(read(HdUlrLineTokens->motion));
+    motion.joints = read(HdUlrLineTokens->motionJoints).GetWithDefault<VtTokenArray>();
+    motion.figure = read(HdUlrLineTokens->motionFigure).GetWithDefault<SdfPath>();
+    return motion;
+}
+
 void HdUlrLineStyle::Sync(HdSceneDelegate* sceneDelegate, HdRenderParam* renderParam, HdDirtyBits* dirtyBits)
 {
     HdContainerDataSourceHandle const container =

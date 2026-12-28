@@ -67,6 +67,7 @@ const char* lineTypeName(LineType type)
 {
     switch (type)
     {
+    case kLineMotion: return "motion";
     case kLineIntersection: return "intersection";
     case kLineCrease: return "crease";
     case kLineBorder: return "border";
@@ -265,6 +266,33 @@ int StyleTable::add(const StyleBinding& binding)
         _styles[size_t(known->second + index(LineType(t), true))] = std::move(hidden);
     }
     return known->second;
+}
+
+int StyleTable::addFaded(int base, float opacity)
+{
+    const auto [known, isNew] = _faded.emplace(std::make_pair(base, opacity), int(_styles.size()));
+    if (!isNew)
+        return known->second;
+    LineStyle style = _styles[size_t(base + index(kLineMotion, false))];
+    style.opacity *= opacity;
+    LineStyle none = style;
+    none.show = false;
+    _styles.resize(_styles.size() + size_t(kPerBinding), none);
+    for (const LineType type : {kLineMotion, kLineOutline})
+        _styles[size_t(known->second + index(type, false))] = style;
+    return known->second;
+}
+
+int StyleTable::addNone()
+{
+    if (_none < 0)
+    {
+        _none = int(_styles.size());
+        LineStyle none = _settings.line;
+        none.show = false;
+        _styles.resize(_styles.size() + size_t(kPerBinding), none);
+    }
+    return _none;
 }
 
 bool StyleTable::showReflectionsWhole()

@@ -1,10 +1,12 @@
 // Line styles in Hydra: LineStyle prims, and the prims that ask for them.
 #pragma once
 
+#include "core/motion.h"
 #include "core/style.h"
 
 #include <pxr/pxr.h>
 #include <pxr/base/tf/staticTokens.h>
+#include <pxr/base/vt/array.h>
 #include <pxr/base/vt/value.h>
 #include <pxr/imaging/hd/changeTracker.h>
 #include <pxr/imaging/hd/renderIndex.h>
@@ -17,7 +19,8 @@ PXR_NAMESPACE_OPEN_SCOPE
 
 // lineStyle is the Hydra type of a LineStyle prim, whose attributes are in its container `line`.
 // Any prim may have a container `lineBinding` with the paths of the styles it asks for, each by the
-// name of the relationship without its "line:".
+// name of the relationship without its "line:". What a prim says about its motion is there too: `motion`,
+// `motion:joints`, and as `motion:figure` the path of the prim that says it.
 #define HDULR_LINE_TOKENS                   \
     (lineStyle)                             \
     (line)                                  \
@@ -71,7 +74,13 @@ PXR_NAMESPACE_OPEN_SCOPE
     (airbrush)                              \
     (bleed)                                 \
     (softness)                              \
-    (speckle)
+    (speckle)                               \
+    (motion)                                \
+    ((motionJoints, "motion:joints"))       \
+    ((motionFigure, "motion:figure"))       \
+    (none)                                  \
+    (lines)                                 \
+    (multiples)
 
 TF_DECLARE_PUBLIC_TOKENS(HdUlrLineTokens, HDULR_LINE_TOKENS);
 
@@ -85,6 +94,23 @@ ulr::StyleEdits HdUlrReadStyle(std::function<VtValue(TfToken const&)> const& get
 // The styles that a prim or one of its parents asks for. A native instance's parents end at the root
 // of what is instanced.
 ulr::StyleBinding HdUlrReadBinding(HdRenderIndex const& index, SdfPath const& id);
+
+// What a prim or one of its parents says about its motion.
+struct HdUlrMotion
+{
+    std::optional<ulr::MotionKind> kind;
+    VtTokenArray joints;  // the parts of a skeleton that are drawn again
+    SdfPath figure;       // the prim that says so, for all below it
+};
+
+// "none", "lines" or "multiples". Nothing for anything else, with a warning unless it is empty.
+std::optional<ulr::MotionKind> HdUlrReadMotionKind(VtValue const& value);
+
+HdUlrMotion HdUlrReadMotion(HdRenderIndex const& index, SdfPath const& id);
+
+// Makes every mesh read again where it is and was, before the next frame. For settings that change which
+// times that is: nothing else tells a mesh.
+void HdUlrDirtyPlacements(HdRenderIndex const& index);
 
 class HdUlrLineStyle final : public HdSprim
 {

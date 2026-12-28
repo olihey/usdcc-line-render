@@ -65,6 +65,20 @@ foreach(case skeleton blend_shapes smooth instances edits)
     endforeach()
 endforeach()
 
+# What moves: lines behind it, and its outline again where it was.
+add_executable(motion_test motion_test.cpp)
+target_link_libraries(motion_test PRIVATE usdImagingGL cameraUtil usdGeom usdRender usdSkel usd hd)
+set_target_properties(motion_test PROPERTIES BUILD_RPATH "${ULR_PXR_ROOT}/lib")
+add_dependencies(motion_test hdUlr)
+foreach(case lines curved stage multiples skeleton)
+    foreach(method rounding clip)
+        add_test(NAME motion.${case}.${method} COMMAND motion_test ${case} ${method})
+        ulr_test_env(motion.${case}.${method})
+    endforeach()
+endforeach()
+add_test(NAME motion.svg COMMAND motion_test svg rounding "${CMAKE_CURRENT_BINARY_DIR}/motion_svg")
+ulr_test_env(motion.svg)
+
 # Curved surfaces, by themselves and in pictures.
 add_executable(curve_test curve_test.cpp)
 target_link_libraries(curve_test PRIVATE ulr_core usdImagingGL cameraUtil usdGeom usd hd)

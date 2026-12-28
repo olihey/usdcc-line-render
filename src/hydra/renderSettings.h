@@ -28,6 +28,20 @@ PXR_NAMESPACE_OPEN_SCOPE
     ((paperKind, "line:paper:kind"))          \
     ((paperShow, "line:paper:show"))          \
     ((paperColor, "line:paper:color"))        \
+    ((motion, "line:motion"))                 \
+    ((motionLength, "line:motion:length"))    \
+    ((motionSubframes, "line:motion:subframes")) \
+    ((motionCount, "line:motion:count"))      \
+    ((motionThreshold, "line:motion:threshold")) \
+    ((motionSpacing, "line:motion:spacing"))  \
+    ((motionSpacingDisarray, "line:motion:spacingDisarray")) \
+    ((motionGroup, "line:motion:group"))      \
+    ((motionGroupSpacing, "line:motion:groupSpacing")) \
+    ((motionLengthDisarray, "line:motion:lengthDisarray")) \
+    ((motionOffset, "line:motion:offset"))    \
+    ((motionWidthDisarray, "line:motion:widthDisarray")) \
+    ((motionReplace, "line:motion:replace"))  \
+    ((motionWhole, "line:motion:whole"))      \
     (plain)                                   \
     (coldPressed)                             \
     (rough)                                   \
@@ -64,5 +78,9 @@ ulr::Lens HdUlrReadLens(HdCamera const* camera, HdRenderIndex const& index);
 
 // A setting that the host has changed from its default wins, then the prim's, then the default.
 ulr::Settings HdUlrReadSettings(HdRenderDelegate const& delegate, VtDictionary const& stageSettings);
+
+// Of the settings for motion, those that say at which times a mesh is asked where it was: which motion, how
+// long and how many times a frame. The rest is as it is without any setting. For a mesh, which needs no more.
+ulr::MotionSettings HdUlrReadMotionSampling(HdRenderDelegate const& delegate, HdRenderIndex const& index);
 
 PXR_NAMESPACE_CLOSE_SCOPE

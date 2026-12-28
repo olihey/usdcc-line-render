@@ -2,6 +2,7 @@
 // lines. Everything here is independent of the camera and built once per change of the mesh.
 #pragma once
 
+#include "core/motion.h"
 #include "core/style.h"
 
 #include <pxr/pxr.h>
@@ -92,6 +93,8 @@ struct Placement
     pxr::TfToken renderTag;
     // What the mesh comes after others by, one after the other. Its own path where there is nothing.
     pxr::SdfPathVector order;
+    // Where it was before the frame, or null if it stands still or nothing asks.
+    std::shared_ptr<const Motion> motion;
     MirrorSource mirror;
 };
 

@@ -73,6 +73,9 @@ public:
     void setMirrorMaterial(const pxr::SdfPath& id, bool isMirror);
     // Only while nothing draws the scene.
     void applyEdits();
+    // Meshes that are in the scene on top of its own, after them, from the next commit() on and until others
+    // are given. Each has its placement. Only from the thread that draws the scene.
+    void setExtras(std::vector<std::shared_ptr<Mesh>> meshes);
 
     // Brings the instances and the ray tracing structure up to date: meshes with one of the frame's
     // render tags, or all of them when it has none, and curved surfaces as fine as the frame needs.
@@ -142,6 +145,7 @@ private:
     std::map<pxr::SdfPath, std::optional<StyleEdits>> _styleEdits;  // none to remove it
     std::map<pxr::SdfPath, Entry> _meshes;
     std::vector<Entry*> _sorted;  // the same ones
+    std::vector<Entry> _extras;
     std::map<pxr::SdfPath, StyleEdits> _styles;
     std::map<pxr::SdfPath, bool> _materialEdits;
     std::set<pxr::SdfPath> _mirrorMaterials;
