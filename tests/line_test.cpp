@@ -256,6 +256,10 @@ void testNestedInstances()
     check(result.primId[at(70, 160)] >= 0 && result.primId[at(80, 160)] < 0, "and the large one");
 }
 
+// How long a test goes on stepping while no new pictures come. A right renderer shows them, on a slow or busy
+// machine later, so this is far more than they ever take. It ends the test of a wrong one before ctest does.
+constexpr std::chrono::seconds kNoPicture(120);
+
 // A wavy sheet of a quarter of a million faces, to keep the renderer busy.
 UsdGeomMesh addSheet(const UsdStageRefPtr& stage)
 {
@@ -344,7 +348,7 @@ void testTurning()
     std::vector<float> last = viewport.render().color;
     int seen = 0, steps = 0, done = 0, wrong = 0;
     const auto start = std::chrono::steady_clock::now();
-    while (seen < 5 && std::chrono::steady_clock::now() - start < std::chrono::seconds(20))
+    while (seen < 5 && std::chrono::steady_clock::now() - start < kNoPicture)
     {
         turn(0.1 * ++steps);
         viewport.step();
@@ -503,7 +507,7 @@ void testPlaying()
     std::vector<float> last = viewport.render().color;
     int seen = 0, steps = 0;
     const auto start = std::chrono::steady_clock::now();
-    while (seen < 5 && std::chrono::steady_clock::now() - start < std::chrono::seconds(20))
+    while (seen < 5 && std::chrono::steady_clock::now() - start < kNoPicture)
     {
         viewport.setFrame(++steps % kTimes);
         viewport.step();
