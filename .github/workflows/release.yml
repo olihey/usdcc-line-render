@@ -301,11 +301,17 @@ jobs:
           foreach ($file in 'hdUlr.dll', 'hdUlr\resources\plugInfo.json', 'hdUlr\resources\styles\ink.usda', 'usdccLine\resources\generatedSchema.usda', 'usdccSmear.dll', 'usdccSmear\resources\plugInfo.json') {
             if (-not (Test-Path "$plugin\$file")) { throw "The install has no $file" }
           }
+          foreach ($file in 'usdcc-plugin.json', 'python\usdcc_line_styles\__init__.py') {
+            if (-not (Test-Path "$env:RUNNER_TEMP\install\plugin\usdcc\line_styles\$file")) { throw "The install has no $file" }
+          }
           Copy-Item "$plugin\*" "$env:USD_INSTALL\plugin\usd" -Recurse -Force
           $env:PYTHONPATH = "$env:USD_INSTALL\lib\site-packages"
           $env:PATH = "$env:USD_INSTALL\lib;$env:USD_INSTALL\bin;$env:PATH"
           python tools/ci/check_plugin.py tests/scenes/bricks.usda
           if ($LASTEXITCODE) { throw 'the check failed' }
+          # What usdcc's Line Styles panel does to a stage.
+          python -m unittest discover -s tests/usdcc -p "*_test.py" -v
+          if ($LASTEXITCODE) { throw 'the panel tests failed' }
 
       - name: Check the installed plugin
         if: runner.os != 'Windows'
@@ -319,6 +325,8 @@ jobs:
           test -f "$RUNNER_TEMP/install/plugin/usd/hdUlr/resources/styles/ink.usda"
           test -f "$RUNNER_TEMP/install/plugin/usd/hdUlr/resources/styles/pencil.usda"
           test -f "$RUNNER_TEMP/install/plugin/usd/usdccLine/resources/generatedSchema.usda"
+          test -f "$RUNNER_TEMP/install/plugin/usdcc/line_styles/usdcc-plugin.json"
+          test -f "$RUNNER_TEMP/install/plugin/usdcc/line_styles/python/usdcc_line_styles/__init__.py"
           cp -R "$RUNNER_TEMP/install/plugin/usd/." "$USD_INSTALL/plugin/usd/"
           pxr_python=""
           for candidate in "$USD_INSTALL"/lib/site-packages "$USD_INSTALL"/lib/python "$USD_INSTALL"/lib/python*/site-packages; do
@@ -335,6 +343,10 @@ jobs:
           PYTHONPATH="$pxr_python" \
           DYLD_LIBRARY_PATH="$USD_INSTALL/lib" \
           "$PYTHON_ROOT/bin/python3" tools/ci/check_plugin.py tests/scenes/bricks.usda
+          # What usdcc's Line Styles panel does to a stage.
+          PYTHONPATH="$pxr_python" \
+          DYLD_LIBRARY_PATH="$USD_INSTALL/lib" \
+          "$PYTHON_ROOT/bin/python3" -m unittest discover -s tests/usdcc -p "*_test.py" -v
 
   # Runs ONLY after every OS variant in `build` has succeeded. Creates a branch and PR
   # in olihey/usdcc updating deps/usd-plugins/usdcc-line-render.json so the next usdcc release

@@ -1,0 +1,8 @@
+{
+  "id": "org.usdcc.line-styles",
+  "name": "Line Styles",
+  "version": "0.1.0",
+  "description": "A side panel for usdcc Line: presets and line styles for the selected prims.",
+  "api": 1,
+  "python": { "module": "usdcc_line_styles" }
+}

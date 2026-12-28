@@ -124,3 +124,6 @@ install(FILES "${_ulr_schemas}/plugInfo.json" "${_ulr_schemas}/generatedSchema.u
 install(FILES "${_ulr_schemas}/usdccLine/schema.usda" DESTINATION plugin/usd/usdccLine/resources/usdccLine)
 # Line styles to reference in a stage.
 install(DIRECTORY "${PROJECT_SOURCE_DIR}/styles" DESTINATION plugin/usd/hdUlr/resources)
+# The Line Styles panel, a plugin of usdcc's and not of USD's. usdcc makes it the Python part of the pack.
+install(DIRECTORY "${PROJECT_SOURCE_DIR}/usdcc/line_styles" DESTINATION plugin/usdcc
+        PATTERN "__pycache__" EXCLUDE PATTERN ".DS_Store" EXCLUDE)
