@@ -4,8 +4,9 @@
 Standard library only (Python 3.9+). Used by .github/workflows/release.yml to:
   1. Resolve the pin version string and PR branch name for a release tag or commit
      (--resolve-only).
-  2. Update "commit" and "version" in deps/usd-plugins/usdcc-line-render.json in place,
-     reporting whether anything changed so duplicate PRs are skipped.
+  2. Update "commit" and "version" in deps/usd-plugins/usdcc-line-render.json in place, and have
+     usdcc's check of the pack load each of PLUGINS, reporting whether anything changed so
+     duplicate PRs are skipped.
 """
 
 from __future__ import annotations
@@ -19,6 +20,9 @@ from pathlib import Path
 
 SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 VERSION_TAG_RE = re.compile(r"^v?([0-9]+\.[0-9]+(?:\.[0-9]+)?(?:[-+][0-9A-Za-z.-]+)?)$")
+CHECK_PLUGINS_RE = re.compile(r'("plugins"[ \t]*:[ \t]*)\[[^\]]*\]')
+# The libraries of this repository that the pack has.
+PLUGINS = ("hdUlr", "usdccSmear")
 CMAKE_VERSION_RE = re.compile(r"project\s*\(\s*usdcc_line_render\s+VERSION\s+([^\s\)]+)")
 
 
@@ -79,6 +83,18 @@ def _replace_top_level_string(text: str, key: str, new_value: str) -> str:
     return text[: match.start()] + match.group(1) + encoded + text[match.end() :]
 
 
+def _with_checked_plugins(text: str) -> str:
+    """The pin's text with every one of PLUGINS in its check's "plugins", if it has a check of them."""
+    checked = json.loads(text).get("check", {}).get("plugins")
+    missing = [name for name in PLUGINS if name not in checked] if checked is not None else []
+    if not missing:
+        return text
+    text, count = CHECK_PLUGINS_RE.subn(lambda match: match.group(1) + json.dumps(checked + missing), text)
+    if count != 1:
+        fail(f'Expected exactly 1 "plugins" field, found {count}')
+    return text
+
+
 def update_pin(pin_path: Path, commit: str, version: str) -> dict[str, object]:
     commit = validate_commit(commit)
     version = version.strip()
@@ -94,8 +110,10 @@ def update_pin(pin_path: Path, commit: str, version: str) -> dict[str, object]:
     if changed:
         updated_text = _replace_top_level_string(original_text, "commit", commit)
         updated_text = _replace_top_level_string(updated_text, "version", version)
+        updated_text = _with_checked_plugins(updated_text)
         verified = json.loads(updated_text)
-        if verified.get("commit") != commit or verified.get("version") != version:
+        checked = verified.get("check", {}).get("plugins", PLUGINS)
+        if verified.get("commit") != commit or verified.get("version") != version or not set(PLUGINS) <= set(checked):
             fail("Updated pin JSON did not verify as expected")
         pin_path.write_text(updated_text, encoding="utf-8")
 

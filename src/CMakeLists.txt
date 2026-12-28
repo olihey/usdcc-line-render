@@ -87,6 +87,32 @@ file(WRITE "${ULR_PLUGIN_DIR}/plugInfo.json" "{ \"Includes\": [ \"*/resources/\"
 install(TARGETS hdUlr LIBRARY DESTINATION plugin/usd RUNTIME DESTINATION plugin/usd)
 install(FILES "${ULR_PLUGIN_DIR}/hdUlr/resources/plugInfo.json"
         DESTINATION plugin/usd/hdUlr/resources)
+
+# Smear frames for every renderer: a scene index filter in a USD plugin of its own. A machine that only renders
+# surfaces can have it alone, so it does not link the delegate.
+add_library(usdccSmear SHARED
+    smear/figures.cpp
+    smear/motionAdapter.cpp
+    smear/smearSceneIndexPlugin.cpp
+)
+target_include_directories(usdccSmear PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
+target_link_libraries(usdccSmear PRIVATE hd hdsi usd usdImaging work)
+set_target_properties(usdccSmear PROPERTIES
+    PREFIX ""
+    LIBRARY_OUTPUT_DIRECTORY "$<1:${ULR_PLUGIN_DIR}>"
+    RUNTIME_OUTPUT_DIRECTORY "$<1:${ULR_PLUGIN_DIR}>"
+    ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
+    INSTALL_RPATH "${_ulr_install_rpath}"
+    BUILD_RPATH "${ULR_PXR_ROOT}/lib"
+)
+target_compile_definitions(usdccSmear PRIVATE MFB_PACKAGE_NAME=usdccSmear MFB_ALT_PACKAGE_NAME=usdccSmear
+    MFB_PACKAGE_MODULE=UsdccSmear)
+set(PLUG_INFO_LIBRARY_PATH "../usdccSmear${CMAKE_SHARED_LIBRARY_SUFFIX}")
+configure_file(smear/plugInfo.json.in "${ULR_PLUGIN_DIR}/usdccSmear/resources/plugInfo.json" @ONLY)
+install(TARGETS usdccSmear LIBRARY DESTINATION plugin/usd RUNTIME DESTINATION plugin/usd)
+install(FILES "${ULR_PLUGIN_DIR}/usdccSmear/resources/plugInfo.json"
+        DESTINATION plugin/usd/usdccSmear/resources)
+
 # Schemas for what the delegate reads, so that a host can list it: a plugin of its own, without a library. The
 # delegate works without it. tools/generate_schemas.py makes the first two files from the third.
 set(_ulr_schemas "${PROJECT_SOURCE_DIR}/schemas")

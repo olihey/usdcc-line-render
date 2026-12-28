@@ -254,12 +254,24 @@ class "LineMotionAPI" (
 )
 {
     token line:motion (
-        allowedTokens = ["none", "lines", "multiples"]
-        doc = "Lines behind it, or its outline again where it was. Without a value the prims above say it, and then the setting."
+        allowedTokens = ["none", "lines", "multiples", "smear"]
+        doc = "Lines behind it, its outline again where it was, or a smear: every renderer that has the filter usdccSmear draws it long. Without a value the prims above say it, and then the setting."
+    )
+    float line:motion:length = 3 (
+        displayName = "Smear Length"
+        doc = "Frames that the rear of a smear lags behind. Read from the prim that says smear. Lines and copies take their length from the settings."
+    )
+    float line:motion:lead = 0.5 (
+        displayName = "Smear Lead"
+        doc = "Frames that the front of a smear runs ahead. Read from the prim that says smear."
+    )
+    float line:motion:smearThreshold = 0 (
+        displayName = "Smear Threshold"
+        doc = "Units of the scene a frame. What is slower is not smeared, and the smear grows from there. Read from the prim that says smear."
     )
     token[] line:motion:joints (
         displayName = "Joints"
-        doc = "For multiples of a skeleton: the joints that are drawn again, by one part of their path each."
+        doc = "For multiples and a smear of a skeleton: the joints that are drawn again or go long, by one part of their path each. For a smear they are read from the prim that says smear."
     )
 }
 

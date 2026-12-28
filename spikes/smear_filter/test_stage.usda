@@ -7,7 +7,7 @@
     timeCodesPerSecond = 24
     framesPerSecond = 24
     doc = """Things that move, for the smear filter: a ball and a crate that are smeared, and a box beside them
-    that is not. A smear is asked for with constant primvars, which the prims below get too. Frames 18 to 20
+    that is not. A smear is asked for with line:motion, which goes for the prims below too. Frames 18 to 20
     have none."""
 )
 
@@ -25,20 +25,13 @@ def Xform "World"
     # What is below this is smeared: the rear lags two frames behind, the front runs half a frame ahead.
     def Xform "Smeared"
     {
-        float primvars:smear:length (
-            interpolation = "constant"
-        )
-        # A number goes smoothly from one key to the next, so being off takes a key at each end.
-        float primvars:smear:length.timeSamples = {
-            1: 2,
-            17: 2,
-            18: 0,
-            20: 0,
-            21: 2,
+        token line:motion.timeSamples = {
+            1: "smear",
+            18: "none",
+            21: "smear",
         }
-        float primvars:smear:lead = 0.5 (
-            interpolation = "constant"
-        )
+        float line:motion:length = 2
+        float line:motion:lead = 0.5
 
         # Thrown from left to right, behind the post.
         def Mesh "Ball"

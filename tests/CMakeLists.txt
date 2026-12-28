@@ -104,6 +104,29 @@ endforeach()
 add_test(NAME motion.svg COMMAND motion_test svg rounding "${CMAKE_CURRENT_BINARY_DIR}/motion_svg")
 ulr_test_env(motion.svg)
 
+# What moves fast is drawn long: the points that every renderer gets, and the lines on them.
+add_executable(smear_test smear_test.cpp)
+target_link_libraries(smear_test PRIVATE usdImagingGL usdImaging cameraUtil usdGeom usdSkel usd hd work)
+set_target_properties(smear_test PROPERTIES BUILD_RPATH "${ULR_PXR_ROOT}/lib")
+add_dependencies(smear_test hdUlr usdccSmear)
+foreach(case points still skeleton changes pieces piece_changes shape)
+    add_test(NAME smear.${case} COMMAND smear_test ${case})
+    ulr_test_env(smear.${case})
+endforeach()
+foreach(method rounding clip)
+    add_test(NAME smear.stats.${method} COMMAND smear_test stats ${method})
+    ulr_test_env(smear.stats.${method})
+    # The same scene in a run that has only the delegate's folder, and so not the filter.
+    set(file "${CMAKE_CURRENT_BINARY_DIR}/smear_without_${method}.bin")
+    add_test(NAME smear.without.${method} COMMAND smear_test without ${method} "${file}")
+    ulr_test_env(smear.without.${method})
+    set_tests_properties(smear.without.${method} PROPERTIES
+        ENVIRONMENT "PXR_PLUGINPATH_NAME=${ULR_PLUGIN_DIR}/hdUlr/resources" FIXTURES_SETUP smear_${method})
+    add_test(NAME smear.picture.${method} COMMAND smear_test picture ${method} "${file}")
+    ulr_test_env(smear.picture.${method})
+    set_tests_properties(smear.picture.${method} PROPERTIES FIXTURES_REQUIRED smear_${method})
+endforeach()
+
 # Curved surfaces, by themselves and in pictures.
 add_executable(curve_test curve_test.cpp)
 target_link_libraries(curve_test PRIVATE ulr_core usdImagingGL cameraUtil usdGeom usd hd)
