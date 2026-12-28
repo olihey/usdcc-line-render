@@ -47,7 +47,7 @@ These come with the renderer, in [styles](styles), and an object asks for one by
 - Hidden line removal with Embree, and anti-aliased lines from a deterministic CPU rasterizer.
 - [Depth of field](#depth-of-field): lines as blurred as the camera's lens makes what they are on.
 - [Motion](#motion) as comics draw it: lines behind what moves, along the way it came, or its outline again
-  where it was before.
+  where it was before. Or [smeared](#smear-frames): long, in every renderer.
 - [Lines in flat mirrors](#lines-in-mirrors), such as a polished floor, where a renderer that traces rays has the reflection.
 - [Lines behind clear surfaces](#lines-behind-clear-surfaces), such as a pane of glass: paler the less it lets through.
 - [SVG files](#svg-files) with the same lines as strokes, to enlarge, print and edit.
@@ -107,7 +107,7 @@ a host has changed from the default wins over the prim. Styles of objects win ov
 | `line:visibility` | `rounding` | `rounding`, or `clip`: slower, and the same at any resolution |
 | `line:depthOfField` | false | Blurs lines as the camera's lens does. See [Depth of field](#depth-of-field) |
 | `line:preview` | false | Draws faster, with coarser curves and no depth of field. See [Preview](#preview) |
-| `line:motion` | `none` | What shows that something moves: `none`, `lines` or `multiples`. See [Motion](#motion) |
+| `line:motion` | `none` | What shows that something moves: `none`, `lines` or `multiples`, and on a prim also `smear`. See [Motion](#motion) |
 | `line:motion:length`, `:subframes`, `:threshold` and others | | See [Motion](#motion) |
 | `line:svgFile` | | Where the command `writeSvg` writes to |
 
@@ -159,7 +159,7 @@ same with and without it.
 |---|---|---|
 | `LineStyle` | a prim type | All attributes of a [style](#line-styles) |
 | `LineStyleBindingAPI` | any prim | `line:style`, `line:outline:style` and the other relationships |
-| `LineMotionAPI` | any prim | `line:motion` and `line:motion:joints` |
+| `LineMotionAPI` | any prim | `line:motion`, `line:motion:joints` and the numbers of a [smear](#smear-frames) |
 | `LineSettingsAPI` | `RenderSettings` | Which lines there are, how wide each type is, and how they are found |
 | `LineLookAPI`, `LineHandAPI`, `LineDryMediaAPI`, `LinePaintAPI` | `RenderSettings` | The look of all lines. A `LineStyle` has these built in |
 | `LineTypeAPI:<type>` | `RenderSettings` | The look of one type: `outline`, `hidden`, `under` and so on |
@@ -614,7 +614,7 @@ def Xform "Drummer"
 
 | Setting | Default | |
 |---|---|---|
-| `line:motion` | `none` | `none`, `lines` or `multiples` |
+| `line:motion` | `none` | `none`, `lines` or `multiples`. On a prim also `smear`, see [below](#smear-frames). As a setting that is `none` |
 | `line:motion:length` | 3 | Frames to look back. The lines are as long as the way of that time, and the furthest copy is that old |
 | `line:motion:subframes` | 1 | Times that are looked at in each frame. More follow a fast turn better |
 | `line:motion:threshold` | 4 | Pixels a frame. What is slower has no lines and no copies, and lines get shorter towards it |
@@ -659,6 +659,50 @@ What it does not do:
 - The lines of each copy are found in a pass of their own over the whole scene, so `multiples` takes longer the
   more copies there are.
 - A [mirror](#lines-in-mirrors) shows what moves without its motion lines and copies.
+
+### Smear frames
+
+`line:motion = "smear"` on a prim draws the meshes below it long: their rear lags behind, and their front runs a
+little ahead, along the way they came. That changes the shape and not the lines, so it is not the delegate that does
+it. The plugin `usdccSmear` beside it is a Hydra filter in front of every renderer: Storm, or whichever renderer
+draws the surfaces, gets the same long mesh as usdcc Line, and the lines lie on it.
+
+```usda
+def Xform "Ball"
+{
+    token line:motion.timeSamples = { 1: "smear", 18: "none" }
+    float line:motion:length = 2
+}
+
+def SkelRoot "Dancer"
+{
+    token line:motion.timeSamples = { 4720: "smear", 4765: "none" }
+    token[] line:motion:joints = ["LeftHand", "RightHand"]
+}
+```
+
+| Attribute of the prim that says `smear` | Default | |
+|---|---|---|
+| `line:motion:joints` | | Joints whose parts go long, by one part of their path each. Without any, each mesh does |
+| `line:motion:length` | 3 | Frames that the rear lags behind |
+| `line:motion:lead` | 0.5 | Frames that the front runs ahead |
+| `line:motion:smearThreshold` | 0 | Units of the scene a frame. What is slower is not smeared, and the smear grows from there |
+
+- A prim has lines, copies or a smear, and never two of them. A part may say otherwise than its figure.
+- Without joints, how far a point goes depends on where the surface looks there: straight back is the whole length, and
+  to the side is nothing. That suits a ball or a crate. A body that bends is torn by it.
+- With joints, what follows a joint goes as one piece, whichever meshes below that prim it is in, so a hand stays a hand
+  and keeps its glove on. A point goes as far as the joint holds it. The rest of the figure stays as it is.
+- The plugin has to be there wherever a picture of the stage is made. A renderer without it draws the short shape, and
+  usdcc Line does so too. It does not need the delegate, so a machine that only renders surfaces can have it alone.
+- Nothing says so when it is missing on one of several machines: a peer of usdcc without it sends short shapes between
+  the long ones of the others.
+- The `extent` of a file grows with the shape. Its `normals`, `velocities` and `accelerations` are left out while a mesh
+  is long, as they are those of the short one: a mesh without subdivision that has smooth normals shows its faces then.
+- Only meshes: no spheres, cubes and other shapes, no native instances and no point instancers.
+- It is as long as the way was, so it is longer at 12 frames a second than at 24. The camera is not looked at.
+
+[spikes/smear_filter/test_stage.usda](spikes/smear_filter/test_stage.usda) has a ball and a crate that are smeared.
 
 ## Lines in mirrors
 
@@ -883,8 +927,8 @@ a curve. For a large print, ask for a high resolution or a small tolerance.
   shape is built again for every picture.
 - Close to where the outline of a curved surface ends on the surface, it zigzags by a fraction of a
   pixel, so dashes come out shorter there.
-- No curves, points, clipping planes or displacement. No motion blur and no smear frames: [motion](#motion)
-  is drawn with lines.
+- No curves, points, clipping planes or displacement. No motion blur: [motion](#motion)
+  is drawn with lines, or as a [smear](#smear-frames).
 - Surfaces that only touch get no line for it: a box on a floor has its own edges there, but a ball has
   none. Two that lie nearly in one plane, by more than rounding, may cross many times, with a line for
   each.

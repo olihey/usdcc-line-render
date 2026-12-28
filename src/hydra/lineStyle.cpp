@@ -210,13 +210,15 @@ std::optional<ulr::MotionKind> HdUlrReadMotionKind(VtValue const& value)
     const std::optional<TfToken> name = Read<TfToken>(value);
     if (!name || name->IsEmpty())
         return std::nullopt;
-    if (*name == HdUlrLineTokens->none)
+    // A smear is not drawn with lines: a filter before every renderer makes the mesh long (see src/smear). The
+    // places of such a mesh at earlier frames would be those of the long one too.
+    if (*name == HdUlrLineTokens->none || *name == HdUlrLineTokens->smear)
         return ulr::MotionKind::kNone;
     if (*name == HdUlrLineTokens->lines)
         return ulr::MotionKind::kLines;
     if (*name == HdUlrLineTokens->multiples)
         return ulr::MotionKind::kMultiples;
-    TF_WARN("usdcc Line: no motion '%s'; there are 'none', 'lines' and 'multiples'", name->GetText());
+    TF_WARN("usdcc Line: no motion '%s'; there are 'none', 'lines', 'multiples' and 'smear'", name->GetText());
     return std::nullopt;
 }
 

@@ -298,7 +298,7 @@ jobs:
         shell: pwsh
         run: |
           $plugin = "$env:RUNNER_TEMP\install\plugin\usd"
-          foreach ($file in 'hdUlr.dll', 'hdUlr\resources\plugInfo.json', 'hdUlr\resources\styles\ink.usda', 'usdccLine\resources\generatedSchema.usda') {
+          foreach ($file in 'hdUlr.dll', 'hdUlr\resources\plugInfo.json', 'hdUlr\resources\styles\ink.usda', 'usdccLine\resources\generatedSchema.usda', 'usdccSmear.dll', 'usdccSmear\resources\plugInfo.json') {
             if (-not (Test-Path "$plugin\$file")) { throw "The install has no $file" }
           }
           Copy-Item "$plugin\*" "$env:USD_INSTALL\plugin\usd" -Recurse -Force
@@ -310,9 +310,11 @@ jobs:
       - name: Check the installed plugin
         if: runner.os != 'Windows'
         run: |
-          library=hdUlr.dylib
-          if [ "$RUNNER_OS" = Linux ]; then library=hdUlr.so; fi
-          test -f "$RUNNER_TEMP/install/plugin/usd/$library"
+          extension=dylib
+          if [ "$RUNNER_OS" = Linux ]; then extension=so; fi
+          test -f "$RUNNER_TEMP/install/plugin/usd/hdUlr.$extension"
+          test -f "$RUNNER_TEMP/install/plugin/usd/usdccSmear.$extension"
+          test -f "$RUNNER_TEMP/install/plugin/usd/usdccSmear/resources/plugInfo.json"
           test -f "$RUNNER_TEMP/install/plugin/usd/hdUlr/resources/plugInfo.json"
           test -f "$RUNNER_TEMP/install/plugin/usd/hdUlr/resources/styles/ink.usda"
           test -f "$RUNNER_TEMP/install/plugin/usd/hdUlr/resources/styles/pencil.usda"

@@ -378,18 +378,39 @@ class "LineMotionAPI" (
 )
 {
     token line:motion (
-        allowedTokens = ["none", "lines", "multiples"]
+        allowedTokens = ["none", "lines", "multiples", "smear"]
         customData = {
-            string userDocBrief = "Lines behind it, or its outline again where it was."
+            string userDocBrief = "Lines behind it, its outline again where it was, or a smear: every renderer that has the filter usdccSmear draws it long."
         }
-        doc = "Lines behind it, or its outline again where it was. Without a value the prims above say it, and then the setting."
+        doc = "Lines behind it, its outline again where it was, or a smear: every renderer that has the filter usdccSmear draws it long. Without a value the prims above say it, and then the setting."
     )
     token[] line:motion:joints (
         customData = {
-            string userDocBrief = "For multiples of a skeleton: the joints that are drawn again, by one part of their path each."
+            string userDocBrief = "For multiples and a smear of a skeleton: the joints that are drawn again or go long, by one part of their path each."
         }
         displayName = "Joints"
-        doc = "For multiples of a skeleton: the joints that are drawn again, by one part of their path each."
+        doc = "For multiples and a smear of a skeleton: the joints that are drawn again or go long, by one part of their path each. For a smear they are read from the prim that says smear."
+    )
+    float line:motion:lead = 0.5 (
+        customData = {
+            string userDocBrief = "Frames that the front of a smear runs ahead."
+        }
+        displayName = "Smear Lead"
+        doc = "Frames that the front of a smear runs ahead. Read from the prim that says smear."
+    )
+    float line:motion:length = 3 (
+        customData = {
+            string userDocBrief = "Frames that the rear of a smear lags behind."
+        }
+        displayName = "Smear Length"
+        doc = "Frames that the rear of a smear lags behind. Read from the prim that says smear. Lines and copies take their length from the settings."
+    )
+    float line:motion:smearThreshold = 0 (
+        customData = {
+            string userDocBrief = "Units of the scene a frame."
+        }
+        displayName = "Smear Threshold"
+        doc = "Units of the scene a frame. What is slower is not smeared, and the smear grows from there. Read from the prim that says smear."
     )
 }
 

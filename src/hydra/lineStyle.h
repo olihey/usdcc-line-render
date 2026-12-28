@@ -81,7 +81,8 @@ PXR_NAMESPACE_OPEN_SCOPE
     ((motionFigure, "motion:figure"))       \
     (none)                                  \
     (lines)                                 \
-    (multiples)
+    (multiples)                             \
+    (smear)
 
 TF_DECLARE_PUBLIC_TOKENS(HdUlrLineTokens, HDULR_LINE_TOKENS);
 
@@ -104,7 +105,8 @@ struct HdUlrMotion
     SdfPath figure;       // the prim that says so, for all below it
 };
 
-// "none", "lines" or "multiples". Nothing for anything else, with a warning unless it is empty.
+// "none", "lines" or "multiples", and "smear", which is none for this renderer. Nothing for anything else, with a
+// warning unless it is empty.
 std::optional<ulr::MotionKind> HdUlrReadMotionKind(VtValue const& value);
 
 HdUlrMotion HdUlrReadMotion(HdRenderIndex const& index, SdfPath const& id);

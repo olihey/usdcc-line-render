@@ -1,6 +1,7 @@
 # Spike: a smear frame for every renderer
 
-Run on OpenUSD 26.11, macOS arm64, 27 December 2026.
+Run on OpenUSD 26.11, macOS arm64, 27 December 2026. The filter itself is in [src/smear](../../src/smear) since then, and
+the test stage here asks that one, with `line:motion`. The spike reads primvars and leaves the stage as it is now.
 
 A smear frame changes the shape of what moves: its rear lags behind and its front runs ahead. If only the line
 renderer does that, its lines are around a shape that no other renderer has drawn. Can the shape be changed
@@ -122,10 +123,10 @@ cmake -S spikes/smear_filter -B build-smear -G Ninja -DCMAKE_PREFIX_PATH=$HOME/d
 cmake --build build-smear
 ```
 
-The plugin is in `build-smear/plugin/usd`. Any renderer that is on the same plugin path gets the filter:
+The plugin is in `build-smear/plugin/usd`. The test stage needs the filter of the repository's own build instead:
 
 ```bash
-PXR_PLUGINPATH_NAME=$PWD/build-smear/plugin/usd:$PWD/build/plugin/usd PYTHONPATH=$HOME/deps/usd-26.11/lib/python3.13/site-packages $HOME/deps/usd-26.11/bin/usdrecord -r Storm --frames 12:12 --camera /World/Camera spikes/smear_filter/test_stage.usda storm.png
+PXR_PLUGINPATH_NAME=$PWD/build/plugin/usd PYTHONPATH=$HOME/deps/usd-26.11/lib/python3.13/site-packages $HOME/deps/usd-26.11/bin/usdrecord -r Storm --frames 12:12 --camera /World/Camera spikes/smear_filter/test_stage.usda storm.png
 ```
 
 With `-r "usdcc Line"` the same command draws the lines of the same shapes.

@@ -1,0 +1,26 @@
+{
+    "Plugins": [
+        {
+            "Info": {
+                "Types": {
+                    "UsdccSmear_MotionAdapter": {
+                        "bases": ["UsdImagingAPISchemaAdapter"],
+                        "isInternal": false,
+                        "apiSchemaName": ""
+                    },
+                    "UsdccSmear_SceneIndexPlugin": {
+                        "bases": ["HdSceneIndexPlugin"],
+                        "displayName": "Smears what moves, for every renderer",
+                        "loadWithRenderer": "",
+                        "priority": 0
+                    }
+                }
+            },
+            "LibraryPath": "@PLUG_INFO_LIBRARY_PATH@",
+            "Name": "usdccSmear",
+            "ResourcePath": "resources",
+            "Root": "..",
+            "Type": "library"
+        }
+    ]
+}
