@@ -20,6 +20,7 @@ PXR_NAMESPACE_OPEN_SCOPE
     ((hideOccluded, "line:hideOccluded"))     \
     ((visibility, "line:visibility"))         \
     ((depthOfField, "line:depthOfField"))     \
+    ((preview, "line:preview"))               \
     ((mirrors, "line:reflection:mirrors"))    \
     ((svgFile, "line:svgFile"))               \
     ((grainSize, "line:grain:size"))          \

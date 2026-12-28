@@ -46,6 +46,8 @@ struct Settings
     Visibility visibility = Visibility::kRounding;
     // Whether lines are as blurred as the frame's lens makes what they are on.
     bool depthOfField = false;
+    // Draws pictures faster, for a viewport: with coarser curves, and all lines sharp. SVG files stay as they are.
+    bool preview = false;
     // The most mirrors that show lines: the largest ones.
     int mirrors = 8;
 };
