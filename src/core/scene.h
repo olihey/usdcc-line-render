@@ -3,6 +3,7 @@
 #pragma once
 
 #include "core/clearMap.h"
+#include "core/cutOut.h"
 #include "core/frame.h"
 #include "core/intersection.h"
 #include "core/mesh.h"
@@ -36,6 +37,7 @@ struct ClearPart
     const pxr::GfVec2f* coordinates = nullptr;  // of the corners of all the mesh's triangles, with a map
     // 2 to the power of it are the values of the map along a unit of the mesh's space, more or less.
     double fineness = 0.0;
+    int least = 0;  // the first level of the map that has not too many values on the mesh
 };
 
 // One placed mesh.
@@ -52,6 +54,8 @@ struct Instance
     // 2 to the power of it are the pixels along a unit of the mesh's space where it is closest. Only if one of its
     // parts has a map.
     double pixels = 0.0;
+    // The borders of what a texture cuts out of it, or null.
+    const CutLines* cut = nullptr;
 
     pxr::GfVec3d point(int index) const
     {
@@ -77,7 +81,7 @@ inline const ClearPart* clearPartOf(const Instance& instance, int triangle)
 // The level of its map that an instance is seen with.
 inline int levelOf(const Instance& instance, const ClearPart& part)
 {
-    return part.map->levelFor(part.fineness - instance.pixels);
+    return std::max(part.map->levelFor(part.fineness - instance.pixels), part.least);
 }
 
 // How much shows through a triangle at a place on it, as the parts of its second and third corner in it.
@@ -205,7 +209,11 @@ private:
         std::vector<ClearPart> clear;  // see Instance
         // The finenesses of its maps, and of which geometry they are.
         uint64_t finenessOf = 0;
-        std::vector<std::pair<std::shared_ptr<const ClearMap>, double>> finenesses;
+        std::vector<std::pair<std::shared_ptr<const ClearMap>, ClearPart>> finenesses;
+        // The borders of its cut-outs by the levels of its parts' maps, as of the last commit(), and what they are of.
+        std::map<std::vector<CutLevel>, std::shared_ptr<const CutLines>> cuts;
+        std::vector<std::pair<std::shared_ptr<const ClearMap>, const pxr::GfVec2f*>> cutsOf;
+        uint64_t cutsVersion = 0;
     };
 
     struct MeshEdit
@@ -225,6 +233,8 @@ private:
     void _findMirrors(const std::vector<Entry*>& shown, const Frame& frame);
     // Says which parts of these meshes are clear, if the frame asks for the lines behind them. They must be built.
     void _findClear(const std::vector<Entry*>& shown, const Frame& frame);
+    // Finds the borders of what is cut out of these meshes, whose instances must be there.
+    void _findCutLines(const std::vector<Entry*>& shown);
     // Makes the maps of these materials, unless they are there.
     void _loadMaps(const std::set<pxr::SdfPath>& materials);
 

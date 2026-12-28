@@ -235,10 +235,15 @@ Fineness finenessFor(const Mesh& mesh, const Frame& frame, const std::vector<Mir
     return result;
 }
 
-// See ClearPart. By all triangles of a mesh, as a part of it that is larger in the texture than the rest is no
-// different for most meshes.
-double finenessOf(const Mesh& mesh, const ClearMap& map, const GfVec2f* coordinates)
+// 4 to the power of it are the most values of a map on a mesh that are looked at.
+constexpr double kMostValues = 14.0;
+
+// Says how fine the map of a part is: see ClearPart. By all triangles of a mesh, as a part of it that is larger in the
+// texture than the rest is no different for most meshes.
+void measure(const Mesh& mesh, ClearPart* part)
 {
+    const ClearMap& map = *part->map;
+    const GfVec2f* const coordinates = part->coordinates;
     double onMap = 0.0, onMesh = 0.0;
     const std::vector<GfVec3i>& triangles = mesh.triangles();
     for (size_t t = 0; t < triangles.size(); ++t)
@@ -246,14 +251,18 @@ double finenessOf(const Mesh& mesh, const ClearMap& map, const GfVec2f* coordina
         const GfVec2d a(coordinates[3 * t]), b(coordinates[3 * t + 1]), c(coordinates[3 * t + 2]);
         const auto point = [&](int k) { return GfVec3d(mesh.points()[size_t(triangles[t][k])]); };
         const GfVec3d origin = point(0);
-        const double part = std::abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]));
+        const double place = std::abs((b[0] - a[0]) * (c[1] - a[1]) - (b[1] - a[1]) * (c[0] - a[0]));
         const double area = GfCross(point(1) - origin, point(2) - origin).GetLength();
-        if (!std::isfinite(part) || !std::isfinite(area))
+        if (!std::isfinite(place) || !std::isfinite(area))
             continue;
-        onMap += part;
+        onMap += place;
         onMesh += area;
     }
-    return onMesh > 0.0 && onMap > 0.0 ? 0.5 * std::log2(onMap * map.density() / onMesh) : 0.0;
+    if (!(onMesh > 0.0) || !(onMap > 0.0))
+        return;
+    part->fineness = 0.5 * std::log2(onMap * map.density() / onMesh);
+    const double tooMany = std::ceil(0.5 * std::log2(0.5 * onMap * map.density()) - kMostValues);
+    part->least = int(std::clamp(tooMany, 0.0, double(map.levelCount() - 1)));
 }
 
 void reportError(void*, RTCError, const char* message)
@@ -643,8 +652,12 @@ void Scene::_findClear(const std::vector<Entry*>& shown, const Frame& frame)
             auto known = std::find_if(entry->finenesses.begin(), entry->finenesses.end(),
                                       [&](const auto& one) { return one.first == part.map; });
             if (known == entry->finenesses.end())
-                known = entry->finenesses.insert(known, {part.map, finenessOf(mesh, *part.map, part.coordinates)});
-            part.fineness = known->second;
+            {
+                measure(mesh, &part);
+                known = entry->finenesses.insert(known, {part.map, part});
+            }
+            part.fineness = known->second.fineness;
+            part.least = known->second.least;
             return part;
         };
         std::vector<ClearPart> parts = {partOf(placement.mirror.material)};
@@ -656,6 +669,78 @@ void Scene::_findClear(const std::vector<Entry*>& shown, const Frame& frame)
         entry->clear = std::move(parts);
         _hasClear = true;
     }
+}
+
+void Scene::_findCutLines(const std::vector<Entry*>& shown)
+{
+    std::map<const Mesh*, Entry*> entries;
+    for (Entry* const entry : shown)
+    {
+        std::vector<std::pair<std::shared_ptr<const ClearMap>, const GfVec2f*>> of;
+        for (const ClearPart& part : entry->clear)
+            of.push_back({part.map && part.map->isCutOut() ? part.map : nullptr, part.coordinates});
+        if (std::none_of(of.begin(), of.end(), [](const auto& part) { return bool(part.first); }))
+        {
+            entry->cuts.clear();
+            continue;
+        }
+        if (entry->cutsOf != of || entry->cutsVersion != entry->mesh->version())
+            entry->cuts.clear();
+        entry->cutsOf = std::move(of);
+        entry->cutsVersion = entry->mesh->version();
+        entries[entry->mesh.get()] = entry;
+    }
+    if (entries.empty())
+        return;
+    // Those that an instance still needs stay.
+    std::map<const Mesh*, std::map<std::vector<CutLevel>, std::shared_ptr<const CutLines>>> cuts;
+    struct Task
+    {
+        const Instance* instance;
+        std::vector<CutLevel> levels;
+        std::shared_ptr<const CutLines>* lines;
+    };
+    std::vector<Task> tasks;
+    std::vector<std::pair<Instance*, const std::shared_ptr<const CutLines>*>> users;
+    for (Instance& instance : _instances)
+    {
+        const auto found = entries.find(instance.mesh);
+        if (found == entries.end() || !(instance.pixels > -HUGE_VAL))  // not in the picture
+            continue;
+        std::vector<CutLevel> levels;
+        for (const ClearPart& part : *instance.clear)
+            levels.push_back(part.map && part.map->isCutOut() ? cutLevelOf(instance, part) : CutLevel());
+        auto& of = cuts[instance.mesh];
+        const auto [lines, isNew] = of.emplace(levels, nullptr);
+        users.push_back({&instance, &lines->second});
+        if (!isNew)
+            continue;
+        if (const auto known = found->second->cuts.find(levels); known != found->second->cuts.end())
+            lines->second = known->second;
+        else
+            tasks.push_back({&instance, std::move(levels), &lines->second});
+    }
+    WorkParallelForN(
+        tasks.size(),
+        [&](size_t begin, size_t end) {
+            for (size_t i = begin; i < end; ++i)
+            {
+                const Instance& instance = *tasks[i].instance;
+                *tasks[i].lines = std::make_shared<const CutLines>(
+                    findCutLines(*instance.mesh, [&](int triangle, CutLevel* level) -> const ClearPart* {
+                        const ClearPart* const part = clearPartOf(instance, triangle);
+                        if (!part || !part->map || !part->map->isCutOut())
+                            return nullptr;
+                        *level = tasks[i].levels[size_t(part - instance.clear->data())];
+                        return part;
+                    }));
+            }
+        },
+        1);
+    for (const auto& [instance, lines] : users)
+        instance->cut = lines->get();
+    for (auto& [mesh, entry] : entries)
+        entry->cuts = std::move(cuts[mesh]);
 }
 
 bool Scene::commit(const Frame& frame, const std::function<bool()>& cancelled)
@@ -747,6 +832,9 @@ bool Scene::commit(const Frame& frame, const std::function<bool()>& cancelled)
     }
     if (_top)
         rtcCommitScene(_top);
+    if (cancelled())
+        return false;
+    _findCutLines(shown);
 
     std::map<const Mesh*, std::vector<char>> wanted;
     if (!_mirrors.empty())

@@ -2,6 +2,7 @@
 add_library(ulr_core STATIC
     core/boxtree.cpp
     core/clearMap.cpp
+    core/cutOut.cpp
     core/curve.cpp
     core/hand.cpp
     core/intersection.cpp

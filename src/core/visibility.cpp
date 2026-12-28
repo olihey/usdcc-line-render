@@ -1,5 +1,6 @@
 #include "core/visibility.h"
 
+#include "core/cutOut.h"
 #include "core/outline.h"
 #include "core/shadows.h"
 
@@ -489,21 +490,6 @@ struct Context
     }
 };
 
-// What two lists of parts of the same way have in common. Both are in order.
-void intersect(const std::vector<std::pair<double, double>>& other, std::vector<std::pair<double, double>>* parts)
-{
-    thread_local std::vector<std::pair<double, double>> common;
-    common.clear();
-    for (size_t i = 0, k = 0; i < parts->size() && k < other.size();)
-    {
-        const auto &a = (*parts)[i], &b = other[k];
-        if (std::max(a.first, b.first) < std::min(a.second, b.second))
-            common.push_back({std::max(a.first, b.first), std::min(a.second, b.second)});
-        (a.second < b.second ? i : k) += 1;
-    }
-    parts->swap(common);
-}
-
 // A straight line, before anything hides it.
 struct Line
 {
@@ -516,6 +502,8 @@ struct Line
     int instance, triangle;
     // The edge of a curved surface whose outline this is, or null.
     const Edge* outline = nullptr;
+    // The parts of it, in space, where its surface is there: a texture may have cut out the rest. Null for all of it.
+    const std::vector<std::pair<double, double>>* there = nullptr;
     // The edge and its type if the style needs to know its Turn, or null.
     const Edge* shape = nullptr;
     LineType type = kLineOutline;
@@ -582,6 +570,11 @@ public:
     // Nothing else may be asked if it is outside of what the camera sees.
     bool isSeen() const { return _isSeen; }
     const Projected& line() const { return _line; }
+    // From a part of the whole line in space to a part of the way on screen, no less than 0 and no more than 1.
+    double toScreen(double full) const
+    {
+        return full <= _t0 ? 0.0 : full >= _t1 ? 1.0 : _line.toScreen((full - _t0) / (_t1 - _t0));
+    }
 
     double lengthOf(double from, double to) const
     {
@@ -942,9 +935,9 @@ int styleOf(const Context& context, const Line& line, const Part& part)
     return part.isVisible ? styleAt(context, line, part.level) : line.hiddenStyle;
 }
 
-// The visible and the hidden parts of a line, in order. Of a curved outline all of them are needed, however
-// short, or it can't be followed from edge to edge.
-void findParts(const Context& context, const Traced& traced, bool needsAll, std::vector<Part>* parts)
+// The visible and the hidden parts of a line, in order, as if its surface was there everywhere. Of a curved outline all
+// of them are needed, however short, or it can't be followed from edge to edge.
+void findAllParts(const Context& context, const Traced& traced, bool needsAll, std::vector<Part>* parts)
 {
     parts->clear();
     if (!context.settings.hideOccluded)
@@ -1052,6 +1045,32 @@ void findParts(const Context& context, const Traced& traced, bool needsAll, std:
     add(start, 1.0, was);
 }
 
+// The same, without those where its surface is cut out.
+void findParts(const Context& context, const Line& line, const Traced& traced, bool needsAll, std::vector<Part>* parts)
+{
+    if (line.there && line.there->empty())
+    {
+        parts->clear();
+        return;
+    }
+    findAllParts(context, traced, needsAll, parts);
+    if (!line.there)
+        return;
+    thread_local std::vector<Part> all;
+    all.swap(*parts);
+    parts->clear();
+    for (const Part& part : all)
+        for (const auto& [first, last] : *line.there)
+        {
+            Part left = part;
+            left.from = std::max(part.from, traced.toScreen(first));
+            left.to = std::min(part.to, traced.toScreen(last));
+            const bool isWhole = left.from == part.from && left.to == part.to;
+            if (left.from < left.to && (isWhole || needsAll || traced.lengthOf(left.from, left.to) >= kShortest))
+                parts->push_back(left);
+        }
+}
+
 bool isDrawn(const Context& context, int style) { return style >= 0 && context.styles.draws(style); }
 
 void addEdge(const Context& context, const Line& line, Found* out)
@@ -1070,9 +1089,12 @@ void addEdge(const Context& context, const Line& line, Found* out)
     // unless hidden lines are drawn.
     const bool isOutline = context.settings.hideOccluded && drawsVisible && line.outline;
     thread_local std::vector<Part> parts;
-    findParts(context, traced, isOutline, &parts);
+    findParts(context, line, traced, isOutline, &parts);
+    double end = -1.0;  // of the part before
     for (const Part& part : parts)
     {
+        const bool continues = part.from == end;
+        end = part.to;
         const int style = styleOf(context, line, part);
         const bool hasSegment = isDrawn(context, style);
         if (isOutline)
@@ -1082,7 +1104,7 @@ void addEdge(const Context& context, const Line& line, Found* out)
                                      int(line.outline - mesh.edges().data()),
                                      {traced.pointAt(0, part.from), traced.pointAt(1, part.to)},
                                      part.isVisible ? style : line.visibleStyle, part.isVisible,
-                                     &part != &parts.front(), part.from, part.to, part.isFolded});
+                                     continues, part.from, part.to, part.isFolded});
         }
         if (hasSegment)
             out->segments.push_back(traced.segment(part.from, part.to, style));
@@ -1172,7 +1194,11 @@ public:
             const Traced traced(_context, line);
             if (!traced.isSeen())
                 return;
-            findParts(_context, traced, false, &parts);
+            thread_local std::vector<std::pair<double, double>> there;
+            if (_context.scene.hasClear() &&
+                !findCrossing(_context.scene.instances(), line.faces, line.a, line.b, &there))
+                line.there = &there;
+            findParts(_context, line, traced, false, &parts);
         }
         // Most are hidden.
         if (!drawsHidden && std::none_of(parts.begin(), parts.end(), [](const Part& part) { return part.isVisible; }))
@@ -1213,6 +1239,10 @@ public:
             if (_isEdge(crossing))
                 return;
             const Line line = _lineOf(crossing);
+            thread_local std::vector<std::pair<double, double>> there;
+            if (_context.scene.hasClear() &&
+                !findCrossing(_context.scene.instances(), line.faces, line.a, line.b, &there) && there.empty())
+                return;
             _findOutline(crossing, i, line, &edges);
             const GfVec4d a = homogeneous(line.a) * _context.view.worldToClip;
             const GfVec4d b = homogeneous(line.b) * _context.view.worldToClip;
@@ -1297,6 +1327,33 @@ private:
     int _outlines[2];                 // the style of each one's outline
     bool _hasOutline[2];              // whether that is drawn, and no thinner than the line
 };
+
+// A line at the border of what a texture cuts out of an instance. Nothing if it lies along an edge that is a line in
+// its own right, or that someone suppressed.
+bool findCutLine(const Context& context, int instanceIndex, const CutLines::Piece& piece, int group, Line* line)
+{
+    const Shown& shown = context.shown[size_t(instanceIndex)];
+    const Instance& instance = *shown.instance;
+    if (piece.edge >= 0)
+    {
+        const Edge& edge = instance.mesh->edges()[size_t(piece.edge)];
+        int front;
+        LineType type;
+        if ((edge.kinds & kEdgeSuppressed) || isLine(shown, edge, context.view, &front, &type))
+            return false;
+    }
+    line->a = instance.transform.Transform(instance.cut->points[size_t(piece.point[0])]);
+    line->b = instance.transform.Transform(instance.cut->points[size_t(piece.point[1])]);
+    line->point[0] = piece.point[0];
+    line->point[1] = piece.point[1];
+    line->group = group;
+    line->instance = instanceIndex;
+    line->triangle = piece.triangle[0];
+    line->faces = {{instanceIndex, instanceIndex}, {piece.triangle[0], piece.triangle[1]}};
+    line->visibleStyle = context.styleOf(instanceIndex, kLineBorder, false);
+    line->hiddenStyle = context.styleOf(instanceIndex, kLineBorder, true);
+    return true;
+}
 
 // Marks the triangles from which findOutline() may get to an edge: the two at it, and those around them.
 void markAround(const Mesh& mesh, int triangle, int steps, std::vector<char>* marks)
@@ -1458,7 +1515,7 @@ bool findInView(const Scene& scene, const Settings& settings, const StyleTable& 
 {
     struct Task
     {
-        int group;  // an instance, or one of the meetings that come after them
+        int group;  // an instance, one of the meetings that come after them, or the cut-outs of an instance after those
         size_t begin, end;
     };
     std::vector<Task> tasks, sideTasks;
@@ -1486,6 +1543,10 @@ bool findInView(const Scene& scene, const Settings& settings, const StyleTable& 
     for (size_t i = 0; i < meetings.size(); ++i)
         if (!shown[size_t(meetings[i].instance[0])].isOutside && !shown[size_t(meetings[i].instance[1])].isOutside)
             addTasks(instances.size() + i, meetings[i].crossings->pieces.size(), kEdgesPerTask, &tasks);
+    const size_t firstCut = instances.size() + meetings.size();
+    for (size_t i = 0; i < instances.size(); ++i)
+        if (instances[i].cut && !shown[i].isOutside)
+            addTasks(firstCut + i, instances[i].cut->pieces.size(), kEdgesPerTask, &tasks);
     if (cancelled())
         return false;
     // Each triangle is asked for by all of its edges, and more.
@@ -1519,9 +1580,25 @@ bool findInView(const Scene& scene, const Settings& settings, const StyleTable& 
                 for (size_t e = task.begin; e < task.end; ++e)
                 {
                     const Edge& edge = of.instance->mesh->edges()[e];
-                    if (Line line; !isInner(of, edge) && findLine(context, task.group, edge, &line))
-                        addEdge(context, line, &found[i]);
+                    Line line;
+                    if (isInner(of, edge) || !findLine(context, task.group, edge, &line))
+                        continue;
+                    thread_local std::vector<std::pair<double, double>> there;
+                    // Who asked for a line there gets it.
+                    if (of.instance->cut && !(edge.kinds & kEdgeForced) &&
+                        !findEdge(*of.instance, line.point, line.faces.triangle, &there))
+                        line.there = &there;
+                    addEdge(context, line, &found[i]);
                 }
+                continue;
+            }
+            if (size_t(task.group) >= firstCut)
+            {
+                const int instance = int(size_t(task.group) - firstCut);
+                const std::vector<CutLines::Piece>& pieces = instances[size_t(instance)].cut->pieces;
+                for (size_t p = task.begin; p < task.end; ++p)
+                    if (Line line; findCutLine(context, instance, pieces[p], task.group, &line))
+                        addEdge(context, line, &found[i]);
                 continue;
             }
             const Meeting& meeting = meetings[size_t(task.group) - instances.size()];
@@ -1538,8 +1615,9 @@ bool findInView(const Scene& scene, const Settings& settings, const StyleTable& 
     for (size_t i = 0; i < tasks.size(); ++i)
         while (starts.size() <= size_t(tasks[i].group))
             starts.push_back(i);
-    starts.resize(instances.size() + meetings.size() + 1, tasks.size());
-    std::vector<Group> groups(instances.size() + meetings.size());
+    const size_t groupCount = firstCut + instances.size();
+    starts.resize(groupCount + 1, tasks.size());
+    std::vector<Group> groups(groupCount);
     WorkParallelForN(
         groups.size(),
         [&](size_t begin, size_t end) {
@@ -1588,7 +1666,7 @@ bool findSegments(const Scene& scene, const Frame& frame, const StyleTable& styl
     if (scene.mirrors().empty() || !styles.drawsReflections())
         return true;
 
-    const int groups = int(scene.instances().size() + scene.meetings().size());
+    const int groups = int(2 * scene.instances().size() + scene.meetings().size());
     for (size_t i = 0; i < scene.mirrors().size(); ++i)
     {
         const Mirror& mirror = scene.mirrors()[i];
