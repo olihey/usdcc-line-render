@@ -1,7 +1,7 @@
 # Lines behind clear surfaces
 
-The design of [lines behind clear surfaces](../README.md#lines-behind-clear-surfaces). Step 1 is built,
-and of step 2 the first part. [What is left](#in-steps) is not. It is phase 4 of
+The design of [lines behind clear surfaces](../README.md#lines-behind-clear-surfaces). Steps 1 and 2
+are built, [steps 3 and 4](#in-steps) are not. It is phase 4 of
 [the research report](../reports/USD%20Hydra%20line%20render%20delegate.md#transparency-is-tractable-refraction-through-curved-glass-is-research),
 its mode (b): what is behind a pane of glass, in a case or under a sheet of tracing paper has its lines, and they are
 paler the less the surfaces before them let through. Nothing is bent, so this is exact for a thin sheet and a way of
@@ -72,6 +72,17 @@ a mesh without one, with one the renderer can't read, or to hide what a material
 A hole in a cut-out is no special case: it is as glass that holds back nothing. So it needs `line:through:show` too, and
 old stages look as before.
 
+With it, a cut-out is drawn as what is left of it. Its outline is a line of the type `border`, with that type's style.
+The lines of the mesh end where the surface does:
+
+| Line | Is there |
+|---|---|
+| An edge of the mesh: border, crease, outline | Where one of its two faces is |
+| Where two surfaces run through each other | Where both are |
+| An edge that someone asked for (`kEdgeForced`) | Everywhere |
+
+Glass with a pattern keeps all of its lines and gets no others.
+
 ### Levels
 
 What the surfaces let through is rounded to eighths, and each eighth is a style of its own. So a stroke does not
@@ -108,7 +119,16 @@ nothing. Then each part of a line that is visible so is split once more, by the 
 7. **How fine a map is** depends on the frame. It has sizes that are half as large each, and an instance uses the one
    where a value is about a pixel. For a cut-out a smaller one has how much of each value's area is cut out, so that a
    leaf far away is as large as one that is close.
-8. **The style** of a part is the visible one, one of the eight levels, or the hidden one. `StyleTable` has the
+8. **The outline of a cut-out** is found by `ClearMap::trace()`, cell by cell on each triangle: between four values the
+   border is a hyperbola, and so many straight pieces stand for it as its size on screen needs. `findCutLines()`
+   (src/core/cutOut.cpp) puts them on the mesh and gives those that meet at an edge the same point, so that they become
+   one stroke. An edge between a face that is there and one that is not is such a border too. They depend on the camera
+   only by the level of the map, and are kept as long as a mesh needs that level. They have a group of their own, after
+   those of the meetings.
+9. **The lines of the mesh** are cut in `findParts()`, after what hides them, by the same `cross()`. For a side of a
+   triangle it looks a little inside of it: at the side itself a texture that repeats is halfway between its first and
+   its last value.
+10. **The style** of a part is the visible one, one of the eight levels, or the hidden one. `StyleTable` has the
    levels as sets of styles after hidden, visible, under and reflection.
 
 Lines behind clear surfaces are drawn after hidden lines and those in mirrors, the palest first, and before all others.
@@ -131,13 +151,17 @@ Depth and ids at such a line are its own, and not those of the glass: a click pi
 
 ## Limits
 
-- **No outline of a cut-out.** A leaf on a card has the card's square border, and no line where the texture ends. That
-  is the second part of step 2.
+- **An outline is as good as its texture.** Where a value is as large as many pixels, it has the bends that a renderer
+  shows there too.
+- **It may move by a fraction of a pixel** when an object gets closer and another size of the texture is used.
+- **A mesh with very many values** on it, 270 million at the size it is seen in, is looked at with a smaller size of the
+  texture.
 - **Textures that are not read**: `<UDIM>` tiles, images that change with time, patterns that are calculated,
   coordinates that other nodes make or change, and maps on spheres, cones and other shapes without coordinates.
 - **Texture coordinates on a subdivision surface** are halved from edge to edge. They are not smooth within a face, as
   `faceVaryingLinearInterpolation` may ask for.
-- **A cut-out mirror** mirrors where it is cut out too, and so do the copies that motion multiples draw hide there.
+- **A cut-out mirror** mirrors where it is cut out too. The copies that motion multiples draw of a cut-out are whole
+  cards.
 - **A texture's size** follows from the closest place of an instance. A large floor with a pattern has it as fine in the
   distance as in front.
 - **Nothing is bent.** Behind a solid of glass the lines are where they would be without it. A renderer that traces
@@ -156,7 +180,7 @@ Depth and ids at such a line are its own, and not those of the glass: a click pi
 - **A host that compares depths** puts these lines behind the glass, if its picture has the glass's depth there.
 - **Time.** With nothing clear, or without the setting, there is none. Else each visible part of a line is looked at
   once more: `rounding` sends up to twice the rays, three times for the outline of a clear surface, and `clip` goes through the triangles before the part
-  again. This is not measured on a large stage yet.
+  again. See [below](#time-and-memory).
 
 ## Tests
 
@@ -188,15 +212,41 @@ Depth and ids at such a line are its own, and not those of the glass: a click pi
 - A round hole, two cards with a hole each, a map from black to white, a hole in glass, a hole behind which a mirror is.
 - A slit of a pixel is found by `clip`, and a texture with noise finer than a pixel is as one without.
 - Coordinates on polygons with a bay, left-handed ones, and on subdivision surfaces at several levels.
+- **The border of a cut-out** on 300 random maps and triangles: ways that go over it do so where it was found, to 0.05
+  values.
+- **A card's own lines** are those of the same shape made of sheets: a square hole, a band from side to side, half a card.
+  A round leaf is one stroke that goes round, on one square or on 64, to 0.2 pixels.
+- The end of a texture that does not repeat, squares of a mesh that are there next to others that are not, a floor that
+  goes through a leaf, a bowl that a texture makes of a ball, and the outline in a mirror.
+- The outline in a picture, with its ids and its style, and as a curve in the group `border` of an SVG file.
 - In pictures: 20 materials for UsdPreviewSurface and 14 for MaterialX that show which way a texture lies, seven kinds of
   coordinates, face subsets, instances, and a change of the file, the coordinates, the threshold and the setting.
 
 Storm shows the same holes in all of these materials that both read. It differs where something is missing: it shows
 all through a surface whose texture, tiles or coordinates it can't find, and here such a surface hides.
 
-By hand: [tests/scenes/glass.usda](../tests/scenes/glass.usda), a case of glass, a tinted pane and a ball of glass,
+By hand: [tests/scenes/leaves.usda](../tests/scenes/leaves.usda) without its fence, at 1200 pixels, against Storm. Each
+place where Storm's leaves end has a line within half a pixel. The line itself reaches 1.8 pixels from there at the tips
+of the leaf's teeth, where it has a corner. Without the setting, `leaves.usda`, all other scenes and the corpus are the
+same as before the change, to the byte.
+
+[tests/scenes/glass.usda](../tests/scenes/glass.usda), a case of glass, a tinted pane and a ball of glass,
 looks as it should. With its second `RenderSettings` prim, which leaves the setting out, the picture is the same as
 before the change, to the byte, and so are those of `bricks.usda` and `styles.usda`.
+
+## Time and memory
+
+Leaves on square cards with a texture of 256 pixels, all over each other in a ball, at 1200 × 800 on a Mac with an M-series
+processor. The camera moves a little for each frame. In milliseconds, the first frame and the best of five more:
+
+| Stage | Before, `rounding` | Without the setting | With it | With it, `clip` |
+|---|---|---|---|---|
+| 5,000 cards in one mesh | 40, 12 | 38, 16 | 318, 69 | 687, 482 |
+| 20,000 cards in one mesh | 79, 27 | 68, 24 | 447, 131 | 1856, 1272 |
+| 5,000 meshes | 261, 22 | 190, 15 | 276, 54 | 421, 243 |
+
+Most of the difference is that there is more to draw: 78,000 pieces of lines and not 9,500 for the 20,000 cards. The
+process needs up to 160 MB more with the setting, and no more without it.
 
 ## In steps
 
@@ -204,8 +254,8 @@ Each can be reviewed and used without the next.
 
 1. Clear surfaces by the numbers of their materials and by `primvars:line:transmission`, with settings, styles, both
    kinds of visibility and SVG files.
-2. Textures: `opacity` and the others from a `UsdUVTexture` or a MaterialX image. First what is behind them, which is
-   built. Then the outline of a cut-out: its border is a line, and the lines of the card end where it is cut away.
+2. Textures: `opacity` and the others from a `UsdUVTexture` or a MaterialX image, and with them cut-outs: what is behind
+   their holes, their outlines, and the lines of a card only where it is there.
 3. Counting surfaces, the report's mode (a): a style by how many are before a line, hidden lines included, with a
    solid counted once. A tint by `transmission_color`, Fresnel and `displayOpacity`.
 4. The lines behind clear surfaces as an AOV of their own, as those in mirrors are, clear surfaces in mirrors, and the

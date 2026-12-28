@@ -9,7 +9,10 @@
 #include <pxr/usd/sdf/layer.h>
 #include <pxr/usd/usdGeom/primvarsAPI.h>
 
+#include <array>
 #include <filesystem>
+#include <fstream>
+#include <sstream>
 #include <random>
 
 namespace {
@@ -121,6 +124,117 @@ void testMap()
     check(!cutOf([](const GfVec2d& p) { return p[0] > 0.0 ? 0.5 : 0.0; }), "no pane with a pattern");
     check(!cutOf([](const GfVec2d& p) { return p[0] > 0.0 ? 1.0 : p[1] > 0.0 ? 0.5 : 0.0; }), "nor one with three");
     check(!cutOf([](const GfVec2d&) { return 0.0; }), "nor nothing at all");
+}
+
+// The border of a cut-out is where any way over it goes from what is there to a hole.
+void testTrace()
+{
+    std::mt19937 random(11);
+    std::uniform_real_distribution<double> part(0.0, 1.0);
+    size_t changes = 0, missed = 0, sides = 0, wrong = 0, open = 0;
+    double worst = 0.0;
+    for (int round = 0; round < 300; ++round)
+    {
+        const int width = 1 + int(part(random) * 12), height = 1 + int(part(random) * 12);
+        std::vector<float> values(size_t(width) * size_t(height));
+        for (float& value : values)
+            value = round % 2 ? float(part(random)) : float(part(random) > 0.5);
+        Map::Layout layout;
+        for (Map::Wrap& wrap : layout.wrap)
+            wrap = Map::Wrap(int(part(random) * 4));
+        layout.outside = round % 3 ? 1.0 : 0.0;
+        layout.transform = GfMatrix3d(1 + part(random), part(random), 0, -part(random), 1, 0, part(random), 0.2, 1);
+        const Map map(width, height, values, layout, Map::Cut{0.45f, 0.0f});
+        const int level = int(part(random) * std::min(map.levelCount(), 2));
+        const auto anywhere = [&] { return GfVec2d(part(random) * 3 - 1, part(random) * 3 - 1); };
+        const GfVec2d corners[3] = {anywhere(), anywhere(), anywhere()};
+        const auto placeOf = [&](const GfVec2d& point) {
+            return corners[0] * (1.0 - point[0] - point[1]) + corners[1] * point[0] + corners[2] * point[1];
+        };
+        // How far each corner is from the side across from it, in values.
+        const double lengths[3] = {map.lengthOf(corners[1], corners[2], level),
+                                   map.lengthOf(corners[2], corners[0], level),
+                                   map.lengthOf(corners[0], corners[1], level)};
+        const double half = 0.5 * (lengths[0] + lengths[1] + lengths[2]);
+        const double area = std::sqrt(
+            std::max(half * (half - lengths[0]) * (half - lengths[1]) * (half - lengths[2]), 0.0));
+        const double heights[3] = {2.0 * area / lengths[0], 2.0 * area / lengths[1], 2.0 * area / lengths[2]};
+        // In a triangle without a width everything runs along its sides.
+        if (std::min({heights[0], heights[1], heights[2]}) < 0.01)
+            continue;
+        std::vector<Map::Trace> traces;
+        map.trace(corners, level, 8, &traces);
+        std::vector<std::array<GfVec2d, 2>> lines;
+        for (const Map::Trace& trace : traces)
+        {
+            for (size_t i = 0; i + (trace.closed ? 0 : 1) < trace.points.size(); ++i)
+                lines.push_back({trace.points[i], trace.points[(i + 1) % trace.points.size()]});
+            // What does not go round ends at a side of the triangle.
+            for (const GfVec2d& end : {trace.points.front(), trace.points.back()})
+                open += !trace.closed && std::min({end[0], end[1], 1.0 - end[0] - end[1]}) > 1e-7 &&
+                                std::min({map.lengthOf(placeOf(end), placeOf(GfVec2d(0.0, end[1])), level),
+                                          map.lengthOf(placeOf(end), placeOf(GfVec2d(end[0], 0.0)), level),
+                                          map.lengthOf(placeOf(end), placeOf(GfVec2d(1.0 - end[1], end[1])), level)}) > 0.01
+                            ? 1
+                            : 0;
+        }
+        // In parts of the triangle, which is no larger than some values.
+        const auto distanceTo = [&](const GfVec2d& p) {
+            double least = HUGE_VAL;
+            for (const auto& [a, b] : lines)
+            {
+                const GfVec2d way = b - a;
+                const double t = GfDot(way, way) > 0.0 ? std::clamp(GfDot(p - a, way) / GfDot(way, way), 0.0, 1.0) : 0.0;
+                least = std::min(least, map.lengthOf(placeOf(p), placeOf(a + way * t), level));
+            }
+            return least;
+        };
+        std::vector<Map::Piece> pieces;
+        for (int i = 0; i < 20; ++i)
+        {
+            const auto inside = [&] {
+                const double u = part(random), v = part(random);
+                return u + v < 1.0 ? GfVec2d(u, v) : GfVec2d(1.0 - u, 1.0 - v);
+            };
+            const GfVec2d a = inside(), b = inside();
+            map.cross(placeOf(a), placeOf(b), level, &pieces);
+            for (size_t k = 0; k + 1 < pieces.size(); ++k)
+            {
+                const GfVec2d place = a + (b - a) * pieces[k].to;
+                // What runs along a side is left to the edge there, and a slit too thin to be seen has no border.
+                const double toSide = std::min({(1.0 - place[0] - place[1]) * heights[0], place[0] * heights[1],
+                                                place[1] * heights[2]});
+                const double before = k > 0 ? pieces[k].to - pieces[k].from : 1.0;
+                const double after = k + 2 < pieces.size() ? pieces[k + 1].to - pieces[k + 1].from : 1.0;
+                if (toSide < 2e-3 || std::min(before, after) * map.lengthOf(placeOf(a), placeOf(b), level) < 0.01)
+                    continue;
+                const double distance = distanceTo(place);
+                ++changes;
+                missed += distance > 0.15 ? 1 : 0;
+                worst = std::max(worst, distance);
+            }
+        }
+        // At half the size a value may be right at the cut, with holes on both sides. That is a line without a width.
+        if (level > 0)
+            continue;
+        for (const auto& [a, b] : lines)
+        {
+            // A short way across its middle.
+            const GfVec2d from = placeOf(a), to = placeOf(b), middle = (from + to) * 0.5;
+            const double length = map.lengthOf(from, to, level);
+            if (length < 0.05)
+                continue;
+            const GfVec2d aside = GfVec2d(from[1] - to[1], to[0] - from[0]) / length * 0.1;
+            ++sides;
+            map.cross(middle + aside, middle - aside, level, &pieces);
+            wrong += pieces.size() == 1 ? 1 : 0;
+        }
+    }
+    check(changes > 5000 && missed == 0, "no way crosses a border that is not traced: " + std::to_string(missed) +
+                                             " of " + std::to_string(changes) + ", off by " + text(worst));
+    check(sides > 5000 && wrong == 0, "and none is traced where there is no border: " + std::to_string(wrong) + " of " +
+                                          std::to_string(sides));
+    check(open == 0, "none ends within a triangle: " + std::to_string(open));
 }
 
 // A mesh whose texture coordinates are its x and y.
@@ -261,7 +375,10 @@ std::function<int(const GfVec2d&)> asOn(const ulr::Frame& frame, double y, const
     };
 }
 
-bool isIn(const GfVec2d& p, double low, double high) { return std::min(p[0], p[1]) > low && std::max(p[0], p[1]) < high; }
+bool isIn(const GfVec2d& p, double low, double high)
+{
+    return std::min(p[0], p[1]) > low && std::max(p[0], p[1]) < high;
+}
 
 void testHole()
 {
@@ -275,7 +392,8 @@ void testHole()
             const GfMatrix4d transform = turned(GfVec3d(0, 0, 1), turn, GfVec3d(0, -1.6, 0));
             ulr::Frame frame = front(isParallel);
             const std::vector<ulr::Segment> cut = linesOf({kGrid, card("Card", 0, squareHole, 1, transform)}, frame);
-            checkLevels("what is behind it shows", of(cut, 0), asOn(frame, 0, transform, level), turn > 0.0 ? 100 : 1000);
+            checkLevels("what is behind it shows", of(cut, 0), asOn(frame, 0, transform, level),
+                        turn > 0.0 ? 100 : 1000);
             ulr::MeshInput real = sheet(-1.5, 1.5, -0.5, 0.25, 0);
             for (const ulr::MeshInput& other : {sheet(-1.5, 1.5, 1.75, 2.5, 0), sheet(-1.5, -0.75, 0.25, 1.75, 0),
                                                 sheet(0.75, 1.5, 0.25, 1.75, 0)})
@@ -289,12 +407,40 @@ void testHole()
                     real.triangleFaces.push_back(face);
                 }
             }
-            checkSame("as much as behind a real one", of(cut, 0), of(linesOf({kGrid, object("Card", real, transform)}, frame), 0),
+            checkSame("as much as behind a real one", of(cut, 0),
+                      of(linesOf({kGrid, object("Card", real, transform)}, frame), 0),
                       method == "clip" ? 0.1 : 0.3);
+            // The border of the hole is a line, as that of the sheets is, whose seams are not.
+            ulr::MeshInput rim = sheet(-1.5, 1.5, -0.5, 2.5, 0);
+            rim.points.insert(rim.points.end(), {GfVec3f(-0.75f, 0, 0.25f), GfVec3f(0.75f, 0, 0.25f),
+                                                 GfVec3f(0.75f, 0, 1.75f), GfVec3f(-0.75f, 0, 1.75f)});
+            rim.triangles.clear();
+            rim.triangleFaces.clear();
+            for (int i = 0; i < 4; ++i)
+            {
+                // As sheet() has its corners.
+                const auto cornerAt = [&](double x, double z) {
+                    for (int k = 0; k < 4; ++k)
+                        if (rim.points[size_t(k)] == GfVec3f(float(x), 0, float(z)))
+                            return k;
+                    return -1;
+                };
+                const int outer[4] = {cornerAt(-1.5, -0.5), cornerAt(1.5, -0.5), cornerAt(1.5, 2.5), cornerAt(-1.5, 2.5)};
+                const int next = (i + 1) % 4;
+                rim.triangles.push_back(GfVec3i(outer[i], outer[next], 4 + next));
+                rim.triangles.push_back(GfVec3i(outer[i], 4 + next, 4 + i));
+                rim.triangleFaces.insert(rim.triangleFaces.end(), {0, 0});
+            }
+            checkSame("its border is a line", of(cut, 1),
+                      of(linesOf({kGrid, object("Rim", rim, transform)}, frame), 1), 0.5);
             // Seams in the card do not show.
             checkSame("and a card of many squares is no different", of(cut, 0),
                       of(linesOf({kGrid, card("Card", 0, squareHole, 9, transform)}, frame), 0),
                       method == "clip" ? 0.02 : 0.2);
+            // Its squares meet right at the border of the hole here.
+            checkSame("nor are its own lines", of(cut, 1),
+                      of(linesOf({kGrid, card("Card", 0, squareHole, 4, transform)}, frame), 1),
+                      0.25);
         }
 
     std::printf("-- not asked for\n");
@@ -337,7 +483,8 @@ void testCards()
     }, 1000);
 
     std::printf("-- more or less clear\n");
-    const auto ramp = mapOf(256, [](const GfVec2d& p) { return p[0]; }, std::nullopt, {{Map::Wrap::kClamp, Map::Wrap::kClamp}, 0.0, GfMatrix3d(1.0)});
+    const auto ramp = mapOf(256, [](const GfVec2d& p) { return p[0]; }, std::nullopt,
+                            {{Map::Wrap::kClamp, Map::Wrap::kClamp}, 0.0, GfMatrix3d(1.0)});
     const auto levelOn = [](const GfVec2d& p) {
         const int level = int(std::floor(p[0] * 8.0 + 0.5));
         return !isIn(p, 0.0, 1.0) ? 0 : level == 0 ? kHidden : level;
@@ -398,7 +545,239 @@ void testCards()
     check(open > 1000.0 && closed < 0.1 * open && hole > 0.2 * open && hole < 0.4 * open,
           "a hole shows what is behind it there too: " + text(hole) + " of " + text(open) + ", and " + text(closed) +
               " without");
+    const auto ownOf = [&](const std::shared_ptr<const Map>& map) {
+        std::vector<ulr::Segment> found;
+        for (const ulr::Segment& segment : of(linesOf({grid, mirror, card("Card", -10, map)}, inside), 2))
+            if (segment.mirror[0] >= 0)
+                found.push_back(segment);
+        return lengthOf(found);
+    };
+    // Three units long each side, and a circle of 0.9 around the hole.
+    const double around = ownOf(mapOf(512, [](const GfVec2d& p) {
+                              return std::clamp((0.3 - (p - GfVec2d(0.4, 0.5)).GetLength()) * 512 + 0.5, 0.0, 1.0);
+                          })) / ownOf(nullptr);
+    check(std::abs(around - (12.0 + 2.0 * M_PI * 0.9) / 12.0) < 0.01, "and has its border: " + text(around));
 }
+
+// The strokes of one object, and how many of them go round.
+std::pair<size_t, size_t> strokesOf(const std::vector<ulr::Segment>& segments)
+{
+    ulr::StyleTable styles(ulr::StyleSettings(), [](const SdfPath&) { return nullptr; });
+    const int base = styles.add({});
+    std::vector<ulr::Segment> all = segments;
+    for (ulr::Segment& segment : all)
+        segment.style = base + ulr::StyleTable::index(ulr::kLineBorder, false);
+    ulr::Strokes strokes;
+    ulr::joinSegments(all, styles, &strokes);
+    size_t closed = 0;
+    for (const ulr::Stroke& stroke : strokes.strokes)
+        closed += stroke.closed ? 1 : 0;
+    return {strokes.strokes.size(), closed};
+}
+
+double lengthOf(const std::vector<ulr::Segment>& segments)
+{
+    double sum = 0.0;
+    for (const ulr::Segment& segment : segments)
+        sum += double((segment.p[1] - segment.p[0]).GetLength());
+    return sum;
+}
+
+void testBorder()
+{
+    const GfVec2d middle(0.5, 0.5);
+    const auto leaf = [&](const GfVec2d& p) { return (p - middle).GetLength() < 0.35 ? 0.0 : 1.0; };
+    // How far the lines are from a circle on the card, both ways.
+    const auto checkCircle = [&](const std::string& what, const std::vector<ulr::Segment>& lines, const ulr::Frame& frame,
+                                 const GfMatrix4d& transform, double most) {
+        double off = 0.0, gap = 0.0;
+        std::vector<ulr::Segment> circle;
+        for (int i = 0; i < 720; ++i)
+        {
+            ulr::Segment piece;
+            for (int k = 0; k < 2; ++k)
+            {
+                const double angle = (i + k) * M_PI / 360;
+                const GfVec3d p(std::cos(angle) * 1.05, 0.0, 1.0 + std::sin(angle) * 1.05);
+                piece.p[k] = GfVec2f(pixelOf(frame, transform.Transform(p)));
+            }
+            circle.push_back(piece);
+            gap = std::max(gap, distanceTo(lines, GfVec2d(piece.p[0])));
+        }
+        walk(lines, [&](const GfVec2d& p, const ulr::Segment&) { off = std::max(off, distanceTo(circle, p)); });
+        check(!lines.empty() && off < most && gap < most, what + ": off by " + text(off) + ", gaps of " + text(gap));
+    };
+    for (const int size : {32, 512, 4096})
+        for (const double turn : {0.0, 70.0})
+        {
+            const GfMatrix4d transform = turned(GfVec3d(0, 0, 1), turn, GfVec3d(0, 0, 0));
+            const ulr::Frame frame = front(false);
+            // The first one has values as large as many pixels, and is no closer to a circle than they can tell.
+            const auto soft = [&](const GfVec2d& p) {
+                return std::clamp(((p - middle).GetLength() - 0.35) * size + 0.5, 0.0, 1.0);
+            };
+            const std::vector<ulr::Segment> lines = linesOf({card("Leaf", 0, mapOf(size, soft), 1, transform)}, frame);
+            checkCircle("a leaf of " + std::to_string(size) + (turn > 0.0 ? ", from the side" : ""), lines, frame, transform,
+                        size == 32 ? 1.6 : 0.5);
+            const auto [strokes, closed] = strokesOf(lines);
+            check(strokes == 1 && closed == 1 && lines.size() < 400,
+                  "is one line that goes round, of " + std::to_string(lines.size()) + " pieces");
+        }
+
+    std::printf("-- on many squares\n");
+    const ulr::Frame frame = front(false);
+    const std::vector<ulr::Segment> patches = linesOf({card("Leaf", 0, mapOf(512, leaf), 8)}, frame);
+    checkCircle("the same", patches, frame, GfMatrix4d(1.0), 0.6);
+    check(strokesOf(patches) == std::make_pair(size_t(1), size_t(1)), "and still one line");
+
+    std::printf("-- at the border of the card\n");
+    // A band from side to side, whose ends are the card's own border.
+    const auto band = mapOf(250, [](const GfVec2d& p) { return std::abs(p[1] - 0.5) < 0.2 ? 0.0 : 1.0; });
+    const std::vector<ulr::Segment> strip = linesOf({card("Band", 0, band)}, frame);
+    const std::vector<ulr::Segment> real = linesOf({object("Real", sheet(-1.5, 1.5, 0.4, 1.6, 0))}, frame);
+    checkSame("a band is as a sheet", strip, real, 0.3);
+    // What is on one side of a repeated texture is no line on the other one.
+    const auto half = mapOf(256, [](const GfVec2d& p) { return p[0] < 0.5 ? 0.0 : 1.0; }, Map::Cut(),
+                            {{Map::Wrap::kRepeat, Map::Wrap::kRepeat}, 0.0, GfMatrix3d(1.0)});
+    checkSame("and half a card as half a sheet", linesOf({card("Half", 0, half)}, frame),
+              linesOf({object("Real", sheet(-1.5, 0.0, -0.5, 2.5, 0))}, frame), 0.3);
+    // The texture ends within the card.
+    Map::Layout small;
+    small.wrap[0] = small.wrap[1] = Map::Wrap::kOutside;
+    small.outside = 1.0;
+    small.transform = GfMatrix3d(2, 0, 0, 0, 2, 0, -0.5, -0.5, 1);
+    const std::vector<ulr::Segment> inner =
+        linesOf({card("Inner", 0, mapOf(256, [](const GfVec2d& p) { return p[0] > 0.9 && p[1] > 0.9 ? 1.0 : 0.0; },
+                                        Map::Cut(), small))}, frame);
+    check(strokesOf(inner) == std::make_pair(size_t(1), size_t(1)) &&
+              std::abs(lengthOf(inner) - lengthOf(linesOf({object("Real", sheet(-0.75, 0.75, 0.25, 1.75, 0))}, frame))) < 3.0,
+          "the end of a texture is one too: " + text(lengthOf(inner)));
+
+    std::printf("-- where a square is there and the next one is not\n");
+    ulr::MeshInput checked = sheet(-1.5, 1.5, -0.5, 2.5, 0, 2);
+    ulr::TextureCoordinates st{TfToken("st"), {}, {}};
+    for (const GfVec3i& triangle : checked.triangles)
+    {
+        const GfVec3f center = (checked.points[size_t(triangle[0])] + checked.points[size_t(triangle[1])] +
+                                checked.points[size_t(triangle[2])]) / 3.0f;
+        const bool isThere = (center[0] < 0.0f) == (center[2] < 1.0f);
+        for (int i = 0; i < 3; ++i)
+            st.corners.push_back(isThere ? GfVec2f(0.25f, 0.5f) : GfVec2f(0.75f, 0.5f));
+    }
+    checked.coordinates = {st};
+    Object board = object("Board", checked);
+    board.map = half;
+    checkSame("the squares have lines around them", linesOf({board}, frame),
+              linesOf({object("One", sheet(-1.5, 0, -0.5, 1, 0)), object("Two", sheet(0, 1.5, 1, 2.5, 0))}, frame), 0.05);
+
+    std::printf("-- through something else\n");
+    ulr::Frame crossing = frameFrom(GfVec3d(0, -6, 4), GfVec3d(0, 0, 1), true);
+    crossing.settings.styles.types[ulr::kLineIntersection].show = true;
+    const Object floor = object("Floor", box(GfVec3d(-3, -1, 0.9), GfVec3d(3, 1, 1.0)));
+    const auto meets = [&](const Object& card) {
+        double sum = 0.0;
+        for (const ulr::Segment& segment : linesOf({floor, card}, crossing))
+            if (ulr::StyleTable::typeOf(segment.style) == ulr::kLineIntersection)
+                sum += double((segment.p[1] - segment.p[0]).GetLength());
+        return sum;
+    };
+    const double whole = meets(card("Card", 0, nullptr)), part = meets(card("Card", 0, mapOf(512, leaf)));
+    // It is cut a little below the top of the circle's middle, or right at it.
+    check(whole > 100.0 && std::abs(part / whole - 0.7) < 0.02, "it meets it only where it is there: " + text(part / whole));
+    check(meets(card("Card", 0, mapOf(4, [](const GfVec2d&) { return 1.0; }))) == 0.0, "and nowhere if all is cut out");
+
+    std::printf("-- not asked for\n");
+    ulr::Frame off = frame;
+    off.settings.styles.through.show = false;
+    checkSame("it is a card as before", linesOf({card("Card", 0, mapOf(512, leaf))}, off),
+              linesOf({card("Card", 0, nullptr)}, off), 1e-9);
+    std::printf("-- glass\n");
+    const auto stained = mapOf(64, [](const GfVec2d& p) { return p[0] < 0.5 ? 0.25 : 0.75; }, std::nullopt);
+    checkSame("keeps all of its lines and gets none", linesOf({card("Card", 0, stained)}, frame),
+              linesOf({card("Card", 0, nullptr)}, frame), 1e-9);
+}
+
+// A ball with holes in it: a curved surface, whose outline ends where it is cut out.
+void testShell()
+{
+    const auto shellOf = [](const std::shared_ptr<const Map>& map) {
+        constexpr int kAround = 96, kUp = 48;
+        ulr::MeshInput input;
+        std::vector<GfVec2f> places;
+        for (int j = 0; j <= kUp; ++j)
+            for (int i = 0; i <= kAround; ++i)
+            {
+                const double a = i * 2 * M_PI / kAround, b = (j / double(kUp) - 0.5) * M_PI;
+                input.points.push_back(GfVec3f(GfVec3d(std::cos(a) * std::cos(b), std::sin(a) * std::cos(b), 1 + std::sin(b))));
+                places.push_back(GfVec2f(float(i) / kAround, float(j) / kUp));
+            }
+        ulr::TextureCoordinates st{TfToken("st"), {}, {}};
+        for (int j = 0; j < kUp; ++j)
+            for (int i = 0; i < kAround; ++i)
+            {
+                const int a = j * (kAround + 1) + i, b = a + 1, c = b + kAround + 1, d = c - 1;
+                for (const GfVec3i& t : {GfVec3i(a, b, c), GfVec3i(a, c, d)})
+                {
+                    if ((j == 0 && t[1] == b) || (j == kUp - 1 && t[2] == d))
+                        continue;  // no area at a pole
+                    input.triangles.push_back(t);
+                    input.triangleFaces.push_back(j * kAround + i);
+                    for (int k = 0; k < 3; ++k)
+                        st.corners.push_back(places[size_t(t[k])]);
+                }
+            }
+        input.coordinates = {st};
+        Object result = object("Shell", input);
+        result.map = map;
+        return result;
+    };
+    ulr::Frame frame = front(false);
+    // The upper half is not there: a bowl, whose rim is a line all around, the far side of it seen from within.
+    const auto bowl = shellOf(mapOf(512, [](const GfVec2d& p) { return p[1] > 0.5 ? 1.0 : 0.0; }));
+    frame = frameFrom(GfVec3d(0, -6, 3), GfVec3d(0, 0, 1), false);
+    const std::vector<ulr::Segment> lines = linesOf({bowl}, frame);
+    double off = 0.0;
+    for (int i = 0; i < 360; ++i)
+    {
+        const double a = i * M_PI / 180;
+        off = std::max(off, distanceTo(lines, pixelOf(frame, GfVec3d(std::cos(a), std::sin(a), 1.0))));
+    }
+    check(off < 1.0, "the rim of a bowl is whole: off by " + text(off));
+    // Nothing is above it, and the outline is below only.
+    double most = 0.0;
+    const ulr::Segment* highest = nullptr;
+    std::vector<ulr::Segment> rim;
+    for (int i = 0; i < 720; ++i)
+    {
+        ulr::Segment piece;
+        for (int k = 0; k < 2; ++k)
+        {
+            const double a = (i + k) * M_PI / 360;
+            piece.p[k] = GfVec2f(pixelOf(frame, GfVec3d(std::cos(a), std::sin(a), 1.0)));
+        }
+        rim.push_back(piece);
+    }
+    const double level = pixelOf(frame, GfVec3d(1, 0, 1))[1];
+    for (const ulr::Segment& segment : lines)
+        for (const GfVec2f& p : segment.p)
+            if (double(p[1]) > level + 2.0)
+                if (const double distance = distanceTo(rim, GfVec2d(p)); distance > most)
+                {
+                    most = distance;
+                    highest = &segment;
+                }
+    check(most < 1.0, "and there is no line above it: " + text(most) + (highest ? " at " + text(highest->p[0][0]) : ""));
+    const auto sidesOf = [&](const std::vector<ulr::Segment>& all) {
+        double sum = 0.0;
+        for (const ulr::Segment& segment : all)
+            if (ulr::StyleTable::typeOf(segment.style) == ulr::kLineOutline)
+                sum += double((segment.p[1] - segment.p[0]).GetLength());
+        return sum;
+    };
+    const double part = sidesOf(lines) / sidesOf(linesOf({shellOf(nullptr)}, frame));
+    check(part > 0.45 && part < 0.56, "half of its outline is left: " + text(part));
+}
+
 // -- in pictures
 
 // Sixteen squares under a card, each under a sixteenth of it. Which of them are to be seen says how a texture lies on it.
@@ -439,13 +818,17 @@ void writeImages(const std::string& of)
     writeImage(of + "leaf.png", HioFormatUNorm8Vec4srgb, [](double u, double v) {
         return std::vector<int>{0, 200, 0, isHole(u, v) ? 0 : 255};
     });
-    writeImage(of + "mask.png", HioFormatUNorm8, [](double u, double v) { return std::vector<int>{isHole(u, v) ? 0 : 255}; });
+    writeImage(of + "mask.png", HioFormatUNorm8, [](double u, double v) {
+        return std::vector<int>{isHole(u, v) ? 0 : 255};
+    });
     // Each of its colors is a mask of its own.
     writeImage(of + "colors.png", HioFormatUNorm8Vec3srgb, [](double u, double v) {
         return std::vector<int>{u < 0.5 ? 0 : 255, v < 0.5 ? 0 : 255, isHole(u, v) ? 255 : 0};
     });
     // In sRGB it is 0.5 where a number is 188, and 0.74 where one takes it as it is.
-    writeImage(of + "grey.png", HioFormatUNorm8Vec3srgb, [](double, double) { return std::vector<int>{188, 188, 188}; });
+    writeImage(of + "grey.png", HioFormatUNorm8Vec3srgb, [](double, double) {
+        return std::vector<int>{188, 188, 188};
+    });
 }
 
 // A scene with a card of one or more faces, whose material is `look`.
@@ -778,6 +1161,59 @@ def Mesh "Card" ()");
     Picture(text).expect("an instance", isHole);
 }
 
+// The outline of what is left of a card, in a picture, in a file and by its ids.
+void testOutline()
+{
+    std::filesystem::create_directories(kFolder);
+    writeImage("o_disc.png", HioFormatUNorm8Vec4srgb, [](double u, double v) {
+        const double inside = 0.35 - GfVec2d(u - 0.5, v - 0.5).GetLength();
+        return std::vector<int>{0, 0, 0, int(std::lround(std::clamp(inside * 64 + 0.5, 0.0, 1.0) * 255))};
+    });
+    Picture picture(sceneWith(preview(file("o_disc.png")), kCard));
+    // The card is 160 pixels wide, around the middle of the picture. How strong the lines are at a distance from it.
+    const auto strengthAt = [&](const Result& result, double distance, double angle) {
+        float most = 0.0f;
+        for (const double aside : {-1.0, 0.0, 1.0})
+            most = std::max(most, result.color[4 * at(int(100 + std::cos(angle) * (distance + aside)),
+                                                      int(100 + std::sin(angle) * (distance + aside))) + 3]);
+        return most;
+    };
+    const auto count = [&](const Result& result, double distance) {
+        int found = 0;
+        for (int i = 0; i < 90; ++i)
+            found += strengthAt(result, distance, i * M_PI / 45) > 0.9f ? 1 : 0;
+        return found;
+    };
+    const auto border = [&](const Result& result) { return result.color[4 * at(20, 60) + 3]; };
+    Result result = picture.viewport->render();
+    check(count(result, 56.0) == 90, "a line goes around it: " + std::to_string(count(result, 56.0)) + " of 90 places");
+    check(border(result) < 0.05f, "and none around the card");
+    const int id = result.primId[at(156, 100)];
+    check(id >= 0 && result.elementId[at(156, 100)] == 0 && result.primId[at(20, 60)] < 0, "it is the card's");
+    picture.viewport->set("line:border:color", VtValue(GfVec3f(1.0f, 0.0f, 0.0f)));
+    result = picture.viewport->render();
+    check(result.color[4 * at(156, 100)] > 0.9f, "it looks as a border does");
+    const std::filesystem::path written = kFolder / "outline.svg";
+    check(picture.viewport->invoke("writeSvg", {{"file", VtValue(written.string())}}), "a file");
+    std::stringstream content;
+    content << std::ifstream(written).rdbuf();
+    const std::string svg = content.str();
+    const size_t group = svg.find("<g id=\"border\""), end = svg.find("</g>", group);
+    // The squares have no surface behind them, so their lines are borders too.
+    std::string round;
+    for (size_t path = svg.find("<path", group); path != std::string::npos && path < end; path = svg.find("<path", path + 1))
+        if (const std::string one = svg.substr(path, svg.find("/>", path) - path);
+            one.find_first_of("cCsS", one.find(" d=\"") + 4) != std::string::npos)
+            round = one;
+    check(!round.empty() && round.size() < 6000, "has it as a curve: " + std::to_string(round.size()) + " characters");
+    picture.viewport->set("line:border:show", VtValue(false));
+    check(picture.viewport->render().linePixels() == 0, "without borders there is no line at all");
+    picture.viewport->set("line:border:show", VtValue(true));
+    picture.viewport->set("line:through:show", VtValue(false));
+    result = picture.viewport->render();
+    check(count(result, 56.0) < 30 && border(result) > 0.9f, "without lines behind clear surfaces it is a card again");
+}
+
 void testChanges()
 {
     writeImages("c_");
@@ -817,8 +1253,10 @@ int main(int argc, char** argv)
     if (argc > 2)
         method = argv[2];
     const std::map<std::string, std::function<void()>> cases = {
+        {"trace", testTrace},     {"border", testBorder},           {"shell", testShell},
         {"map", testMap},         {"coordinates", testCoordinates}, {"hole", testHole},     {"cards", testCards},
         {"preview", testPreview}, {"materialx", testMaterialX},     {"meshes", testMeshes}, {"changes", testChanges},
+        {"outline", testOutline},
     };
     const auto found = cases.find(name);
     if (found == cases.end())

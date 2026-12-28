@@ -3,7 +3,7 @@
     defaultPrim = "World"
     upAxis = "Y"
     doc = """Leaves on square cards, cut out by the alpha of a texture, before a fence. /Render/Settings asks for the lines
-    behind clear surfaces, and with them for what is behind the cut-outs."""
+    behind clear surfaces, and with them for the outlines of the leaves and what is behind the rest of the cards."""
 )
 
 def Xform "World"
