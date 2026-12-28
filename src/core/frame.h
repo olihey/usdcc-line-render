@@ -1,6 +1,7 @@
 // What to render, and what comes out of it.
 #pragma once
 
+#include "core/motion.h"
 #include "core/style.h"
 
 #include <pxr/pxr.h>
@@ -48,6 +49,7 @@ struct Settings
     bool depthOfField = false;
     // Draws pictures faster, for a viewport: with coarser curves, and all lines sharp. SVG files stay as they are.
     bool preview = false;
+    MotionSettings motion;
     // The most mirrors that show lines: the largest ones.
     int mirrors = 8;
 };

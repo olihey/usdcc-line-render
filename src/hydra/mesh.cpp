@@ -4,6 +4,7 @@
 #include "hydra/instancer.h"
 #include "hydra/lineStyle.h"
 #include "hydra/renderParam.h"
+#include "hydra/renderSettings.h"
 
 #include <pxr/base/tf/staticTokens.h>
 #include <pxr/imaging/hd/capsuleSchema.h>
@@ -15,9 +16,11 @@
 #include <pxr/imaging/hd/sceneIndex.h>
 #include <pxr/imaging/hd/sphereSchema.h>
 #include <pxr/imaging/hd/tokens.h>
+#include <pxr/imaging/hd/xformSchema.h>
 #include <pxr/imaging/pxOsd/tokens.h>
 
 #include <algorithm>
+#include <cmath>
 #include <utility>
 
 PXR_NAMESPACE_OPEN_SCOPE
@@ -28,7 +31,9 @@ TF_DEFINE_PRIVATE_TOKENS(_tokens,
                          ((conditionalEdges, "line:conditionalEdges"))
                          ((suppressedEdges, "line:suppressedEdges"))
                          // Whether its flat faces are mirrors, whatever its materials are.
-                         ((mirror, "line:mirror")));
+                         ((mirror, "line:mirror"))
+                         // How much of what is behind it shows through, from 0 to 1, whatever its materials are.
+                         ((transmission, "line:transmission")));
 
 namespace {
 
@@ -114,6 +119,113 @@ VtVec3fArray ReadPoints(HdSceneDelegate* sceneDelegate, SdfPath const& id)
             return points->second.UncheckedGet<VtVec3fArray>();
     }
     return sceneDelegate->Get(id, HdTokens->points).GetWithDefault<VtVec3fArray>();
+}
+
+// The value at a time, of samples that have one at least: the one of that time, or one between its neighbours.
+template <class T, unsigned capacity>
+T At(HdTimeSampleArray<T, capacity> const& samples, float time)
+{
+    for (size_t i = 0; i < samples.count; ++i)
+        if (std::abs(samples.times[i] - time) < 1e-4f)
+            return samples.values[i];
+    return samples.count == 1 ? samples.values[0] : samples.Resample(time);
+}
+
+// Where a prim is at a time before the frame, in frames from it. Hydra's samples are those a stage has, and
+// between two of them a prim that turns would go straight. The scene itself knows where it is at any time.
+GfMatrix4d ReadTransformAt(HdSceneDelegate* sceneDelegate, SdfPath const& id, float time, GfMatrix4d const& now)
+{
+    const HdSceneIndexBaseRefPtr scene = sceneDelegate->GetRenderIndex().GetTerminalSceneIndex();
+    if (HdContainerDataSourceHandle const prim = scene ? scene->GetPrim(id).dataSource : nullptr)
+        if (HdMatrixDataSourceHandle const matrix = HdXformSchema::GetFromParent(prim).GetMatrix())
+            return matrix->GetTypedValue(time);
+    HdTimeSampleArray<GfMatrix4d, 4> samples;
+    sceneDelegate->SampleTransform(id, time, time, &samples);
+    return samples.count > 0 ? At(samples, time) : now;
+}
+
+// The points of a mesh at the times between one before the frame, in frames from it, and the frame: as many
+// samples as the scene has there. None if they never change. Those of a skeleton come from a computation, which
+// runs once for each time the skeleton has a pose at.
+using PointSamples = HdTimeSampleArray<VtValue, 8>;
+constexpr size_t kMostSamples = 256;
+
+PointSamples SamplePoints(HdSceneDelegate* sceneDelegate, SdfPath const& id, float start)
+{
+    PointSamples samples;
+    for (HdExtComputationPrimvarDescriptor const& primvar :
+         sceneDelegate->GetExtComputationPrimvarDescriptors(id, HdInterpolationVertex))
+    {
+        if (primvar.name != HdTokens->points)
+            continue;
+        HdExtComputationUtils::SampledValueStore<8> values;
+        HdExtComputationUtils::SampleComputedPrimvarValues<8>({primvar}, sceneDelegate, start, 0.0f, kMostSamples,
+                                                              &values);
+        const auto points = values.find(HdTokens->points);
+        return points != values.end() ? points->second : samples;
+    }
+    sceneDelegate->SamplePrimvar(id, HdTokens->points, start, 0.0f, &samples);
+    if (samples.count <= 1)
+        samples.Resize(0);
+    return samples;
+}
+
+// For each of the joints that are named and that the mesh follows: how much each of its points follows the
+// joint or one below it, as a skeleton binds them.
+std::vector<std::vector<float>> ReadParts(HdSceneDelegate* sceneDelegate, SdfPath const& id,
+                                          VtTokenArray const& names, size_t pointCount)
+{
+    static const TfToken skelBinding("skelBinding"), joints("joints"), skeleton("skeleton");
+    static const TfToken jointIndices("skel:jointIndices"), jointWeights("skel:jointWeights");
+    std::vector<std::vector<float>> parts;
+    const HdSceneIndexBaseRefPtr scene = sceneDelegate->GetRenderIndex().GetTerminalSceneIndex();
+    HdContainerDataSourceHandle const prim = scene ? scene->GetPrim(id).dataSource : nullptr;
+    HdContainerDataSourceHandle const binding = prim ? HdContainerDataSource::Cast(prim->Get(skelBinding)) : nullptr;
+    if (!binding || names.empty() || pointCount == 0)
+        return parts;
+    const auto read = [](HdContainerDataSourceHandle const& from, TfToken const& name) {
+        auto const source = from ? HdSampledDataSource::Cast(from->Get(name)) : nullptr;
+        return source ? source->GetValue(0.0f) : VtValue();
+    };
+    // The mesh may name the joints it is bound to. Otherwise they are the skeleton's.
+    VtTokenArray order = read(binding, joints).GetWithDefault<VtTokenArray>();
+    if (order.empty())
+    {
+        const SdfPath path = read(binding, skeleton).GetWithDefault<SdfPath>();
+        HdContainerDataSourceHandle const bound = path.IsEmpty() ? nullptr : scene->GetPrim(path).dataSource;
+        order = read(bound ? HdContainerDataSource::Cast(bound->Get(skeleton)) : nullptr, joints)
+                    .GetWithDefault<VtTokenArray>();
+    }
+    const VtIntArray indices = sceneDelegate->Get(id, jointIndices).GetWithDefault<VtIntArray>();
+    const VtFloatArray weights = sceneDelegate->Get(id, jointWeights).GetWithDefault<VtFloatArray>();
+    if (order.empty() || indices.empty() || indices.size() != weights.size())
+        return parts;
+    // As many for each point, or the same ones for all of them.
+    const bool perPoint = indices.size() % pointCount == 0;
+    const size_t each = perPoint ? indices.size() / pointCount : indices.size();
+    for (TfToken const& name : names)
+    {
+        // A joint is named by its path within the skeleton.
+        const std::string within = "/" + name.GetString() + "/";
+        std::vector<char> follows;
+        for (TfToken const& joint : order)
+            follows.push_back(("/" + joint.GetString() + "/").find(within) != std::string::npos);
+        std::vector<float> part(pointCount, 0.0f);
+        bool any = false;
+        for (size_t p = 0; p < pointCount; ++p)
+            for (size_t k = 0; k < each; ++k)
+            {
+                const size_t at = (perPoint ? p * each : 0) + k;
+                const int joint = indices[at];
+                if (joint < 0 || size_t(joint) >= follows.size() || !follows[size_t(joint)] || !(weights[at] > 0.0f))
+                    continue;
+                part[p] += weights[at];
+                any = true;
+            }
+        if (any)
+            parts.push_back(std::move(part));
+    }
+    return parts;
 }
 
 }  // namespace
@@ -253,6 +365,77 @@ void HdUlrMesh::_SyncGeometry(HdSceneDelegate* sceneDelegate, HdDirtyBits dirtyB
     _isBuilt = true;
 }
 
+std::shared_ptr<const ulr::Motion> HdUlrMesh::_ReadMotion(HdSceneDelegate* sceneDelegate, HdRenderParam* renderParam,
+                                                          GfMatrix4d const& transform,
+                                                          std::vector<GfMatrix4d> const* instances)
+{
+    SdfPath const& id = GetId();
+    HdRenderIndex& index = sceneDelegate->GetRenderIndex();
+    const ulr::MotionSettings settings = HdUlrReadMotionSampling(*index.GetRenderDelegate(), index);
+    static_cast<HdUlrRenderParam*>(renderParam)->SetSampling(HdUlrRenderParam::SamplingOf(settings));
+    if (_motion.kind.value_or(settings.kind) == ulr::MotionKind::kNone)
+        return nullptr;
+    const std::shared_ptr<ulr::Motion> motion = std::make_shared<ulr::Motion>();
+    motion->kind = _motion.kind;
+    motion->figure = _motion.figure;
+    motion->step = settings.step();
+    motion->byParts = !_motion.joints.empty();
+    const int steps = settings.steps();
+    const auto timeOf = [&](int step) { return float(-step * motion->step); };
+
+    HdTimeSampleArray<GfMatrix4d, 4> placed;
+    sceneDelegate->SampleTransform(id, timeOf(steps), 0.0f, &placed);
+    const bool isPlacedAnew = placed.count > 1;
+    bool moves = false;
+    for (int step = 1; step <= steps; ++step)
+    {
+        const GfMatrix4d then = isPlacedAnew ? ReadTransformAt(sceneDelegate, id, timeOf(step), transform) : transform;
+        moves = moves || then != transform;
+        motion->instances.emplace_back();
+        // An instancer stays where it is.
+        if (instances)
+            for (GfMatrix4d const& instance : *instances)
+                motion->instances.back().push_back(then * instance);
+        else
+            motion->instances.back().push_back(then);
+    }
+
+    bool bends = false;
+    if (const PointSamples samples = _shape || _input.points.empty() ? PointSamples()
+                                                                     : SamplePoints(sceneDelegate, id, timeOf(steps));
+        samples.count > 0)
+    {
+        motion->points.push_back(_input.points);
+        for (int step = 1; step <= steps; ++step)
+        {
+            motion->points.push_back(At(samples, timeOf(step)).GetWithDefault<VtVec3fArray>());
+            // With other faces it was another mesh.
+            if (motion->points.back().size() != _input.points.size())
+            {
+                bends = false;
+                break;
+            }
+            bends = bends || motion->points.back() != _input.points;
+        }
+        if (bends)
+        {
+            motion->triangles = _input.triangles;
+            motion->triangleFaces = _input.triangleFaces;
+            if (motion->byParts)
+                motion->parts = ReadParts(sceneDelegate, id, _motion.joints, _input.points.size());
+        }
+        else
+            motion->points.clear();
+    }
+    if (moves || bends)
+        return motion;
+    // What stands still of a figure still covers the rest of it.
+    if (motion->figure.IsEmpty())
+        return nullptr;
+    motion->instances.clear();
+    return motion;
+}
+
 void HdUlrMesh::_SyncMirror(HdSceneDelegate* sceneDelegate, HdDirtyBits dirtyBits)
 {
     SdfPath const& id = GetId();
@@ -260,6 +443,11 @@ void HdUlrMesh::_SyncMirror(HdSceneDelegate* sceneDelegate, HdDirtyBits dirtyBit
         _mirror.material = sceneDelegate->GetMaterialId(id);
     if (HdChangeTracker::IsDoubleSidedDirty(dirtyBits, id))
         _mirror.isDoubleSided = sceneDelegate->GetDoubleSided(id);
+    if (HdChangeTracker::IsPrimvarDirty(dirtyBits, id, _tokens->transmission))
+    {
+        const VtValue value = VtValue::Cast<float>(sceneDelegate->Get(id, _tokens->transmission));
+        _transmission = value.IsHolding<float>() ? std::optional<float>(value.UncheckedGet<float>()) : std::nullopt;
+    }
     if (!HdChangeTracker::IsPrimvarDirty(dirtyBits, id, _tokens->mirror))
         return;
     const VtValue value = VtValue::Cast<bool>(sceneDelegate->Get(id, _tokens->mirror));
@@ -279,7 +467,10 @@ void HdUlrMesh::Sync(HdSceneDelegate* sceneDelegate, HdRenderParam* renderParam,
     const GfMatrix4d transform = sceneDelegate->GetTransform(id);
     // The scene index reports a change of the styles as one of a primvar.
     if (HdChangeTracker::IsPrimvarDirty(*dirtyBits, id, HdUlrLineTokens->lineBinding))
+    {
         _styles = HdUlrReadBinding(sceneDelegate->GetRenderIndex(), id);
+        _motion = HdUlrReadMotion(sceneDelegate->GetRenderIndex(), id);
+    }
     _placement = {};
     if (IsVisible())
     {
@@ -288,11 +479,13 @@ void HdUlrMesh::Sync(HdSceneDelegate* sceneDelegate, HdRenderParam* renderParam,
             _placement.instances.push_back(transform);
             _placement.styles.push_back(_styles);
             _placement.instanceStyles.push_back(0);
+            _placement.motion = _ReadMotion(sceneDelegate, renderParam, transform, nullptr);
         }
         else if (const auto* instancer = static_cast<HdUlrInstancer*>(
                      sceneDelegate->GetRenderIndex().GetInstancer(GetInstancerId())))
         {
             HdUlrInstances instances = instancer->ComputeInstances(id);
+            _placement.motion = _ReadMotion(sceneDelegate, renderParam, transform, &instances.transforms);
             for (GfMatrix4d const& instance : instances.transforms)
                 _placement.instances.push_back(transform * instance);
             for (ulr::StyleBinding const& above : instances.styles)
@@ -304,6 +497,7 @@ void HdUlrMesh::Sync(HdSceneDelegate* sceneDelegate, HdRenderParam* renderParam,
     _placement.primId = GetPrimId();
     _placement.renderTag = GetRenderTag();
     _placement.mirror = _mirror;
+    _placement.transmission = _transmission;
     static_cast<HdUlrRenderParam*>(renderParam)->EditScene()->setMesh(id, _mesh, _placement);
 
     *dirtyBits &= HdChangeTracker::Varying;

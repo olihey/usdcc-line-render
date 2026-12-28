@@ -67,6 +67,7 @@ const char* lineTypeName(LineType type)
 {
     switch (type)
     {
+    case kLineMotion: return "motion";
     case kLineIntersection: return "intersection";
     case kLineCrease: return "crease";
     case kLineBorder: return "border";
@@ -184,6 +185,7 @@ StyleBinding StyleBinding::over(const StyleBinding& above) const
     result.hidden = choose(hidden, above.hidden);
     result.under = choose(under, above.under);
     result.reflection = choose(reflection, above.reflection);
+    result.through = choose(through, above.through);
     for (size_t t = 0; t < types.size(); ++t)
         result.types[t] = choose(types[t], above.types[t]);
     return result;
@@ -200,6 +202,8 @@ bool StyleBinding::operator<(const StyleBinding& other) const
         return less(under, other.under);
     if (reflection != other.reflection)
         return less(reflection, other.reflection);
+    if (through != other.through)
+        return less(through, other.through);
     return std::lexicographical_compare(types.begin(), types.end(), other.types.begin(), other.types.end(), less);
 }
 
@@ -219,6 +223,8 @@ int StyleTable::add(const StyleBinding& binding)
     const StyleEdits* const hiddenEdits = edits(binding.hidden);
     const StyleEdits* const underEdits = edits(binding.under);
     const StyleEdits* const reflectionEdits = edits(binding.reflection);
+    const StyleEdits* const throughEdits = edits(binding.through);
+    const float fade = std::clamp(_settings.throughFade, 0.0f, 1.0f);
     _styles.resize(_styles.size() + size_t(kPerBinding));
     for (int t = 0; t < kLineTypeCount; ++t)
     {
@@ -259,12 +265,53 @@ int StyleTable::add(const StyleBinding& binding)
         if (!_settings.reflection.opacity && !(reflectionEdits && reflectionEdits->opacity))
             _wholeReflections[known->second + reflectionOf(index(LineType(t), false))] = visible.opacity;
 
+        // And for one behind clear surfaces, which lose the more of it the lower the level.
+        LineStyle through = visible;
+        _settings.through.apply(&through);
+        through.show = throughEdits ? true : _settings.through.show.value_or(false);
+        if (throughEdits)
+            throughEdits->apply(&through);
+        through.show = through.show && visible.show;
+        for (int level = 1; level <= kThroughLevels; ++level)
+        {
+            LineStyle& style = _styles[size_t(known->second + throughOf(index(LineType(t), false), level))];
+            style = through;
+            style.opacity *= 1.0f - fade * (1.0f - float(level) / float(kThroughLevels));
+        }
+
         _styles[size_t(known->second + reflectionOf(index(LineType(t), false)))] = std::move(reflection);
         _styles[size_t(known->second + underOf(index(LineType(t), false)))] = std::move(under);
         _styles[size_t(known->second + index(LineType(t), false))] = std::move(visible);
         _styles[size_t(known->second + index(LineType(t), true))] = std::move(hidden);
     }
     return known->second;
+}
+
+int StyleTable::addFaded(int base, float opacity)
+{
+    const auto [known, isNew] = _faded.emplace(std::make_pair(base, opacity), int(_styles.size()));
+    if (!isNew)
+        return known->second;
+    LineStyle style = _styles[size_t(base + index(kLineMotion, false))];
+    style.opacity *= opacity;
+    LineStyle none = style;
+    none.show = false;
+    _styles.resize(_styles.size() + size_t(kPerBinding), none);
+    for (const LineType type : {kLineMotion, kLineOutline})
+        _styles[size_t(known->second + index(type, false))] = style;
+    return known->second;
+}
+
+int StyleTable::addNone()
+{
+    if (_none < 0)
+    {
+        _none = int(_styles.size());
+        LineStyle none = _settings.line;
+        none.show = false;
+        _styles.resize(_styles.size() + size_t(kPerBinding), none);
+    }
+    return _none;
 }
 
 bool StyleTable::showReflectionsWhole()
@@ -287,6 +334,22 @@ bool StyleTable::drawsReflections() const
 {
     for (size_t i = 0; i < _styles.size(); ++i)
         if (isReflection(int(i)) && draws(int(i)))
+            return true;
+    return false;
+}
+
+bool StyleTable::drawsThrough() const
+{
+    for (size_t i = 0; i < _styles.size(); ++i)
+        if (isThrough(int(i)) && draws(int(i)))
+            return true;
+    return false;
+}
+
+bool StyleTable::drawsThrough(int visibleStyle) const
+{
+    for (int level = 1; level <= kThroughLevels; ++level)
+        if (draws(throughOf(visibleStyle, level)))
             return true;
     return false;
 }

@@ -61,8 +61,14 @@ private:
     UsdRelationship _relationship;
 };
 
+// What any prim may say about its motion, for itself and the prims below it.
+bool IsMotion(TfToken const& name)
+{
+    return name == HdUlrLineTokens->motion || name == HdUlrLineTokens->motionJoints;
+}
+
 // The attributes of a prim that has a look, or the relationships of any other one, that are in the
-// namespace `line`.
+// namespace `line`. Of any other one also what it says about its motion.
 class LineDataSource final : public HdContainerDataSource
 {
 public:
@@ -72,21 +78,39 @@ public:
     {
         TfTokenVector names;
         for (UsdProperty const& property : _prim.GetAuthoredPropertiesInNamespace(HdUlrLineTokens->line.GetString()))
+        {
+            const TfToken name(property.GetName().GetString().substr(kPrefix.size()));
             if (property.Is<UsdAttribute>() == HasLook(_prim))
-                names.emplace_back(property.GetName().GetString().substr(kPrefix.size()));
+                names.push_back(name);
+            else if (!HasLook(_prim) && IsMotion(name))
+            {
+                names.push_back(name);
+                if (name == HdUlrLineTokens->motion)
+                    names.push_back(HdUlrLineTokens->motionFigure);
+            }
+        }
         return names;
     }
 
     HdDataSourceBaseHandle Get(TfToken const& name) override
     {
         const TfToken property(kPrefix + name.GetString());
-        if (HasLook(_prim))
+        if (!HasLook(_prim) && name == HdUlrLineTokens->motionFigure)
+        {
+            // The prims below one that says how it moves are one figure.
+            UsdAttribute const attribute = _prim.GetAttribute(TfToken(kPrefix + HdUlrLineTokens->motion.GetString()));
+            return attribute && attribute.HasAuthoredValue()
+                       ? HdRetainedTypedSampledDataSource<SdfPath>::New(_prim.GetPath())
+                       : nullptr;
+        }
+        if (HasLook(_prim) || IsMotion(name))
         {
             UsdAttribute const attribute = _prim.GetAttribute(property);
             if (!attribute)
                 return nullptr;
             HdSampledDataSourceHandle const source = UsdImagingDataSourceAttributeNew(
-                attribute, _stageGlobals, _prim.GetPath(), HdDataSourceLocator(HdUlrLineTokens->line, name));
+                attribute, _stageGlobals, _prim.GetPath(),
+                HdDataSourceLocator(HasLook(_prim) ? HdUlrLineTokens->line : HdUlrLineTokens->lineBinding, name));
             // It would say 0 for an attribute that is blocked or was never given a value. Asked only
             // now, as making it tells Hydra whether the value changes with time.
             VtValue value;

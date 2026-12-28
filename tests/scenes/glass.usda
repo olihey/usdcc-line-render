@@ -1,0 +1,169 @@
+#usda 1.0
+(
+    defaultPrim = "World"
+    upAxis = "Y"
+    doc = """Things behind clear surfaces: in a case of glass, behind a tinted pane and behind a ball of glass.
+    /Render/Settings asks for the lines there, which are paler the less the surfaces let through."""
+)
+
+def Xform "World"
+{
+    def Camera "Camera"
+    {
+        float focalLength = 50
+        float horizontalAperture = 36
+        float verticalAperture = 27
+        float2 clippingRange = (1, 60)
+        float3 xformOp:rotateXYZ = (-12, 0, 0)
+        double3 xformOp:translate = (0, 3.6, 13)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+    }
+
+    def Mesh "Floor"
+    {
+        point3f[] points = [(-6, 0, -6), (6, 0, -6), (6, 0, 5), (-6, 0, 5)]
+        int[] faceVertexCounts = [4]
+        int[] faceVertexIndices = [0, 3, 2, 1]
+        uniform token subdivisionScheme = "none"
+    }
+
+    def Xform "Row"
+    {
+        double3 xformOp:translate = (0, 0.5, -3.5)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+
+        def Cube "A"
+        {
+            double size = 1
+            float3 xformOp:rotateXYZ = (0, 20, 0)
+            double3 xformOp:translate = (-4, 0, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+        }
+
+        def Cube "B"
+        {
+            double size = 1
+            float3 xformOp:rotateXYZ = (0, 50, 0)
+            double3 xformOp:translate = (-1.6, 0, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+        }
+
+        def Cube "C"
+        {
+            double size = 1
+            float3 xformOp:rotateXYZ = (0, 35, 0)
+            double3 xformOp:translate = (0.8, 0, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+        }
+
+        def Cube "D"
+        {
+            double size = 1
+            float3 xformOp:rotateXYZ = (0, 10, 0)
+            double3 xformOp:translate = (3.2, 0, 0)
+            uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+        }
+    }
+
+    # A case of glass with a cone in it.
+    def Cube "Case" (
+        prepend apiSchemas = ["MaterialBindingAPI"]
+    )
+    {
+        double size = 2.4
+        rel material:binding = </World/Looks/Glass>
+        float3 xformOp:rotateXYZ = (0, 25, 0)
+        double3 xformOp:translate = (-2.8, 1.2, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate", "xformOp:rotateXYZ"]
+    }
+
+    def Cone "Cone"
+    {
+        uniform token axis = "Y"
+        double height = 1.5
+        double radius = 0.55
+        double3 xformOp:translate = (-2.8, 0.75, 0)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    # A tinted pane, with a cylinder behind it that is wider than the pane.
+    def Mesh "Pane" (
+        prepend apiSchemas = ["MaterialBindingAPI"]
+    )
+    {
+        point3f[] points = [(0.6, 0, 1.6), (3.4, 0, 1.6), (3.4, 2.6, 1.6), (0.6, 2.6, 1.6)]
+        int[] faceVertexCounts = [4]
+        int[] faceVertexIndices = [0, 1, 2, 3]
+        uniform token subdivisionScheme = "none"
+        rel material:binding = </World/Looks/Tinted>
+    }
+
+    def Cylinder "Drum"
+    {
+        uniform token axis = "X"
+        double height = 4.2
+        double radius = 0.6
+        double3 xformOp:translate = (2.6, 0.6, -0.2)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    # A ball of glass, which says itself how clear it is.
+    def Sphere "Ball"
+    {
+        double radius = 0.9
+        uniform float primvars:line:transmission = 0.6 (
+            interpolation = "constant"
+        )
+        double3 xformOp:translate = (-0.3, 0.9, 3)
+        uniform token[] xformOpOrder = ["xformOp:translate"]
+    }
+
+    def Scope "Looks"
+    {
+        def Material "Glass"
+        {
+            token outputs:surface.connect = </World/Looks/Glass/Surface.outputs:surface>
+
+            def Shader "Surface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor = (0.8, 0.9, 1)
+                float inputs:opacity = 0.25
+                float inputs:roughness = 0.05
+                token outputs:surface
+            }
+        }
+
+        def Material "Tinted"
+        {
+            token outputs:surface.connect = </World/Looks/Tinted/Surface.outputs:surface>
+
+            def Shader "Surface"
+            {
+                uniform token info:id = "UsdPreviewSurface"
+                color3f inputs:diffuseColor = (0.1, 0.2, 0.3)
+                float inputs:opacity = 0.6
+                token outputs:surface
+            }
+        }
+    }
+}
+
+def Scope "Render"
+{
+    def RenderSettings "Settings"
+    {
+        rel camera = </World/Camera>
+        uniform int2 resolution = (1200, 900)
+        float line:width = 2
+        bool line:through:show = true
+    }
+
+    # The same without them: clear surfaces hide as all others do.
+    def RenderSettings "Opaque"
+    {
+        rel camera = </World/Camera>
+        uniform int2 resolution = (1200, 900)
+        float line:width = 2
+    }
+}

@@ -46,7 +46,10 @@ These come with the renderer, in [styles](styles), and an object asks for one by
 - [Paper](#paper) of five kinds, canvas among them, that pencil and paint feel, and that can be drawn too.
 - Hidden line removal with Embree, and anti-aliased lines from a deterministic CPU rasterizer.
 - [Depth of field](#depth-of-field): lines as blurred as the camera's lens makes what they are on.
+- [Motion](#motion) as comics draw it: lines behind what moves, along the way it came, or its outline again
+  where it was before.
 - [Lines in flat mirrors](#lines-in-mirrors), such as a polished floor, where a renderer that traces rays has the reflection.
+- [Lines behind clear surfaces](#lines-behind-clear-surfaces), such as a pane of glass: paler the less it lets through.
 - [SVG files](#svg-files) with the same lines as strokes, to enlarge, print and edit.
 - Point instancers, nested ones included.
 - Meshes that a skeleton or blend shapes pose (UsdSkel), native instances of them included. Their points
@@ -81,6 +84,10 @@ a host has changed from the default wins over the prim. Styles of objects win ov
 | `line:reflection:opacity` | 0.5 | 0.5 is for lines that are laid over a picture. In an [AOV of their own](#over-a-floor-that-shines) they are whole |
 | `line:reflection:color`, `:dashes`, `:medium` and others | | As the visible line's |
 | `line:reflection:mirrors` | 8 | The most mirrors that show lines: the largest ones of the scene. Up to 64 |
+| `line:through:show` | false | Draws lines behind clear surfaces too. See [Lines behind clear surfaces](#lines-behind-clear-surfaces) |
+| `line:through:width` | 0 | Pixels. 0 is as wide as the visible line |
+| `line:through:fade` | 1 | How much paler a line is behind a clear surface. 1: by what the surface holds back. 0: not at all |
+| `line:through:color`, `:opacity`, `:dashes`, `:medium` and others | | As the visible line's |
 | `line:creaseAngle` | 30 | Degrees between two faces' normals |
 | `line:medium`, `line:touch`, `line:darkness` | | See [Pencil](#pencil). For one type or for hidden lines too |
 | `line:smudge`, `line:smudgeLength` | | See [Pastel](#pastel-and-smudging). For one type or for hidden lines too |
@@ -100,6 +107,8 @@ a host has changed from the default wins over the prim. Styles of objects win ov
 | `line:visibility` | `rounding` | `rounding`, or `clip`: slower, and the same at any resolution |
 | `line:depthOfField` | false | Blurs lines as the camera's lens does. See [Depth of field](#depth-of-field) |
 | `line:preview` | false | Draws faster, with coarser curves and no depth of field. See [Preview](#preview) |
+| `line:motion` | `none` | What shows that something moves: `none`, `lines` or `multiples`. See [Motion](#motion) |
+| `line:motion:length`, `:subframes`, `:threshold` and others | | See [Motion](#motion) |
 | `line:svgFile` | | Where the command `writeSvg` writes to |
 
 A color, an opacity or dashes for one type only have a setting once a host sets it: they are not in the
@@ -164,6 +173,7 @@ the top one down, with lines in mirrors below all of them, and hidden lines at t
 | `border` | The open edge of a surface |
 | `crease` | A sharp edge, or one between two parts of a mesh |
 | `intersection` | Where two surfaces run through each other |
+| `motion` | Behind what moves, and where it was. See [Motion](#motion) |
 
 A `LineStyle` prim says what lines look like, and any prim asks for one by a relationship. It then goes
 for everything below that prim, until another one there says otherwise. No schema has to be installed.
@@ -203,8 +213,8 @@ def Scope "Styles"
 - A relationship without a target asks for no style, whatever the prims above say.
 - A style on a native instance, or above it, goes for the prims inside it too, unless those have
   one of their own. A point instancer hands nothing to prototypes that are elsewhere in the stage.
-- A style for hidden lines shows them, whatever `line:hidden:show` says. The same goes for `line:under:style`
-  and `line:reflection:style`.
+- A style for hidden lines shows them, whatever `line:hidden:show` says. The same goes for `line:under:style`,
+  `line:reflection:style` and `line:through:style`.
 - An `intersection` line belongs to both objects. The wider of their two styles is drawn, or nothing if
   one of them shows none.
 - Edges that meet are joined into strokes, and dashes run on around their corners.
@@ -536,6 +546,87 @@ has depth of field itself: sharp lines on a blurred ground look pasted on.
   at 1280 by 720, and 0.3 s at 3840 by 2160.
 - An [SVG file](#svg-files) has all lines sharp.
 
+## Motion
+
+With `line:motion` a picture shows that something moves, in one of the two ways that drawn films and comics have
+for it. Nothing is blurred.
+
+- `lines`: lines behind what moves, from its rear outline back along the way it came. They bend with that way,
+  so a hand that swings leaves arcs.
+- `multiples`: its outline again at the places where it was before, the fainter the longer ago. Only outlines are
+  drawn again, and they hide nothing: what is behind them shows through. What they belong to lies over them.
+
+The setting goes for the whole picture. A prim may say otherwise for itself and all below it, with the attribute
+`line:motion`, and both may change with the frame, so a shot has motion for the frames that need it:
+
+```usda
+def RenderSettings "Settings"
+{
+    float line:motion:length = 2
+    bool line:motion:whole = true
+}
+
+def Xform "Dancer"
+{
+    token line:motion.timeSamples = { 4720: "lines", 4765: "none" }
+    rel line:motion:style = </Styles/Motion>
+}
+
+def Xform "Drummer"
+{
+    token line:motion = "multiples"
+    token[] line:motion:joints = ["LeftHand", "RightHand"]
+}
+```
+
+| Setting | Default | |
+|---|---|---|
+| `line:motion` | `none` | `none`, `lines` or `multiples` |
+| `line:motion:length` | 3 | Frames to look back. The lines are as long as the way of that time, and the furthest copy is that old |
+| `line:motion:subframes` | 1 | Times that are looked at in each frame. More follow a fast turn better |
+| `line:motion:threshold` | 4 | Pixels a frame. What is slower has no lines and no copies, and lines get shorter towards it |
+| `line:motion:spacing` | 7 | Pixels from one line to the next, along the outline |
+| `line:motion:spacingDisarray` | 0.6 | How uneven that is, from 0 to 1 |
+| `line:motion:group`, `:groupSpacing` | 3, 3 | Lines come in groups of this many, with this many spacings between two groups |
+| `line:motion:lengthDisarray` | 0.6 | How much shorter a line may be than the longest, from 0 to 1 |
+| `line:motion:offset` | 3 | Pixels between the outline and where a line starts |
+| `line:motion:widthDisarray` | 0.5 | How much thinner a line may be than the style says, from 0 to 1 |
+| `line:motion:replace` | false | Leaves out the rear outline where lines stand for it |
+| `line:motion:whole` | false | See below |
+| `line:motion:count` | 3 | How many copies `multiples` draws, up to 16 |
+
+- Motion lines and copies are lines of the type `motion`, with a [style](#line-styles) like any other type:
+  `line:motion:width`, `:color`, `:opacity` and `:show` as settings, and `line:motion:style` on a prim. A motion line
+  is as wide as its style says a little behind its start and thins out to its end. A copy has the opacity of the
+  style times 3/4, 1/2 and 1/4 for three copies. Both are drawn below all other visible lines.
+- Where something was comes from the stage: transforms at the times before the frame, and the points of meshes
+  that a skeleton, blend shapes or time samples move. The lines are the same in every run.
+- A line starts where the outline has nothing of the same object behind it. With `line:motion:whole` that is nothing
+  of the whole figure, which is the prim that has `line:motion` with all below it: a hand before the chest has no
+  lines then. What is in front of a motion line hides it, like any line.
+- `multiples` draws a mesh again that moves as a whole. Of one that bends, only the faces that are faster than the
+  threshold are drawn again, cut off where the rest begins. `line:motion:joints` on a prim names joints of its
+  skeleton instead: what follows one of them by half or more is drawn again whole when it is fast, and nothing else
+  is. A name is one part of a joint's path, so a hand has its fingers with it.
+- The figure hides its own copies, and so does anything in front of them. Nothing else does.
+- They may be drawn [by hand](#lines-by-hand) or with a [pencil](#pencil) like other lines, and
+  [depth of field](#depth-of-field) blurs them as much as what they are behind.
+- An [SVG file](#svg-files) has them in groups `motion`, one for each opacity.
+
+[tests/scenes/motion.usda](tests/scenes/motion.usda) has both, with lines that are off for three frames.
+
+What it does not do:
+
+- The camera counts as standing still. One that follows a figure leaves that figure its lines.
+- A point instancer counts as standing still too: only what its prototypes do in themselves is seen. A
+  `line:motion` on one native instance does not go for that instance alone.
+- Between two keys of a skeleton, points go straight. `line:motion:subframes` helps only as far as the stage
+  has keys.
+- Spheres and the other round shapes move but do not bend.
+- The lines of each copy are found in a pass of their own over the whole scene, so `multiples` takes longer the
+  more copies there are.
+- A [mirror](#lines-in-mirrors) shows what moves without its motion lines and copies.
+
 ## Lines in mirrors
 
 With `line:reflection:show`, flat mirrors show the lines of what they reflect. Those lines are where a renderer that
@@ -585,6 +676,8 @@ shows the lines of its object in mirrors, whatever `line:reflection:show` says.
   [depth of field](#depth-of-field) the line is as blurred as the mirror, and not as what it reflects.
 - Each mirror in view can take as long as finding the lines of the picture does.
 
+- Clear surfaces hide nothing in a mirror, if [lines behind them](#lines-behind-clear-surfaces) are drawn.
+
 ### Over a floor that shines
 
 Lines that are simply laid over a renderer's picture darken all that is there. That is wrong for a line in a mirror that
@@ -617,9 +710,62 @@ tone mapping.
   hidden lines, which are below those in mirrors.
 - `usdrecord` writes the color only, so they are for hosts that ask Hydra for AOVs.
 
+## Lines behind clear surfaces
+
+With `line:through:show`, a surface that lets light through does not hide the lines behind it. They are paler by what
+all such surfaces on the way hold back: half as strong behind a pane that lets through half, a quarter behind two.
+
+[tests/scenes/glass.usda](tests/scenes/glass.usda) has a case of glass, a tinted pane and a ball of glass.
+
+What a part of a mesh lets through comes from its material:
+
+| Surface | Lets through |
+|---|---|
+| `UsdPreviewSurface` | `1 - opacity`. With an `opacityThreshold` above 0: all, if `opacity` is below it, and nothing if not |
+| MaterialX `standard_surface` | `1 - opacity`, and of the rest `transmission`, times how bright `transmission_color` is, times `1 - metalness` |
+| OpenPBR surface | The same with `geometry_opacity`, `transmission_weight`, `transmission_color` and `base_metalness` |
+
+Its values are numbers. Where a texture or another node gives one of them, the surface lets nothing through.
+
+`primvars:line:transmission`, a constant `float` from 0 to 1, decides instead of the materials for a whole mesh:
+
+```usda
+def Mesh "Pane"
+{
+    uniform float primvars:line:transmission = 0.5
+}
+```
+
+An object can look different behind clear surfaces, or be hidden there with a style that has `line:show = false`:
+
+```usda
+def Xform "Engine"
+{
+    rel line:style = </Styles/Pen>
+    rel line:through:style = </Styles/PenBehindGlass>
+}
+```
+
+What that style leaves out comes from `line:through:*`, and then from the visible line of the same type. Such a style
+shows the lines of its object behind clear surfaces, whatever `line:through:show` says.
+
+- The opacity of the line is multiplied by what the surfaces let through, rounded to eighths. Less than a sixteenth
+  hides the line. `line:through:fade` makes the lines less pale, and with 0 they are as strong as all others.
+- Every surface on the way counts. A solid of glass has two, so what is behind it is as pale as behind two panes.
+- Nothing is bent. That is right for a thin sheet. Behind a solid of glass, a renderer that traces rays has the lines
+  elsewhere.
+- Textures are not read, so a cut-out map on a card hides what is behind the card. Neither are the roughness, so
+  frosted glass shows sharp lines, nor `displayOpacity`.
+- Glass at a flat angle lets through as much as seen from the front.
+- Hidden lines are the same behind clear surfaces as elsewhere, and no lines are [under](#line-and-wash) the others
+  there.
+- Depth and ids at such a line are its own, so a click picks what is behind the glass.
+
+[docs/lines-through-glass.md](docs/lines-through-glass.md) has the design and what is to come.
+
 ## SVG files
 
-An SVG file has the visible lines, those in mirrors and the hidden ones if they are shown, in their colors, widths and
+An SVG file has the visible lines, those in mirrors, those behind clear surfaces and the hidden ones if they are shown, in their colors, widths and
 dashes, over nothing. One unit is one pixel. There are two ways to get one:
 
 - A `RenderProduct` with `line:productType = "svg"`, for a host that renders files, such as `usdrecord`.
@@ -651,8 +797,8 @@ An existing file is replaced, and a folder that is not there is made.
 Round lines are smooth: the file has Bézier curves in place of the straight pieces of a picture, for
 outlines and for edges alike. Corners stay sharp and straight lines straight.
 
-In the file every type of line has a group with a name, such as `outline`, `hidden-crease` or
-`reflection-outline`, and is split
+In the file every type of line has a group with a name, such as `outline`, `hidden-crease`,
+`reflection-outline` or `through-outline`, and is split
 further only where colors or widths differ. A line is one path. If its width changes it is a filled path
 along its border, as SVG has no other way, and its middle is not in the file. A dashed one has a second path
 for its round ends and its dots.
@@ -689,7 +835,8 @@ a curve. For a large print, ask for a high resolution or a small tolerance.
   shape is built again for every picture.
 - Close to where the outline of a curved surface ends on the surface, it zigzags by a fraction of a
   pixel, so dashes come out shorter there.
-- No curves, points, clipping planes, motion blur or displacement.
+- No curves, points, clipping planes or displacement. No motion blur and no smear frames: [motion](#motion)
+  is drawn with lines.
 - Surfaces that only touch get no line for it: a box on a floor has its own edges there, but a ball has
   none. Two that lie nearly in one plane, by more than rounding, may cross many times, with a line for
   each.
@@ -701,7 +848,7 @@ a curve. For a large print, ask for a high resolution or a small tolerance.
   with triangles that have no area.
 - `rounding` looks at a line every 3 pixels, and can miss what is shorter. `clip` does not. The
   [corpus of difficult scenes](tests/corpus/README.md) compares the two.
-- Transparency, refraction, and reflections in curved mirrors.
+- Textured opacity and cut-outs, refraction, and reflections in curved mirrors.
 
 ## Build
 
@@ -772,7 +919,7 @@ renders a product with `line:productType = "svg"` as one more picture.
   edges, `scene` holds the ray tracing structure, `intersection` finds where surfaces run through
   each other, with a tree of boxes from `boxtree`, `mirror` finds the flat mirrors and what the camera sees in them, `surface` and `subdivision` make triangles of curved
   surfaces, `visibility` turns edges into visible and hidden segments, `shadows` is its variant without
-  rays, `outline` closes the gaps that triangles leave in the outline of a curved surface, `stroke` joins
+  rays, and both say what clear surfaces are before a line, `outline` closes the gaps that triangles leave in the outline of a curved surface, `stroke` joins
   the segments and cuts the dashes, `round` bends them where a coarse mesh stands for something round, `style` says how they look and `rasterizer` draws them, with the paper and
   the sticks from `pencil`, the finger from `smudge`, the drops from `spray`, the frayed borders from `feather`, the
   brush from `paint` and the water from `wash`. For a file, `overlap` makes one line of those that lie on each
