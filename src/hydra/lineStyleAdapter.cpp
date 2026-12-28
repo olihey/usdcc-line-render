@@ -1,6 +1,8 @@
 // Brings line styles, and the line settings of RenderSettings prims, from a USD stage to Hydra.
 // usdImaging runs this adapter for every prim, as it is registered without a schema, so none has to be
-// installed for the attributes to arrive.
+// installed for the attributes to arrive. Where ours are (see schemas/), a prim has every attribute they
+// declare. What nobody authored is left out all the same: a default would win over the styles and the settings
+// further up.
 //
 // Scene indices downstream keep a prim's container across edits. So the data sources here read the
 // stage each time they are asked, and hold no values.
@@ -16,7 +18,7 @@
 #include <pxr/usd/usd/prim.h>
 #include <pxr/usd/usd/relationship.h>
 #include <pxr/usdImaging/usdImaging/apiSchemaAdapter.h>
-#include <pxr/usdImaging/usdImaging/dataSourceAttribute.h>
+#include <pxr/usdImaging/usdImaging/dataSourceStageGlobals.h>
 
 #include <string>
 #include <vector>
@@ -59,6 +61,32 @@ private:
     explicit RelationshipDataSource(UsdRelationship const& relationship) : _relationship(relationship) {}
 
     UsdRelationship _relationship;
+};
+
+// An attribute's value in the type it was authored in. That may be another one than a schema's, such as a double
+// for a width, and usdImaging's own source for attributes has the schema's default then.
+class AttributeDataSource final : public HdSampledDataSource
+{
+public:
+    HD_DECLARE_DATASOURCE(AttributeDataSource);
+
+    VtValue GetValue(Time shutterOffset) override
+    {
+        VtValue value;
+        const UsdTimeCode time = _stageGlobals.GetTime();
+        _attribute.Get(&value, time.IsNumeric() ? UsdTimeCode(time.GetValue() + shutterOffset) : time);
+        return value;
+    }
+    bool GetContributingSampleTimesForInterval(Time, Time, std::vector<Time>*) override { return false; }
+
+private:
+    AttributeDataSource(UsdAttribute const& attribute, UsdImagingDataSourceStageGlobals const& stageGlobals)
+        : _attribute(attribute), _stageGlobals(stageGlobals)
+    {
+    }
+
+    UsdAttribute _attribute;
+    UsdImagingDataSourceStageGlobals const& _stageGlobals;
 };
 
 // What any prim may say about its motion, for itself and the prims below it.
@@ -106,18 +134,21 @@ public:
         if (HasLook(_prim) || IsMotion(name))
         {
             UsdAttribute const attribute = _prim.GetAttribute(property);
-            if (!attribute)
+            // Not so if it is blocked, or was never given a value.
+            if (!attribute || !attribute.HasAuthoredValue())
                 return nullptr;
-            HdSampledDataSourceHandle const source = UsdImagingDataSourceAttributeNew(
-                attribute, _stageGlobals, _prim.GetPath(),
-                HdDataSourceLocator(HasLook(_prim) ? HdUlrLineTokens->line : HdUlrLineTokens->lineBinding, name));
-            // It would say 0 for an attribute that is blocked or was never given a value. Asked only
-            // now, as making it tells Hydra whether the value changes with time.
+            // Also if there is no value at this time: there may be one at the next.
+            if (attribute.ValueMightBeTimeVarying())
+                _stageGlobals.FlagAsTimeVarying(
+                    _prim.GetPath(),
+                    HdDataSourceLocator(HasLook(_prim) ? HdUlrLineTokens->line : HdUlrLineTokens->lineBinding, name));
             VtValue value;
-            return attribute.Get(&value, _stageGlobals.GetTime()) ? source : nullptr;
+            return attribute.Get(&value, _stageGlobals.GetTime()) ? AttributeDataSource::New(attribute, _stageGlobals)
+                                                                  : nullptr;
         }
+        // One without a target counts, so ask for the relationship and not for its targets.
         UsdRelationship const relationship = _prim.GetRelationship(property);
-        return relationship ? RelationshipDataSource::New(relationship) : nullptr;
+        return relationship && relationship.IsAuthored() ? RelationshipDataSource::New(relationship) : nullptr;
     }
 
 private:
