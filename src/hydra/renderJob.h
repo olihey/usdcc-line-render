@@ -30,13 +30,15 @@ public:
         _scene->applyEdits();
         std::lock_guard<std::mutex> lock(_stateMutex);
         _isDrawing = true;
+        _isWhole = false;
         _next.reset();
     }
 
     // For a frame that differs from the one at work by no more than the camera and edits of the scene.
-    // Returns false if none is at work. Otherwise that one is finished and shown, but its buffers don't
-    // converge, so the host comes back and `next` can be drawn. If each step of a moving camera or of an
-    // animation stopped the frame before, none would ever be whole where one takes longer than a step.
+    // Returns false if none is at work, or only one that is whole and starts again. Otherwise that one is
+    // finished and shown, but its buffers don't converge, so the host comes back and `next` can be drawn. If
+    // each step of a moving camera or of an animation stopped the frame before, none would ever be whole where
+    // one takes longer than a step.
     bool FinishBefore(ulr::Frame const& next);
     // The camera is back where it was, in the same scene: the frame that was set is the last one after all.
     void KeepFrame();
@@ -66,6 +68,7 @@ private:
     ulr::Image _image;
     std::mutex _stateMutex;
     bool _isDrawing = false;
+    bool _isWhole = false;  // the buffers show the frame that was set: it may be stopped and start again before
     std::optional<ulr::Frame> _next;  // what the frame that was set is outdated by
     mutable std::mutex _statsMutex;
     ulr::RenderStats _stats;

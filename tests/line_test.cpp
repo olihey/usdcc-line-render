@@ -7,6 +7,7 @@
 #include <pxr/usd/usdGeom/imageable.h>
 #include <pxr/usd/usdGeom/pointInstancer.h>
 
+#include <filesystem>
 #include <functional>
 #include <map>
 #include <set>
@@ -255,6 +256,10 @@ void testNestedInstances()
     check(result.primId[at(70, 160)] >= 0 && result.primId[at(80, 160)] < 0, "and the large one");
 }
 
+// How long a test goes on stepping while no new pictures come. A right renderer shows them, on a slow or busy
+// machine later, so this is far more than they ever take. It ends the test of a wrong one before ctest does.
+constexpr std::chrono::seconds kNoPicture(120);
+
 // A wavy sheet of a quarter of a million faces, to keep the renderer busy.
 UsdGeomMesh addSheet(const UsdStageRefPtr& stage)
 {
@@ -315,54 +320,100 @@ void testEditsWhileRendering()
           "ends in the picture a new renderer makes");
 }
 
-// A camera that never rests, while a frame takes longer than one of its steps.
+// A camera that never rests. A frame may take longer than one of its steps or not: that is the machine's part.
+// The renderer's part is that a picture it calls done shows the view that was set last.
 void testTurning()
 {
     std::printf("-- a camera that turns\n");
     UsdStageRefPtr stage = newStage();
     UsdGeomXformCommonAPI(addSheet(stage)).SetRotate(GfVec3f(40, 0, 0));
-    const UsdGeomXformCommonAPI camera(stage->GetPrimAtPath(SdfPath("/Camera")));
+    const SdfPath path("/Camera");
+    const UsdGeomXformCommonAPI camera(stage->GetPrimAtPath(path));
     const auto turn = [&](double angle) { camera.SetRotate(GfVec3f(0, 0, float(angle))); };
-    Viewport viewport(stage, SdfPath("/Camera"));
-    std::vector<float> last = viewport.render().color;
+    // What a new renderer makes of the view as it is now.
+    const auto fresh = [&] { return Viewport(stage, path).render().color; };
+    Viewport viewport(stage, path);
+    // Nothing is drawn after the renderer has said that it is done, so the picture is read after the answer.
+    const auto isRight = [&](const std::vector<float>& expected) {
+        return !viewport.isDone() || viewport.color() == expected;
+    };
+    // Waits, with no step, until the frame at work is done and shows another picture than `before`.
+    const auto waitForPicture = [&](const std::vector<float>& before) {
+        const auto start = std::chrono::steady_clock::now();
+        while (viewport.color() == before && std::chrono::steady_clock::now() - start < std::chrono::seconds(30))
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        return viewport.color() != before;
+    };
 
-    int seen = 0, steps = 0, converged = 0;
+    std::vector<float> last = viewport.render().color;
+    int seen = 0, steps = 0, done = 0, wrong = 0;
     const auto start = std::chrono::steady_clock::now();
-    while (seen < 5 && std::chrono::steady_clock::now() - start < std::chrono::seconds(20))
+    while (seen < 5 && std::chrono::steady_clock::now() - start < kNoPicture)
     {
         turn(0.1 * ++steps);
         viewport.step();
-        converged += viewport.isConverged();
+        const bool isDone = viewport.isDone();
         const std::vector<float> color = viewport.color();
+        // A frame for this view was done before the question, or it is a mistake.
+        if (isDone)
+        {
+            ++done;
+            wrong += color != fresh();
+        }
         seen += color != last;
         last = color;
-        std::this_thread::sleep_for(std::chrono::milliseconds(1));
     }
     check(seen == 5,
           "the picture follows: " + std::to_string(seen) + " new ones in " + std::to_string(steps) + " steps");
-    check(converged == 0, "and is not done while the camera is ahead of it: " + std::to_string(converged));
+    check(wrong == 0, "and where it is done, it shows the last view: " + std::to_string(done) + " times, " +
+                          std::to_string(wrong) + " of them wrong");
+    check(viewport.render().color == fresh(), "it ends with the last view");
 
-    const Result turned = viewport.render();
-    check(turned.color == Viewport(stage, SdfPath("/Camera")).render().color, "it ends with the last view");
-
-    // Away and back before the frame is done, then to rest at once or after it is done.
-    for (const int pause : {0, 1000})
+    // Away and back. The camera goes back at once, or when the frame at work is done. How far the renderer is
+    // at each step is the machine's part again.
+    turn(50.0);
+    const std::vector<float> at50 = fresh();
+    turn(51.0);
+    const std::vector<float> at51 = fresh();
+    for (const bool waits : {false, true})
     {
+        turn(0.0);
+        const std::vector<float> rest = viewport.render().color;
         turn(50.0);
         viewport.step();
         turn(51.0);
         viewport.step();
-        std::this_thread::sleep_for(std::chrono::milliseconds(pause));
-        // On a busy machine the first frame may be done before the second step, and that step's own one with it.
-        const bool isDone = viewport.isConverged();
-        check(!isDone || viewport.color() == Viewport(stage, SdfPath("/Camera")).render().color,
-              "a frame for another view is not the last one");
+        if (waits)
+        {
+            check(waitForPicture(rest), "the frame at work is shown");
+            // A wrong answer may come a moment after the picture. A right renderer gives none here, however long
+            // this waits.
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            const std::vector<float> shown = viewport.color();
+            check(shown == at50 || shown == at51, "and is whole");
+        }
+        check(isRight(at51), "a frame for another view is not the last one");
         turn(50.0);
-        const std::vector<float> back = viewport.render().color;
-        check(back == Viewport(stage, SdfPath("/Camera")).render().color, "back where it was, it is");
-        turn(0.0);
-        viewport.render();
+        viewport.step();
+        check(isRight(at50), "nor is one that is still at work");
+        check(viewport.render().color == at50, "back where it was, it is");
     }
+
+    // The frame at work is stopped for an SVG file and starts again. The camera may be back before it has.
+    const std::string file =
+        (std::filesystem::temp_directory_path() / ("usdcc_line_turning_" + method + ".svg")).string();
+    turn(0.0);
+    viewport.render();
+    turn(50.0);
+    viewport.step();
+    turn(51.0);
+    viewport.step();
+    check(viewport.invoke("writeSvg", {{"file", VtValue(file)}}), "a file is written between two steps");
+    turn(50.0);
+    viewport.step();
+    check(isRight(at50), "a frame that starts again is not done yet");
+    check(viewport.render().color == at50, "but it is in the end");
+    std::filesystem::remove(file);
 
     // The scene changes while a frame for an older view is at work.
     turn(20.0);
@@ -370,7 +421,7 @@ void testTurning()
     turn(21.0);
     viewport.step();
     addPanel(stage, "/Panel", 1.0f, 3.0f);
-    check(viewport.render().color == Viewport(stage, SdfPath("/Camera")).render().color, "an edit is in the picture");
+    check(viewport.render().color == fresh(), "an edit is in the picture");
 }
 
 // The focus moves, while a frame takes longer than one of its steps.
@@ -456,7 +507,7 @@ void testPlaying()
     std::vector<float> last = viewport.render().color;
     int seen = 0, steps = 0;
     const auto start = std::chrono::steady_clock::now();
-    while (seen < 5 && std::chrono::steady_clock::now() - start < std::chrono::seconds(20))
+    while (seen < 5 && std::chrono::steady_clock::now() - start < kNoPicture)
     {
         viewport.setFrame(++steps % kTimes);
         viewport.step();

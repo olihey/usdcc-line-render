@@ -133,8 +133,8 @@ struct PlaneGroup
     std::vector<size_t> pieces;
 };
 
-// `anySide`: whether pieces that face opposite ways go together.
-std::vector<PlaneGroup> groupPieces(const std::vector<Piece>& pieces, bool anySide)
+// `anySide`: whether pieces that face opposite ways go together. `steps`: see findFlats.
+std::vector<PlaneGroup> groupPieces(const std::vector<Piece>& pieces, bool anySide, size_t* steps = nullptr)
 {
     std::vector<size_t> left;
     for (size_t i = 0; i < pieces.size(); ++i)
@@ -158,6 +158,8 @@ std::vector<PlaneGroup> groupPieces(const std::vector<Piece>& pieces, bool anySi
         {
             const Known known(corners, pieces[first].normal, group.rounding);
             beyond.assign(left.size(), -1.0);
+            if (steps)
+                *steps += left.size();
             WorkParallelForN(
                 left.size(),
                 [&](size_t begin, size_t end) {
@@ -211,6 +213,8 @@ std::vector<PlaneGroup> groupPieces(const std::vector<Piece>& pieces, bool anySi
         {
             // The first one is done in any case, also if it is not as flat as it should be.
             std::copy_if(end, group.pieces.end(), std::back_inserter(left), [&](size_t i) { return i != first; });
+            if (steps)
+                *steps += left.size();
             std::stable_sort(left.begin(), left.end(), [&](size_t a, size_t b) {
                 return pieces[a].area != pieces[b].area ? pieces[a].area > pieces[b].area : a < b;
             });
@@ -278,7 +282,7 @@ std::vector<GfVec3f> hullOf(const std::vector<GfVec3d>& points, const GfVec3d& n
 }
 
 // The parts of a mesh of triangles that lie in one plane each.
-std::vector<Flat> flatsOf(const Mesh& mesh, const std::function<bool(int)>& isWanted)
+std::vector<Flat> flatsOf(const Mesh& mesh, const std::function<bool(int)>& isWanted, size_t* steps)
 {
     const std::vector<GfVec3i>& triangles = mesh.triangles();
     const double rounding = roundingOf(mesh, GfMatrix4d(1.0));
@@ -353,7 +357,7 @@ std::vector<Flat> flatsOf(const Mesh& mesh, const std::function<bool(int)>& isWa
     }
 
     std::vector<Flat> flats;
-    for (const PlaneGroup& group : groupPieces(pieces, false))
+    for (const PlaneGroup& group : groupPieces(pieces, false, steps))
     {
         if (group.area < kLeastArea * total)
             break;
@@ -386,13 +390,13 @@ void cutShape(std::vector<GfVec4d>* shape, const Value& value)
 
 }  // namespace
 
-std::vector<Flat> findFlats(const Mesh& mesh, const std::function<bool(int face)>& isWanted)
+std::vector<Flat> findFlats(const Mesh& mesh, const std::function<bool(int face)>& isWanted, size_t* steps)
 {
     if (!mesh.surface())
-        return flatsOf(mesh, isWanted);
+        return flatsOf(mesh, isWanted, steps);
     Mesh faces;
     faces.build(mesh.surface()->flatFaces());
-    return flatsOf(faces, isWanted);
+    return flatsOf(faces, isWanted, steps);
 }
 
 MirrorPart placeFlat(const Flat& flat, int instance, const GfMatrix4d& transform, double rounding, bool isDoubleSided)

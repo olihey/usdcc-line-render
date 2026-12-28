@@ -92,14 +92,17 @@ void HdUlrRenderJob::Run(HdRenderThread* renderThread)
     const bool isWhole = draw();
     std::lock_guard<std::mutex> lock(_stateMutex);
     _isDrawing = false;
-    if (isWhole && !_next)
+    if (isWhole)
+        _isWhole = true;
+    if (_isWhole && !_next)
         _SetConverged();
 }
 
 bool HdUlrRenderJob::FinishBefore(ulr::Frame const& next)
 {
     std::lock_guard<std::mutex> lock(_stateMutex);
-    if (!_isDrawing)
+    // A whole frame that starts again shows nothing new, and its buffers say that they are done.
+    if (!_isDrawing || _isWhole)
         return false;
     _next = next;
     _next->settings = _frame.settings;
@@ -112,7 +115,8 @@ void HdUlrRenderJob::KeepFrame()
     if (!_next)
         return;
     _next.reset();
-    if (!_isDrawing)
+    // Not if it was stopped and has not started again yet: the buffers show an older frame then.
+    if (_isWhole)
         _SetConverged();
 }
 
