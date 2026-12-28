@@ -90,6 +90,33 @@ class BumpUsdccPinTest(unittest.TestCase):
             second = bump_usdcc_pin.update_pin(pin, SAMPLE_COMMIT_NEW, "0.2.0")
             self.assertFalse(second["changed"])
 
+    def test_update_pin_checks_every_plugin(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            pin = Path(tmp) / "usdcc-line-render.json"
+            original_text = (
+                "{\n"
+                f'  "commit": "{SAMPLE_COMMIT_OLD}",\n'
+                '  "version": "0.1.0",\n'
+                '  "check": {\n'
+                '    "plugins": ["hdUlr"],\n'
+                '    "renderers": ["HdUlrRendererPlugin"]\n'
+                "  }\n"
+                "}\n"
+            )
+            pin.write_text(original_text, encoding="utf-8")
+            bump_usdcc_pin.update_pin(pin, SAMPLE_COMMIT_NEW, "0.2.0")
+            # Nothing but the three values is another one.
+            expected = (
+                original_text.replace(SAMPLE_COMMIT_OLD, SAMPLE_COMMIT_NEW)
+                .replace('"0.1.0"', '"0.2.0"')
+                .replace('["hdUlr"]', '["hdUlr", "usdccSmear"]')
+            )
+            self.assertEqual(pin.read_text(encoding="utf-8"), expected)
+
+            # A pin that has them already keeps them once.
+            bump_usdcc_pin.update_pin(pin, SAMPLE_COMMIT_NEW, "0.3.0")
+            self.assertEqual(pin.read_text(encoding="utf-8"), expected.replace('"0.2.0"', '"0.3.0"'))
+
     def test_cli_github_output(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
             out = Path(tmp) / "github_output.txt"

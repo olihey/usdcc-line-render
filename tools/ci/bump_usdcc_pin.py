@@ -84,11 +84,9 @@ def _replace_top_level_string(text: str, key: str, new_value: str) -> str:
 
 
 def _with_checked_plugins(text: str) -> str:
-    """The pin's text with every one of PLUGINS in its check's "plugins"."""
+    """The pin's text with every one of PLUGINS in its check's "plugins", if it has a check of them."""
     checked = json.loads(text).get("check", {}).get("plugins")
-    if checked is None:
-        fail('The pin has no "check" with "plugins"')
-    missing = [name for name in PLUGINS if name not in checked]
+    missing = [name for name in PLUGINS if name not in checked] if checked is not None else []
     if not missing:
         return text
     text, count = CHECK_PLUGINS_RE.subn(lambda match: match.group(1) + json.dumps(checked + missing), text)
@@ -114,11 +112,8 @@ def update_pin(pin_path: Path, commit: str, version: str) -> dict[str, object]:
         updated_text = _replace_top_level_string(updated_text, "version", version)
         updated_text = _with_checked_plugins(updated_text)
         verified = json.loads(updated_text)
-        if (
-            verified.get("commit") != commit
-            or verified.get("version") != version
-            or not set(PLUGINS) <= set(verified["check"]["plugins"])
-        ):
+        checked = verified.get("check", {}).get("plugins", PLUGINS)
+        if verified.get("commit") != commit or verified.get("version") != version or not set(PLUGINS) <= set(checked):
             fail("Updated pin JSON did not verify as expected")
         pin_path.write_text(updated_text, encoding="utf-8")
 
