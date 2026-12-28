@@ -75,6 +75,27 @@ public:
     };
     // All of them, in order. They are calculated and not looked for, so none is too short to be found.
     void cross(const pxr::GfVec2d& from, const pxr::GfVec2d& to, int level, std::vector<Piece>* pieces) const;
+    // The same for a way along the side of a triangle whose third corner is at `inside`, a little inside of it: on the
+    // side itself the values on both sides of a texture's border may be as close to each other as rounding.
+    void crossBeside(const pxr::GfVec2d& from, const pxr::GfVec2d& to, const pxr::GfVec2d& inside, int level,
+                     std::vector<Piece>* pieces) const;
+    // How long a way is in the values of a level.
+    double lengthOf(const pxr::GfVec2d& from, const pxr::GfVec2d& to, int level) const;
+
+    // A part of the border between what is there and a hole.
+    struct Trace
+    {
+        // As the parts of the triangle's second and third corner in each. The first one is not repeated at the end.
+        std::vector<pxr::GfVec2d> points;
+        bool closed = false;
+    };
+    // The border of a cut-out on a triangle with these coordinates, without what runs along the triangle's sides.
+    // `detail` is how many times a value has twice the size of a pixel, and the curves follow the map as closely as
+    // that needs.
+    void trace(const pxr::GfVec2d corners[3], int level, int detail, std::vector<Trace>* traces) const;
+
+    // Whether what lets so much through is a hole.
+    static bool isHole(float through) { return through >= 1.0f; }
 
 private:
     struct Level
@@ -88,6 +109,7 @@ private:
     bool _isOutside(const Level& level, const pxr::GfVec2d& place) const;
     float _value(const Level& level, long x, long y) const;
     float _through(float cut, double value) const;
+    void _cross(const pxr::GfVec2d& a, const pxr::GfVec2d& b, int level, std::vector<Piece>* pieces) const;
 
     std::vector<Level> _levels;
     Layout _layout;
