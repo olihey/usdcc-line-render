@@ -452,7 +452,8 @@ void testPlanes()
     }
 }
 
-// Many flat parts that are no mirror take no time to speak of.
+// Many flat parts that are no mirror take no time to speak of. How long that is depends on what else the machine
+// does, so the work is counted: each part is gone through only so often, however many there are.
 void testMany()
 {
     ulr::MeshInput globe;
@@ -474,10 +475,14 @@ void testMany()
     ulr::Mesh mesh;
     mesh.build(globe);
     const auto start = std::chrono::steady_clock::now();
-    const size_t found = ulr::findFlats(mesh, [](int) { return true; }).size();
+    size_t steps = 0;
+    const size_t found = ulr::findFlats(mesh, [](int) { return true; }, &steps).size();
     const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
-    check(found == 0, "a ball of " + std::to_string(mesh.triangles().size()) + " triangles is no mirror");
-    check(seconds < 5.0, "and that takes " + text(seconds) + " s");
+    const size_t triangles = mesh.triangles().size();
+    std::printf("     %.2f s\n", seconds);
+    check(found == 0, "a ball of " + std::to_string(triangles) + " triangles is no mirror");
+    // Five times what it is. With a plane for each part it would be some 50000.
+    check(steps < 1000 * triangles, "and that takes " + std::to_string(steps / triangles) + " steps a triangle");
 }
 
 void testLimits()

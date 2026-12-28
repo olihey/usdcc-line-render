@@ -32,8 +32,10 @@ struct Flat
 
 // The flat parts of the faces that are wanted, the largest first. Those with little of the area of all of these are
 // left out: a curved surface made of triangles has nothing else. Of a mesh with a surface it looks at the faces
-// that are flat however fine the triangles are.
-std::vector<Flat> findFlats(const Mesh& mesh, const std::function<bool(int face)>& isWanted);
+// that are flat however fine the triangles are. `steps` gets how often a flat piece was held against a plane or put
+// back in order: the work that grows with the mesh, counted and not timed.
+std::vector<Flat> findFlats(const Mesh& mesh, const std::function<bool(int face)>& isWanted,
+                            size_t* steps = nullptr);
 
 // A Flat in the world.
 struct MirrorPart
