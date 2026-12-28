@@ -132,6 +132,26 @@ as `usdrecord` with `--renderSettingsPrimPath`. `line:svgFile` is a setting for 
 
 With the [schemas](#schemas) a host can list these attributes, so that nobody has to know their names.
 
+### In usdcc
+
+A render delegate can only give a host a flat list of settings. [rendererHints.json](src/hydra/rendererHints.json) says how
+usdcc lays it out: which group a setting is in, a short label, a text for its tooltip, a range for a number and a list to pick from
+where there are only a few choices. The pack has the file beside the delegate's `plugInfo.json`, where usdcc finds it. Other
+hosts show the list as it is, and nothing else depends on the file.
+
+| Group | What is in it |
+|---|---|
+| Line | Width, color, opacity and dashes of all lines |
+| Line Types | Which types are drawn, how wide each is, and the crease angle |
+| Hidden Lines | Whether surfaces hide lines, and whether the hidden ones show |
+| Mirrors, Clear Surfaces | The lines in mirrors, and those behind glass |
+| Motion | Motion lines and multiples, with a folded group for what only one of them has |
+| Paper | The sheet and its grain |
+| Quality | Preview, depth of field, and how round curves are |
+| SVG File | Where Write SVG writes to |
+
+A new setting in `HdUlrSettingDescriptors()` needs a place in the file: the test `hints` fails without one.
+
 ## Preview
 
 `line:preview` draws pictures faster, for playing an animation or turning the camera in a viewport. It is one setting
@@ -1052,7 +1072,7 @@ PYTHONPATH=$HOME/deps/usd-26.11/lib/python3.13/site-packages python3.13 -m unitt
   the sticks from `pencil`, the finger from `smudge`, the drops from `spray`, the frayed borders from `feather`, the
   brush from `paint` and the water from `wash`. For a file, `overlap` makes one line of those that lie on each
   other or meet, `curve` makes them smooth and `svg` writes them.
-- `src/hydra`: the render delegate around it.
+- `src/hydra`: the render delegate around it, with `rendererHints.json` for [usdcc](#in-usdcc).
 - `schemas`: the codeless [schemas](#schemas), and `tools/generate_schemas.py` for them.
 - `usdcc/line_styles`: the Line Styles panel for usdcc, in Python. `styles` is what it does to a stage,
   with OpenUSD alone, and `panel` is the window. `tests/usdcc` tests the first.

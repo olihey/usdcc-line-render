@@ -63,6 +63,14 @@ foreach(case unset types frames)
     endforeach()
 endforeach()
 
+# How usdcc lays out the settings: whether the file for it fits the list the delegate gives.
+add_executable(hints_test hints_test.cpp)
+target_link_libraries(hints_test PRIVATE js plug hd usd)
+set_target_properties(hints_test PROPERTIES BUILD_RPATH "${ULR_PXR_ROOT}/lib")
+add_dependencies(hints_test hdUlr)
+add_test(NAME hints COMMAND hints_test)
+ulr_test_env(hints)
+
 # Faces and points as real files have them.
 add_executable(mesh_test mesh_test.cpp)
 target_link_libraries(mesh_test PRIVATE ulr_core usdImagingGL cameraUtil usdGeom usd hd)
