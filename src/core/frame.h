@@ -90,7 +90,8 @@ struct Image
     std::vector<float> depth;
     std::vector<int> primId, instanceId, elementId;
     // Only if the frame asks for them, and as `color` is, but always without the sheet of paper: the lines in
-    // mirrors, whole where others lie over them, and all the others.
+    // mirrors, whole where others lie over them, and all the others. Those in mirrors are as strong as others unless
+    // something gives them an opacity.
     std::vector<float> reflected, direct;
 
     void reset(int newWidth, int newHeight)

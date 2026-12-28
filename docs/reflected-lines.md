@@ -20,7 +20,7 @@ They work as those for hidden lines do: on a `RenderSettings` prim, or set by a 
 |---|---|---|
 | `line:reflection:show` | false | Draws lines in mirrors too |
 | `line:reflection:width` | 0 | Pixels. 0 is as wide as the visible line |
-| `line:reflection:opacity` | 0.5 | |
+| `line:reflection:opacity` | 0.5 | In the AOV of these lines alone they are whole unless something gives an opacity |
 | `line:reflection:color`, `:dashes`, `:medium` and others | | As the visible line's |
 | `line:reflection:fresnel` | false | Step 3. Multiplies the opacity by how much the mirror reflects at that angle |
 | `line:reflection:mirrors` | 8 | The most mirrors in a scene that count: the largest ones |
