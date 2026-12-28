@@ -134,6 +134,60 @@ class StylesTest(unittest.TestCase):
         self.assertEqual(styles.value(style, "line:width", 10), 2.0)
 
 
+class MotionTest(unittest.TestCase):
+    def test_nothing_set(self):
+        self.assertEqual(styles.motion(make_stage().GetPrimAtPath("/World/Box")), styles.Motion(None, None))
+
+    def test_the_nearest_prim_says_it(self):
+        stage = make_stage()
+        world, group = stage.GetPrimAtPath("/World"), stage.GetPrimAtPath("/World/Group")
+        ball, box = stage.GetPrimAtPath("/World/Group/Ball"), stage.GetPrimAtPath("/World/Box")
+        styles.set_motion([world], "smear")
+        styles.set_motion([group], "none")
+        self.assertEqual(styles.motion(box), styles.Motion("smear", world.GetPath()))
+        self.assertEqual(styles.motion(ball), styles.Motion("none", group.GetPath()))
+        attribute = world.GetAttribute("line:motion")
+        self.assertEqual(attribute.GetTypeName(), Sdf.ValueTypeNames.Token)
+        self.assertFalse(attribute.IsCustom())
+
+    def test_clear_takes_all_of_it_back(self):
+        stage = make_stage()
+        world, box = stage.GetPrimAtPath("/World"), stage.GetPrimAtPath("/World/Box")
+        styles.set_motion([world], "lines")
+        styles.set_motion([box], "smear")
+        styles.set_value(box, "line:motion:length", 2.0)
+        styles.set_value(box, styles.JOINTS, ["LeftHand", "RightHand"])
+        self.assertEqual(styles.value(box, "line:motion:length"), 2.0)
+        self.assertEqual(list(styles.value(box, styles.JOINTS)), ["LeftHand", "RightHand"])
+        styles.clear_motion([box])
+        self.assertEqual(box.GetAuthoredPropertiesInNamespace("line:motion"), [])
+        self.assertFalse(box.GetAttribute("line:motion").HasAuthoredValue())
+        self.assertEqual(styles.motion(box), styles.Motion("lines", world.GetPath()))
+
+    def test_it_may_change_with_the_frame(self):
+        stage = make_stage()
+        world, box = stage.GetPrimAtPath("/World"), stage.GetPrimAtPath("/World/Box")
+        styles.set_motion([world], "none")
+        attribute = world.GetAttribute("line:motion")
+        attribute.Set("smear", 1)
+        attribute.Set("none", 18)
+        self.assertTrue(styles.is_animated(world, styles.MOTION))
+        self.assertEqual(styles.motion(box, 12).kind, "smear")
+        self.assertEqual(styles.motion(box, 18).kind, "none")
+
+    def test_not_on_the_settings_of_a_picture(self):
+        stage = make_stage()
+        self.assertTrue(styles.can_move(stage.GetPrimAtPath("/World/Box")))
+        self.assertFalse(styles.can_move(stage.DefinePrim("/Render", "RenderSettings")))
+
+    def test_joints_as_text(self):
+        self.assertEqual(styles.parse_joints("LeftHand, RightHand"), ["LeftHand", "RightHand"])
+        self.assertEqual(styles.parse_joints("Hips/Spine/LeftHand  LeftHand /"), ["LeftHand"])
+        self.assertEqual(styles.parse_joints(" "), [])
+        self.assertEqual(styles.format_joints(["LeftHand", "RightHand"]), "LeftHand RightHand")
+        self.assertEqual(styles.format_joints(None), "")
+
+
 @unittest.skipIf(SCHEMALESS, "without the schemas")
 class SchemaTest(unittest.TestCase):
     """The schemas give prims attributes and relationships that nobody authored."""
@@ -167,6 +221,21 @@ class SchemaTest(unittest.TestCase):
         style = registry.FindConcretePrimDefinition("LineStyle")
         for name, kind in styles.FIELDS.items():
             self.assertEqual(style.GetAttributeDefinition(name).GetTypeName(), kind, name)
+        motion = registry.FindAppliedAPIPrimDefinition("LineMotionAPI")
+        self.assertEqual({styles.MOTION, *styles.MOTION_FIELDS}, set(motion.GetPropertyNames()))
+        for name, kind in styles.MOTION_FIELDS.items():
+            self.assertEqual(motion.GetAttributeDefinition(name).GetTypeName(), kind, name)
+        words = motion.GetAttributeDefinition(styles.MOTION).GetMetadata("allowedTokens")
+        self.assertEqual({"none", *(kind for kind, _ in styles.MOTIONS)}, set(words))
+
+    def test_a_motion_nobody_authored_says_nothing(self):
+        stage = make_stage()
+        world, box = stage.GetPrimAtPath("/World"), stage.GetPrimAtPath("/World/Box")
+        styles.set_motion([world], "smear")
+        box.AddAppliedSchema("LineMotionAPI")
+        self.assertTrue(box.HasAttribute("line:motion"))
+        self.assertEqual(styles.motion(box), styles.Motion("smear", world.GetPath()))
+        self.assertIsNone(styles.value(box, "line:motion:length"))
 
 
 class PresetTest(unittest.TestCase):

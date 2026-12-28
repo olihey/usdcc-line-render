@@ -1,4 +1,4 @@
-"""The Line Styles panel: presets and styles for the selected prims, and the main values of a style.
+"""The Line Styles panel: presets, styles and motion for the selected prims, and the main values of a style.
 
 Every change is one undo step in the stage's edit target. The panel shows the current stage and
 follows its selection.
@@ -6,7 +6,7 @@ follows its selection.
 
 from __future__ import annotations
 
-from pxr import Gf
+from pxr import Gf, Plug
 from PySide6 import QtCore, QtGui, QtWidgets
 
 import usdcc.app
@@ -26,6 +26,7 @@ DEFAULTS = {
 }
 FIELD_TIP = "Off: the style leaves this to the style for all lines, and then to the renderer's settings."
 ANIMATED_TIP = "It has time samples. Select the style to change them in the Attribute Editor."
+ANIMATED_MOTION_TIP = "It has time samples. Change them in the Attribute Editor."
 FIELD_TITLES = {
     "line:width": "Width",
     "line:color": "Color",
@@ -33,6 +34,24 @@ FIELD_TITLES = {
     "line:dashes": "Dashes",
     "line:show": "Show",
 }
+# What goes with a motion: its title, what it starts with when it is turned on, and a tip.
+MOTION_NUMBERS = {
+    "line:motion:length": ("Length", 3.0, " frames", "Frames that the rear lags behind. Off: 3."),
+    "line:motion:lead": ("Lead", 0.5, " frames", "Frames that the front runs ahead. Off: 0.5."),
+    "line:motion:smearThreshold": ("Threshold", 0.0, "",
+                                   "Units of the scene a frame. What is slower is not smeared. Off: 0."),
+}
+MOTION_TIPS = {
+    "none": "No motion, whatever the prims above say.",
+    "lines": "Lines behind what moves.",
+    "multiples": "Its outline again where it was before.",
+    "smear": "Every renderer draws it long, along the way it came.",
+}
+MOTION_TIP = "What shows that the selected prims move, and what is below them."
+JOINTS_TIP = ("Names of joints, such as LeftHand RightHand. What follows one of them goes as one piece, and the rest "
+              "stays as it is. A character needs them: without any, a smear tears a body that bends.")
+# The plugin that smears. Without it every renderer draws the short shape and says nothing.
+SMEAR_PLUGIN = "usdccSmear"
 # The state of the rows is read from this many prims of a large selection. Changes go to all of them.
 MOST_PRIMS_READ = 200
 
@@ -57,6 +76,9 @@ class StylePanel(QtWidgets.QWidget):
         self._filling = False
         self._stale = True
         self._choices = {}  # relationship: what each entry of its box stands for
+        self._moving = []  # The selected prims that can say something about their motion
+        self._motion_choices = []  # What each entry of the box for the motion stands for
+        self._motion_animated = False  # What shows of it changes with the frame
         self._color = DEFAULTS["line:color"]
 
         content = QtWidgets.QWidget()
@@ -67,6 +89,7 @@ class StylePanel(QtWidgets.QWidget):
         layout.addWidget(self.selection)
         layout.addWidget(self._preset_row(presets))
         layout.addWidget(self._lines_group())
+        layout.addWidget(self._motion_group())
         layout.addWidget(self._style_group())
         self.status = QtWidgets.QLabel()
         self.status.setObjectName("lineStylesStatus")
@@ -149,6 +172,46 @@ class StylePanel(QtWidgets.QWidget):
             self.edit_buttons[relationship] = button
         return self.lines_group
 
+    def _motion_group(self) -> QtWidgets.QWidget:
+        self.motion_group = QtWidgets.QGroupBox("Motion")
+        grid = QtWidgets.QGridLayout(self.motion_group)
+        grid.setColumnStretch(1, 1)
+        self.motion_box = QtWidgets.QComboBox()
+        self.motion_box.setObjectName("lineStyles." + styles.MOTION)
+        self.motion_box.setSizeAdjustPolicy(QtWidgets.QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.motion_box.activated.connect(self._motion_picked)
+        grid.addWidget(QtWidgets.QLabel("Shown as"), 0, 0)
+        grid.addWidget(self.motion_box, 0, 1)
+        self.joints_label = QtWidgets.QLabel("Joints")
+        self.joints_edit = QtWidgets.QLineEdit()
+        self.joints_edit.setObjectName("lineStylesValue." + styles.JOINTS)
+        self.joints_edit.editingFinished.connect(self._joints_edited)
+        grid.addWidget(self.joints_label, 1, 0)
+        grid.addWidget(self.joints_edit, 1, 1)
+        self.motion_checks = {}
+        self.motion_numbers = {}
+        for row, (name, (title, _, suffix, _)) in enumerate(MOTION_NUMBERS.items(), 2):
+            check = QtWidgets.QCheckBox(title)
+            check.setObjectName("lineStylesHas." + name)
+            check.toggled.connect(lambda on, name=name: self._motion_number_toggled(name, on))
+            box = QtWidgets.QDoubleSpinBox()
+            box.setObjectName("lineStylesValue." + name)
+            box.setRange(0, 1000000 if not suffix else 100)
+            box.setDecimals(3 if not suffix else 2)
+            box.setSingleStep(0.5 if suffix else 0.01)
+            box.setSuffix(suffix)
+            box.setKeyboardTracking(False)  # One undo step for a number that is typed
+            box.valueChanged.connect(lambda number, name=name: self._set_motion_value(name, float(number)))
+            grid.addWidget(check, row, 0)
+            grid.addWidget(box, row, 1)
+            self.motion_checks[name] = check
+            self.motion_numbers[name] = box
+        self.motion_note = QtWidgets.QLabel()
+        self.motion_note.setObjectName("lineStylesMotionNote")
+        self.motion_note.setWordWrap(True)
+        grid.addWidget(self.motion_note, 2 + len(MOTION_NUMBERS), 0, 1, 2)
+        return self.motion_group
+
     def _style_group(self) -> QtWidgets.QWidget:
         self.style_group = QtWidgets.QGroupBox("Style")
         layout = QtWidgets.QVBoxLayout(self.style_group)
@@ -221,6 +284,7 @@ class StylePanel(QtWidgets.QWidget):
         # Not kept until the panel shows again: a closed stage would stay in memory.
         self._stage = None
         self._prims = []
+        self._moving = []
         self._styles = None
         self._follow = True
         self._schedule()
@@ -233,7 +297,7 @@ class StylePanel(QtWidgets.QWidget):
 
     def _time_changed(self, *_) -> None:
         style = self._style_prim()
-        if style and any(styles.is_animated(style, name) for name in styles.FIELDS):
+        if self._motion_animated or style and any(styles.is_animated(style, name) for name in styles.FIELDS):
             self._schedule()
 
     def _schedule(self) -> None:
@@ -285,6 +349,8 @@ class StylePanel(QtWidgets.QWidget):
         read = self._prims[:MOST_PRIMS_READ]
         for relationship, _ in styles.SLOTS:
             self._fill_row(relationship, read)
+        self._moving = [prim for prim in self._prims if styles.can_move(prim)]
+        self._fill_motion(self._moving[:MOST_PRIMS_READ])
 
         known = self._styles or []
         if self._follow:
@@ -350,6 +416,86 @@ class StylePanel(QtWidgets.QWidget):
         self._choices[relationship] = choices
         effective = {found.style for found in bindings}
         self.edit_buttons[relationship].setEnabled(len(effective) == 1 and None not in effective)
+
+    def _fill_motion(self, prims) -> None:
+        self.motion_group.setEnabled(bool(prims))
+        time = usdcc.usd.current_time(self._stage) if self._stage is not None else 0.0
+        titles = {"none": "None", **dict(styles.MOTIONS)}
+        found = [styles.motion(prim, time) for prim in prims]
+        states = {motion.kind if motion.source == prim.GetPath() else INHERIT for prim, motion in zip(prims, found)}
+        above = {styles.motion(prim.GetParent(), time) for prim in prims}
+        self._motion_animated = any(styles.is_animated(self._stage.GetPrimAtPath(source), styles.MOTION)
+                                    for source in {motion.source for motion in found} if source)
+
+        if len(above) != 1:
+            entries = [(INHERIT, "As above", "What the prims above say.")]
+        else:
+            (one,) = above
+            if one.source is None:
+                entries = [(INHERIT, "Not set", "No prim above says anything. The renderer's settings decide.")]
+            else:
+                entries = [(INHERIT, "%s (above)" % titles.get(one.kind, one.kind), "From %s" % one.source)]
+        # Also a word that no renderer knows, if a prim has one.
+        entries += [(kind, title, MOTION_TIPS[kind]) for kind, title in titles.items()]
+        entries += [(kind, kind, "") for kind in sorted(states - {INHERIT, *titles})]
+        if len(states) > 1:
+            entries.insert(0, (None, "Mixed", ""))
+        self.motion_box.clear()
+        for kind, title, tip in entries:
+            self.motion_box.addItem(title)
+            self.motion_box.setItemData(self.motion_box.count() - 1, tip, QtCore.Qt.ItemDataRole.ToolTipRole)
+        self._motion_choices = [kind for kind, _, _ in entries]
+        if len(states) > 1:
+            self.motion_box.model().item(0).setEnabled(False)
+        self.motion_box.setCurrentIndex(self._motion_choices.index(next(iter(states))) if len(states) == 1 else 0)
+        # With time samples a value without a time would do nothing.
+        keyed = any(styles.is_animated(prim, styles.MOTION) for prim in prims)
+        self.motion_box.setEnabled(not keyed)
+        self.motion_box.setToolTip(ANIMATED_MOTION_TIP if keyed else MOTION_TIP)
+
+        # What goes with it counts on the prim that says so. Shown elsewhere it would do nothing.
+        own = next(iter(states)) if len(states) == 1 else None
+        has_joints = own in ("multiples", "smear")
+        self.joints_label.setVisible(has_joints)
+        self.joints_edit.setVisible(has_joints)
+        self._fill_motion_value(prims, styles.JOINTS, time)
+        for name in MOTION_NUMBERS:
+            self.motion_checks[name].setVisible(own == "smear")
+            self.motion_numbers[name].setVisible(own == "smear")
+            self._fill_motion_value(prims, name, time)
+
+        notes = []
+        if any(motion.kind == "smear" for motion in found):
+            if not Plug.Registry().GetPluginWithName(SMEAR_PLUGIN):
+                notes.append("The plugin %s is not loaded, so nothing is smeared here." % SMEAR_PLUGIN)
+            sources = {motion.source for motion in found}
+            if states == {INHERIT} and len(sources) == 1:
+                notes.append("Its length and joints are those of %s." % next(iter(sources)))
+        self.motion_note.setText(" ".join(notes))
+        self.motion_note.setVisible(bool(notes))
+
+    def _fill_motion_value(self, prims, name: str, time) -> None:
+        animated = any(styles.is_animated(prim, name) for prim in prims)
+        found = [styles.value(prim, name, time) for prim in prims]
+        if name == styles.JOINTS:
+            found = [None if joints is None else tuple(joints) for joints in found]
+        first = found[0] if found else None
+        is_mixed = any(value != first for value in found)
+        if name == styles.JOINTS:
+            self.joints_edit.setText("" if is_mixed else styles.format_joints(first))
+            self.joints_edit.setPlaceholderText("Mixed" if is_mixed else "None")
+            self.joints_edit.setEnabled(not animated)
+            self.joints_edit.setToolTip(ANIMATED_MOTION_TIP if animated else JOINTS_TIP)
+            return
+        title, default, _, tip = MOTION_NUMBERS[name]
+        check, box = self.motion_checks[name], self.motion_numbers[name]
+        has_value = any(value is not None for value in found)
+        check.setText(title + " (mixed)" if is_mixed else title)
+        check.setChecked(has_value)
+        check.setEnabled(not animated)
+        check.setToolTip(ANIMATED_MOTION_TIP if animated else tip)
+        box.setEnabled(has_value and not animated)
+        box.setValue(next((value for value in found if value is not None), default))
 
     def _fill_style(self, known) -> None:
         stage = self._stage
@@ -443,6 +589,39 @@ class StylePanel(QtWidgets.QWidget):
                 styles.set_style(prims, relationship, self._edited)
 
             self._edit("New Line Style", create)
+
+    def _motion_picked(self, index: int) -> None:
+        if self._filling or not self._moving:
+            return
+        kind, prims = self._motion_choices[index], self._moving
+        if kind == INHERIT:
+            self._edit("Clear Motion", lambda: styles.clear_motion(prims))
+        elif kind is not None:
+            self._edit("Set Motion", lambda: styles.set_motion(prims, kind))
+
+    def _set_motion_value(self, name: str, value) -> None:
+        """Gives all selected prims a value that goes with their motion, or takes it away with None."""
+        if self._filling or not self._moving:
+            return
+        prims = self._moving
+
+        def change():
+            for prim in prims:
+                if value is None:
+                    styles.clear_value(prim, name)
+                else:
+                    styles.set_value(prim, name, value)
+
+        self._edit("Edit Motion", change)
+
+    def _motion_number_toggled(self, name: str, on: bool) -> None:
+        self._set_motion_value(name, MOTION_NUMBERS[name][1] if on else None)
+
+    def _joints_edited(self) -> None:
+        # Also when the field only loses the focus: then nothing changes, and a mixed one stays as it is.
+        if self._filling or not self._moving or not self.joints_edit.isModified():
+            return
+        self._set_motion_value(styles.JOINTS, styles.parse_joints(self.joints_edit.text()) or None)
 
     def _edit_row(self, relationship: str) -> None:
         found = {styles.binding(prim, relationship).style for prim in self._prims[:MOST_PRIMS_READ]}
