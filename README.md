@@ -267,6 +267,10 @@ in the layer that is edited.
   prim, so the stage needs no other file. A preset that is in the stage already is used as it is there.
 - **Lines** has a row for each relationship, from `line:style` to `line:through:style`. A row says
   what the prims above ask for, and sets a style of the stage, a new one, or no style.
+- **Motion** says what shows that the selection moves: [lines, multiples](#motion) or a [smear](#smear-frames), none,
+  or what the prims above say. Joints, and the length, lead and threshold of a smear, are there on the prim that
+  says so, as they count nowhere else. If the plugin `usdccSmear` is not loaded, the panel says that nothing is
+  smeared. To have motion for some frames only, set keys in the Attribute Editor: the panel then only shows it.
 - **Style** has the width, color, opacity and dashes of one style, and whether its lines show. A value
   that is off is left to the next style. Colors show as on a screen and are written linear. A value with
   time samples only shows. Select sends the style's prim to the Attribute Editor, which has all of its other values.
@@ -726,6 +730,7 @@ def SkelRoot "Dancer"
 - It is as long as the way was, so it is longer at 12 frames a second than at 24. The camera is not looked at.
 
 [spikes/smear_filter/test_stage.usda](spikes/smear_filter/test_stage.usda) has a ball and a crate that are smeared.
+In usdcc, the [Line Styles panel](#styles-in-usdcc) sets all of this but the frames.
 
 ## Lines in mirrors
 

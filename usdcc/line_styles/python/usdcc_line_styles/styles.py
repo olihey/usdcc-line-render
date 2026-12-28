@@ -42,6 +42,20 @@ FIELDS = {
     "line:dashes": Sdf.ValueTypeNames.FloatArray,
 }
 
+# What shows that a prim moves, as the panel names it. "none" is one too: it stops what the prims above say.
+MOTION = "line:motion"
+MOTIONS = (("lines", "Lines"), ("multiples", "Multiples"), ("smear", "Smear"))
+JOINTS = "line:motion:joints"
+
+# What goes with a motion. A smear reads all of it from the prim that says so, and from no other.
+MOTION_FIELDS = {
+    JOINTS: Sdf.ValueTypeNames.TokenArray,
+    "line:motion:length": Sdf.ValueTypeNames.Float,
+    "line:motion:lead": Sdf.ValueTypeNames.Float,
+    "line:motion:smearThreshold": Sdf.ValueTypeNames.Float,
+}
+_TYPES = {**FIELDS, **MOTION_FIELDS, MOTION: Sdf.ValueTypeNames.Token}
+
 _GROUPS = {"drymedia": "Dry media", "linewash": "Line and wash", "spray": "Airbrush"}
 
 
@@ -51,6 +65,14 @@ class Binding:
 
     style: Sdf.Path | None  # None: no style
     source: Sdf.Path | None  # The prim that says so: the prim itself or one above. None: nothing says anything
+
+
+@dataclass(frozen=True)
+class Motion:
+    """What shows that a prim moves."""
+
+    kind: str | None  # As in MOTIONS, or "none". None: nothing says anything
+    source: Sdf.Path | None  # The prim that says so: the prim itself or one above
 
 
 @dataclass(frozen=True)
@@ -89,6 +111,34 @@ def clear_style(prims, relationship: str) -> None:
     """Takes back what `prims` ask for in the layer that is edited, so that the prims above decide."""
     for prim in prims:
         prim.RemoveProperty(relationship)
+
+
+def can_move(prim) -> bool:
+    """Whether a motion goes for a prim. On a RenderSettings prim it is a setting of the picture."""
+    return bool(prim) and prim.GetTypeName() != "RenderSettings"
+
+
+def motion(prim, time=Usd.TimeCode.Default()) -> Motion:
+    """What the renderer and the smear filter find for `prim`: what the nearest prim says, itself or above."""
+    at = prim
+    while at and not at.IsPseudoRoot():
+        kind = value(at, MOTION, time)
+        if kind is not None:
+            return Motion(str(kind), at.GetPath())
+        at = at.GetParent()
+    return Motion(None, None)
+
+
+def set_motion(prims, kind: str) -> None:
+    for prim in prims:
+        set_value(prim, MOTION, kind)
+
+
+def clear_motion(prims) -> None:
+    """Takes back all that `prims` say about their motion in the layer that is edited, so that the prims above decide."""
+    for prim in prims:
+        for name in (MOTION, *MOTION_FIELDS):
+            prim.RemoveProperty(name)
 
 
 def styles(stage) -> list[Sdf.Path]:
@@ -174,7 +224,7 @@ def apply_preset(stage, prims, preset: Preset) -> Sdf.Path:
 
 
 def value(style, name: str, time=Usd.TimeCode.Default()):
-    """A value of a style prim, or None where nobody gave it one, which leaves that to the next style."""
+    """A value of a prim, or None where nobody gave it one. A style leaves that to the next style."""
     attribute = style.GetAttribute(name)
     return attribute.Get(time) if attribute and attribute.HasAuthoredValue() else None
 
@@ -186,7 +236,7 @@ def is_animated(style, name: str) -> bool:
 
 
 def set_value(style, name: str, new) -> None:
-    style.CreateAttribute(name, FIELDS[name], custom=False).Set(new)
+    style.CreateAttribute(name, _TYPES[name], custom=False).Set(new)
 
 
 def clear_value(style, name: str) -> None:
@@ -205,6 +255,16 @@ def parse_dashes(text: str) -> list[float] | None:
 
 def format_dashes(dashes) -> str:
     return " ".join("%g" % number for number in dashes or ())
+
+
+def parse_joints(text: str) -> list[str]:
+    """Names of joints from a text such as "LeftHand, RightHand". Of a joint's path only the last part is a name."""
+    names = [part.strip("/").rsplit("/", 1)[-1] for part in text.replace(",", " ").split()]
+    return list(dict.fromkeys(name for name in names if name))
+
+
+def format_joints(joints) -> str:
+    return " ".join(str(joint) for joint in joints or ())
 
 
 def to_display(linear: float) -> float:
