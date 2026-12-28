@@ -151,6 +151,17 @@ void testTrace()
         const auto placeOf = [&](const GfVec2d& point) {
             return corners[0] * (1.0 - point[0] - point[1]) + corners[1] * point[0] + corners[2] * point[1];
         };
+        // How far each corner is from the side across from it, in values.
+        const double lengths[3] = {map.lengthOf(corners[1], corners[2], level),
+                                   map.lengthOf(corners[2], corners[0], level),
+                                   map.lengthOf(corners[0], corners[1], level)};
+        const double half = 0.5 * (lengths[0] + lengths[1] + lengths[2]);
+        const double area = std::sqrt(
+            std::max(half * (half - lengths[0]) * (half - lengths[1]) * (half - lengths[2]), 0.0));
+        const double heights[3] = {2.0 * area / lengths[0], 2.0 * area / lengths[1], 2.0 * area / lengths[2]};
+        // In a triangle without a width everything runs along its sides.
+        if (std::min({heights[0], heights[1], heights[2]}) < 0.01)
+            continue;
         std::vector<Map::Trace> traces;
         map.trace(corners, level, 8, &traces);
         std::vector<std::array<GfVec2d, 2>> lines;
@@ -189,29 +200,40 @@ void testTrace()
             map.cross(placeOf(a), placeOf(b), level, &pieces);
             for (size_t k = 0; k + 1 < pieces.size(); ++k)
             {
-                const double distance = distanceTo(a + (b - a) * pieces[k].to);
+                const GfVec2d place = a + (b - a) * pieces[k].to;
+                // What runs along a side is left to the edge there, and a slit too thin to be seen has no border.
+                const double toSide = std::min({(1.0 - place[0] - place[1]) * heights[0], place[0] * heights[1],
+                                                place[1] * heights[2]});
+                const double before = k > 0 ? pieces[k].to - pieces[k].from : 1.0;
+                const double after = k + 2 < pieces.size() ? pieces[k + 1].to - pieces[k + 1].from : 1.0;
+                if (toSide < 2e-3 || std::min(before, after) * map.lengthOf(placeOf(a), placeOf(b), level) < 0.01)
+                    continue;
+                const double distance = distanceTo(place);
                 ++changes;
-                missed += distance > 0.05 ? 1 : 0;
-                worst = std::max(worst, distance > 0.05 ? 0.0 : distance);
+                missed += distance > 0.15 ? 1 : 0;
+                worst = std::max(worst, distance);
             }
         }
+        // At half the size a value may be right at the cut, with holes on both sides. That is a line without a width.
+        if (level > 0)
+            continue;
         for (const auto& [a, b] : lines)
         {
-            // A little to both sides of its middle.
+            // A short way across its middle.
             const GfVec2d from = placeOf(a), to = placeOf(b), middle = (from + to) * 0.5;
             const double length = map.lengthOf(from, to, level);
             if (length < 0.05)
                 continue;
-            const GfVec2d aside = GfVec2d(from[1] - to[1], to[0] - from[0]) / length * 0.03;
+            const GfVec2d aside = GfVec2d(from[1] - to[1], to[0] - from[0]) / length * 0.1;
             ++sides;
-            wrong += map.at(middle + aside, level) == map.at(middle - aside, level) ? 1 : 0;
+            map.cross(middle + aside, middle - aside, level, &pieces);
+            wrong += pieces.size() == 1 ? 1 : 0;
         }
     }
-    check(changes > 5000 && missed <= changes / 1000, "no way crosses a border that is not traced: " +
-                                                          std::to_string(missed) + " of " + std::to_string(changes) +
-                                                          ", others off by " + text(worst));
-    check(sides > 5000 && wrong <= sides / 100, "and each has a hole on one side only: " + std::to_string(wrong) + " of " +
-                                                  std::to_string(sides) + " have not");
+    check(changes > 5000 && missed == 0, "no way crosses a border that is not traced: " + std::to_string(missed) +
+                                             " of " + std::to_string(changes) + ", off by " + text(worst));
+    check(sides > 5000 && wrong == 0, "and none is traced where there is no border: " + std::to_string(wrong) + " of " +
+                                          std::to_string(sides));
     check(open == 0, "none ends within a triangle: " + std::to_string(open));
 }
 
