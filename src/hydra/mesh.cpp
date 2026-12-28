@@ -306,7 +306,10 @@ void HdUlrMesh::_Build(bool sameTopology)
         return;
     }
     // Not by HdMeshUtil: it makes fans, which cover the bays of a face and lose sides on a line.
-    ulr::triangulate(_polygons, _input.points, &_input.triangles, &_input.triangleFaces);
+    std::vector<GfVec3i> corners;
+    ulr::triangulate(_polygons, _input.points, &_input.triangles, &_input.triangleFaces,
+                     _coordinates.empty() ? nullptr : &corners);
+    _PlaceCoordinates(corners);
     // Which points are at one place may change with the points, but not in a mesh that is only posed.
     if (!sameTopology)
         _subdivision = nullptr;
@@ -318,9 +321,99 @@ void HdUlrMesh::_Build(bool sameTopology)
         _mesh->build(_input);
 }
 
+bool HdUlrMesh::_SyncCoordinates(HdSceneDelegate* sceneDelegate, HdRenderParam* renderParam, HdDirtyBits dirtyBits)
+{
+    SdfPath const& id = GetId();
+    HdUlrRenderParam* const param = static_cast<HdUlrRenderParam*>(renderParam);
+    std::vector<TfToken> names;
+    const auto ask = [&](SdfPath const& material) {
+        TfToken const name = param->GetCoordinates(material);
+        if (!name.IsEmpty() && std::find(names.begin(), names.end(), name) == names.end())
+            names.push_back(name);
+    };
+    // A round shape has none that go with its triangles.
+    if (!_shape)
+    {
+        ask(_mirror.material);
+        for (SdfPath const& material : _mirror.partMaterials)
+            ask(material);
+    }
+    const bool isSame = names.size() == _coordinates.size() &&
+                        std::equal(names.begin(), names.end(), _coordinates.begin(),
+                                   [](TfToken const& name, Coordinates const& had) { return name == had.name; });
+    if (isSame && std::none_of(names.begin(), names.end(), [&](TfToken const& name) {
+            return HdChangeTracker::IsPrimvarDirty(dirtyBits, id, name);
+        }))
+        return false;
+    std::vector<Coordinates> read;
+    for (TfToken const& name : names)
+    {
+        Coordinates found{name, {}, HdInterpolationConstant};
+        for (const HdInterpolation interpolation : {HdInterpolationFaceVarying, HdInterpolationVertex,
+                                                    HdInterpolationVarying, HdInterpolationUniform,
+                                                    HdInterpolationConstant})
+            for (HdPrimvarDescriptor const& primvar : sceneDelegate->GetPrimvarDescriptors(id, interpolation))
+                if (primvar.name == name && found.values.empty())
+                {
+                    VtValue const value = sceneDelegate->Get(id, name);
+                    found.interpolation = interpolation;
+                    found.values = value.IsHolding<GfVec2f>() ? VtVec2fArray(1, value.UncheckedGet<GfVec2f>())
+                                                              : value.GetWithDefault<VtVec2fArray>();
+                }
+        read.push_back(std::move(found));
+    }
+    const bool isEqual = isSame && std::equal(read.begin(), read.end(), _coordinates.begin(),
+                                              [](Coordinates const& a, Coordinates const& b) {
+                                                  return a.interpolation == b.interpolation && a.values == b.values;
+                                              });
+    _coordinates = std::move(read);
+    return !isEqual;
+}
+
+void HdUlrMesh::_PlaceCoordinates(std::vector<GfVec3i> const& corners)
+{
+    _input.coordinates.clear();
+    for (Coordinates const& from : _coordinates)
+    {
+        ulr::TextureCoordinates to;
+        to.name = from.name;
+        const auto valueOf = [&](int corner, int point, int face) {
+            const int at = from.interpolation == HdInterpolationFaceVarying ? corner
+                           : from.interpolation == HdInterpolationUniform   ? face
+                           : from.interpolation == HdInterpolationConstant  ? 0
+                                                                            : point;
+            return at >= 0 && size_t(at) < from.values.size() ? from.values.cdata()[at] : GfVec2f(NAN);
+        };
+        for (size_t t = 0; t < corners.size(); ++t)
+            for (int i = 0; i < 3; ++i)
+                to.corners.push_back(
+                    valueOf(corners[t][i], _input.triangles.cdata()[t][i], _input.triangleFaces[t]));
+        if (_input.smooth)
+        {
+            int begin = 0;
+            for (size_t face = 0; face < _polygons.counts.size(); ++face)
+            {
+                const int count = _polygons.counts.cdata()[face];
+                if (count < 0 || size_t(begin + count) > _polygons.indices.size())
+                    break;
+                for (int i = 0; i < count; ++i)
+                {
+                    const int corner = begin + (_polygons.leftHanded && i > 0 ? count - i : i);
+                    to.faceCorners.push_back(valueOf(corner, _polygons.indices.cdata()[corner], int(face)));
+                }
+                begin += count;
+            }
+        }
+        // It has none, or too few.
+        if (std::any_of(to.corners.begin(), to.corners.end(), [](GfVec2f const& at) { return std::isnan(at[0]); }))
+            continue;
+        _input.coordinates.push_back(std::move(to));
+    }
+}
+
 // Hydra marks all of a prim as dirty when anything above it is composed again, such as for a reference
 // to another line style. Building the geometry takes far longer than comparing it.
-void HdUlrMesh::_SyncGeometry(HdSceneDelegate* sceneDelegate, HdDirtyBits dirtyBits)
+void HdUlrMesh::_SyncGeometry(HdSceneDelegate* sceneDelegate, HdRenderParam* renderParam, HdDirtyBits dirtyBits)
 {
     SdfPath const& id = GetId();
     const bool isTopologyDirty =
@@ -359,6 +452,8 @@ void HdUlrMesh::_SyncGeometry(HdSceneDelegate* sceneDelegate, HdDirtyBits dirtyB
             hasChanged = true;
         _shape = shape;
     }
+    if (_SyncCoordinates(sceneDelegate, renderParam, dirtyBits))
+        hasChanged = true;
     if (!hasChanged)
         return;
     _Build(sameTopology);
@@ -439,8 +534,6 @@ std::shared_ptr<const ulr::Motion> HdUlrMesh::_ReadMotion(HdSceneDelegate* scene
 void HdUlrMesh::_SyncMirror(HdSceneDelegate* sceneDelegate, HdDirtyBits dirtyBits)
 {
     SdfPath const& id = GetId();
-    if (dirtyBits & HdChangeTracker::DirtyMaterialId)
-        _mirror.material = sceneDelegate->GetMaterialId(id);
     if (HdChangeTracker::IsDoubleSidedDirty(dirtyBits, id))
         _mirror.isDoubleSided = sceneDelegate->GetDoubleSided(id);
     if (HdChangeTracker::IsPrimvarDirty(dirtyBits, id, _tokens->transmission))
@@ -458,7 +551,9 @@ void HdUlrMesh::Sync(HdSceneDelegate* sceneDelegate, HdRenderParam* renderParam,
                      TfToken const&)
 {
     SdfPath const& id = GetId();
-    _SyncGeometry(sceneDelegate, *dirtyBits);
+    if (*dirtyBits & HdChangeTracker::DirtyMaterialId)
+        _mirror.material = sceneDelegate->GetMaterialId(id);
+    _SyncGeometry(sceneDelegate, renderParam, *dirtyBits);
     _SyncMirror(sceneDelegate, *dirtyBits);
 
     _UpdateVisibility(sceneDelegate, dirtyBits);

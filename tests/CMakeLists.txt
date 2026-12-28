@@ -224,6 +224,22 @@ foreach(case pane levels seams solid ball bindings mirror picture styles)
     endforeach()
 endforeach()
 
+# Surfaces that a texture cuts out or makes clear, by themselves and in pictures.
+add_executable(cutout_test cutout_test.cpp)
+target_link_libraries(cutout_test PRIVATE ulr_core usdImagingGL cameraUtil hio usdGeom usd hd)
+set_target_properties(cutout_test PROPERTIES BUILD_RPATH "${ULR_PXR_ROOT}/lib")
+add_dependencies(cutout_test hdUlr)
+foreach(case map coordinates preview materialx meshes changes)
+    add_test(NAME cutout.${case} COMMAND cutout_test ${case})
+    ulr_test_env(cutout.${case})
+endforeach()
+foreach(case hole cards)
+    foreach(method rounding clip)
+        add_test(NAME cutout.${case}.${method} COMMAND cutout_test ${case} ${method})
+        ulr_test_env(cutout.${case}.${method})
+    endforeach()
+endforeach()
+
 # The pencil and its paper, without Hydra.
 add_executable(pencil_test pencil_test.cpp)
 target_link_libraries(pencil_test PRIVATE ulr_core)

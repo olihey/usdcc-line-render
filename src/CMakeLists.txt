@@ -1,6 +1,7 @@
 # The line pipeline: edges, visibility, rasterizing. No Hydra headers here.
 add_library(ulr_core STATIC
     core/boxtree.cpp
+    core/clearMap.cpp
     core/curve.cpp
     core/hand.cpp
     core/intersection.cpp
@@ -52,8 +53,9 @@ add_library(hdUlr SHARED
     hydra/lineStyle.cpp
     hydra/lineStyleAdapter.cpp
     hydra/lineStyleSceneIndexPlugin.cpp
+    hydra/texture.cpp
 )
-target_link_libraries(hdUlr PRIVATE ulr_core hd hdsi hf cameraUtil pxOsd plug usd usdImaging)
+target_link_libraries(hdUlr PRIVATE ulr_core ar hd hdsi hf hio cameraUtil pxOsd plug usd usdImaging)
 # Installed in an OpenUSD install's plugin/usd, OpenUSD's libraries are in the install's lib. (On
 # macOS usdcc's pack writes the relative path itself.)
 set(_ulr_install_rpath "${ULR_PXR_ROOT}/lib")

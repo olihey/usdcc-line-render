@@ -126,12 +126,16 @@ Shadows::Shadows(const Scene& scene, const Frame& frame, double margin, const Mi
                                     float(high[0] + kBoxMargin), float(high[1] + kBoxMargin),
                                     // Rounded towards the camera.
                                     std::nextafter(float(low[2]), -INFINITY),
-                                    clearOf(instances[size_t(tasks[t].instance)], int(i))});
+                                    [&] {
+                                        const ClearPart* const part =
+                                            clearPartOf(instances[size_t(tasks[t].instance)], int(i));
+                                        return !part ? 0.0f : part->map ? kByPlace : part->through;
+                                    }()});
             }
     });
     for (const std::vector<Occluder>& part : found)
         _occluders.insert(_occluders.end(), part.begin(), part.end());
-    _hasClear = std::any_of(_occluders.begin(), _occluders.end(), [](const Occluder& o) { return o.clear > 0.0f; });
+    _hasClear = std::any_of(_occluders.begin(), _occluders.end(), [](const Occluder& o) { return o.clear != 0.0f; });
 
     const auto forTiles = [&](const Occluder& o, auto&& use) {
         for (int y = _tileY(o.minY); y <= _tileY(o.maxY); ++y)
@@ -299,6 +303,47 @@ bool Shadows::_hides(const Occluder& occluder, const Corner& a, const Corner& b,
     return true;
 }
 
+// Behind a flat triangle the way of a line is straight on the triangle too, and with that in the map. Only the pace is
+// different: what is closer to the camera takes more of the triangle.
+void Shadows::_look(const Occluder& occluder, const GfVec3d& a, const GfVec3d& b, double from, double to,
+                    std::vector<ClearMap::Piece>* pieces) const
+{
+    const Instance& instance = _scene.instances()[size_t(occluder.instance)];
+    const ClearPart& part = *clearPartOf(instance, occluder.triangle);
+    const GfVec3i& v = instance.mesh->triangles()[size_t(occluder.triangle)];
+    const GfVec2f* const corners = part.coordinates + 3 * size_t(occluder.triangle);
+    const GfVec3d origin = instance.point(v[0]);
+    const GfVec3d side1 = instance.point(v[1]) - origin, side2 = instance.point(v[2]) - origin;
+    const GfVec3d normal = GfCross(side1, side2);
+    const double area = GfDot(normal, normal);
+    const GfVec2d map0(corners[0]), map1(corners[1]), map2(corners[2]);
+    double toward[2];
+    GfVec2d ends[2];
+    for (int i = 0; i < 2; ++i)
+    {
+        // Where the way to the camera goes through it.
+        const GfVec3d point = a + (b - a) * (i == 0 ? from : to);
+        const GfVec3d toEye = GfVec3d(_eye[0], _eye[1], _eye[2]) - point * _eye[3];
+        toward[i] = GfDot(normal, toEye);
+        const GfVec3d place = point + toEye * (GfDot(normal, origin - point) / toward[i]) - origin;
+        ends[i] = map0 + (map1 - map0) * (GfDot(GfCross(place, side2), normal) / area) +
+                  (map2 - map0) * (GfDot(GfCross(side1, place), normal) / area);
+    }
+    // It would be seen edge-on.
+    if (!(toward[0] * toward[1] > 0.0))
+    {
+        pieces->assign(1, {from, to, 0.0f});
+        return;
+    }
+    part.map->cross(ends[0], ends[1], levelOf(instance, part), pieces);
+    const auto onWay = [&](double onMap) {
+        const double weight = onMap * toward[0];
+        return from + (to - from) * weight / (weight + (1.0 - onMap) * toward[1]);
+    };
+    for (ClearMap::Piece& piece : *pieces)
+        piece = {piece.from == 0.0 ? from : onWay(piece.from), piece.to == 1.0 ? to : onWay(piece.to), piece.through};
+}
+
 template <class Use, class Next>
 void Shadows::_forOccluders(const GfVec3d& a, const GfVec3d& b, const Faces& faces, Use&& use, Next&& next) const
 {
@@ -352,6 +397,7 @@ void Shadows::visible(const GfVec3d& a, const GfVec3d& b, const Faces& faces,
     const Corner cornerA{a, _clip(a)[3]}, cornerB{b, _clip(b)[3]};
     thread_local std::vector<std::pair<double, double>> hidden;
     hidden.clear();
+    thread_local std::vector<ClearMap::Piece> pieces;
     size_t before = 0;  // how many there were at the last tile
     bool isHidden = false;
     _forOccluders(
@@ -360,6 +406,14 @@ void Shadows::visible(const GfVec3d& a, const GfVec3d& b, const Faces& faces,
             std::pair<double, double> part;
             if (o.clear > 0.0f || !_hides(o, cornerA, cornerB, faces, &part.first, &part.second))
                 return true;
+            if (o.clear == kByPlace)
+            {
+                _look(o, a, b, part.first, part.second, &pieces);
+                for (const ClearMap::Piece& piece : pieces)
+                    if (piece.through <= 0.0f)
+                        hidden.push_back({piece.from, piece.to});
+                return true;
+            }
             isHidden = part.first <= 0.0 && part.second >= 1.0;
             hidden.push_back(part);
             return !isHidden;
@@ -399,6 +453,7 @@ void Shadows::covers(const GfVec3d& a, const GfVec3d& b, const Faces& faces, std
         GfVec3d point, normal;  // its plane, with a normal one long
         double rounding;
     };
+    thread_local std::vector<ClearMap::Piece> pieces;
     thread_local std::vector<Pane> panes;
     panes.clear();
     const Corner cornerA{a, _clip(a)[3]}, cornerB{b, _clip(b)[3]};
@@ -406,19 +461,30 @@ void Shadows::covers(const GfVec3d& a, const GfVec3d& b, const Faces& faces, std
         a, b, faces,
         [&](const Occluder& o) {
             Pane pane;
-            if (!(o.clear > 0.0f) || !_hides(o, cornerA, cornerB, faces, &pane.from, &pane.to))
+            if (o.clear == 0.0f || !_hides(o, cornerA, cornerB, faces, &pane.from, &pane.to))
                 return true;
             const Instance& instance = _scene.instances()[size_t(o.instance)];
             const GfVec3i& v = instance.mesh->triangles()[size_t(o.triangle)];
-            const auto point = [&](int k) {
-                return instance.transform.Transform(GfVec3d(instance.mesh->points()[size_t(v[k])]));
-            };
             pane.instance = o.instance;
             pane.clear = o.clear;
-            pane.point = point(0);
-            pane.normal = GfCross(point(1) - pane.point, point(2) - pane.point).GetNormalized();
+            pane.point = instance.point(v[0]);
+            pane.normal =
+                GfCross(instance.point(v[1]) - pane.point, instance.point(v[2]) - pane.point).GetNormalized();
             pane.rounding = instance.rounding;
-            panes.push_back(pane);
+            if (o.clear != kByPlace)
+            {
+                panes.push_back(pane);
+                return true;
+            }
+            _look(o, a, b, pane.from, pane.to, &pieces);
+            for (const ClearMap::Piece& piece : pieces)
+                if (piece.through > 0.0f)
+                {
+                    pane.from = piece.from;
+                    pane.to = piece.to;
+                    pane.clear = piece.through;
+                    panes.push_back(pane);
+                }
             return true;
         },
         [] { return true; });

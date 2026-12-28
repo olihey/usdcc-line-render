@@ -748,7 +748,8 @@ tone mapping.
 With `line:through:show`, a surface that lets light through does not hide the lines behind it. They are paler by what
 all such surfaces on the way hold back: half as strong behind a pane that lets through half, a quarter behind two.
 
-[tests/scenes/glass.usda](tests/scenes/glass.usda) has a case of glass, a tinted pane and a ball of glass.
+[tests/scenes/glass.usda](tests/scenes/glass.usda) has a case of glass, a tinted pane and a ball of glass, and
+[tests/scenes/leaves.usda](tests/scenes/leaves.usda) leaves that a texture cuts out of square cards.
 
 What a part of a mesh lets through comes from its material:
 
@@ -758,7 +759,20 @@ What a part of a mesh lets through comes from its material:
 | MaterialX `standard_surface` | `1 - opacity`, and of the rest `transmission`, times how bright `transmission_color` is, times `1 - metalness` |
 | OpenPBR surface | The same with `geometry_opacity`, `transmission_weight`, `transmission_color` and `base_metalness` |
 
-Its values are numbers. Where a texture or another node gives one of them, the surface lets nothing through.
+Its values are numbers or come from a texture, by a `UsdUVTexture` or a MaterialX `image` or `tiledimage`:
+
+- The texture lies on the mesh by a primvar with any interpolation, with a `UsdTransform2d` or a `place2d` in between
+  if there is one. Its wrapping, scale, bias and color space count.
+- Between a MaterialX image and the surface there may be nodes that pick a channel, convert, invert or multiply.
+- With an `opacityThreshold`, or if nearly all of the texture is either a hole or not, it is a **cut-out**: each place is
+  there or it is a hole, with a sharp border. Any other texture counts in eighths from place to place.
+- A hole is as clear glass. What is behind it is drawn only with `line:through:show` or such a style, and looks as
+  `line:through:*` says.
+- A texture that a pixel has many values of is read in a smaller size, so that a tree far away is not noise.
+
+Where any other node gives a value, or the texture or its coordinates are missing, the surface lets nothing through.
+There is a warning for it if a frame asks for lines behind clear surfaces. The same goes for tiles (`<UDIM>`), for
+several textures that do not lie on the mesh in the same way, and for a texture that changes with time.
 
 `primvars:line:transmission`, a constant `float` from 0 to 1, decides instead of the materials for a whole mesh:
 
@@ -787,8 +801,9 @@ shows the lines of its object behind clear surfaces, whatever `line:through:show
 - Every surface on the way counts. A solid of glass has two, so what is behind it is as pale as behind two panes.
 - Nothing is bent. That is right for a thin sheet. Behind a solid of glass, a renderer that traces rays has the lines
   elsewhere.
-- Textures are not read, so a cut-out map on a card hides what is behind the card. Neither are the roughness, so
-  frosted glass shows sharp lines, nor `displayOpacity`.
+- A card with a cut-out texture has the lines of the card, such as its square border, and none where the texture cuts it
+  out.
+- The roughness is not read, so frosted glass shows sharp lines, nor is `displayOpacity`.
 - Glass at a flat angle lets through as much as seen from the front.
 - Hidden lines are the same behind clear surfaces as elsewhere, and no lines are [under](#line-and-wash) the others
   there.
@@ -881,7 +896,7 @@ a curve. For a large print, ask for a high resolution or a small tolerance.
   with triangles that have no area.
 - `rounding` looks at a line every 3 pixels, and can miss what is shorter. `clip` does not. The
   [corpus of difficult scenes](tests/corpus/README.md) compares the two.
-- Textured opacity and cut-outs, refraction, and reflections in curved mirrors.
+- The outlines of cut-outs, refraction, and reflections in curved mirrors.
 
 ## Build
 
@@ -952,7 +967,7 @@ renders a product with `line:productType = "svg"` as one more picture.
   edges, `scene` holds the ray tracing structure, `intersection` finds where surfaces run through
   each other, with a tree of boxes from `boxtree`, `mirror` finds the flat mirrors and what the camera sees in them, `surface` and `subdivision` make triangles of curved
   surfaces, `visibility` turns edges into visible and hidden segments, `shadows` is its variant without
-  rays, and both say what clear surfaces are before a line, `outline` closes the gaps that triangles leave in the outline of a curved surface, `stroke` joins
+  rays, and both say what clear surfaces are before a line, `clearMap` is what a texture says of a surface, `outline` closes the gaps that triangles leave in the outline of a curved surface, `stroke` joins
   the segments and cuts the dashes, `round` bends them where a coarse mesh stands for something round, `style` says how they look and `rasterizer` draws them, with the paper and
   the sticks from `pencil`, the finger from `smudge`, the drops from `spray`, the frayed borders from `feather`, the
   brush from `paint` and the water from `wash`. For a file, `overlap` makes one line of those that lie on each
