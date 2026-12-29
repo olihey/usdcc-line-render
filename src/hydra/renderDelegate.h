@@ -29,7 +29,9 @@ public:
     HdAovDescriptor GetDefaultAovDescriptor(TfToken const& name) const override;
     VtDictionary GetRenderStats() const override;
 
-    // "writeSvg" writes what the viewport shows, to `file` or else to the setting line:svgFile.
+    // "writeSvg" writes what the viewport shows, to `file` or else to the setting line:svgFile. "writeVolumes" writes
+    // what the last picture has found for each volume to `file`, for a plugin of a host that can't see the stats:
+    // {"volumes": {"/World/Smoke": {"strength": 8.8, "hottest": 1200}}}, the second if anything is hot.
     HdCommandDescriptors GetCommandDescriptors() const override;
     bool InvokeCommand(TfToken const& command, HdCommandArgs const& args = HdCommandArgs()) override;
 
@@ -52,6 +54,7 @@ public:
 
 private:
     void _Initialize();
+    bool _WriteVolumes(std::string const& file) const;
 
     HdResourceRegistrySharedPtr _resourceRegistry;
     ulr::Scene _scene;

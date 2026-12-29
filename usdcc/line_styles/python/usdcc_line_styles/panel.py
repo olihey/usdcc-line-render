@@ -1,10 +1,15 @@
-"""The Line Styles panel: presets, styles and motion for the selected prims, and the main values of a style.
+"""The Line Styles panel: presets, styles and motion for the selected prims, how smoke among them is painted, and the
+main values of a style.
 
 Every change is one undo step in the stage's edit target. The panel shows the current stage and
 follows its selection.
 """
 
 from __future__ import annotations
+
+import json
+import os
+import tempfile
 
 from pxr import Gf, Plug
 from PySide6 import QtCore, QtGui, QtWidgets
@@ -52,8 +57,33 @@ JOINTS_TIP = ("Names of joints, such as LeftHand RightHand. What follows one of 
               "stays as it is. A character needs them: without any, a smear tears a body that bends.")
 # The plugin that smears. Without it every renderer draws the short shape and says nothing.
 SMEAR_PLUGIN = "usdccSmear"
+FILL_TIPS = {
+    "none": "Lines around the smoke, and between its light and its shadow.",
+    "shapes": "Each tone is an area of one color.",
+    "strokes": "Strokes of a brush that go with the smoke. Without a paint they are oil.",
+}
+FILL_TIP = "What is between the lines of the volumes that are selected, and of those below the selection."
+VOLUME_TITLES = {styles.COLORS: "Colors", styles.CUTS: "Cuts", styles.HOT_COLOR: "Hot color",
+                 styles.STRENGTH: "Strength", styles.HOTTEST: "Hottest"}
+VOLUME_TIPS = {
+    styles.COLORS: "One for each tone, from shadow to light. Off: what the prims above say, or else the renderer's.",
+    styles.CUTS: "How lit smoke is, from 0 to 1, where one tone ends and the next begins: one less than there are "
+                 "colors, such as 0.3 0.5. Off: spread evenly.",
+    styles.HOT_COLOR: "Of what is hot, if the volume has a field for that.",
+    styles.STRENGTH: "How much smoke hides. Off: each picture finds its own, and in an animation the shapes swell and "
+                     "shrink with that.",
+    styles.HOTTEST: "The heat that counts as hot as can be, in the unit of the file. Off: that is the hottest place of "
+                    "each picture, and in an animation the border of a fire moves with that.",
+}
+HOLD_TIP = ("Takes the strength and the heat that the renderer found for the picture in the viewport, and gives them "
+            "to the volumes, so that all frames have the same. Go to a frame with much smoke first.")
+MOST_TONES = 8
+RENDERER = "HdUlrRendererPlugin"
+WRITE_VOLUMES = "writeVolumes"  # The renderer's command that writes what it found
 # The state of the rows is read from this many prims of a large selection. Changes go to all of them.
 MOST_PRIMS_READ = 200
+# Among so many prims below the selection a volume is looked for. The panel fills itself after every edit.
+MOST_PRIMS_SEARCHED = 5000
 
 
 def _to_qcolor(linear) -> QtGui.QColor:
@@ -62,6 +92,37 @@ def _to_qcolor(linear) -> QtGui.QColor:
 
 def _to_linear(color: QtGui.QColor) -> Gf.Vec3f:
     return Gf.Vec3f(*(styles.to_linear(part) for part in (color.redF(), color.greenF(), color.blueF())))
+
+
+def _show_color(button: QtWidgets.QAbstractButton, linear) -> None:
+    swatch = QtGui.QPixmap(button.iconSize())
+    swatch.fill(_to_qcolor(linear))
+    button.setIcon(QtGui.QIcon(swatch))
+
+
+def _numbers_of_volumes(stage) -> dict:
+    """What usdcc Line found for the volumes in the viewport that shows the stage, the one worked in first. Raises
+    RuntimeError with what to do if there is none, or if it isn't done."""
+    active = usdcc.app.active_viewport()
+    viewports = ([active] if active else []) + usdcc.app.viewports()
+    for viewport in viewports:
+        if viewport.stage() != stage:
+            continue
+        renderers = [viewport] if viewport.renderer() == RENDERER else []
+        renderers += [layer for layer in viewport.layers() if layer.renderer == RENDERER and layer.enabled]
+        for renderer in renderers:
+            if not viewport.is_converged():
+                raise RuntimeError("The viewport is still drawing. Try again when it is done.")
+            with tempfile.TemporaryDirectory() as folder:
+                file = os.path.join(folder, "volumes.json")
+                try:
+                    is_written = renderer.run_renderer_command(WRITE_VOLUMES, file=file)
+                except (AttributeError, TypeError):  # Before commands took arguments, and layers had some
+                    raise RuntimeError("This needs a newer usdcc. Until then type the numbers in.") from None
+                if is_written:
+                    with open(file, encoding="utf-8") as written:
+                        return json.load(written)
+    raise RuntimeError("Show the volume in a viewport with usdcc Line first.")
 
 
 class StylePanel(QtWidgets.QWidget):
@@ -75,11 +136,17 @@ class StylePanel(QtWidgets.QWidget):
         self._follow = True  # The selection changed, so the values show its style
         self._filling = False
         self._stale = True
+        self.boxes = {}  # relationship: its box, and the button that shows the style's values
+        self.edit_buttons = {}
         self._choices = {}  # relationship: what each entry of its box stands for
         self._moving = []  # The selected prims that can say something about their motion
         self._motion_choices = []  # What each entry of the box for the motion stands for
         self._motion_animated = False  # What shows of it changes with the frame
         self._color = DEFAULTS["line:color"]
+        self._fill_choices = []  # What each entry of the box for how smoke is painted stands for
+        self._volumes_animated = False
+        self._tones = []  # The colors that show, from shadow to light
+        self._hot_color = Gf.Vec3f(*styles.VOLUME_FIELDS[styles.HOT_COLOR][1])
 
         content = QtWidgets.QWidget()
         layout = QtWidgets.QVBoxLayout(content)
@@ -88,6 +155,7 @@ class StylePanel(QtWidgets.QWidget):
         self.selection.setWordWrap(True)
         layout.addWidget(self.selection)
         layout.addWidget(self._preset_row(presets))
+        layout.addWidget(self._volume_group())
         layout.addWidget(self._lines_group())
         layout.addWidget(self._motion_group())
         layout.addWidget(self._style_group())
@@ -154,23 +222,24 @@ class StylePanel(QtWidgets.QWidget):
         self.lines_group = QtWidgets.QGroupBox("Lines")
         grid = QtWidgets.QGridLayout(self.lines_group)
         grid.setColumnStretch(1, 1)
-        self.boxes = {}
-        self.edit_buttons = {}
         for row, (relationship, title) in enumerate(styles.SLOTS):
-            box = QtWidgets.QComboBox()
-            box.setObjectName("lineStyles." + relationship)
-            box.setSizeAdjustPolicy(QtWidgets.QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
-            box.activated.connect(lambda index, relationship=relationship: self._style_picked(relationship, index))
-            button = QtWidgets.QToolButton()
-            button.setText("Edit")
-            button.setToolTip("Shows this style's values below.")
-            button.clicked.connect(lambda _=False, relationship=relationship: self._edit_row(relationship))
-            grid.addWidget(QtWidgets.QLabel(title), row, 0)
-            grid.addWidget(box, row, 1)
-            grid.addWidget(button, row, 2)
-            self.boxes[relationship] = box
-            self.edit_buttons[relationship] = button
+            self._add_style_row(grid, row, relationship, title)
         return self.lines_group
+
+    def _add_style_row(self, grid: QtWidgets.QGridLayout, row: int, relationship: str, title: str) -> None:
+        box = QtWidgets.QComboBox()
+        box.setObjectName("lineStyles." + relationship)
+        box.setSizeAdjustPolicy(QtWidgets.QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        box.activated.connect(lambda index: self._style_picked(relationship, index))
+        button = QtWidgets.QToolButton()
+        button.setText("Edit")
+        button.setToolTip("Shows this style's values below.")
+        button.clicked.connect(lambda _=False: self._edit_row(relationship))
+        grid.addWidget(QtWidgets.QLabel(title), row, 0)
+        grid.addWidget(box, row, 1)
+        grid.addWidget(button, row, 2)
+        self.boxes[relationship] = box
+        self.edit_buttons[relationship] = button
 
     def _motion_group(self) -> QtWidgets.QWidget:
         self.motion_group = QtWidgets.QGroupBox("Motion")
@@ -211,6 +280,74 @@ class StylePanel(QtWidgets.QWidget):
         self.motion_note.setWordWrap(True)
         grid.addWidget(self.motion_note, 2 + len(MOTION_NUMBERS), 0, 1, 2)
         return self.motion_group
+
+    def _volume_group(self) -> QtWidgets.QWidget:
+        self.volume_group = QtWidgets.QGroupBox("Volume")
+        grid = QtWidgets.QGridLayout(self.volume_group)
+        grid.setColumnStretch(1, 1)
+        self.fill_box = QtWidgets.QComboBox()
+        self.fill_box.setObjectName("lineStyles." + styles.FILL)
+        self.fill_box.setSizeAdjustPolicy(QtWidgets.QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
+        self.fill_box.activated.connect(self._fill_picked)
+        grid.addWidget(QtWidgets.QLabel("Painted as"), 0, 0)
+        grid.addWidget(self.fill_box, 0, 1, 1, 2)
+        self._add_style_row(grid, 1, styles.FILL_STYLE, "Paint")
+
+        self.tones = QtWidgets.QWidget()
+        # In two rows, so that many tones do not make the panel wider.
+        cells = QtWidgets.QGridLayout(self.tones)
+        cells.setContentsMargins(0, 0, 0, 0)
+        cells.setSpacing(2)
+        in_a_row = MOST_TONES // 2
+        cells.setColumnStretch(in_a_row + 2, 1)
+        self.tone_buttons = []
+        for tone in range(MOST_TONES):
+            button = QtWidgets.QToolButton()
+            button.setObjectName("lineStylesTone%d" % tone)
+            button.setIconSize(QtCore.QSize(18, 14))
+            button.clicked.connect(lambda _=False, tone=tone: self._pick_tone(tone))
+            cells.addWidget(button, tone // in_a_row, tone % in_a_row)
+            self.tone_buttons.append(button)
+        self.more_tones, self.fewer_tones = QtWidgets.QToolButton(), QtWidgets.QToolButton()
+        for column, (button, name, text, tip, step) in enumerate((
+                (self.more_tones, "lineStylesMoreTones", "+", "One more tone, lighter than the last.", 1),
+                (self.fewer_tones, "lineStylesFewerTones", "\u2212", "Takes the lightest tone away.", -1)), in_a_row):
+            button.setObjectName(name)
+            button.setText(text)
+            button.setToolTip(tip + " Cuts that are set go, as they no longer fit: the tones are spread evenly.")
+            button.clicked.connect(lambda _=False, step=step: self._change_tones(step))
+            cells.addWidget(button, 0, column)
+        self.cuts_edit = QtWidgets.QLineEdit()
+        self.cuts_edit.editingFinished.connect(self._cuts_edited)
+        self.hot_button = QtWidgets.QPushButton()
+        self.hot_button.setIconSize(QtCore.QSize(48, 14))
+        self.hot_button.clicked.connect(self._pick_hot_color)
+        self.volume_editors = {styles.COLORS: self.tones, styles.CUTS: self.cuts_edit,
+                               styles.HOT_COLOR: self.hot_button}
+        for name in (styles.STRENGTH, styles.HOTTEST):
+            box = QtWidgets.QDoubleSpinBox()
+            box.setRange(0, 1e9)
+            box.setDecimals(5)
+            box.setSpecialValueText("From the picture")  # 0
+            box.setStepType(QtWidgets.QAbstractSpinBox.StepType.AdaptiveDecimalStepType)
+            box.setKeyboardTracking(False)  # One undo step for a number that is typed
+            box.valueChanged.connect(lambda number, name=name: self._set_volume_value(name, float(number)))
+            self.volume_editors[name] = box
+        self.volume_checks = {}
+        for line, (name, title) in enumerate(VOLUME_TITLES.items(), 2):
+            check = QtWidgets.QCheckBox(title)
+            check.setObjectName("lineStylesHas." + name)
+            check.toggled.connect(lambda on, name=name: self._volume_value_toggled(name, on))
+            self.volume_editors[name].setObjectName("lineStylesValue." + name)
+            grid.addWidget(check, line, 0)
+            grid.addWidget(self.volume_editors[name], line, 1, 1, 2)
+            self.volume_checks[name] = check
+        self.hold_button = QtWidgets.QPushButton("Hold for Animation")
+        self.hold_button.setObjectName("lineStylesHold")
+        self.hold_button.setToolTip(HOLD_TIP)
+        self.hold_button.clicked.connect(self._hold)
+        grid.addWidget(self.hold_button, 2 + len(VOLUME_TITLES), 0, 1, 3)
+        return self.volume_group
 
     def _style_group(self) -> QtWidgets.QWidget:
         self.style_group = QtWidgets.QGroupBox("Style")
@@ -299,7 +436,8 @@ class StylePanel(QtWidgets.QWidget):
 
     def _time_changed(self, *_) -> None:
         style = self._style_prim()
-        if self._motion_animated or style and any(styles.is_animated(style, name) for name in styles.FIELDS):
+        is_animated = bool(style) and any(styles.is_animated(style, name) for name in styles.FIELDS)
+        if self._motion_animated or self._volumes_animated or is_animated:
             self._schedule()
 
     def _schedule(self) -> None:
@@ -353,6 +491,12 @@ class StylePanel(QtWidgets.QWidget):
             self._fill_row(relationship, read)
         self._moving = [prim for prim in self._prims if styles.can_move(prim)]
         self._fill_motion(self._moving[:MOST_PRIMS_READ])
+        # Beside anything else it would only be in the way.
+        has_volumes = bool(styles.volumes(self._prims, MOST_PRIMS_SEARCHED))
+        self.volume_group.setVisible(has_volumes)
+        self._volumes_animated = False
+        if has_volumes:
+            self._fill_volume(read)
 
         known = self._styles or []
         if self._follow:
@@ -400,7 +544,9 @@ class StylePanel(QtWidgets.QWidget):
                 add("No style (above)", (INHERIT, None), "From %s" % found.source)
             else:
                 add("%s (above)" % styles.label(stage, found.style), (INHERIT, None), "From %s" % found.source)
-        add("No style", (NO_STYLE, None), "Only the renderer's settings, whatever the prims above ask for.")
+        add("No style", (NO_STYLE, None),
+            "Ink for shapes and oil for strokes, whatever the prims above ask for." if relationship == styles.FILL_STYLE
+            else "Only the renderer's settings, whatever the prims above ask for.")
         if self._styles:
             separator()
         for path in self._styles or ():
@@ -499,6 +645,71 @@ class StylePanel(QtWidgets.QWidget):
         box.setEnabled(has_value and not animated)
         box.setValue(next((value for value in found if value is not None), default))
 
+    def _fill_volume(self, prims) -> None:
+        self._fill_row(styles.FILL_STYLE, prims)
+        time = usdcc.usd.current_time(self._stage)
+        titles = dict(styles.FILLS)
+        own = [styles.value(prim, styles.FILL, time) for prim in prims]
+        states = {INHERIT if fill is None else str(fill) for fill in own}
+        above = {styles.inherited(prim.GetParent(), styles.FILL, time) for prim in prims}
+        if len(above) != 1:
+            entries = [(INHERIT, "As above", "What the prims above say.")]
+        else:
+            ((fill, source),) = above
+            entries = [(INHERIT, "Not set", "No prim above says anything: only its lines.") if source is None else
+                       (INHERIT, "%s (above)" % titles.get(str(fill), str(fill)), "From %s" % source)]
+        entries += [(fill, title, FILL_TIPS[fill]) for fill, title in styles.FILLS]
+        # Also a word that no renderer knows, if a prim has one.
+        entries += [(fill, fill, "") for fill in sorted(states - {INHERIT, *titles})]
+        if len(states) > 1:
+            entries.insert(0, (None, "Mixed", ""))
+        self.fill_box.clear()
+        for _, title, tip in entries:
+            self.fill_box.addItem(title)
+            self.fill_box.setItemData(self.fill_box.count() - 1, tip, QtCore.Qt.ItemDataRole.ToolTipRole)
+        self._fill_choices = [fill for fill, _, _ in entries]
+        if len(states) > 1:
+            self.fill_box.model().item(0).setEnabled(False)
+        self.fill_box.setCurrentIndex(self._fill_choices.index(next(iter(states))) if len(states) == 1 else 0)
+        keyed = any(styles.is_animated(prim, styles.FILL) for prim in prims)
+        self.fill_box.setEnabled(not keyed)
+        self.fill_box.setToolTip(ANIMATED_MOTION_TIP if keyed else FILL_TIP)
+
+        for name, title in VOLUME_TITLES.items():
+            animated = any(styles.is_animated(prim, name) for prim in prims)
+            has_value = any(styles.value(prim, name, time) is not None for prim in prims)
+            # Also what a prim above says shows, to start from when it is turned on.
+            found = [styles.painted(prim, name, time) for prim in prims]
+            check, editor = self.volume_checks[name], self.volume_editors[name]
+            is_mixed = any(value != found[0][0] for value, _ in found)
+            check.setText(title + " (mixed)" if is_mixed else title)
+            check.setChecked(has_value)
+            check.setEnabled(not animated)
+            source = found[0][1]
+            from_above = "" if has_value or source is None or is_mixed else "\nFrom %s" % source
+            check.setToolTip(ANIMATED_MOTION_TIP if animated else VOLUME_TIPS[name] + from_above)
+            editor.setEnabled(has_value and not animated)
+            self._show_volume_value(name, found[0][0])
+            self._volumes_animated |= animated
+        self._volumes_animated |= keyed
+
+    def _show_volume_value(self, name: str, value) -> None:
+        if name == styles.COLORS:
+            self._tones = [Gf.Vec3f(*color) for color in value]
+            for tone, button in enumerate(self.tone_buttons):
+                button.setVisible(tone < len(self._tones))
+                if tone < len(self._tones):
+                    _show_color(button, self._tones[tone])
+            self.more_tones.setEnabled(len(self._tones) < MOST_TONES)
+            self.fewer_tones.setEnabled(len(self._tones) > 1)
+        elif name == styles.CUTS:
+            self.cuts_edit.setText(styles.format_dashes(value))
+        elif name == styles.HOT_COLOR:
+            self._hot_color = Gf.Vec3f(*value)
+            _show_color(self.hot_button, self._hot_color)
+        else:
+            self.volume_editors[name].setValue(value)
+
     def _fill_style(self, known) -> None:
         stage = self._stage
         self.style_box.clear()
@@ -533,9 +744,7 @@ class StylePanel(QtWidgets.QWidget):
             self.dashes_edit.setText(styles.format_dashes(value))
         else:
             self._color = Gf.Vec3f(*value)
-            swatch = QtGui.QPixmap(self.color_button.iconSize())
-            swatch.fill(_to_qcolor(self._color))
-            self.color_button.setIcon(QtGui.QIcon(swatch))
+            _show_color(self.color_button, self._color)
 
     # Changing the stage.
 
@@ -624,6 +833,83 @@ class StylePanel(QtWidgets.QWidget):
         if self._filling or not self._moving or not self.joints_edit.isModified():
             return
         self._set_motion_value(styles.JOINTS, styles.parse_joints(self.joints_edit.text()) or None)
+
+    def _fill_picked(self, index: int) -> None:
+        if self._filling or not self._prims:
+            return
+        fill = self._fill_choices[index]
+        if fill is not None:
+            self._change_volume(lambda prim: styles.clear_value(prim, styles.FILL) if fill == INHERIT
+                                else styles.set_value(prim, styles.FILL, fill))
+
+    def _change_volume(self, change) -> None:
+        """One undo step, for each of the selected prims."""
+        prims = self._prims
+
+        def all_of_them():
+            for prim in prims:
+                change(prim)
+
+        self._edit("Edit Volume", all_of_them)
+
+    def _set_volume_value(self, name: str, value) -> None:
+        if not self._filling and self._prims:
+            self._change_volume(lambda prim: styles.set_value(prim, name, value))
+
+    def _volume_value_toggled(self, name: str, on: bool) -> None:
+        if self._filling or not self._prims:
+            return
+        if not on:
+            self._change_volume(lambda prim: styles.clear_value(prim, name))
+            return
+        # What was found before, so nothing changes by that. 0 is as good as nothing.
+        time = usdcc.usd.current_time(self._stage)
+        self._change_volume(lambda prim: styles.set_value(prim, name, styles.painted(prim, name, time)[0] or 1.0))
+
+    def _set_tones(self, tones) -> None:
+        def change(prim):
+            styles.set_value(prim, styles.COLORS, tones)
+            cuts = styles.value(prim, styles.CUTS)
+            if cuts is not None and len(cuts) != len(tones) - 1:
+                styles.clear_value(prim, styles.CUTS)
+
+        self._change_volume(change)
+
+    def _change_tones(self, step: int) -> None:
+        tones = list(self._tones)
+        self._set_tones(tones[:-1] if step < 0 else tones + [(tones[-1] + Gf.Vec3f(1)) / 2])
+
+    def _pick_tone(self, tone: int) -> None:
+        color = QtWidgets.QColorDialog.getColor(_to_qcolor(self._tones[tone]), self, "Color of a Tone")
+        if color.isValid():
+            self._set_tones([*self._tones[:tone], _to_linear(color), *self._tones[tone + 1:]])
+
+    def _pick_hot_color(self) -> None:
+        color = QtWidgets.QColorDialog.getColor(_to_qcolor(self._hot_color), self, "Color of What Is Hot")
+        if color.isValid():
+            self._set_volume_value(styles.HOT_COLOR, _to_linear(color))
+
+    def _cuts_edited(self) -> None:
+        # Also when the field only loses the focus.
+        if self._filling or not self._prims or not self.cuts_edit.isModified():
+            return
+        cuts = styles.parse_cuts(self.cuts_edit.text(), len(self._tones))
+        if cuts is None:
+            self.status.setText("%d tones have %d cuts between them, from 0 to 1 and each above the one before."
+                                % (len(self._tones), len(self._tones) - 1))
+            return
+        self._set_volume_value(styles.CUTS, cuts)
+
+    def _hold(self) -> None:
+        try:
+            numbers = _numbers_of_volumes(self._stage)
+            wanted = styles.volumes(self._prims)
+            if not styles.held(wanted, numbers):
+                raise RuntimeError("The picture has no smoke of the selected volumes.")
+        except (OSError, RuntimeError, ValueError) as error:
+            self.status.setText(str(error))
+            return
+        self._edit("Hold Volume", lambda: styles.hold(wanted, numbers))
 
     def _edit_row(self, relationship: str) -> None:
         found = {styles.binding(prim, relationship).style for prim in self._prims[:MOST_PRIMS_READ]}

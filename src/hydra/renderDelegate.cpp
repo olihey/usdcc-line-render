@@ -12,6 +12,8 @@
 #endif
 
 #include <pxr/base/gf/vec4f.h>
+#include <pxr/base/js/json.h>
+#include <pxr/base/js/value.h>
 #include <pxr/base/tf/diagnostic.h>
 #include <pxr/base/tf/staticTokens.h>
 #include <pxr/imaging/hd/camera.h>
@@ -19,12 +21,14 @@
 #include <pxr/imaging/hd/resourceRegistry.h>
 #include <pxr/imaging/hd/tokens.h>
 
+#include <fstream>
 #include <map>
 #include <string>
+#include <utility>
 
 PXR_NAMESPACE_OPEN_SCOPE
 
-TF_DEFINE_PRIVATE_TOKENS(_tokens, (writeSvg)(file)(mtlx));
+TF_DEFINE_PRIVATE_TOKENS(_tokens, (writeSvg)(writeVolumes)(file)(mtlx));
 
 HdUlrRenderDelegate::HdUlrRenderDelegate()
 {
@@ -126,15 +130,18 @@ VtDictionary HdUlrRenderDelegate::GetRenderStats() const
 
 HdCommandDescriptors HdUlrRenderDelegate::GetCommandDescriptors() const
 {
-    return {HdCommandDescriptor(_tokens->writeSvg, "Write SVG",
-                                {HdCommandArgDescriptor(_tokens->file, VtValue(std::string()))})};
+    const HdCommandArgDescriptors file = {HdCommandArgDescriptor(_tokens->file, VtValue(std::string()))};
+    return {HdCommandDescriptor(_tokens->writeSvg, "Write SVG", file),
+            HdCommandDescriptor(_tokens->writeVolumes, "Write Numbers of Volumes", file)};
 }
 
 bool HdUlrRenderDelegate::InvokeCommand(TfToken const& command, HdCommandArgs const& args)
 {
+    std::string file = VtDictionaryGet<std::string>(args, _tokens->file.GetString(), VtDefault = std::string());
+    if (command == _tokens->writeVolumes)
+        return _WriteVolumes(file);
     if (command != _tokens->writeSvg)
         return false;
-    std::string file = VtDictionaryGet<std::string>(args, _tokens->file.GetString(), VtDefault = std::string());
     if (file.empty())
         file = GetRenderSetting(HdUlrSettingsTokens->svgFile, std::string());
     if (file.empty())
@@ -150,6 +157,31 @@ bool HdUlrRenderDelegate::InvokeCommand(TfToken const& command, HdCommandArgs co
     if (isRendering)
         _renderThread.StartRender();
     return isWritten;
+}
+
+bool HdUlrRenderDelegate::_WriteVolumes(std::string const& file) const
+{
+    if (file.empty())
+    {
+        TF_WARN("usdcc Line: writeVolumes needs the file to write to");
+        return false;
+    }
+    const ulr::RenderStats stats = _job.GetStats();
+    JsObject volumes;
+    for (auto const& [id, strength] : stats.volumes.strengths)
+    {
+        JsObject volume = {{"strength", JsValue(strength)}};
+        if (const auto hottest = stats.volumes.hottest.find(id); hottest != stats.volumes.hottest.end())
+            volume["hottest"] = JsValue(hottest->second);
+        volumes[id.GetString()] = JsValue(std::move(volume));
+    }
+    std::ofstream out(file, std::ios::trunc);
+    if (out)
+        JsWriteToStream(JsValue(JsObject{{"volumes", JsValue(std::move(volumes))}}), out);
+    out.close();
+    if (!out)
+        TF_WARN("usdcc Line: can't write '%s'", file.c_str());
+    return bool(out);
 }
 
 TfToken HdUlrRenderDelegate::GetMaterialBindingPurpose() const

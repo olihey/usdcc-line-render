@@ -321,6 +321,18 @@
           "required": true
         }
       }
+    },
+    "writeVolumes": {
+      "label": "Write Numbers of Volumes",
+      "help": "Writes how much smoke hides and how hot it is in the last picture, which each picture finds by itself. The Line Styles panel holds these for an animation.",
+      "args": {
+        "file": {
+          "label": "File",
+          "type": "saveFile",
+          "filters": ["JSON Files (*.json)"],
+          "required": true
+        }
+      }
     }
   }
 }

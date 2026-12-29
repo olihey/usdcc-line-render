@@ -54,9 +54,31 @@ MOTION_FIELDS = {
     "line:motion:lead": Sdf.ValueTypeNames.Float,
     "line:motion:smearThreshold": Sdf.ValueTypeNames.Float,
 }
-_TYPES = {**FIELDS, **MOTION_FIELDS, MOTION: Sdf.ValueTypeNames.Token}
 
-_GROUPS = {"drymedia": "Dry media", "linewash": "Line and wash", "spray": "Airbrush"}
+# How smoke is painted. Each value goes for all volumes below the prim that says it, by itself.
+VOLUME_TYPE = "Volume"
+VOLUME = "line:volume:"
+FILL = "line:volume:fill"
+FILLS = (("none", "Only its lines"), ("shapes", "Flat shapes"), ("strokes", "Strokes"))
+FILL_STYLE = "line:volume:fill:style"
+COLORS, CUTS, HOT_COLOR = "line:volume:colors", "line:volume:cuts", "line:volume:hotColor"
+STRENGTH, HOTTEST = "line:volume:strength", "line:volume:hottest"
+# With what the renderer has where nobody says anything.
+VOLUME_FIELDS = {
+    FILL: (Sdf.ValueTypeNames.Token, "none"),
+    COLORS: (Sdf.ValueTypeNames.Color3fArray, [(0.045, 0.06, 0.11), (0.25, 0.29, 0.38), (0.8, 0.78, 0.72)]),
+    CUTS: (Sdf.ValueTypeNames.FloatArray, [0.3, 0.5]),
+    HOT_COLOR: (Sdf.ValueTypeNames.Color3f, (1.0, 0.75, 0.35)),
+    STRENGTH: (Sdf.ValueTypeNames.Float, 0.0),
+    HOTTEST: (Sdf.ValueTypeNames.Float, 0.0),
+}
+# What is of the smoke and not of the look, so a preset leaves it.
+_OF_THE_SMOKE = {STRENGTH, HOTTEST, "line:volume:places", "line:volume:resolution"}
+
+_TYPES = {**FIELDS, **MOTION_FIELDS, MOTION: Sdf.ValueTypeNames.Token,
+          **{name: kind for name, (kind, _) in VOLUME_FIELDS.items()}}
+
+_GROUPS = {"drymedia": "Dry media", "linewash": "Line and wash", "spray": "Airbrush", "volumes": "Smoke and fire"}
 
 
 @dataclass(frozen=True)
@@ -83,6 +105,7 @@ class Preset:
     group: str
     file: str
     doc: str
+    is_of_volumes: bool = False  # It paints smoke, and goes to volumes only
 
 
 def is_style(prim) -> bool:
@@ -141,6 +164,67 @@ def clear_motion(prims) -> None:
             prim.RemoveProperty(name)
 
 
+def is_volume(prim) -> bool:
+    return bool(prim) and prim.GetTypeName() == VOLUME_TYPE
+
+
+def volumes(prims, most: int | None = None) -> list[Usd.Prim]:
+    """The volumes among `prims` and below them, each once. With `most` it looks at so many prims and no more."""
+    found, looked = {}, 0
+    for prim in prims:
+        for at in Usd.PrimRange(prim, Usd.TraverseInstanceProxies()):
+            looked += 1
+            if most is not None and looked > most:
+                return list(found.values())
+            if is_volume(at):
+                found[at.GetPath()] = at
+    return list(found.values())
+
+
+def inherited(prim, name: str, time=Usd.TimeCode.Default()):
+    """What the renderer finds for a value of volumes, and the prim that says so: the nearest one, itself or above.
+    The renderer's own value and None if nobody does."""
+    at = prim
+    while at and not at.IsPseudoRoot():
+        found = value(at, name, time)
+        if found is not None:
+            return found, at.GetPath()
+        at = at.GetParent()
+    return VOLUME_FIELDS[name][1], None
+
+
+def painted(prim, name: str, time=Usd.TimeCode.Default()):
+    """As inherited(), but with the cuts that the renderer takes where those that are said do not fit the colors: as far
+    from each other as its own ones, or closer if there are many."""
+    found, source = inherited(prim, name, time)
+    if name == CUTS:
+        count = max(len(inherited(prim, COLORS, time)[0]) - 1, 0)
+        if len(found) != count:
+            step = min(0.2, 0.8 / (count + 1))
+            return [0.4 + step * (i - 0.5 * (count - 1)) for i in range(count)], None
+    return found, source
+
+
+def held(prims, numbers: dict) -> dict:
+    """Of the volumes among `prims` and below them, by path, the values with which each is the same in every frame:
+    what the renderer found for a picture. `numbers` is what its command writeVolumes wrote."""
+    found = {}
+    for volume in volumes(prims):
+        own = numbers.get("volumes", {}).get(str(volume.GetPath()), {})
+        values = {name: own[key] for name, key in ((STRENGTH, "strength"), (HOTTEST, "hottest")) if own.get(key, 0) > 0}
+        if STRENGTH in values:
+            found[volume.GetPath()] = values
+    return found
+
+
+def hold(prims, numbers: dict) -> None:
+    """Gives volumes what held() has for them."""
+    values = held(prims, numbers)
+    for volume in volumes(prims):
+        for name, number in values.get(volume.GetPath(), {}).items():
+            set_value(volume, name, number)
+
+
 def styles(stage) -> list[Sdf.Path]:
     """Every LineStyle prim of the stage."""
     return [prim.GetPath() for prim in stage.Traverse() if prim.GetTypeName() == STYLE_TYPE]
@@ -191,7 +275,8 @@ def presets(folder: str) -> list[Preset]:
             continue
         for prim in layer.rootPrims:
             if SCOPE_NAME in prim.nameChildren and any(rel.name.startswith("line:") for rel in prim.relationships):
-                found.append(Preset(prim.name, _GROUPS.get(stem, stem.capitalize()), layer.realPath, prim.documentation))
+                found.append(Preset(prim.name, _GROUPS.get(stem, stem.capitalize()), layer.realPath, prim.documentation,
+                                    any(attribute.name.startswith(VOLUME) for attribute in prim.attributes)))
     return found
 
 
@@ -200,8 +285,13 @@ def apply_preset(stage, prims, preset: Preset) -> Sdf.Path:
 
     The preset's styles are copied into the stage, which then needs no other file. Those that are
     there already from an earlier time are used as they are, with what was changed in them.
+    One for smoke goes to the volumes among `prims` and below them, and nothing else gets its lines.
     Returns the scope of the preset's styles.
     """
+    if preset.is_of_volumes:
+        prims = volumes(prims)
+        if not prims:
+            raise ValueError("it is for volumes, and there is none in the selection")
     layer = Sdf.Layer.FindOrOpen(preset.file)
     source = Sdf.Path.absoluteRootPath.AppendChild(preset.name)
     spec = layer.GetPrimAtPath(source) if layer else None
@@ -217,6 +307,12 @@ def apply_preset(stage, prims, preset: Preset) -> Sdf.Path:
     for prim in prims:
         for relationship, _ in SLOTS:
             prim.RemoveProperty(relationship)
+        if preset.is_of_volumes:
+            for name in prim.GetAuthoredPropertyNames(lambda name: name.startswith(VOLUME)):
+                if name not in _OF_THE_SMOKE:
+                    prim.RemoveProperty(name)
+            for attribute in spec.attributes:
+                prim.CreateAttribute(attribute.name, attribute.typeName, custom=False).Set(attribute.default)
         for rel in spec.relationships:
             targets = [path.ReplacePrefix(source_styles, target) for path in rel.targetPathList.GetAddedOrExplicitItems()]
             prim.CreateRelationship(rel.name, custom=False).SetTargets(targets)
@@ -255,6 +351,13 @@ def parse_dashes(text: str) -> list[float] | None:
 
 def format_dashes(dashes) -> str:
     return " ".join("%g" % number for number in dashes or ())
+
+
+def parse_cuts(text: str, tones: int) -> list[float] | None:
+    """Where one of so many tones ends and the next begins, from a text such as "0.3 0.5". None if it is not that."""
+    cuts = parse_dashes(text)
+    fits = cuts is not None and len(cuts) == tones - 1 and all(cut <= 1 for cut in cuts) and cuts == sorted(set(cuts))
+    return cuts if fits else None
 
 
 def parse_joints(text: str) -> list[str]:

@@ -16,7 +16,7 @@ These come with the renderer, in [styles](styles), and an object asks for one by
 [Lines by hand](#lines-by-hand) for the ink, and [Pencil](#pencil), [Pastel and smudging](#pastel-and-smudging),
 [Wax crayon](#wax-crayon), [Paint](#paint), [Watercolor](#watercolor), [Line and wash](#line-and-wash) and
 [Airbrush](#airbrush) for the others, with the [paper](#paper) that suits them. The picture shows
-[tests/scenes/ink.usda](tests/scenes/ink.usda) with `line:paper:show`.
+[tests/scenes/ink.usda](tests/scenes/ink.usda) with `line:paper:show`. Six more are for smoke, see [Volumes](#volumes).
 
 ## What works
 
@@ -348,13 +348,19 @@ in the layer that is edited.
 
 - **Preset** draws the selection, and what is below it, in one of the [styles](#styles) that come with the
   renderer. Its `LineStyle` prims are copied into the stage, to `LineStyles/<preset>` below the default
-  prim, so the stage needs no other file. A preset that is in the stage already is used as it is there.
+  prim, so the stage needs no other file. A preset that is in the stage already is used as it is there. The ones under
+  Smoke and fire go to the volumes of the selection only, and leave their strength and heat.
 - **Lines** has a row for each relationship, from `line:style` to `line:through:style`. A row says
   what the prims above ask for, and sets a style of the stage, a new one, or no style.
 - **Motion** says what shows that the selection moves: [lines, multiples](#motion) or a [smear](#smear-frames), none,
   or what the prims above say. Joints, and the length, lead and threshold of a smear, are there on the prim that
   says so, as they count nowhere else. If the plugin `usdccSmear` is not loaded, the panel says that nothing is
   smeared. To have motion for some frames only, set keys in the Attribute Editor: the panel then only shows it.
+- **Volume** shows if there is a [volume](#volumes) in the selection or below it: how its smoke is painted, with which
+  style, and the colors and cuts of its tones. **Hold for Animation** takes the strength and the heat that the renderer
+  found for the picture in the viewport, and writes them to each volume, so that every frame has the same. Go to a
+  frame with much smoke first. The button needs a usdcc whose renderer commands take a file. With an older one the
+  panel says so, and the numbers can be typed in.
 - **Style** has the width, color, opacity and dashes of one style, and whether its lines show. A value
   that is off is left to the next style. Colors show as on a screen and are written linear. A value with
   time samples only shows. Select sends the style's prim to the Attribute Editor, which has all of its other values.
@@ -673,6 +679,11 @@ def Volume "Smoke" (prepend apiSchemas = ["LineVolumeAPI"])
 }
 ```
 
+![One plume of smoke in each of the six looks that come with the renderer](docs/volumes.jpg)
+
+Six looks come with the renderer, in [styles/volumes.usda](styles/volumes.usda). A volume asks for one by a reference:
+`InkedSmoke`, `FlatSmoke` and `OilSmoke` in the upper row, and `Fire`, `Shimmer` and `WashedSmoke` below.
+
 | Attribute | Default | |
 |---|---|---|
 | `line:volume:fill` | `none` | `none`, `shapes` or `strokes` |
@@ -697,8 +708,10 @@ What a prim says goes for all volumes below it, unless one says otherwise.
 - Areas lie under all lines, those of the far volume first. [Watercolor](#watercolor) lies under everything, so smoke in
   watercolor is under smoke in ink whichever is nearer.
 - For an animation, set `line:volume:strength`, and `line:volume:hottest` for fire. Without them the shapes swell and
-  shrink with what each picture finds. The render stats have the numbers of each volume as `volumeStrengths` and
-  `volumeHottest`: take those of one frame for all.
+  shrink with what each picture finds. [In usdcc](#styles-in-usdcc) a button takes those of one frame for all. Elsewhere
+  the render stats have them as `volumeStrengths` and `volumeHottest`, by the path of the volume, and the renderer's
+  command `writeVolumes` writes them to its `file`:
+  `{"volumes": {"/World/Smoke": {"strength": 8.8, "hottest": 1200}}}`.
 - Smoke that is rough and changes with every frame flickers all the same, and `line:volume:frames = 3` takes most of that
   away. What is there for one frame only is not drawn. It reads the files of the frames before and after, one new file for
   each frame of a sequence that is played, and looks at the smoke three times. Smoke that moves smoothly does not need it.

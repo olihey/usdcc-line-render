@@ -60,7 +60,7 @@ add_library(hdUlr SHARED
     hydra/lineStyleSceneIndexPlugin.cpp
     hydra/texture.cpp
 )
-target_link_libraries(hdUlr PRIVATE ulr_core ar hd hdsi hf hio cameraUtil pxOsd plug usd usdImaging)
+target_link_libraries(hdUlr PRIVATE ulr_core ar hd hdsi hf hio js cameraUtil pxOsd plug usd usdImaging)
 # Volumes, if this OpenUSD was built with OpenVDB.
 if(TARGET hioOpenVDB)
     find_library(ULR_OPENVDB_LIBRARY NAMES openvdb HINTS "${ULR_PXR_ROOT}/lib" REQUIRED)

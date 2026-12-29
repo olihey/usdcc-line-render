@@ -10,7 +10,7 @@ import os
 import sys
 import unittest
 
-from pxr import Gf, Plug, Sdf, Usd
+from pxr import Gf, Plug, Sdf, Usd, Vt
 
 ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 STYLES_DIR = os.path.join(ROOT, "styles")
@@ -188,6 +188,96 @@ class MotionTest(unittest.TestCase):
         self.assertEqual(styles.format_joints(None), "")
 
 
+def make_smoke():
+    stage = make_stage()
+    stage.DefinePrim("/World/Group/Smoke", "Volume")
+    stage.DefinePrim("/World/Steam", "Volume")
+    return stage
+
+
+class VolumeTest(unittest.TestCase):
+    def test_volumes_of_a_selection(self):
+        stage = make_smoke()
+        world, smoke = stage.GetPrimAtPath("/World"), stage.GetPrimAtPath("/World/Group/Smoke")
+        steam = stage.GetPrimAtPath("/World/Steam")
+        self.assertEqual(styles.volumes([world, smoke]), [smoke, steam])
+        self.assertEqual(styles.volumes([smoke]), [smoke])
+        self.assertEqual(styles.volumes([stage.GetPrimAtPath("/World/Box")]), [])
+        self.assertEqual(styles.volumes([world], 4), [smoke])  # World, Group, Ball and Smoke
+
+    def test_each_value_comes_from_the_nearest_prim(self):
+        stage = make_smoke()
+        world, smoke = stage.GetPrimAtPath("/World"), stage.GetPrimAtPath("/World/Group/Smoke")
+        self.assertEqual(styles.inherited(smoke, styles.FILL), ("none", None))
+        styles.set_value(world, styles.FILL, "shapes")
+        styles.set_value(smoke, styles.STRENGTH, 2.0)
+        self.assertEqual(styles.inherited(smoke, styles.FILL), ("shapes", world.GetPath()))
+        self.assertEqual(styles.inherited(smoke, styles.STRENGTH), (2.0, smoke.GetPath()))
+        self.assertFalse(world.GetAttribute(styles.FILL).IsCustom())
+
+    def test_hold(self):
+        stage = make_smoke()
+        world, smoke = stage.GetPrimAtPath("/World"), stage.GetPrimAtPath("/World/Group/Smoke")
+        steam = stage.GetPrimAtPath("/World/Steam")
+        numbers = {"volumes": {"/World/Group/Smoke": {"strength": 8.75, "hottest": 1200.0},
+                               "/World/Steam": {"strength": 0.0}, "/Other": {"strength": 3.0}}}
+        self.assertEqual(set(styles.held([world], numbers)), {smoke.GetPath()})
+        styles.hold([world], numbers)
+        self.assertEqual(styles.value(smoke, styles.STRENGTH), 8.75)
+        self.assertEqual(styles.value(smoke, styles.HOTTEST), 1200.0)
+        self.assertIsNone(styles.value(steam, styles.STRENGTH))  # None of it is in the picture
+        self.assertEqual(styles.held([steam], numbers), {})
+        numbers["volumes"]["/World/Steam"] = {"strength": 0.5}
+        styles.hold([steam], numbers)
+        self.assertEqual(styles.value(steam, styles.STRENGTH), 0.5)
+        self.assertIsNone(styles.value(steam, styles.HOTTEST))  # Nothing is hot
+        self.assertEqual(styles.held([steam], {}), {})
+
+    def test_a_preset_for_smoke_goes_to_volumes_only(self):
+        found = {preset.name: preset for preset in styles.presets(STYLES_DIR)}
+        stage = make_smoke()
+        group, ball = stage.GetPrimAtPath("/World/Group"), stage.GetPrimAtPath("/World/Group/Ball")
+        smoke = stage.GetPrimAtPath("/World/Group/Smoke")
+        styles.set_value(smoke, styles.STRENGTH, 8.75)
+        styles.set_value(smoke, styles.CUTS, [0.2, 0.6])
+        styles.apply_preset(stage, [group], found["OilSmoke"])
+        self.assertEqual(styles.value(smoke, styles.FILL), "strokes")
+        self.assertEqual(styles.binding(smoke, styles.FILL_STYLE).style, Sdf.Path("/World/LineStyles/OilSmoke/Paint"))
+        for prim in (group, ball):
+            self.assertEqual(prim.GetAuthoredPropertyNames(lambda name: name.startswith("line:")), [])
+        # What is of the smoke stays, and what is of the look before goes.
+        self.assertEqual(styles.value(smoke, styles.STRENGTH), 8.75)
+        self.assertIsNone(styles.value(smoke, styles.CUTS))
+        styles.apply_preset(stage, [smoke], found["InkedSmoke"])
+        self.assertIsNone(styles.value(smoke, styles.COLORS))
+        self.assertIsNone(styles.binding(smoke, styles.FILL_STYLE).source)
+        # One for lines leaves how it is painted.
+        styles.apply_preset(stage, [smoke], found["Fire"])
+        styles.apply_preset(stage, [smoke], found["TechnicalPen"])
+        self.assertEqual(styles.value(smoke, styles.FILL), "strokes")
+        with self.assertRaises(ValueError):
+            styles.apply_preset(stage, [stage.GetPrimAtPath("/World/Box")], found["Fire"])
+
+    def test_cuts_fit_the_colors(self):
+        stage = make_smoke()
+        smoke = stage.GetPrimAtPath("/World/Group/Smoke")
+        self.assertEqual(styles.painted(smoke, styles.CUTS), ([0.3, 0.5], None))
+        styles.set_value(smoke, styles.CUTS, [0.25, 0.5])
+        self.assertEqual(styles.painted(smoke, styles.CUTS), (Vt.FloatArray([0.25, 0.5]), smoke.GetPath()))
+        # As the renderer has them.
+        for tones, wanted in ((1, []), (2, [0.4]), (4, [0.2, 0.4, 0.6]), (5, [0.16, 0.32, 0.48, 0.64])):
+            styles.set_value(smoke, styles.COLORS, [(0.5, 0.5, 0.5)] * tones)
+            found, source = styles.painted(smoke, styles.CUTS)
+            self.assertIsNone(source)
+            self.assertEqual([round(cut, 6) for cut in found], wanted)
+
+    def test_cuts_as_text(self):
+        self.assertEqual(styles.parse_cuts("0.3, 0.5", 3), [0.3, 0.5])
+        self.assertEqual(styles.parse_cuts("", 1), [])
+        for text in ("0.3", "0.5 0.3", "0.3 0.3", "0.3 1.5", "a b"):
+            self.assertIsNone(styles.parse_cuts(text, 3), text)
+
+
 @unittest.skipIf(SCHEMALESS, "without the schemas")
 class SchemaTest(unittest.TestCase):
     """The schemas give prims attributes and relationships that nobody authored."""
@@ -228,6 +318,28 @@ class SchemaTest(unittest.TestCase):
         words = motion.GetAttributeDefinition(styles.MOTION).GetMetadata("allowedTokens")
         self.assertEqual({"none", *(kind for kind, _ in styles.MOTIONS)}, set(words))
 
+    def test_volumes(self):
+        registry = Usd.SchemaRegistry()
+        volume = registry.FindAppliedAPIPrimDefinition("LineVolumeAPI")
+        for name, (kind, default) in styles.VOLUME_FIELDS.items():
+            attribute = volume.GetAttributeDefinition(name)
+            self.assertEqual(attribute.GetTypeName(), kind, name)
+            stage = Usd.Stage.CreateInMemory()
+            made = stage.DefinePrim("/Made").CreateAttribute(name, kind)
+            made.Set(default)
+            self.assertEqual(attribute.GetFallbackValue(), made.Get(), name)
+        self.assertIn(styles.FILL_STYLE, volume.GetPropertyNames())
+        words = volume.GetAttributeDefinition(styles.FILL).GetMetadata("allowedTokens")
+        self.assertEqual([fill for fill, _ in styles.FILLS], list(words))
+        for name in styles._OF_THE_SMOKE:
+            self.assertIn(name, volume.GetPropertyNames())
+        # A default is no value here either.
+        stage = make_smoke()
+        smoke = stage.GetPrimAtPath("/World/Group/Smoke")
+        styles.set_value(stage.GetPrimAtPath("/World"), styles.FILL, "strokes")
+        smoke.AddAppliedSchema("LineVolumeAPI")
+        self.assertEqual(styles.inherited(smoke, styles.FILL), ("strokes", Sdf.Path("/World")))
+
     def test_a_motion_nobody_authored_says_nothing(self):
         stage = make_stage()
         world, box = stage.GetPrimAtPath("/World"), stage.GetPrimAtPath("/World/Box")
@@ -242,8 +354,10 @@ class PresetTest(unittest.TestCase):
     def test_the_presets_that_come_with_the_renderer(self):
         found = styles.presets(STYLES_DIR)
         names = [preset.name for preset in found]
-        self.assertEqual(len(names), 29)
-        self.assertEqual(len(set(names)), 29)
+        self.assertEqual(len(names), 35)
+        self.assertEqual(len(set(names)), 35)
+        self.assertEqual({preset.name for preset in found if preset.is_of_volumes},
+                         {"InkedSmoke", "FlatSmoke", "OilSmoke", "Fire", "Shimmer", "WashedSmoke"})
         brush = next(preset for preset in found if preset.name == "BrushPen")
         self.assertEqual(brush.group, "Ink")
         self.assertTrue(brush.doc)
@@ -255,6 +369,8 @@ class PresetTest(unittest.TestCase):
             with self.subTest(preset=preset.name):
                 stage = make_stage()
                 box = stage.GetPrimAtPath("/World/Box")
+                if preset.is_of_volumes:
+                    box.SetTypeName("Volume")
                 scope = styles.apply_preset(stage, [box], preset)
                 self.assertEqual(scope, Sdf.Path("/World/LineStyles").AppendChild(preset.name))
 
@@ -264,6 +380,9 @@ class PresetTest(unittest.TestCase):
                 relationships = [rel.GetName() for rel in reference.GetAuthoredRelationships()]
                 self.assertTrue(relationships)
                 self.assertEqual([rel.GetName() for rel in box.GetAuthoredRelationships()], relationships)
+                painted, wanted_paint = ({attribute.GetName(): attribute.Get() for attribute in prim.GetAuthoredAttributes()}
+                                         for prim in (box, reference))
+                self.assertEqual(painted, wanted_paint)
                 for relationship in relationships:
                     copied = stage.GetPrimAtPath(styles.binding(box, relationship).style)
                     original = wanted.GetPrimAtPath(reference.GetRelationship(relationship).GetTargets()[0])
