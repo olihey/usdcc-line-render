@@ -292,7 +292,22 @@
     },
     "line:svgFile": {
       "label": "File",
-      "help": "Where the command Write SVG writes what the viewport shows. An existing file is replaced."
+      "help": "Where the command Write SVG writes what the viewport shows. An existing file is replaced.",
+      "hidden": true
+    }
+  },
+  "commands": {
+    "writeSvg": {
+      "label": "Write SVG",
+      "help": "Writes the lines that the viewport shows as strokes, to enlarge, print and edit.",
+      "args": {
+        "file": {
+          "label": "File",
+          "type": "saveFile",
+          "filters": ["SVG Files (*.svg)"],
+          "required": true
+        }
+      }
     }
   }
 }
