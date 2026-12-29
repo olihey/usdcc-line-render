@@ -411,9 +411,15 @@ void testBroken()
     const std::string whole = write("whole.vdb", {ballGrid("density", 3.0)});
     std::ifstream in(whole, std::ios::binary);
     std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
-    const std::string half = (folder / "half.vdb").generic_string();
-    std::ofstream(half, std::ios::binary) << bytes.substr(0, bytes.size() / 2);
-    isNothing(half, "nor is half a file");
+    // Wherever a copy of it has stopped, also just before its end.
+    const size_t all = bytes.size();
+    for (const size_t count : {size_t(60), size_t(300), size_t(600), all / 50, all / 10, all / 4, all / 2, all * 3 / 4,
+                               all - 1})
+    {
+        const std::string part = (folder / ("part" + std::to_string(count) + ".vdb")).generic_string();
+        std::ofstream(part, std::ios::binary) << bytes.substr(0, count);
+        isNothing(part, ("nor are the first " + std::to_string(count) + " bytes of a file").c_str());
+    }
     isNothing(write("other.vdb", {ballGrid("other", 3.0)}), "nor one without the grid");
     const openvdb::FloatGrid::Ptr empty = openvdb::FloatGrid::create(0.0f);
     empty->setName("density");
