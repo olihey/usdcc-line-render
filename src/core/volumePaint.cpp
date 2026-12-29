@@ -337,13 +337,14 @@ struct Shapes
     bool hasHot = false;
 };
 
-Shapes shapesOf(const Soft& soft, const VolumeLook& look)
+Shapes shapesOf(const Soft& soft, const VolumeLook& look, double scale)
 {
     const auto within = [&](auto&& tone) {
         Field field(soft.alpha.width, soft.alpha.height);
         for (size_t i = 0; i < field.values.size(); ++i)
             field.values[i] = std::min(kSteep * (soft.alpha.values[i] - float(kHides)), float(tone(i)));
-        return field;
+        // Before anything is drawn of them, so that no paint is where there is no border.
+        return withoutSpecks(std::move(field), kLeastArea * scale * scale);
     };
     Shapes shapes;
     shapes.smoke = within([](size_t) { return 1e9f; });
@@ -490,15 +491,15 @@ private:
             }
             return found->second;
         };
-        for (const Border& border : findBorders(shape, 0.0f, kLeastArea * _scale * _scale, _spacing()))
+        for (const Border& border : findBorders(shape, 0.0f, _leastArea(), _spacing()))
             _add(_inside(border, 0.5f * edge), true, styleOf(edge), kEndPoint, out);
         const Field depth = blur(depthInside(shape, 0.0f), 0.7);
         const float deepest = depth.values.empty() ? 0.0f : *std::max_element(depth.values.begin(), depth.values.end());
         // The middle of a stroke is well within what the one before it covers, so wherever something is left open
-        // there is a place for the next one.
-        for (float covered = edge; covered < deepest;)
+        // there is a place for the next one. The blur has taken up to a pixel from where the shape is deepest.
+        for (float covered = edge; covered < deepest + 1.0f;)
         {
-            const float middle = covered - std::min(overlap, 0.25f * covered), width = std::min(brush, 2.0f * middle);
+            const float middle = covered - std::min(overlap, 0.4f * covered), width = std::min(brush, 2.0f * middle);
             for (const Border& border : findBorders(depth, middle, 0.0, std::max(_spacing(), 0.2f * width)))
                 _add(border, true, styleOf(width), kEndPoint, out);
             covered = middle + 0.5f * width;
@@ -517,11 +518,14 @@ private:
         return out;
     }
 
+    // Shapes have no specks any more, so this only keeps out what rounding makes of one that was just large enough.
+    double _leastArea() const { return 0.5 * kLeastArea * _scale * _scale; }
+
     // The borders of a shape without the parts where `isOff` says so. `end` is why a line ends there.
     template <class IsOff>
     void _addBorders(const Field& shape, int style, IsOff&& isOff, StrokeEnd end, Strokes* out)
     {
-        for (const Border& border : findBorders(shape, 0.0f, kLeastArea * _scale * _scale, _spacing()))
+        for (const Border& border : findBorders(shape, 0.0f, _leastArea(), _spacing()))
         {
             const size_t count = border.size();
             // From a point that is off, if there is one, so that no part is cut in two.
@@ -649,7 +653,7 @@ bool addVolumes(const Scene& scene, const Frame& frame, const std::function<bool
         Soft soft;
         if (!softOf(smokes[order[rank]], wider, scene, smooth, cancelled, &soft))
             return false;
-        const Shapes shapes = shapesOf(soft, look);
+        const Shapes shapes = shapesOf(soft, look, scale);
         if (cancelled())
             return false;
         Painter painter(instance, projection, soft, margin, scale, styles);

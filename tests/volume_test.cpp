@@ -335,6 +335,22 @@ void testShapes()
         check(isNear(drawn.image.depth[size_t(row + 200)], map.depth.at(200, 200), 2e-3), "and its depth");
     }
 
+    // A puff that is too small for a border gets no paint either.
+    for (const double radius : {0.04, 0.12})
+    {
+        const auto two = std::make_shared<const Volume>(box(96, 1.5, [&](const GfVec3d& p) {
+            const double nearest = std::min(p.GetLength() - 0.7, (p - GfVec3d(1.1, 0, 0)).GetLength() - radius);
+            return std::clamp(0.5 - nearest / 0.05, 0.0, 1.0);
+        }));
+        VolumePlacement placement = placed(GfVec3d(0.0), VolumeLook::Fill::kShapes);
+        placement.look.strength = 100.0;
+        Scene scene;
+        scene.setVolume(SdfPath("/Smoke"), two, placement);
+        const Drawn drawn = draw(&scene, frame);
+        check(drawn.around(200, 200) > 0.9f && (drawn.around(311, 200, 12) > 0.9f) == (radius > 0.1),
+              radius > 0.1 ? "a small puff is painted" : "a speck is not");
+    }
+
     // Smoke that goes on beyond the picture has no border there.
     Scene scene;
     scene.setVolume(SdfPath("/Smoke"), smoke, placed(GfVec3d(0, 0, 7)));
@@ -512,6 +528,30 @@ void testFrames()
     check(most < 0.02f && deepest < 1e-3f,
           "three equal frames are one: " + std::to_string(most) + ", in depth " + std::to_string(deepest));
 
+    // Paint covers small shapes to where they are deepest. A pixel would be left there that is unlike all around it.
+    size_t pinholes = 0;
+    Frame large = frameOf(800, 800, false);
+    large.settings.styles.referenceHeight = 0.0f;
+    for (int i = 0; i < 4; ++i)
+    {
+        Scene scene;
+        VolumePlacement placement = placed(GfVec3d(0.0), VolumeLook::Fill::kShapes);
+        placement.look.smooth = 1.5f;
+        scene.setVolume(SdfPath("/Smoke"), std::make_shared<const Volume>(puffAt(i, 1.0)), placement);
+        const Drawn drawn = draw(&scene, large);
+        for (int y = 1; y + 1 < 800; ++y)
+            for (int x = 1; x + 1 < 800; ++x)
+            {
+                const GfVec3f beside = drawn.color(x - 1, y);
+                bool isAlone = drawn.alpha(x, y) > 0.0f && !GfIsClose(drawn.color(x, y), beside, 1e-3);
+                for (int j = -1; j <= 1 && isAlone; ++j)
+                    for (int k = -1; k <= 1 && isAlone; ++k)
+                        isAlone = (j == 0 && k == 0) || GfIsClose(drawn.color(x + k, y + j), beside, 1e-3);
+                pinholes += isAlone;
+            }
+    }
+    check(pinholes == 0, "paint has " + std::to_string(pinholes) + " pinholes");
+
     // What is there, or missing, in one frame only is not seen.
     const auto nothing = std::make_shared<const Volume>(box(8, 1.5, [](const GfVec3d&) { return 0.0; }));
     const auto drawnAs = [&](const Shared& now, const Shared& beside) {
@@ -568,6 +608,20 @@ void testBorders()
             corners.set(x, y) = (x < 10) == (y < 10) ? 1.0f : 0.0f;
     check(findBorders(corners, 0.4f, 10.0).size() == 1, "two squares are one shape at a low level");
     check(findBorders(corners, 0.6f, 10.0).size() == 2, "and two at a high one");
+
+    // A large square with a small hole, and a small one beside it.
+    Field specks(60, 40, -1.0f);
+    for (int y = 5; y < 35; ++y)
+        for (int x = 5; x < 35; ++x)
+            specks.set(x, y) = x >= 15 && x < 20 && y >= 15 && y < 20 ? -1.0f : 1.0f;
+    for (int y = 10; y < 15; ++y)
+        for (int x = 45; x < 50; ++x)
+            specks.set(x, y) = 1.0f;
+    check(findBorders(specks, 0.0f, 0.0).size() == 3, "there are a shape, a hole and a speck");
+    const Field clean = withoutSpecks(specks, 26.0);
+    check(findBorders(clean, 0.0f, 0.0).size() == 1 && clean.at(17, 17) > 0.0f && clean.at(47, 12) <= 0.0f,
+          "small ones are gone");
+    check(difference(withoutSpecks(specks, 25.0), specks) == 0.0, "and others as they were");
 
     // Those of smoke.
     const ToneMap map = look(ball(), frameOf(200, 200, false));

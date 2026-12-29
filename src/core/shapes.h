@@ -51,6 +51,10 @@ using Border = std::vector<pxr::GfVec2f>;
 // level, so a shape that goes on there has its border along the picture's. The longest come first.
 std::vector<Border> findBorders(const Field& field, float level, double leastArea, float spacing = 2.5f);
 
+// The same field, but below 0 in shapes of less than `leastArea` pixels, where a shape is what is at 0 or above, and
+// above 0 in holes as small as that.
+Field withoutSpecks(Field field, double leastArea);
+
 // The area inside a border, in pixels. Negative for a hole.
 double areaOf(const Border& border);
 
