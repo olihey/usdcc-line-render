@@ -6,6 +6,8 @@
 #include "hydra/renderParam.h"
 #include "hydra/renderSettings.h"
 
+#include <pxr/base/arch/hash.h>
+#include <pxr/base/tf/hash.h>
 #include <pxr/base/tf/staticTokens.h>
 #include <pxr/imaging/hd/capsuleSchema.h>
 #include <pxr/imaging/hd/coneSchema.h>
@@ -21,6 +23,9 @@
 
 #include <algorithm>
 #include <cmath>
+#include <iterator>
+#include <mutex>
+#include <unordered_map>
 #include <utility>
 
 PXR_NAMESPACE_OPEN_SCOPE
@@ -296,29 +301,158 @@ bool HdUlrMesh::_SetTopology(HdSceneDelegate* sceneDelegate)
     return true;
 }
 
+// A scene of many parts has the same part many times, and often as meshes of their own, not as instances. Those
+// have one geometry between them, and so one of all that is made for it.
+struct HdUlrMesh::Shared
+{
+    // All that the geometry of a mesh of flat faces is made from.
+    struct Source
+    {
+        VtVec3fArray points;
+        ulr::Polygons polygons;
+        std::vector<int> faceParts, sharpPairs;
+        VtIntArray forcedPairs, conditionalPairs, suppressedPairs;
+        bool smooth = false;
+        std::vector<Coordinates> coordinates;
+
+        bool operator==(Source const& other) const
+        {
+            // An array that two prims have from one file is the same without a look at what is in it.
+            return smooth == other.smooth && polygons.leftHanded == other.polygons.leftHanded &&
+                   points == other.points && polygons.counts == other.polygons.counts &&
+                   polygons.indices == other.polygons.indices && polygons.holes == other.polygons.holes &&
+                   faceParts == other.faceParts && sharpPairs == other.sharpPairs &&
+                   forcedPairs == other.forcedPairs && conditionalPairs == other.conditionalPairs &&
+                   suppressedPairs == other.suppressedPairs &&
+                   std::equal(coordinates.begin(), coordinates.end(), other.coordinates.begin(),
+                              other.coordinates.end(), [](Coordinates const& a, Coordinates const& b) {
+                                  return a.name == b.name && a.interpolation == b.interpolation && a.values == b.values;
+                              });
+        }
+
+        size_t Hash() const
+        {
+            const auto bytes = [](const auto* data, size_t count) {
+                return count ? ArchHash64(reinterpret_cast<const char*>(data), count * sizeof(*data)) : count;
+            };
+            size_t hash = TfHash::Combine(
+                smooth, polygons.leftHanded, points.size(), bytes(points.cdata(), points.size()),
+                polygons.counts.size(), bytes(polygons.counts.cdata(), polygons.counts.size()),
+                bytes(polygons.indices.cdata(), polygons.indices.size()),
+                bytes(polygons.holes.cdata(), polygons.holes.size()), bytes(faceParts.data(), faceParts.size()),
+                bytes(sharpPairs.data(), sharpPairs.size()), bytes(forcedPairs.cdata(), forcedPairs.size()),
+                bytes(conditionalPairs.cdata(), conditionalPairs.size()),
+                bytes(suppressedPairs.cdata(), suppressedPairs.size()));
+            for (Coordinates const& one : coordinates)
+                hash = TfHash::Combine(hash, one.name, int(one.interpolation), one.values.size(),
+                                       bytes(one.values.cdata(), one.values.size()));
+            return hash;
+        }
+    };
+
+    Source source;
+    std::once_flag once;  // for the first mesh, which makes what follows
+    std::shared_ptr<const ulr::Geometry> geometry;
+    VtVec3iArray triangles;
+    std::vector<int> triangleFaces;
+
+    // The one of the meshes that are made from this, which lives as long as one of them has it.
+    static std::shared_ptr<Shared> Find(Source&& source)
+    {
+        static std::mutex mutex;
+        static std::unordered_multimap<size_t, std::weak_ptr<Shared>> known;
+        static size_t sweptSize = 0;
+        const size_t hash = source.Hash();
+        // Compared without the lock, as it may take long. They are held, so that none comes back as another.
+        std::vector<std::shared_ptr<Shared>> compared;
+        for (;;)
+        {
+            std::vector<std::shared_ptr<Shared>> candidates;
+            {
+                const std::lock_guard<std::mutex> lock(mutex);
+                const auto range = known.equal_range(hash);
+                for (auto it = range.first; it != range.second; ++it)
+                    if (std::shared_ptr<Shared> candidate = it->second.lock();
+                        candidate && std::find(compared.begin(), compared.end(), candidate) == compared.end())
+                        candidates.push_back(std::move(candidate));
+                if (candidates.empty())
+                {
+                    // Those that no mesh has any more go when there are as many of them as others.
+                    if (known.size() > 2 * sweptSize + 64)
+                    {
+                        for (auto it = known.begin(); it != known.end();)
+                            it = it->second.expired() ? known.erase(it) : std::next(it);
+                        sweptSize = known.size();
+                    }
+                    const std::shared_ptr<Shared> made = std::make_shared<Shared>();
+                    made->source = std::move(source);
+                    known.emplace(hash, made);
+                    return made;
+                }
+            }
+            for (std::shared_ptr<Shared>& candidate : candidates)
+            {
+                if (candidate->source == source)
+                    return candidate;
+                compared.push_back(std::move(candidate));
+            }
+        }
+    }
+};
+
 void HdUlrMesh::_Build(bool sameTopology)
 {
     // The one before may be at work in a frame that is still being drawn.
     _mesh = std::make_shared<ulr::Mesh>();
+    _shared = nullptr;
     if (_shape)
     {
         _mesh->setSurface(_shape);
         return;
     }
-    // Not by HdMeshUtil: it makes fans, which cover the bays of a face and lose sides on a line.
-    std::vector<GfVec3i> corners;
-    ulr::triangulate(_polygons, _input.points, &_input.triangles, &_input.triangleFaces,
-                     _coordinates.empty() ? nullptr : &corners);
-    _PlaceCoordinates(corners);
     // Which points are at one place may change with the points, but not in a mesh that is only posed.
     if (!sameTopology)
         _subdivision = nullptr;
-    if (_input.smooth && !_subdivision && !_input.points.empty())
-        _subdivision = ulr::SubdivisionTopology::create(_topology.GetPxOsdMeshTopology(), _input);
-    if (_input.smooth && _subdivision && _subdivision->pointCount() <= _input.points.size())
-        _mesh->setSurface(std::make_shared<ulr::Subdivision>(_subdivision, _input));
-    else
-        _mesh->build(_input);
+    const auto triangulate = [this] {
+        // Not by HdMeshUtil: it makes fans, which cover the bays of a face and lose sides on a line.
+        std::vector<GfVec3i> corners;
+        ulr::triangulate(_polygons, _input.points, &_input.triangles, &_input.triangleFaces,
+                         _coordinates.empty() ? nullptr : &corners);
+        _PlaceCoordinates(corners);
+    };
+    if (_input.smooth)
+    {
+        triangulate();
+        if (!_subdivision && !_input.points.empty())
+            _subdivision = ulr::SubdivisionTopology::create(_topology.GetPxOsdMeshTopology(), _input);
+        // A surface has triangles of its own for each frame that looks at it from elsewhere.
+        if (_subdivision && _subdivision->pointCount() <= _input.points.size())
+        {
+            _mesh->setSurface(std::make_shared<ulr::Subdivision>(_subdivision, _input));
+            return;
+        }
+    }
+    _shared = Shared::Find({_input.points, _polygons, _input.faceParts, _input.sharpPairs, _input.forcedPairs,
+                            _input.conditionalPairs, _input.suppressedPairs, _input.smooth, _coordinates});
+    bool isFirst = false;
+    std::call_once(_shared->once, [&] {
+        isFirst = true;
+        if (!_input.smooth)
+            triangulate();
+        _shared->geometry = std::make_shared<const ulr::Geometry>(_input);
+        _shared->triangles = _input.triangles;
+        _shared->triangleFaces = _input.triangleFaces;
+    });
+    _mesh->setGeometry(_shared->geometry);
+    if (isFirst)
+        return;
+    // As the first one has them, and of the arrays the very same, so that there is one of each.
+    _input.points = _shared->source.points;
+    _polygons = _shared->source.polygons;
+    _input.triangles = _shared->triangles;
+    _input.triangleFaces = _shared->triangleFaces;
+    // Only for the geometry, which is made.
+    _input.coordinates.clear();
 }
 
 bool HdUlrMesh::_SyncCoordinates(HdSceneDelegate* sceneDelegate, HdRenderParam* renderParam, HdDirtyBits dirtyBits)

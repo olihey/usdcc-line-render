@@ -591,7 +591,8 @@ bool Intersections::update(const std::vector<Instance>& instances, const std::ve
     const auto add = [&](int a, int b) {
         const Instance &first = instances[size_t(a)], &second = instances[size_t(b)];
         const GfMatrix4d unmoved(1.0);
-        const Key key{{first.mesh->version(), second.mesh->version()},
+        // A surface with itself has no second one: two that are the same, at the same place, are not it.
+        const Key key{{first.mesh->version(), a == b ? 0 : second.mesh->version()},
                       {a == b ? unmoved : first.transform, a == b ? unmoved : second.transform}};
         meetings.push_back({{a, b}, nullptr});
         keys.push_back(key);

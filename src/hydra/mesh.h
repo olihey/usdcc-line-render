@@ -49,7 +49,11 @@ private:
                                                     GfMatrix4d const& transform,
                                                     std::vector<GfMatrix4d> const* instances);
 
+    // What meshes that are made from the same have between them.
+    struct Shared;
+
     std::shared_ptr<ulr::Mesh> _mesh;  // the scene's: only ever replaced
+    std::shared_ptr<Shared> _shared;   // null for a surface that is not flat faces
     ulr::Placement _placement;
     // Kept, as Hydra only sends what changed.
     ulr::MeshInput _input;
