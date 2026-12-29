@@ -207,9 +207,26 @@ bool StyleBinding::operator<(const StyleBinding& other) const
     return std::lexicographical_compare(types.begin(), types.end(), other.types.begin(), other.types.end(), less);
 }
 
-StyleTable::StyleTable(const StyleSettings& settings, Find find)
-    : _settings(settings), _find(std::move(find))
+double lengthScale(float referenceHeight, double height)
 {
+    return referenceHeight > 0.0f && height > 0.0 ? height / double(referenceHeight) : 1.0;
+}
+
+StyleTable::StyleTable(const StyleSettings& settings, Find find, double height)
+    : _settings(settings), _find(std::move(find)), _height(height),
+      _scale(lengthScale(settings.referenceHeight, height))
+{
+    _settings.paper.scale = float(_scale);
+}
+
+void StyleTable::_apply(const StyleEdits& edits, LineStyle* style) const
+{
+    edits.apply(style);
+    if (!edits.width)
+        return;
+    // With no reference in the settings every width is in pixels, whatever a style says about its own.
+    const bool hasOwn = edits.referenceHeight && _settings.referenceHeight > 0.0f && _height > 0.0;
+    style->width = float(double(*edits.width) * (hasOwn ? lengthScale(*edits.referenceHeight, _height) : _scale));
 }
 
 int StyleTable::add(const StyleBinding& binding)
@@ -229,48 +246,49 @@ int StyleTable::add(const StyleBinding& binding)
     for (int t = 0; t < kLineTypeCount; ++t)
     {
         LineStyle visible = _settings.line;
-        _settings.types[size_t(t)].apply(&visible);
+        visible.width = float(double(visible.width) * _scale);
+        _apply(_settings.types[size_t(t)], &visible);
         if (all)
-            all->apply(&visible);
+            _apply(*all, &visible);
         if (const StyleEdits* const own = edits(binding.types[size_t(t)]))
-            own->apply(&visible);
+            _apply(*own, &visible);
 
         LineStyle hidden = visible;
-        hidden.width = kHiddenWidth * _settings.line.width;
+        hidden.width = float(kHiddenWidth * double(_settings.line.width) * _scale);
         hidden.dashes = kHiddenDashes;
-        _settings.hidden.apply(&hidden);
+        _apply(_settings.hidden, &hidden);
         // A prim that names a style for its hidden lines wants to see them.
         hidden.show = hiddenEdits ? true : _settings.hidden.show.value_or(false);
         if (hiddenEdits)
-            hiddenEdits->apply(&hidden);
+            _apply(*hiddenEdits, &hidden);
         // Nothing shows the hidden lines of a type whose visible ones are not wanted.
         hidden.show = hidden.show && visible.show;
 
         LineStyle under = visible;
-        _settings.under.apply(&under);
+        _apply(_settings.under, &under);
         // The same goes for what lies under a line.
         under.show = underEdits ? true : _settings.under.show.value_or(false);
         if (underEdits)
-            underEdits->apply(&under);
+            _apply(*underEdits, &under);
         under.show = under.show && visible.show;
 
         // And for a line in a mirror.
         LineStyle reflection = visible;
         reflection.opacity = kReflectionOpacity;
-        _settings.reflection.apply(&reflection);
+        _apply(_settings.reflection, &reflection);
         reflection.show = reflectionEdits ? true : _settings.reflection.show.value_or(false);
         if (reflectionEdits)
-            reflectionEdits->apply(&reflection);
+            _apply(*reflectionEdits, &reflection);
         reflection.show = reflection.show && visible.show;
         if (!_settings.reflection.opacity && !(reflectionEdits && reflectionEdits->opacity))
             _wholeReflections[known->second + reflectionOf(index(LineType(t), false))] = visible.opacity;
 
         // And for one behind clear surfaces, which lose the more of it the lower the level.
         LineStyle through = visible;
-        _settings.through.apply(&through);
+        _apply(_settings.through, &through);
         through.show = throughEdits ? true : _settings.through.show.value_or(false);
         if (throughEdits)
-            throughEdits->apply(&through);
+            _apply(*throughEdits, &through);
         through.show = through.show && visible.show;
         for (int level = 1; level <= kThroughLevels; ++level)
         {
@@ -308,6 +326,7 @@ int StyleTable::addNone()
     {
         _none = int(_styles.size());
         LineStyle none = _settings.line;
+        none.width = float(double(none.width) * _scale);
         none.show = false;
         _styles.resize(_styles.size() + size_t(kPerBinding), none);
     }

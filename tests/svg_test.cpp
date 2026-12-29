@@ -923,6 +923,18 @@ void testProducts()
     const Drawing thick = parse(read(plain));
     check(thick.layers.size() == 1 && thick.layers[0].groups[0].width == 3.0f, "has the settings of the prim");
 
+    // Each product has a height of its own: 400 pixels, 200, and a part of 400.
+    viewport.set("line:referenceHeight", VtValue(200.0f));
+    viewport.render();
+    const auto widthIn = [&](const std::string& file) {
+        const Drawing drawing = parse(read(file));
+        return drawing.layers.size() == 1 ? drawing.layers[0].groups[0].width : 0.0f;
+    };
+    check(widthIn(plain) == 6.0f && widthIn(wide) == 3.0f && widthIn(part) == 6.0f,
+          "widths go by the reference height and the height of the product's whole picture");
+    viewport.set("line:referenceHeight", VtValue(0.0f));
+    viewport.render();
+
     std::printf("-- a file that can't be written\n");
     second.GetProductNameAttr().Set(TfToken((folder / "plain.svg" / "x.svg").string()));
     viewport.render();

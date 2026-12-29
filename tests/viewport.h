@@ -8,6 +8,7 @@
 #include <pxr/base/gf/vec4d.h>
 #include <pxr/base/vt/dictionary.h>
 #include <pxr/imaging/cameraUtil/conformWindow.h>
+#include <pxr/imaging/cameraUtil/framing.h>
 #include <pxr/imaging/hd/renderBuffer.h>
 #include <pxr/imaging/hd/tokens.h>
 #include <pxr/usd/usd/stage.h>
@@ -64,6 +65,8 @@ public:
         // After the plugin: choosing it turns presentation on, and there is no window.
         _engine.SetEnablePresentation(false);
         _engine.SetRendererSetting(TfToken("line:visibility"), VtValue(TfToken(method)));
+        // Widths here are pixels of these small pictures, unless a test says otherwise.
+        _engine.SetRendererSetting(TfToken("line:referenceHeight"), VtValue(0.0f));
         _engine.SetCameraPath(_camera);
         _engine.SetRenderViewport(GfVec4d(0, 0, kSize, kSize));
         // Color alone, as a viewport does: Hydra then adds the depth and the ids itself, and picks
@@ -102,6 +105,14 @@ public:
     int stat(const char* name) { return VtDictionaryGet<int>(_engine.GetRenderStats(), name, VtDefault = -1); }
 
     void setFrame(double frame) { _params.frame = UsdTimeCode(frame); }
+
+    // The part of the buffer that the camera sees, as a host says it that shows more around it. Rows count from the
+    // top here.
+    void setDisplayWindow(const GfRange2f& window)
+    {
+        _engine.SetRenderBufferSize(GfVec2i(kSize));
+        _engine.SetFraming(CameraUtilFraming(window, GfRect2i(GfVec2i(0), kSize, kSize)));
+    }
 
     // The RenderSettings prim whose products are wanted.
     void activate(const char* path) { _engine.SetActiveRenderSettingsPrimPath(SdfPath(path)); }

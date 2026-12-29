@@ -21,7 +21,7 @@ struct HdUlrSvgFile
     bool operator==(HdUlrSvgFile const& other) const
     {
         return path == other.path && frame.view == other.frame.view && frame.projection == other.frame.projection &&
-               frame.window == other.frame.window;
+               frame.window == other.frame.window && frame.fullHeight == other.frame.fullHeight;
     }
 };
 

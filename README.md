@@ -69,7 +69,8 @@ a host has changed from the default wins over the prim. Styles of objects win ov
 
 | Setting | Default | |
 |---|---|---|
-| `line:width` | 1.5 | Pixels |
+| `line:width` | 1.5 | Pixels, in a picture as high as `line:referenceHeight` |
+| `line:referenceHeight` | 1080 | The height of the picture, in pixels, in which widths and the other lengths in pixels are right. 0: they are pixels of any picture. See [Picture size](#picture-size) |
 | `line:color` | `0 0 0` | Linear red, green and blue: a text, or a color |
 | `line:opacity` | 1 | |
 | `line:dashes` | | See below. Empty is solid |
@@ -100,10 +101,10 @@ a host has changed from the default wins over the prim. Styles of objects win ov
 | `line:paper:kind` | `plain` | What pencil and paint lie on: `plain`, `coldPressed`, `rough`, `laid` or `canvas`. See [Paper](#paper) |
 | `line:paper:show` | false | Draws the sheet under the lines. The picture is opaque then |
 | `line:paper:color` | `0.93 0.92 0.87` | Of the sheet, linear |
-| `line:grain:size` | 1.5 | Pixels from a bump of the paper to the next hollow, or from one thread or rib to the next |
+| `line:grain:size` | 1.5 | Pixels at the reference height from a bump of the paper to the next hollow, or from one thread or rib to the next |
 | `line:grain:anchor` | `paper` | Whether the grain stays in its place in the picture, or moves with the lines: `line` |
 | `line:grain:seed` | 0 | Another number gives another sheet |
-| `line:curveTolerance` | 0.1 | Pixels that a curved surface may be off, where straight pieces stand for it |
+| `line:curveTolerance` | 0.1 | Pixels of the picture, whatever its height, that a curved surface may be off, where straight pieces stand for it |
 | `line:roundMeshes` | `svg` | Where lines are round that a coarse mesh stands for: `svg` files only, `always` or `never`. See [Coarse meshes](#coarse-meshes) |
 | `line:hideOccluded` | true | Hidden line removal. Without it every line counts as visible |
 | `line:visibility` | `rounding` | `rounding`, or `clip`: slower, and the same at any resolution |
@@ -153,6 +154,37 @@ hosts show the list as it is, and nothing else depends on the file.
 | SVG File | Where Write SVG writes to |
 
 A new setting in `HdUlrSettingDescriptors()` needs a place in the file: the test `hints` fails without one.
+
+## Picture size
+
+A picture looks the same at any size, so a preview of 720 rows shows what the picture of 2160 rows will look like.
+
+- Lengths in pixels are those of a picture `line:referenceHeight` pixels high, which is 1080 unless a setting
+  says otherwise. In a picture of another height each of them is as much longer or shorter: a width of 1.5 covers
+  3 pixels of 2160 rows, and 1 pixel of 720. These lengths are the widths, `line:grain:size`, and of the
+  [motion](#motion) `line:motion:threshold`, `line:motion:spacing` and `line:motion:offset`. Everything else is a
+  multiple of a width, or has no length.
+- `line:referenceHeight = 0` makes them pixels of whatever picture is drawn.
+- A `LineStyle` may have a `line:referenceHeight` of its own, which goes for its width. So a style from a library
+  that was made for 1080 rows is right in a stage whose settings say 2160. 0 there is a width in pixels of any
+  picture, such as a hairline. If the settings say 0, every width is in pixels, whatever a style says. The
+  [styles](#styles) that come with the renderer say 1080.
+- The height is that of the whole picture, which is what the camera sees: Hydra's display window. A host may
+  draw a tile of it, show more around it, or draw it with fewer pixels to be faster, and the lines fit the whole
+  picture each time. A host that says nothing about it has the height of its buffer, and a `RenderProduct` for an
+  [SVG file](#svg-files) has its own resolution.
+- `line:curveTolerance` stays in pixels of the picture that is drawn: it says how exact that one is.
+
+Some things still differ with the size:
+
+- A line thinner than a pixel is paler, not thinner, and bumps of the paper finer than a pixel are lost. The
+  tone stays the same.
+- The water of a [watercolor](#watercolor) flows from pixel to pixel, so the dark border of a stroke is thinner
+  in a larger picture.
+- The [paper](#paper) begins in the lower left corner of the buffer. A host that shows the picture in a part of
+  its window has the same grain, but other bumps under each line. A sheet is no larger than 4096 pixels: in a
+  picture where it would be, it repeats sooner.
+- `rounding` looks at a line every 3 pixels of the picture that is drawn.
 
 ## Preview
 
@@ -259,7 +291,8 @@ def Scope "Styles"
 }
 ```
 
-- The attributes are `line:show`, `line:width`, `line:color`, `line:opacity`, `line:dashes` and those for [lines by
+- The attributes are `line:show`, `line:width`, `line:referenceHeight` (see [Picture size](#picture-size)),
+  `line:color`, `line:opacity`, `line:dashes` and those for [lines by
   hand](#lines-by-hand), for the [pencil](#pencil) and for [paint](#paint). What a style leaves out comes from the
   next one of these: the style for the type, `line:style`, the setting for the type, the setting for all lines.
 - `line:dashes` has the lengths of dashes and gaps in turn, as multiples of the line's width. A dash
@@ -431,7 +464,8 @@ lines, more pressure and other colors. It has `SmudgedCharcoal`, `Pastel` and `W
   for the pressure. So light lines are grainy and heavy ones nearly solid, and the hollows stay white.
 - Where a hand makes a line thinner, it is lighter too. Strokes that overlap get darker, up to a limit.
 - The paper is one for the whole picture, so its values are [settings](#settings) and not part of a style. Like widths
-  they are in pixels: for a picture twice as large, double both. The tone stays the same at any size.
+  they are in pixels of a picture as high as the [reference](#picture-size), so a larger picture has the same
+  grain under the same lines. The tone stays the same at any size.
 - A line of 3 pixels is mostly grey. The grain begins to show at about 5 pixels, and is clear at 8.
 - For a still, grain belongs on the paper. In motion, lines slide through it then. With `line:grain:anchor = "line"`
   it moves with the lines, but more of the picture changes from frame to frame.
@@ -497,7 +531,8 @@ hand:
 | `line:gloss` | 0.15 | How much it shines where it faces the light |
 | `line:mixColor`, `line:mix` | white, 0 | A second color on the brush that is not mixed through, and how much of it |
 
-- No texture lies over a line. A brush is a row of 4 to 14 hairs, one for every 2.6 pixels of its width. How much paint a
+- No texture lies over a line. A brush is a row of 4 to 14 hairs, one for every 2.6 pixels of its width at the
+  [reference height](#picture-size). How much paint a
   hair holds, and where it gives out, follows from where a pixel is on its stroke. Nothing flows and nothing is
   remembered, so a picture takes about as long as one by a pencil.
 - A stroke is what [lines by hand](#lines-by-hand) make of a line: `line:breakAngle`, `line:extend` and the others
@@ -577,7 +612,7 @@ A style of your own:
 - No paint gets further than half of `line:width` from the middle of a line, and little gets that far: lines look
   thinner than they are. Give them about twice the width they would have in ink.
 - Each stroke adds to the ones before it, so corners and crossings are denser.
-- Drops are about 2 pixels apart, or 9 % of a wide line's width. They belong to a stroke, not to an object: paint
+- Drops are about 2 pixels apart at the [reference height](#picture-size), or 9 % of a wide line's width. They belong to a stroke, not to an object: paint
   is for stills.
 - Picking finds a line in all of its width.
 - An [SVG file](#svg-files) has no soft border. A line has its mean tone there, in all of its width.
@@ -590,7 +625,7 @@ one for the whole picture:
 | Setting | Default | |
 |---|---|---|
 | `line:paper:kind` | `plain` | `plain`: even grain. `coldPressed`: rounded bumps with creases between them. `rough`: the same with deep pits. `laid`: fine ribs, and a wider line across them every 24. `canvas`: threads that go over and under each other |
-| `line:grain:size` | 1.5 | Pixels from a bump to the next hollow, from one rib to the next, or from one thread to the next |
+| `line:grain:size` | 1.5 | Pixels at the [reference height](#picture-size) from a bump to the next hollow, from one rib to the next, or from one thread to the next |
 | `line:grain:seed` | 0 | Another number gives another sheet |
 | `line:paper:show` | false | Draws the sheet under the lines |
 | `line:paper:color` | `0.93 0.92 0.87` | Linear red, green and blue, as numbers or as a text |
@@ -598,7 +633,7 @@ one for the whole picture:
 - On every kind the same part of the sheet is high: a pencil has the same tone on each, in another pattern.
 - With `line:paper:show` the picture is opaque: it can't lie over the picture of another renderer any more. The
   sheet is lit from the upper left, as paint is. Depth and ids stay those of the lines, so picking is the same.
-- A sheet repeats after about 1024 pixels, without a seam.
+- A sheet repeats after about 1024 pixels at the reference height, without a seam.
 - With `line:grain:anchor = "line"` pencil and paint feel the plain grain whatever the kind: threads can't move with
   a line. The sheet that is drawn keeps its kind.
 - A sheet is made once and kept. Of the kinds other than `plain` that takes up to a second for a fine grain.
@@ -666,12 +701,12 @@ def Xform "Drummer"
 | `line:motion` | `none` | `none`, `lines` or `multiples`. On a prim also `smear`, see [below](#smear-frames). As a setting that is `none` |
 | `line:motion:length` | 3 | Frames to look back. The lines are as long as the way of that time, and the furthest copy is that old |
 | `line:motion:subframes` | 1 | Times that are looked at in each frame. More follow a fast turn better |
-| `line:motion:threshold` | 4 | Pixels a frame. What is slower has no lines and no copies, and lines get shorter towards it |
-| `line:motion:spacing` | 7 | Pixels from one line to the next, along the outline |
+| `line:motion:threshold` | 4 | Pixels a frame, at the [reference height](#picture-size). What is slower has no lines and no copies, and lines get shorter towards it |
+| `line:motion:spacing` | 7 | Pixels at the reference height from one line to the next, along the outline |
 | `line:motion:spacingDisarray` | 0.6 | How uneven that is, from 0 to 1 |
 | `line:motion:group`, `:groupSpacing` | 3, 3 | Lines come in groups of this many, with this many spacings between two groups |
 | `line:motion:lengthDisarray` | 0.6 | How much shorter a line may be than the longest, from 0 to 1 |
-| `line:motion:offset` | 3 | Pixels between the outline and where a line starts |
+| `line:motion:offset` | 3 | Pixels at the reference height between the outline and where a line starts |
 | `line:motion:widthDisarray` | 0.5 | How much thinner a line may be than the style says, from 0 to 1 |
 | `line:motion:replace` | false | Leaves out the rear outline where lines stand for it |
 | `line:motion:whole` | false | See below |
@@ -959,8 +994,9 @@ when they belong to different objects. Where more than two meet, the straightest
 other. Dashes run on along the whole path, so they can be elsewhere than in the picture.
 
 The lines are always found with `clip`, whatever `line:visibility` says, so the file does not depend on
-how fine the pixels are. Two things still do: widths and dashes, which are in pixels, and what counts as
-a curve. For a large print, ask for a high resolution or a small tolerance.
+how fine the pixels are. With a [reference height](#picture-size) widths and dashes do not either: the file of a
+larger picture is the same one, larger. What counts as a curve still does. For a large print, ask for a high
+resolution or a small tolerance.
 
 ## What is missing
 

@@ -31,7 +31,8 @@ set_target_properties(style_test PROPERTIES BUILD_RPATH "${ULR_PXR_ROOT}/lib")
 add_dependencies(style_test hdUlr)
 target_compile_definitions(style_test PRIVATE ULR_STYLES_DIR="${PROJECT_SOURCE_DIR}/styles")
 foreach(case defaults types hidden dashes opacity widths prims inheritance edits instances nested
-        values stage_settings stage_geometry hand pencil sticks spray under bleed paint watercolor swap)
+        values stage_settings stage_geometry hand pencil sticks spray under bleed paint watercolor swap reference
+        sizes)
     foreach(method rounding clip)
         add_test(NAME style.${case}.${method} COMMAND style_test ${case} ${method})
         ulr_test_env(style.${case}.${method})

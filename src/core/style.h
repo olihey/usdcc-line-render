@@ -116,19 +116,28 @@ enum class PaperKind
 // What the lines of a picture are drawn on. Ink does not feel it.
 struct Paper
 {
-    float grain = 1.5f;     // pixels from a bump to the next hollow, or from one thread or rib to the next
+    // Pixels from a bump to the next hollow, or from one thread or rib to the next, in a picture as high as
+    // StyleSettings::referenceHeight.
+    float grain = 1.5f;
+    // How many pixels of the picture that is drawn each of those is. The table of a frame's styles says it.
+    float scale = 1.0f;
     float fine = 0.65f;     // how strong each finer layer of bumps is, as a part of the one before
     int seed = 0;           // another sheet
     bool isOnLines = false;  // whether the grain moves with the lines, or stays where it is in the picture
     PaperKind kind = PaperKind::kPlain;
     bool show = false;  // whether the sheet is drawn too, under the lines: the picture is opaque then
     pxr::GfVec3f color = pxr::GfVec3f(0.93f, 0.92f, 0.87f);  // linear
+
+    // Pixels from a bump to the next hollow in the picture that is drawn.
+    double bump() const { return std::max(double(grain) * double(scale), 1e-3); }
 };
 
 struct LineStyle
 {
     bool show = true;
-    float width = 1.5f;                       // pixels
+    // Pixels. In what the settings say and in what a prim's style says, they are those of a picture as high as
+    // the reference (see StyleSettings); in a style of a StyleTable, those of the picture that is drawn.
+    float width = 1.5f;
     pxr::GfVec3f color = pxr::GfVec3f(0.0f);  // linear
     float opacity = 1.0f;
     // Lengths of dashes and gaps in turn, as multiples of the width. Empty for a solid line.
@@ -180,6 +189,9 @@ struct StyleEdits
 {
     std::optional<bool> show;
     std::optional<float> width;
+    // Of a prim's style: the height of the picture in which its width is right, in place of the settings' (see
+    // StyleSettings::referenceHeight). 0 is a width in pixels of any picture. No setting for a type of line has one.
+    std::optional<float> referenceHeight;
     std::optional<pxr::GfVec3f> color;
     std::optional<float> opacity;
     std::optional<std::vector<float>> dashes;
@@ -225,7 +237,16 @@ struct StyleSettings
     // nothing at 0, where all of them look the same.
     float throughFade = 1.0f;
     Paper paper;
+    // The height of the picture, in pixels, in which the lengths that are pixels are right: widths, the grain of
+    // the paper, and what the settings for motion say in pixels. In a picture of another height each is as much
+    // longer or shorter, so the picture looks the same at any size. 0: they are pixels of any picture, and so are
+    // the widths of the styles that say otherwise.
+    float referenceHeight = 1080.0f;
 };
+
+// How many pixels a length of 1 is in a picture that is `height` pixels high. 1 if the reference is 0, or if
+// nothing says how high the picture is, which is a height of 0.
+double lengthScale(float referenceHeight, double height);
 
 // Styles that are drawn as one, in one color: nothing goes between them.
 struct StyleLayer
@@ -292,8 +313,11 @@ public:
     //
     // So is a line behind clear surfaces. Its opacity is that of its style times what the surfaces let through, to
     // the nearest of the levels.
+    //
+    // `height` is that of the whole picture, in pixels: see StyleSettings::referenceHeight. The widths of the
+    // styles here are pixels of that picture.
     using Find = std::function<const StyleEdits*(const pxr::SdfPath&)>;
-    StyleTable(const StyleSettings& settings, Find find);
+    StyleTable(const StyleSettings& settings, Find find, double height = 0.0);
 
     // The index of the binding's first style. Add an index() to it.
     int add(const StyleBinding& binding);
@@ -329,6 +353,8 @@ public:
 
     const std::vector<LineStyle>& styles() const { return _styles; }
     const Paper& paper() const { return _settings.paper; }
+    // How many pixels of this picture a pixel of the settings is: see lengthScale().
+    double scale() const { return _scale; }
     // What is drawn after this feels the paper, but the sheet is not in the picture.
     void hideSheet() { _settings.paper.show = false; }
     // Lines in mirrors as strong as the visible ones, but for those that something gives an opacity: for a picture
@@ -357,8 +383,12 @@ public:
 private:
     static constexpr int kPerBinding = (4 + kThroughLevels) * kLineTypeCount;
 
+    // What some edits do to a style, with the width they say in pixels of this picture.
+    void _apply(const StyleEdits& edits, LineStyle* style) const;
+
     StyleSettings _settings;
     Find _find;
+    double _height, _scale;
     std::map<StyleBinding, int> _known;
     std::map<std::pair<int, float>, int> _faded;
     int _none = -1;

@@ -24,6 +24,7 @@ def "Airbrush" (
             token line:medium = "airbrush"
             color3f line:color = (0.55, 0.06, 0.2)
             float line:width = 20
+            float line:referenceHeight = 1080
             float line:load = 1.1
             float line:softness = 0.95
             float line:speckle = 0.06
@@ -41,6 +42,7 @@ def "Airbrush" (
         {
             color3f line:color = (0.02, 0.12, 0.35)
             float line:width = 34
+            float line:referenceHeight = 1080
         }
     }
 }
@@ -59,6 +61,7 @@ def "SprayCan" (
             token line:medium = "airbrush"
             color3f line:color = (0.8, 0.25, 0.01)
             float line:width = 26
+            float line:referenceHeight = 1080
             float line:load = 2
             float line:softness = 0.6
             float line:speckle = 0.7
@@ -76,6 +79,7 @@ def "SprayCan" (
         {
             color3f line:color = (0.01, 0.01, 0.012)
             float line:width = 40
+            float line:referenceHeight = 1080
         }
     }
 }

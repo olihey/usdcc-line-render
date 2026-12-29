@@ -11,7 +11,8 @@ namespace ulr {
 
 namespace {
 
-// A hair is at least this wide, in pixels, and a brush has no more of them than this: a wide one has wide streaks.
+// A hair is at least this wide, in pixels of the reference, and a brush has no more of them than this: a wide one
+// has wide streaks.
 constexpr double kHairWidth = 2.6;
 constexpr int kFewestHairs = 4, kMostHairs = 14;
 // How gradually paint begins to touch the ground, as a part of its roughness.
@@ -31,7 +32,7 @@ Dab oilAt(const Oil& oil, const BrushPlace& place, const Height& ground, double 
 
     // The two hairs next to the place. Each holds its own paint, and gives out at a place that is known before the
     // stroke begins, since its length is.
-    const int hairs = std::clamp(int(usual / kHairWidth), kFewestHairs, kMostHairs);
+    const int hairs = std::clamp(int(usual / (kHairWidth * place.scale)), kFewestHairs, kMostHairs);
     const double at = (0.5 * across + 0.5) * hairs - 0.5, first = std::floor(at), part = ease(at - first);
     double thick = 0.0, tint = 0.0, mix = 0.0;
     for (int j = 0; j < 2; ++j)

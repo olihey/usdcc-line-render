@@ -4,7 +4,7 @@
   "groups": [
     {
       "name": "Line",
-      "keys": ["line:width", "line:color", "line:opacity", "line:dashes"]
+      "keys": ["line:width", "line:referenceHeight", "line:color", "line:opacity", "line:dashes"]
     },
     {
       "name": "Line Types",
@@ -76,7 +76,12 @@
   "settings": {
     "line:width": {
       "label": "Width",
-      "help": "Pixels. For every type of line that has no width of its own.",
+      "help": "Pixels at the reference height. For every type of line that has no width of its own.",
+      "min": 0
+    },
+    "line:referenceHeight": {
+      "label": "Reference Height",
+      "help": "The height of the picture, in pixels, in which widths and the other lengths in pixels are right. In a picture of another height they are as much larger or smaller, so a small preview looks like the large picture. 0: they are pixels of any picture.",
       "min": 0
     },
     "line:color": {
@@ -99,7 +104,7 @@
     },
     "line:outline:width": {
       "label": "Outline Width",
-      "help": "Pixels. 0 is the width of the line.",
+      "help": "Pixels at the reference height. 0 is the width of the line.",
       "min": 0
     },
     "line:crease:show": {
@@ -108,7 +113,7 @@
     },
     "line:crease:width": {
       "label": "Crease Width",
-      "help": "Pixels. 0 is the width of the line.",
+      "help": "Pixels at the reference height. 0 is the width of the line.",
       "min": 0
     },
     "line:creaseAngle": {
@@ -123,7 +128,7 @@
     },
     "line:border:width": {
       "label": "Border Width",
-      "help": "Pixels. 0 is the width of the line.",
+      "help": "Pixels at the reference height. 0 is the width of the line.",
       "min": 0
     },
     "line:intersection:show": {
@@ -132,7 +137,7 @@
     },
     "line:intersection:width": {
       "label": "Intersection Width",
-      "help": "Pixels. 0 is the width of the line.",
+      "help": "Pixels at the reference height. 0 is the width of the line.",
       "min": 0
     },
     "line:authored:show": {
@@ -141,7 +146,7 @@
     },
     "line:authored:width": {
       "label": "Authored Width",
-      "help": "Pixels. 0 is the width of the line.",
+      "help": "Pixels at the reference height. 0 is the width of the line.",
       "min": 0
     },
     "line:hideOccluded": {
@@ -154,7 +159,7 @@
     },
     "line:hidden:width": {
       "label": "Hidden Width",
-      "help": "Pixels. 0 is half the width of the line.",
+      "help": "Pixels at the reference height. 0 is half the width of the line.",
       "min": 0
     },
     "line:visibility": {
@@ -168,7 +173,7 @@
     },
     "line:reflection:width": {
       "label": "Width",
-      "help": "Pixels. 0 is as wide as the visible line.",
+      "help": "Pixels at the reference height. 0 is as wide as the visible line.",
       "min": 0
     },
     "line:reflection:opacity": {
@@ -189,7 +194,7 @@
     },
     "line:through:width": {
       "label": "Width",
-      "help": "Pixels. 0 is as wide as the visible line.",
+      "help": "Pixels at the reference height. 0 is as wide as the visible line.",
       "min": 0
     },
     "line:through:fade": {
@@ -211,7 +216,7 @@
     },
     "line:motion:threshold": {
       "label": "Threshold",
-      "help": "Pixels a frame. What is slower shows no motion.",
+      "help": "Pixels a frame, at the reference height. What is slower shows no motion.",
       "min": 0
     },
     "line:motion:subframes": {
@@ -226,12 +231,12 @@
     },
     "line:motion:width": {
       "label": "Width",
-      "help": "Pixels, of motion lines and multiples. 0 is the width of the line.",
+      "help": "Pixels at the reference height, of motion lines and multiples. 0 is the width of the line.",
       "min": 0
     },
     "line:motion:spacing": {
       "label": "Spacing",
-      "help": "Pixels from one motion line to the next, along the outline.",
+      "help": "Pixels at the reference height from one motion line to the next, along the outline.",
       "min": 0.5
     },
     "line:motion:replace": {
@@ -263,7 +268,7 @@
     },
     "line:grain:size": {
       "label": "Grain Size",
-      "help": "Pixels from a bump of the paper to the next hollow, or from one thread or rib to the next.",
+      "help": "Pixels at the reference height from a bump of the paper to the next hollow, or from one thread or rib to the next.",
       "min": 0.1,
       "max": 100
     },
@@ -282,7 +287,7 @@
     },
     "line:curveTolerance": {
       "label": "Curve Tolerance",
-      "help": "Pixels that a curved surface may be off, where straight pieces stand for it. Smaller is slower.",
+      "help": "Pixels of the picture, whatever its height, that a curved surface may be off, where straight pieces stand for it. Smaller is slower.",
       "min": 0.001
     },
     "line:roundMeshes": {

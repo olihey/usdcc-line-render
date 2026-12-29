@@ -25,6 +25,7 @@ def "Oil" (
             token line:medium = "oil"
             color3f line:color = (0.05, 0.09, 0.22)
             float line:width = 14
+            float line:referenceHeight = 1080
             float line:load = 1
             float line:runOut = 0.25
             float line:bristles = 0.5
@@ -41,6 +42,7 @@ def "Oil" (
         )
         {
             float line:width = 20
+            float line:referenceHeight = 1080
         }
     }
 }
@@ -59,6 +61,7 @@ def "OilDryBrush" (
             token line:medium = "oil"
             color3f line:color = (0.2, 0.06, 0.03)
             float line:width = 16
+            float line:referenceHeight = 1080
             float line:load = 0.45
             float line:runOut = 0.8
             float line:bristles = 0.8
@@ -76,6 +79,7 @@ def "OilDryBrush" (
         )
         {
             float line:width = 22
+            float line:referenceHeight = 1080
             float line:load = 0.55
         }
     }
@@ -97,6 +101,7 @@ def "Impasto" (
             color3f line:mixColor = (0.85, 0.5, 0.08)
             float line:mix = 0.8
             float line:width = 18
+            float line:referenceHeight = 1080
             float line:load = 1.6
             float line:bristles = 0.7
             float line:relief = 1.5
@@ -114,6 +119,7 @@ def "Impasto" (
         )
         {
             float line:width = 26
+            float line:referenceHeight = 1080
         }
     }
 }
@@ -132,6 +138,7 @@ def "Gouache" (
             token line:medium = "oil"
             color3f line:color = (0.72, 0.3, 0.04)
             float line:width = 16
+            float line:referenceHeight = 1080
             float line:load = 1.6
             float line:runOut = 0.1
             float line:bristles = 0.12
@@ -151,6 +158,7 @@ def "Gouache" (
         {
             color3f line:color = (0.03, 0.18, 0.22)
             float line:width = 24
+            float line:referenceHeight = 1080
         }
     }
 }

@@ -57,11 +57,15 @@ void HdUlrRenderPass::_Execute(HdRenderPassStateSharedPtr const& renderPassState
 
     // The framing's rows count from the top, a buffer's from the bottom.
     GfRect2i window(GfVec2i(0), width, height);
+    // The whole picture is what the camera sees: a host may draw a part of it, as a tile is, or more around it, and
+    // lengths in pixels go by its height (see ulr::StyleSettings::referenceHeight).
+    double fullHeight = double(height);
     const CameraUtilFraming& framing = renderPassState->GetFraming();
     if (framing.IsValid())
     {
         const GfRect2i& data = framing.dataWindow;
         window = GfRect2i(GfVec2i(data.GetMinX(), height - 1 - data.GetMaxY()), data.GetWidth(), data.GetHeight());
+        fullHeight = double(framing.displayWindow.GetSize()[1]);
     }
 
     const int sceneVersion = _renderParam->GetSceneVersion();
@@ -77,6 +81,7 @@ void HdUlrRenderPass::_Execute(HdRenderPassStateSharedPtr const& renderPassState
     frame.width = width;
     frame.height = height;
     frame.window = window;
+    frame.fullHeight = fullHeight;
     frame.renderTags = renderTags;
     frame.lens = HdUlrReadLens(renderPassState->GetCamera(), *GetRenderIndex());
     for (HdRenderPassAovBinding const& binding : aovBindings)
@@ -95,7 +100,7 @@ void HdUlrRenderPass::_Execute(HdRenderPassStateSharedPtr const& renderPassState
     _problems = problems;
 
     if (settingsVersion == _settingsVersion && stageSettings == _stageSettings && window == _window &&
-        width == _width && height == _height && renderTags == _renderTags && aovBindings == _aovBindings &&
+        fullHeight == _fullHeight && width == _width && height == _height && renderTags == _renderTags && aovBindings == _aovBindings &&
         files == _files)
     {
         if (sceneVersion == _sceneVersion && view == _view && projection == _projection && frame.lens == _lens)
@@ -120,6 +125,7 @@ void HdUlrRenderPass::_Execute(HdRenderPassStateSharedPtr const& renderPassState
     _view = view;
     _projection = projection;
     _window = window;
+    _fullHeight = fullHeight;
     _width = width;
     _height = height;
     _renderTags = renderTags;

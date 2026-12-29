@@ -29,8 +29,8 @@ constexpr double kInFrontDepth = 4.0;
 constexpr double kOwnEnd = 4.0;
 // Pixels between two points of a line by hand, at least and at most.
 constexpr double kClosest = 1.0, kFurthest = 16.0;
-// A stroke from corner to corner is at least this long, in widths and in pixels: what is shorter would be
-// a blot.
+// A stroke from corner to corner is at least this long, in widths and in pixels of the reference: what is
+// shorter would be a blot.
 constexpr double kShortestWidths = 4.0, kShortest = 8.0;
 // The most of a line's length that each of its ends may grow or shrink by. So a short line does not vanish
 // in its gaps, and one that comes out from behind something opens them bit by bit.
@@ -278,7 +278,7 @@ private:
         }
 
         // From corner to corner.
-        std::vector<double> corners = _findCorners(style, points, stroke.closed);
+        std::vector<double> corners = _findCorners(style, points, stroke.closed, _styles.scale());
         bool isClosed = stroke.closed;
         if (isClosed && !corners.empty())
         {
@@ -346,14 +346,14 @@ private:
     static double _reachOf(const LineStyle& style) { return std::clamp(double(style.width), 2.0, 4.0); }
 
     // The distances where a line turns too sharply to be one stroke.
-    static std::vector<double> _findCorners(const LineStyle& style, const Points& points, bool isClosed)
+    static std::vector<double> _findCorners(const LineStyle& style, const Points& points, bool isClosed, double scale)
     {
         std::vector<double> corners;
         if (style.breakAngle >= 180.0f)
             return corners;
         const double reach = _reachOf(style), least = GfDegreesToRadians(double(style.breakAngle));
         const double length = points.back().distance;
-        const double apart = std::max(kShortestWidths * style.width, kShortest);
+        const double apart = std::max(kShortestWidths * style.width, kShortest * scale);
         double lastTurn = 0.0;
         for (size_t i = isClosed ? 0 : 1; i + 1 < points.size(); ++i)
         {
