@@ -1220,6 +1220,135 @@ void testNested()
 
 }  // namespace
 
+// Widths are pixels of a picture as high as the reference. These pictures are 200 pixels high.
+void testReference()
+{
+    std::printf("-- the reference height\n");
+    const auto middle = [](Viewport& viewport) { return across(viewport.render(), 80, 120, 100); };
+    {
+        Viewport viewport(panelStage(), kCamera);
+        viewport.set("line:width", VtValue(2.0f));
+        check(isNear(middle(viewport), 2.0f), "with 0, a width is in pixels of any picture");
+        viewport.set("line:referenceHeight", VtValue(100.0f));
+        check(isNear(middle(viewport), 4.0f), "a picture twice as high has lines twice as wide");
+        viewport.set("line:referenceHeight", VtValue(400.0f));
+        check(isNear(middle(viewport), 1.0f), "and one half as high has them half as wide");
+        viewport.set("line:authored:width", VtValue(3.0f));
+        check(isNear(middle(viewport), 1.5f), "the width of a type too");
+        viewport.set("line:referenceHeight", VtValue(1080.0f));
+        check(isNear(middle(viewport), 3.0f * 200.0f / 1080.0f), "a host that says nothing has 1080");
+    }
+
+    std::printf("-- of a style\n");
+    {
+        const UsdStageRefPtr stage = panelStage();
+        const UsdPrim pen = addStyle(stage, "/Styles/Pen");
+        setWidth(pen, 2.0f);
+        bind(stage->GetPrimAtPath(SdfPath("/World/Panel")), "line:style", "/Styles/Pen");
+        Viewport viewport(stage, kCamera);
+        const auto setOwn = [&](float height) {
+            set(pen, "line:referenceHeight", SdfValueTypeNames->Float, VtValue(height));
+        };
+        viewport.set("line:referenceHeight", VtValue(100.0f));
+        check(isNear(middle(viewport), 4.0f), "one that has none goes by the settings");
+        setOwn(200.0f);
+        check(isNear(middle(viewport), 2.0f), "its own wins");
+        setOwn(800.0f);
+        check(isNear(middle(viewport), 0.5f), "whatever it is");
+        setOwn(0.0f);
+        check(isNear(middle(viewport), 2.0f), "0 is a width in pixels of any picture");
+        setOwn(800.0f);
+        viewport.set("line:referenceHeight", VtValue(0.0f));
+        check(isNear(middle(viewport), 2.0f), "and so is every width if the settings say 0");
+    }
+
+    std::printf("-- from the stage\n");
+    {
+        const UsdStageRefPtr stage = panelStage();
+        const UsdPrim settings = UsdRenderSettings::Define(stage, SdfPath("/Render")).GetPrim();
+        setWidth(settings, 2.0f);
+        set(settings, "line:referenceHeight", SdfValueTypeNames->Float, VtValue(50.0f));
+        Viewport viewport(stage, kCamera);
+        viewport.activate("/Render");
+        check(isNear(middle(viewport), 2.0f), "a host that says 0 wins");
+        // As a host is that says nothing.
+        viewport.set("line:referenceHeight", VtValue(1080.0f));
+        check(isNear(middle(viewport), 8.0f), "the active RenderSettings prim says it");
+        set(settings, "line:authored:referenceHeight", SdfValueTypeNames->Float, VtValue(200.0f));
+        check(isNear(middle(viewport), 8.0f), "no type has its own");
+    }
+
+    std::printf("-- the whole picture\n");
+    {
+        Viewport viewport(panelStage(), kCamera);
+        viewport.set("line:width", VtValue(2.0f));
+        viewport.set("line:referenceHeight", VtValue(200.0f));
+        check(isNear(middle(viewport), 2.0f), "is the buffer for a host that says nothing");
+        // A host shows what the camera sees in the middle, half as large, and more around it.
+        viewport.setDisplayWindow(GfRange2f(GfVec2f(50.0f), GfVec2f(150.0f)));
+        const Result result = viewport.render();
+        check(isNear(across(result, 80, 90, 100), 1.0f) && isNear(across(result, 95, 105, 100), 1.0f),
+              "is what the camera sees: lines are half as wide where all is half as large");
+        viewport.set("line:referenceHeight", VtValue(0.0f));
+        check(isNear(across(viewport.render(), 95, 105, 100), 2.0f), "and stay as wide with 0");
+    }
+}
+
+// How far a picture is from one twice as large: the sum of what their pixels differ by, as a part of all there is
+// in the large one, and in `tone` the same for all there is in each. `small` has its picture in the lower left
+// corner, half as large.
+double difference(const Result& small, const Result& large, double* tone)
+{
+    double differs = 0.0, all = 0.0, allSmall = 0.0;
+    for (int y = 0; y < kSize / 2; ++y)
+        for (int x = 0; x < kSize / 2; ++x)
+            for (int c = 0; c < 4; ++c)
+            {
+                double mean = 0.0;
+                for (int j = 0; j < 2; ++j)
+                    for (int i = 0; i < 2; ++i)
+                        mean += 0.25 * double(large.color[at(2 * x + i, 2 * y + j) * 4 + size_t(c)]);
+                const double own = double(small.color[at(x, y) * 4 + size_t(c)]);
+                differs += std::abs(mean - own);
+                all += mean;
+                allSmall += own;
+            }
+    *tone = std::abs(all - allSmall) / std::max(all, 1e-9);
+    return differs / std::max(all, 1e-9);
+}
+
+// A picture looks the same at any size: here whole, and half as large as a host shows it in a part of its window.
+void testSizes()
+{
+    std::printf("-- the same picture at two sizes\n");
+    // What feels the paper differs more from pixel to pixel: a bump is not the mean of the four in its place.
+    const std::pair<const char*, double> media[] = {{"ink", 0.01},   {"pencil", 0.3}, {"pastel", 0.3},
+                                                    {"crayon", 0.3}, {"oil", 0.08},   {"airbrush", 0.08},
+                                                    {"watercolor", 0.08}};
+    for (const auto& [medium, most] : media)
+    {
+        double differs[2], tones[2];
+        for (const bool isRelative : {true, false})
+        {
+            Viewport large(panelStage(), kCamera), small(panelStage(), kCamera);
+            for (Viewport* const viewport : {&large, &small})
+            {
+                viewport->set("line:medium", VtValue(std::string(medium)));
+                viewport->set("line:width", VtValue(12.0f));
+                viewport->set("line:grain:size", VtValue(8.0f));
+                viewport->set("line:referenceHeight", VtValue(isRelative ? float(kSize) : 0.0f));
+            }
+            // Rows count from the top here. The paper begins in the corner of the buffer.
+            small.setDisplayWindow(GfRange2f(GfVec2f(0.0f, kSize / 2), GfVec2f(kSize / 2, kSize)));
+            differs[isRelative ? 0 : 1] = difference(small.render(), large.render(), &tones[isRelative ? 0 : 1]);
+        }
+        std::printf("   %s: %.3f, and %.3f in pixels; tone %.3f, and %.3f\n", medium, differs[0], differs[1], tones[0],
+                    tones[1]);
+        check(differs[0] < most && differs[1] > 2.0 * differs[0], std::string(medium) + " is the same");
+        check(tones[0] < 0.05 && tones[1] > 0.5, "  and there is as much of it");
+    }
+}
+
 int main(int argc, char** argv)
 {
     const std::string name = argc > 1 ? argv[1] : "";
@@ -1240,6 +1369,8 @@ int main(int argc, char** argv)
         {"paint", testPaint},
         {"watercolor", testWatercolor},
         {"swap", testSwap},
+        {"reference", testReference},
+        {"sizes", testSizes},
     };
     const auto found = cases.find(name);
     if (found == cases.end())

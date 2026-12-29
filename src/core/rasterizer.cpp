@@ -306,7 +306,7 @@ struct Target
     std::vector<float>* reach = nullptr;
 };
 
-// How high a crayon's wax stands where it is thickest, in pixels.
+// How high a crayon's wax stands where it is thickest, in pixels of the reference.
 constexpr float kWaxHeight = 0.8f;
 
 // Lays what was drawn over the target, and makes the coverage empty again. Watercolor goes to the wash, as the
@@ -315,6 +315,8 @@ void blend(const StyleLayer& layer, const Ground& ground, Coverage* coverage, co
            const Target& target, Relief* relief, Wash* wash, size_t slot)
 {
     const Bounds touched = coverage->touched;
+    // What is said in pixels of the reference is this many times as large here.
+    const double scale = double(ground.paper->scale);
     for (int y = touched.minY; y <= touched.maxY; ++y)
         for (int x = touched.minX; x <= touched.maxX; ++x)
         {
@@ -333,6 +335,7 @@ void blend(const StyleLayer& layer, const Ground& ground, Coverage* coverage, co
                 touch.usual = double(mark.piece->usual);
                 touch.distance = double(mark.distance);
                 touch.coverage = double(covered);
+                touch.scale = scale;
                 touch.key = mark.piece->key;
                 wash->lay(x, y, slot, layer.watercolor, double(layer.opacity), touch);
                 covered = 0.0f;
@@ -356,14 +359,14 @@ void blend(const StyleLayer& layer, const Ground& ground, Coverage* coverage, co
                 const double half = 0.5 * double(mark.a->width + (mark.a[1].width - mark.a->width) * mark.t);
                 const double along =
                     double(mark.a->distance + (mark.a[1].distance - mark.a->distance) * mark.t - mark.piece->from);
-                const double touch = double(covered) * streakAt(along, double(mark.side) / std::max(half, 1e-3),
+                const double touch = double(covered) * streakAt(along / scale, double(mark.side) / std::max(half, 1e-3),
                                                                 mark.piece->key);
                 alpha = float(coatAt(layer.pastel, std::min(touch, 0.99), ground.at(x, y, mark))) * layer.opacity;
             }
             else if (layer.medium == Medium::kAirbrush)
             {
                 const Piece& piece = *coverage->marks[coverage->index(x, y)].piece;
-                alpha = float(hiddenAt(layer.spray, double(covered), x, y, double(piece.usual), piece.key)) *
+                alpha = float(hiddenAt(layer.spray, double(covered), x, y, double(piece.usual), piece.key, scale)) *
                         layer.opacity;
             }
             else if (layer.medium == Medium::kCrayon)
@@ -372,15 +375,15 @@ void blend(const StyleLayer& layer, const Ground& ground, Coverage* coverage, co
                 const double half = 0.5 * double(mark.a->width + (mark.a[1].width - mark.a->width) * mark.t);
                 const double along =
                     double(mark.a->distance + (mark.a[1].distance - mark.a->distance) * mark.t - mark.piece->from);
-                const double touch = double(covered) * streakAt(along, double(mark.side) / std::max(half, 1e-3),
+                const double touch = double(covered) * streakAt(along / scale, double(mark.side) / std::max(half, 1e-3),
                                                                 mark.piece->key);
                 const WaxDab dab = waxAt(layer.crayon, std::min(touch, 0.99), ground.at(x, y, mark),
-                                         double(relief->body[pixel]), x, y);
+                                         double(relief->body[pixel]), x, y, scale);
                 alpha = float(dab.cover) * layer.opacity;
                 if (color[3] > 0.0f)
                     paint = waxColor(paint, GfVec3f(color[0], color[1], color[2]) / color[3], double(color[3]));
                 const float thick = float(dab.thick) * layer.opacity;
-                relief->height[pixel] += kWaxHeight * layer.wax.relief * thick;
+                relief->height[pixel] += kWaxHeight * float(scale) * layer.wax.relief * thick;
                 relief->body[pixel] += 0.5f * thick;
                 relief->gloss[pixel] += (layer.wax.gloss - relief->gloss[pixel]) * alpha;
                 relief->share[pixel] += (1.0f - relief->share[pixel]) * alpha;
@@ -395,6 +398,7 @@ void blend(const StyleLayer& layer, const Ground& ground, Coverage* coverage, co
                 place.side = double(mark.side);
                 place.half = 0.5 * double(mark.a->width + (mark.a[1].width - mark.a->width) * mark.t);
                 place.usual = double(piece.usual);
+                place.scale = scale;
                 place.key = piece.key;
                 const Dab dab = oilAt(layer.oil, place, ground.at(x, y, mark), double(covered));
                 alpha = float(dab.cover) * layer.opacity;
@@ -508,7 +512,7 @@ float sheetLight(const Sheet& sheet, float depth, int x, int y)
 // a pixel: the wash then has the colors it would have on the paper, and covers what it would darken most.
 void layWash(const Wash& wash, const Paper& paper, const Sheet& sheet, const Bounds& all, Image* image)
 {
-    const float depth = kSheetDepth * paper.grain;
+    const float depth = kSheetDepth * float(paper.bump());
     WorkParallelForN(size_t(all.maxY - all.minY + 1), [&](size_t begin, size_t end) {
         for (int y = all.minY + int(begin); y < all.minY + int(end); ++y)
             for (int x = all.minX; x <= all.maxX; ++x)
@@ -549,7 +553,7 @@ void layWash(const Wash& wash, const Paper& paper, const Sheet& sheet, const Bou
 void light(const Relief& relief, const Ground& ground, const Bounds& all, Image* image)
 {
     const size_t width = size_t(image->width);
-    const float depth = kSheetDepth * ground.paper->grain;
+    const float depth = kSheetDepth * float(ground.paper->bump());
     WorkParallelForN(size_t(all.maxY - all.minY + 1), [&](size_t begin, size_t end) {
         for (int y = all.minY + int(begin); y < all.minY + int(end); ++y)
             for (int x = all.minX; x <= all.maxX; ++x)
@@ -835,7 +839,7 @@ void laySheet(const Paper& paper, const GfRect2i& window, Image* image)
     if (all.minX > all.maxX || all.minY > all.maxY)
         return;
     const std::shared_ptr<const Sheet> sheet = findSheet(paper);
-    const float depth = kSheetDepth * paper.grain;
+    const float depth = kSheetDepth * float(paper.bump());
     WorkParallelForN(size_t(all.maxY - all.minY + 1), [&](size_t begin, size_t end) {
         for (int y = all.minY + int(begin); y < all.minY + int(end); ++y)
             for (int x = all.minX; x <= all.maxX; ++x)

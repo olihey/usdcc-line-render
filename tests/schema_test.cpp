@@ -153,6 +153,9 @@ void testNames()
     std::set<std::string> ofType;
     for (const std::string& name : style)
     {
+        // One reference height goes for all the settings: no type has its own.
+        if (name == "line:referenceHeight")
+            continue;
         if (name != "line:show" && name != "line:width")
             ofType.insert("line:" + kInstance + name.substr(5));
         else
@@ -175,7 +178,8 @@ void testDefaults()
     std::printf("-- the defaults\n");
     const ulr::LineStyle line;
     const std::map<std::string, VtValue> own = {
-        {"show", VtValue(line.show)}, {"width", VtValue(line.width)}, {"color", VtValue(line.color)},
+        {"show", VtValue(line.show)}, {"width", VtValue(line.width)},
+        {"referenceHeight", VtValue(ulr::StyleSettings().referenceHeight)}, {"color", VtValue(line.color)},
         {"opacity", VtValue(line.opacity)}, {"dashes", VtValue(VtFloatArray())}, {"medium", VtValue(_style->ink)},
         {"bleed", VtValue(line.bleed)}, {"taper", VtValue(line.taper)}, {"tip", VtValue(line.tip)},
         {"gap", VtValue(line.gap)}, {"extend", VtValue(line.extend)}, {"breakAngle", VtValue(line.breakAngle)},
@@ -197,7 +201,7 @@ void testDefaults()
     {
         const VtValue said = fallback("LineStyle", "line:" + name);
         check(said == value, "line:" + name + ": " + text(said) + ", and the renderer's " + text(value));
-        if (name != "show" && name != "width")
+        if (name != "show" && name != "width" && name != "referenceHeight")
             check(fallback("LineTypeAPI", "line:" + kInstance + name) == value, "  and of one type");
     }
 

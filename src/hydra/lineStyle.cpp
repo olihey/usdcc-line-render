@@ -22,6 +22,8 @@ namespace {
 
 // Pixels. More covers any picture, and still counts in whole numbers.
 constexpr float kWidest = 1e5f;
+// Pixels, of a picture's height.
+constexpr float kHighest = 1e6f;
 // Widths of a line.
 constexpr float kLongest = 1e4f;
 constexpr int kMostCopies = 16;
@@ -135,6 +137,7 @@ ulr::StyleEdits HdUlrReadStyle(std::function<VtValue(TfToken const&)> const& get
         std::optional<float> const value = Read<float>(get(name));
         return value && std::isfinite(*value) ? std::make_optional(std::clamp(*value, low, high)) : std::nullopt;
     };
+    style.referenceHeight = number(HdUlrLineTokens->referenceHeight, 0.0f, kHighest);
     style.taper = number(HdUlrLineTokens->taper, 0.0f, kLongest);
     style.tip = number(HdUlrLineTokens->tip, 0.0f, 1.0f);
     style.gap = number(HdUlrLineTokens->gap, 0.0f, kLongest);

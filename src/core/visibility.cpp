@@ -1298,10 +1298,10 @@ private:
     Line _lineOf(const Crossing& crossing) const
     {
         Line line;
-        const bool isOwn = _meeting.instance[0] == _meeting.instance[1];
         const auto point = [&](int i) {
             const GfVec3d& p = _meeting.crossings->points[size_t(crossing.point[i])];
-            return isOwn ? _context.shown[size_t(_meeting.instance[0])].instance->transform.Transform(p) : p;
+            return _meeting.isInMesh ? _context.shown[size_t(_meeting.instance[0])].instance->transform.Transform(p)
+                                     : p;
         };
         line.a = point(0);
         line.b = point(1);

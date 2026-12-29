@@ -1,5 +1,5 @@
-// The renderer hints: whether the file that lays out the settings in usdcc and the list the delegate gives a host
-// agree. usdcc leaves out what it can't use without a word but in its log, and shows a setting the file does not
+// The renderer hints: whether the file that lays out the settings and commands in usdcc and the lists the delegate
+// gives a host agree. usdcc leaves out what it can't use without a word but in its log, and shows a setting the file does not
 // name in a group "Other".
 #include <pxr/base/js/json.h>
 #include <pxr/base/js/value.h>
@@ -127,6 +127,39 @@ void testSettings(const JsObject& hints, const std::map<std::string, VtValue>& l
     }
 }
 
+// A command or an argument that the delegate does not list is left out by usdcc without a word.
+void testCommands(const JsObject& hints, const HdCommandDescriptors& listed)
+{
+    std::printf("-- what is said of a command fits it\n");
+    const auto objectIn = [](const JsObject& object, const std::string& key)
+    {
+        const auto found = object.find(key);
+        return found != object.end() && found->second.IsObject() ? found->second.GetJsObject() : JsObject();
+    };
+    const JsObject commands = objectIn(hints, "commands");
+    check(!listed.empty() && commands.size() == listed.size(), "every command is there, and no other");
+    for (const HdCommandDescriptor& command : listed)
+    {
+        const std::string name = command.commandName.GetString();
+        const JsObject own = objectIn(commands, name);
+        check(!textIn(own, "label").empty() && !textIn(own, "help").empty(), name + " has a label and a text");
+        const JsObject args = objectIn(own, "args");
+        check(args.size() == command.commandArgs.size(), name + ": every argument is there, and no other");
+        for (const HdCommandArgDescriptor& arg : command.commandArgs)
+        {
+            const std::string key = arg.argName.GetString();
+            const JsObject said = objectIn(args, key);
+            check(!textIn(said, "label").empty(), name + ": " + key + " has a label");
+            if (said.count("type"))
+            {
+                const std::string type = textIn(said, "type");
+                check(type == "openFile" || type == "saveFile" || type == "folder", name + ": usdcc knows the type of " + key);
+                check(arg.defaultValue.IsHolding<std::string>(), name + ": " + key + " is a text, as a path has to be");
+            }
+        }
+    }
+}
+
 }  // namespace
 
 int main()
@@ -141,13 +174,18 @@ int main()
     check(root.IsObject(), "its hints are read: " + file + " " + error.reason);
 
     std::map<std::string, VtValue> listed;
+    HdCommandDescriptors commands;
     {
         const HdPluginRenderDelegateUniqueHandle delegate =
             HdRendererPluginRegistry::GetInstance().CreateRenderDelegate(kRenderer);
         check(bool(delegate), "the delegate is made");
         if (delegate)
+        {
             for (const HdRenderSettingDescriptor& setting : delegate->GetRenderSettingDescriptors())
                 listed[setting.key.GetString()] = setting.defaultValue;
+            for (const HdCommandDescriptor& command : delegate->GetCommandDescriptors())
+                commands.push_back(command);
+        }
     }
     check(!listed.empty(), "and lists its settings");
     if (root.IsObject())
@@ -156,6 +194,7 @@ int main()
         check(textIn(hints, "renderer") == kRenderer.GetString(), "the hints are for it");
         testGroups(hints, listed);
         testSettings(hints, listed);
+        testCommands(hints, commands);
     }
     std::printf("%d failed\n", failures);
     return failures == 0 ? 0 : 1;

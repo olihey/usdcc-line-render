@@ -42,7 +42,11 @@ class "LineLookAPI" (
         doc = "Whether the lines are drawn."
     )
     float line:width = 1.5 (
-        doc = "Pixels. All other lengths of a style are multiples of it, so it scales the whole look."
+        doc = "Pixels, in a picture as high as line:referenceHeight. All other lengths of a style are multiples of it, so it scales the whole look."
+    )
+    float line:referenceHeight = 1080 (
+        displayName = "Reference Height"
+        doc = "The height of the picture, in pixels, in which the width is right. In a picture of another height the line is as much wider or thinner, so it looks the same at any size. 0 is a width in pixels of any picture. On a RenderSettings prim it goes for all lengths in pixels, and for the styles that have none: with 0 there, every width is in pixels of the picture."
     )
     color3f line:color = (0, 0, 0) (
         doc = "Linear."
@@ -288,7 +292,7 @@ class "LineSettingsAPI" (
         doc = "Degrees between two faces' normals. The edge of a larger one is a crease."
     )
     float line:curveTolerance = 0.1 (
-        doc = "Pixels that a curved surface may be off, where straight pieces stand for it."
+        doc = "Pixels of the picture, whatever its height, that a curved surface may be off, where straight pieces stand for it."
     )
     token line:roundMeshes = "svg" (
         allowedTokens = ["svg", "always", "never"]
@@ -316,7 +320,7 @@ class "LineSettingsAPI" (
     )
     float line:outline:width = 0 (
         displayName = "Outline Width"
-        doc = "Pixels, of the lines where a surface turns away from the camera. 0 is the width of all lines."
+        doc = "Pixels at the reference height, of the lines where a surface turns away from the camera. 0 is the width of all lines."
     )
     bool line:authored:show = true (
         displayName = "Show Authored Lines"
@@ -324,7 +328,7 @@ class "LineSettingsAPI" (
     )
     float line:authored:width = 0 (
         displayName = "Authored Width"
-        doc = "Pixels, of the lines on an edge of primvars:line:forcedEdges. 0 is the width of all lines."
+        doc = "Pixels at the reference height, of the lines on an edge of primvars:line:forcedEdges. 0 is the width of all lines."
     )
     bool line:border:show = true (
         displayName = "Show Border Lines"
@@ -332,7 +336,7 @@ class "LineSettingsAPI" (
     )
     float line:border:width = 0 (
         displayName = "Border Width"
-        doc = "Pixels, of the lines on the open edge of a surface. 0 is the width of all lines."
+        doc = "Pixels at the reference height, of the lines on the open edge of a surface. 0 is the width of all lines."
     )
     bool line:crease:show = true (
         displayName = "Show Crease Lines"
@@ -340,7 +344,7 @@ class "LineSettingsAPI" (
     )
     float line:crease:width = 0 (
         displayName = "Crease Width"
-        doc = "Pixels, of the lines on a sharp edge, or one between two parts of a mesh. 0 is the width of all lines."
+        doc = "Pixels at the reference height, of the lines on a sharp edge, or one between two parts of a mesh. 0 is the width of all lines."
     )
     bool line:intersection:show = true (
         displayName = "Show Intersection Lines"
@@ -348,7 +352,7 @@ class "LineSettingsAPI" (
     )
     float line:intersection:width = 0 (
         displayName = "Intersection Width"
-        doc = "Pixels, of the lines where two surfaces run through each other. 0 is the width of all lines."
+        doc = "Pixels at the reference height, of the lines where two surfaces run through each other. 0 is the width of all lines."
     )
     bool line:motion:show = true (
         displayName = "Show Motion Lines"
@@ -356,7 +360,7 @@ class "LineSettingsAPI" (
     )
     float line:motion:width = 0 (
         displayName = "Motion Width"
-        doc = "Pixels, of the lines behind what moves, and where it was. 0 is the width of all lines."
+        doc = "Pixels at the reference height, of the lines behind what moves, and where it was. 0 is the width of all lines."
     )
     bool line:hidden:show = false (
         displayName = "Show Hidden Lines"
@@ -364,7 +368,7 @@ class "LineSettingsAPI" (
     )
     float line:hidden:width = 0 (
         displayName = "Hidden Width"
-        doc = "Pixels. 0 is half the width of all lines."
+        doc = "Pixels at the reference height. 0 is half the width of all lines."
     )
     bool line:under:show = false (
         displayName = "Show Lines Under"
@@ -372,7 +376,7 @@ class "LineSettingsAPI" (
     )
     float line:under:width = 0 (
         displayName = "Under Width"
-        doc = "Pixels. 0 is as wide as the visible line."
+        doc = "Pixels at the reference height. 0 is as wide as the visible line."
     )
     bool line:reflection:show = false (
         displayName = "Show Lines in Mirrors"
@@ -380,7 +384,7 @@ class "LineSettingsAPI" (
     )
     float line:reflection:width = 0 (
         displayName = "Width in Mirrors"
-        doc = "Pixels. 0 is as wide as the visible line."
+        doc = "Pixels at the reference height. 0 is as wide as the visible line."
     )
     int line:reflection:mirrors = 8 (
         displayName = "Most Mirrors"
@@ -392,7 +396,7 @@ class "LineSettingsAPI" (
     )
     float line:through:width = 0 (
         displayName = "Width behind Clear Surfaces"
-        doc = "Pixels. 0 is as wide as the visible line."
+        doc = "Pixels at the reference height. 0 is as wide as the visible line."
     )
     float line:through:fade = 1 (
         displayName = "Fade behind Clear Surfaces"
@@ -424,7 +428,7 @@ class "LinePaperAPI" (
     )
     float line:grain:size = 1.5 (
         displayName = "Grain Size"
-        doc = "Pixels from a bump of the paper to the next hollow, or from one thread or rib to the next."
+        doc = "Pixels at the reference height from a bump of the paper to the next hollow, or from one thread or rib to the next."
     )
     token line:grain:anchor = "paper" (
         allowedTokens = ["paper", "line"]
@@ -460,11 +464,11 @@ class "LineMotionSettingsAPI" (
     )
     float line:motion:threshold = 4 (
         displayName = "Threshold"
-        doc = "Pixels a frame. What is slower has no lines and no copies, and lines get shorter towards it."
+        doc = "Pixels a frame, at the reference height. What is slower has no lines and no copies, and lines get shorter towards it."
     )
     float line:motion:spacing = 7 (
         displayName = "Spacing"
-        doc = "Pixels from one line to the next, along the outline."
+        doc = "Pixels at the reference height from one line to the next, along the outline."
     )
     float line:motion:spacingDisarray = 0.6 (
         displayName = "Spacing Disarray"
@@ -484,7 +488,7 @@ class "LineMotionSettingsAPI" (
     )
     float line:motion:offset = 3 (
         displayName = "Offset"
-        doc = "Pixels between the outline and where a line starts."
+        doc = "Pixels at the reference height between the outline and where a line starts."
     )
     float line:motion:widthDisarray = 0.5 (
         displayName = "Width Disarray"

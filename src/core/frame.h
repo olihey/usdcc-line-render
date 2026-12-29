@@ -39,7 +39,7 @@ struct Settings
 {
     StyleSettings styles;
     float creaseAngle = 30.0f;  // degrees between two faces' normals
-    // Pixels that a curve may be off, where it is drawn by straight pieces.
+    // Pixels that a curve may be off, where it is drawn by straight pieces: those of the image, whatever its size.
     float curveTolerance = 0.1f;
     RoundMeshes roundMeshes = RoundMeshes::kSvg;
     // Hidden line removal. Without it every line counts as visible.
@@ -74,6 +74,10 @@ struct Frame
     int width = 0, height = 0;  // of the image
     // The pixels the projection covers. Rows count from the bottom.
     pxr::GfRect2i window;
+    // The height of the whole picture in pixels, of which the image may be a part, as a tile is, or which is a part
+    // of the image, as in a viewport that shows more than the camera sees. Lengths in pixels are larger or smaller
+    // by it: see StyleSettings::referenceHeight. 0 if nothing says it: they are pixels of this image then.
+    double fullHeight = 0.0;
     pxr::TfTokenVector renderTags;
     Lens lens;
     // Whether the image is wanted in two parts as well, for a host that lays them over a picture in its own way.
@@ -85,6 +89,12 @@ struct Frame
 inline double pixelSize(const Frame& frame)
 {
     return 2.0 / std::max(std::abs(frame.projection[1][1]) * frame.window.GetHeight(), 1e-30);
+}
+
+// How many pixels of the image a length of 1 pixel in the settings is.
+inline double lengthScale(const Frame& frame)
+{
+    return lengthScale(frame.settings.styles.referenceHeight, frame.fullHeight);
 }
 
 // Rows from the bottom, as Hydra's buffers have them.

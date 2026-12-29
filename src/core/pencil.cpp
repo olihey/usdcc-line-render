@@ -18,8 +18,20 @@ namespace {
 
 constexpr double kPi = 3.14159265358979323846;
 constexpr int kLayers = 3;  // of bumps, each half as large as the one before
-constexpr int kSheet = 1024;  // pixels until the paper repeats, at least
+// Pixels until the paper repeats, at least, in a picture as high as the reference, and at most in any: a larger
+// one has the same sheet, as long as that is no larger than this.
+constexpr int kSheet = 1024, kLargestSheet = 4096;
 constexpr int kFewestBumps = 24;  // of the largest ones on that length
+
+// How many of the largest bumps a sheet has from side to side, as a multiple of `unit`. The same at any size of the
+// picture, so that the same bumps are at the same places of it.
+int bumpsOf(const Paper& paper, int unit)
+{
+    const double grain = std::max(double(paper.grain), 1e-3);
+    const int most = std::max(int(kLargestSheet / paper.bump()), kFewestBumps);
+    const int bumps = std::min(std::max(int(std::ceil(kSheet / grain)), kFewestBumps), most);
+    return (bumps + unit - 1) / unit * unit;
+}
 // The deepest hollows stay white, however hard one presses.
 constexpr double kMostTouched = 0.98;
 // How dark any number of coats get.
@@ -131,10 +143,10 @@ double rawHeight(PaperKind kind, double x, double y, int period, uint32_t key)
 
 void Sheet::_shape(const Paper& paper)
 {
-    const double bump = std::max(double(paper.grain), 1e-3);
+    const double bump = paper.bump();
     // A whole number of what repeats, on a whole number of pixels.
     const int unit = paper.kind == PaperKind::kCanvas ? 8 : paper.kind == PaperKind::kLaid ? kChain : 1;
-    const int bumps = (std::max(int(std::ceil(kSheet / bump)), kFewestBumps) + unit - 1) / unit * unit;
+    const int bumps = bumpsOf(paper, unit);
     _size = std::max(int(std::lround(bumps * bump)), 1);
     // Several places in each pixel where the sheet is fine: what they differ by is lost in the pixel.
     const size_t fine = size_t(std::clamp(int(std::ceil(8.0 / bump)), 1, 4)), side = size_t(_size) * fine;
@@ -196,7 +208,7 @@ Sheet::Sheet(const Paper& paper)
         _shape(paper);
         return;
     }
-    const double bump = std::max(double(paper.grain), 1e-3);
+    const double bump = paper.bump();
     std::array<double, kLayers> strengths;
     double all = 0.0, lost = 0.0;
     for (int k = 0; k < kLayers; ++k)
@@ -211,7 +223,7 @@ Sheet::Sheet(const Paper& paper)
         return;  // all of it is finer than a pixel
 
     // A whole number of the largest bumps on a whole number of pixels, so they are a little larger or smaller.
-    const int bumps = std::max(int(std::ceil(kSheet / bump)), kFewestBumps);
+    const int bumps = bumpsOf(paper, 1);
     _size = std::max(int(std::lround(bumps * bump)), 1);
     _heights.resize(size_t(_size) * size_t(_size));
     WorkParallelForN(size_t(_size), [&](size_t begin, size_t end) {
@@ -246,8 +258,8 @@ std::shared_ptr<const Sheet> findSheet(const Paper& paper)
     static Paper lastPaper;
     static std::shared_ptr<const Sheet> last;
     const std::lock_guard<std::mutex> lock(mutex);
-    if (!last || paper.grain != lastPaper.grain || paper.fine != lastPaper.fine || paper.seed != lastPaper.seed ||
-        paper.kind != lastPaper.kind)
+    if (!last || paper.grain != lastPaper.grain || paper.scale != lastPaper.scale || paper.fine != lastPaper.fine ||
+        paper.seed != lastPaper.seed || paper.kind != lastPaper.kind)
     {
         last = std::make_shared<const Sheet>(paper);
         lastPaper = paper;
@@ -258,7 +270,7 @@ std::shared_ptr<const Sheet> findSheet(const Paper& paper)
 std::vector<GrainAnchor> findGrainAnchors(const Strokes& strokes, const StyleTable& styles)
 {
     std::vector<GrainAnchor> anchors(strokes.points.size());
-    const double grain = std::max(double(styles.paper().grain), 1e-3);
+    const double grain = styles.paper().bump();
     const uint32_t seed = scramble(uint32_t(styles.paper().seed) + 1u);
     const auto findAnchor = [&](const Stroke& stroke, size_t i) {
         const StrokePoint& point = strokes.points[i];
@@ -324,7 +336,7 @@ Height heightOnLine(const GrainAnchor& a, const GrainAnchor& b, double t, double
                                 std::clamp(layer < 0.0 ? 1.0 + layer : double(kLayers) - layer, 0.0, 1.0);
         if (strength <= 0.0)
             continue;
-        const double kept = keptAt(double(paper.grain) * std::exp2(-layer));
+        const double kept = keptAt(paper.bump() * std::exp2(-layer));
         all += strength * strength;
         lost += strength * strength * (1.0 - kept * kept);
         if (kept > 0.0)
@@ -382,7 +394,7 @@ double streakAt(double along, double across, uint32_t key)
     return 1.0 + 0.3 * (fine - 0.5) + 0.3 * (broad - 0.5);
 }
 
-WaxDab waxAt(const Pencil& crayon, double touch, const Height& height, double before, int x, int y)
+WaxDab waxAt(const Pencil& crayon, double touch, const Height& height, double before, int x, int y, double scale)
 {
     // How far wax lifts the ground, in deviations of its height, and how much of a crayon's layer is lumps.
     constexpr double kFills = 0.9, kLumps = 0.8, kLumpSize = 2.4;
@@ -390,7 +402,7 @@ WaxDab waxAt(const Pencil& crayon, double touch, const Height& height, double be
     ground.height += kFills * std::min(before, 1.5);
     WaxDab dab;
     dab.cover = coatAt(crayon, touch, ground);
-    const double lump = flatNoise(double(x) / kLumpSize, double(y) / kLumpSize, 77u);
+    const double lump = flatNoise(double(x) / (kLumpSize * scale), double(y) / (kLumpSize * scale), 77u);
     dab.thick = dab.cover * (1.0 + kLumps * (lump - 0.5));
     return dab;
 }

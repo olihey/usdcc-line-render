@@ -763,6 +763,43 @@ void testShape()
     check(hasShort(scene, true) && scene.extent("/Box") == authored, "or when nothing asks for a smear");
 }
 
+// What a renderer has of a mesh may live longer than the filter: Hydra throws such things away on a thread of its
+// own. They must not be what keeps the scenes before the filter alive, or those go down on that thread, while the
+// stage or the whole program does on another.
+void testOutlived()
+{
+    const UsdStageRefPtr stage = newStage();
+    slide(addBox(stage, "/Box", 1.0f));
+    setMotion(stage->GetPrimAtPath(SdfPath("/Box")), "smear");
+    addPosed(stage);
+    setMotion(stage->GetPrimAtPath(SdfPath("/Posed")), "smear");
+    for (const char* const path : {"/Box", "/Posed/Box"})
+    {
+        HdSceneIndexBasePtr before, filter;
+        std::vector<HdDataSourceBaseHandle> kept;
+        {
+            UsdImagingCreateSceneIndicesInfo info;
+            info.stage = stage;
+            const UsdImagingSceneIndices indices = UsdImagingCreateSceneIndices(info);
+            indices.stageSceneIndex->SetTime(UsdTimeCode(6));
+            const HdSceneIndexBaseRefPtr scene = HdSceneIndexPluginRegistry::GetInstance().AppendSceneIndicesForRenderer(
+                "No renderer of this name", indices.finalSceneIndex, "smear_test", std::string());
+            before = indices.finalSceneIndex;
+            filter = scene;
+            const HdContainerDataSourceHandle prim = scene->GetPrim(SdfPath(path)).dataSource;
+            const HdPrimvarsSchema primvars = HdPrimvarsSchema::GetFromParent(prim);
+            const HdPrimvarSchema points = primvars.GetPrimvar(HdTokens->points);
+            const HdSampledDataSourceHandle value = points.GetPrimvarValue();
+            const VtVec3fArray smeared = value ? value->GetValue(0.0f).GetWithDefault<VtVec3fArray>() : VtVec3fArray();
+            check(smeared.size() == 8 && !isNear(smeared, pointsOf(stage, path), 1e-3f), std::string(path) + " is smeared");
+            const HdExtentSchema extent = HdExtentSchema::GetFromParent(prim);
+            kept = {prim, primvars.GetContainer(), points.GetContainer(), value, extent.GetMin(), extent.GetMax()};
+        }
+        check(!filter, std::string("the filter is gone while something of ") + path + " is kept");
+        check(!before, "and so are the scenes before it");
+    }
+}
+
 Result render(Viewport& viewport, double frame)
 {
     viewport.setFrame(frame);
@@ -888,6 +925,8 @@ int main(int argc, char** argv)
         testPieceChanges();
     else if (name == "shape")
         testShape();
+    else if (name == "outlived")
+        testOutlived();
     else if (name == "stats")
         testStats();
     else if (name == "without" && argc > 3)

@@ -19,6 +19,7 @@ struct BrushPlace
     double side = 0.0;    // pixels to the side of its middle
     double half = 0.0;    // half its width there
     double usual = 0.0;   // the width of its style
+    double scale = 1.0;   // how many pixels each of the reference's is: see StyleTable::scale()
     uint32_t key = 0;     // the same for all of a stroke: its hairs
 };
 
