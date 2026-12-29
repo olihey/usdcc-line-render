@@ -550,6 +550,12 @@ class "LineSettingsAPI" (
         displayName = "Outline Width"
         doc = "Pixels at the reference height, of the lines where a surface turns away from the camera. 0 is the width of all lines."
     )
+    bool line:pickSurfaces = 1 (
+        customData = {
+            string userDocBrief = "In a viewport, a click between the lines of something picks it, and it hides what a host draws behind it."
+        }
+        doc = "In a viewport, a click between the lines of something picks it, and it hides what a host draws behind it. The depth and the ids are those of the surfaces then, where there is no line. Final renders have those of the lines alone."
+    )
     bool line:preview = 0 (
         customData = {
             string userDocBrief = "Draws pictures faster, with coarser curves and no depth of field."

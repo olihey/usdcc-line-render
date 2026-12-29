@@ -92,7 +92,8 @@ void HdUlrRenderPass::_Execute(HdRenderPassStateSharedPtr const& renderPassState
     // says so.
     std::vector<HdUlrSvgFile> files;
     std::string problems;
-    if (!delegate->GetRenderSetting(HdRenderSettingsTokens->enableInteractive, true))
+    const bool isViewport = delegate->GetRenderSetting(HdRenderSettingsTokens->enableInteractive, true);
+    if (!isViewport)
         files = HdUlrFindSvgProducts(GetRenderIndex(), *renderPassState, frame, &problems);
     // Once, although a host comes here again and again until the image is whole.
     if (problems != _problems && !problems.empty())
@@ -135,6 +136,8 @@ void HdUlrRenderPass::_Execute(HdRenderPassStateSharedPtr const& renderPassState
     _isBehind = false;
 
     frame.settings = HdUlrReadSettings(*delegate, stageSettings);
+    // A picture that is rendered for good has the depth and the ids of its lines alone, as a file of it says.
+    frame.settings.pickSurfaces = frame.settings.pickSurfaces && isViewport;
     // A mesh has read where it was before these settings were known to have changed: without a new frame nothing
     // tells it. It reads again before the next pass, and that one draws: a picture of now would be a wrong one,
     // and could be taken for the finished one.

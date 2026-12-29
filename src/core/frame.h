@@ -52,6 +52,9 @@ struct Settings
     MotionSettings motion;
     // The most mirrors that show lines: the largest ones.
     int mirrors = 8;
+    // Whether the ids and the depth are those of the surfaces where there is no line. Then a click between the lines
+    // of something finds it, and what a host draws behind it is hidden.
+    bool pickSurfaces = false;
 };
 
 // Of the camera, in the scene's unit.
@@ -100,7 +103,7 @@ struct Image
     int width = 0, height = 0;
     std::vector<float> color;  // four floats a pixel, premultiplied, linear
     // Of the nearest line at a pixel; ids are -1 and the depth is 1 where there is none. A line is a
-    // little nearer than what it lies on.
+    // little nearer than what it lies on. With Settings::pickSurfaces, of the surface that is seen where no line is.
     std::vector<float> depth;
     std::vector<int> primId, instanceId, elementId;
     // Only if the frame asks for them, and as `color` is, but always without the sheet of paper: the lines in

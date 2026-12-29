@@ -65,6 +65,9 @@ public:
         // After the plugin: choosing it turns presentation on, and there is no window.
         _engine.SetEnablePresentation(false);
         _engine.SetRendererSetting(TfToken("line:visibility"), VtValue(TfToken(method)));
+        // The tests look at lines: an id says where one is. Those of the surfaces between them are asked for
+        // where they are tested.
+        _engine.SetRendererSetting(TfToken("line:pickSurfaces"), VtValue(false));
         // Widths here are pixels of these small pictures, unless a test says otherwise.
         _engine.SetRendererSetting(TfToken("line:referenceHeight"), VtValue(0.0f));
         _engine.SetCameraPath(_camera);

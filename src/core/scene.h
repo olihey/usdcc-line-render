@@ -109,6 +109,13 @@ struct Sight
     float through = 1.0f;   // what all of them let through of what is behind
 };
 
+// A surface that is seen from somewhere. Nothing if `instance` is -1.
+struct Seen
+{
+    int instance = -1, triangle = -1;
+    pxr::GfVec3d place{0.0};  // on the triangle, in the world
+};
+
 // The rounding of an instance of a mesh.
 double roundingOf(const Mesh& mesh, const pxr::GfMatrix4d& transform);
 // The same for anything with points within these bounds.
@@ -193,6 +200,10 @@ public:
     Sight sight(const pxr::GfVec3d& from, const pxr::GfVec3d& to, const Faces& faces) const;
     // Which part of the way from one place to another is free of surfaces that are not clear. 1 is all of it.
     double firstHit(const pxr::GfVec3d& from, const pxr::GfVec3d& to) const;
+    // The surface that is seen first on the way from one place to another. What shows through a clear one is what
+    // one sees there: the clear one itself only where nothing is behind it. Where a texture cuts a surface out, it is
+    // not there.
+    Seen firstSeen(const pxr::GfVec3d& from, const pxr::GfVec3d& to) const;
 
 private:
     struct Entry

@@ -10,11 +10,14 @@
 #include "core/svg.h"
 #include "core/visibility.h"
 
+#include <pxr/base/gf/vec4d.h>
 #include <pxr/base/work/loops.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
+#include <vector>
 
 using namespace pxr;
 
@@ -126,6 +129,106 @@ void liftLines(const Frame& frame, Image* image)
     });
 }
 
+// The surfaces are looked at in squares of this many pixels, and closer only where a square has a line or its corners
+// see different things.
+constexpr int kSurfaceTile = 4;
+
+// The ids and the depth of the surface that is seen at every pixel without a line, through its middle. A line keeps
+// its pixels: it is what is drawn there, and it is nearer than what it lies on.
+//
+// Depth changes evenly over a flat face in the picture, so the corners of a square say all about it where they see
+// the same face and no line runs through it. What has no lines of its own and is smaller than a square can be missed.
+bool fillSurfaces(const Scene& scene, const Frame& frame, const std::function<bool()>& cancelled, Image* image)
+{
+    const GfRect2i all = frame.window.GetIntersection(GfRect2i(GfVec2i(0), image->width, image->height));
+    if (all.IsEmpty() || scene.instances().empty())
+        return true;
+    const GfMatrix4d worldToClip = frame.view * frame.projection, clipToWorld = worldToClip.GetInverse();
+    struct Sample
+    {
+        int instance = -1, face = -1;
+        float depth = 1.0f;
+    };
+    // Through the middle of a pixel, which may be outside of the picture.
+    const auto look = [&](int x, int y) {
+        const double u = 2.0 * (x + 0.5 - frame.window.GetMinX()) / frame.window.GetWidth() - 1.0;
+        const double v = 2.0 * (y + 0.5 - frame.window.GetMinY()) / frame.window.GetHeight() - 1.0;
+        const Seen seen =
+            scene.firstSeen(clipToWorld.Transform(GfVec3d(u, v, -1.0)), clipToWorld.Transform(GfVec3d(u, v, 1.0)));
+        Sample sample;
+        if (seen.instance < 0)
+            return sample;
+        const GfVec4d clip = GfVec4d(seen.place[0], seen.place[1], seen.place[2], 1.0) * worldToClip;
+        sample.instance = seen.instance;
+        sample.face = scene.instances()[size_t(seen.instance)].mesh->triangleFaces()[size_t(seen.triangle)];
+        sample.depth = clip[3] > 0.0 ? std::clamp(float(0.5 * clip[2] / clip[3] + 0.5), 0.0f, 1.0f) : 0.0f;
+        return sample;
+    };
+    const auto write = [&](size_t pixel, const Sample& sample, float depth) {
+        const Instance& instance = scene.instances()[size_t(sample.instance)];
+        image->depth[pixel] = depth;
+        image->primId[pixel] = instance.mesh->placement.primId;
+        image->instanceId[pixel] = instance.index;
+        image->elementId[pixel] = sample.face;
+    };
+
+    std::atomic<bool> isStopped{false};
+    const auto stops = [&] {
+        if (isStopped || (cancelled && cancelled()))
+            isStopped = true;
+        return isStopped.load();
+    };
+    // The corners of the squares, row by row.
+    const int columns = (all.GetWidth() + kSurfaceTile - 1) / kSurfaceTile,
+              rows = (all.GetHeight() + kSurfaceTile - 1) / kSurfaceTile;
+    std::vector<Sample> corners(size_t(columns + 1) * size_t(rows + 1));
+    WorkParallelForN(size_t(rows + 1), [&](size_t begin, size_t end) {
+        for (size_t row = begin; row < end && !stops(); ++row)
+            for (int column = 0; column <= columns; ++column)
+                corners[row * size_t(columns + 1) + size_t(column)] =
+                    look(all.GetMinX() + column * kSurfaceTile, all.GetMinY() + int(row) * kSurfaceTile);
+    });
+    WorkParallelForN(size_t(rows), [&](size_t begin, size_t end) {
+        for (size_t row = begin; row < end && !stops(); ++row)
+            for (int column = 0; column < columns; ++column)
+            {
+                const int left = all.GetMinX() + column * kSurfaceTile, bottom = all.GetMinY() + int(row) * kSurfaceTile;
+                const int right = std::min(left + kSurfaceTile, all.GetMaxX() + 1),
+                          top = std::min(bottom + kSurfaceTile, all.GetMaxY() + 1);
+                const Sample* const below = &corners[row * size_t(columns + 1) + size_t(column)];
+                const Sample* const above = below + columns + 1;
+                const auto isSame = [&](const Sample& other) {
+                    return other.instance == below->instance && other.face == below->face;
+                };
+                bool isEven = isSame(below[1]) && isSame(above[0]) && isSame(above[1]);
+                for (int y = bottom; y < top && isEven; ++y)
+                    for (int x = left; x < right && isEven; ++x)
+                        isEven = image->primId[size_t(y) * size_t(image->width) + size_t(x)] < 0;
+                if (isEven && below->instance < 0)
+                    continue;
+                for (int y = bottom; y < top; ++y)
+                    for (int x = left; x < right; ++x)
+                    {
+                        const size_t pixel = size_t(y) * size_t(image->width) + size_t(x);
+                        if (image->primId[pixel] >= 0)
+                            continue;
+                        if (isEven)
+                        {
+                            const float u = float(x - left) / kSurfaceTile, v = float(y - bottom) / kSurfaceTile;
+                            write(pixel, *below,
+                                  (1.0f - v) * ((1.0f - u) * below[0].depth + u * below[1].depth) +
+                                      v * ((1.0f - u) * above[0].depth + u * above[1].depth));
+                            continue;
+                        }
+                        const Sample sample = x == left && y == bottom ? *below : look(x, y);
+                        if (sample.instance >= 0)
+                            write(pixel, sample, sample.depth);
+                    }
+            }
+    });
+    return !isStopped;
+}
+
 // The strokes as they are, on nothing but the sheet if it shows.
 bool drawLines(const Scene& scene, const Frame& frame, const Strokes& strokes, const StyleTable& styles,
                const std::function<bool()>& cancelled, Image* image)
@@ -226,6 +329,8 @@ bool render(Scene& scene, const Frame& wanted, const std::function<bool()>& canc
         laySheet(sheet, frame.window, image);
     }
     liftLines(frame, image);
+    if (frame.settings.pickSurfaces && !fillSurfaces(scene, frame, cancelled, image))
+        return false;
     stats->seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
     return true;
 }

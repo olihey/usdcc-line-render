@@ -69,6 +69,10 @@
       "keys": ["line:preview", "line:depthOfField", "line:curveTolerance", "line:roundMeshes"]
     },
     {
+      "name": "Viewport",
+      "keys": ["line:pickSurfaces"]
+    },
+    {
       "name": "SVG File",
       "keys": ["line:svgFile"]
     }
@@ -280,6 +284,10 @@
     "line:preview": {
       "label": "Preview",
       "help": "Draws faster, with coarser curves and no depth of field. SVG files stay the same."
+    },
+    "line:pickSurfaces": {
+      "label": "Pick Surfaces",
+      "help": "In a viewport, a click between the lines of something picks it, and it hides a grid behind it. Off: only lines are picked, and the grid shows through. Final renders have the depth and the ids of the lines alone."
     },
     "line:depthOfField": {
       "label": "Depth of Field",
