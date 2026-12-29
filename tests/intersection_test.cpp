@@ -741,9 +741,9 @@ void testPairs()
               world.intersections.meetings()[0].crossings == first[0].crossings,
           "one that moves alone gets new ones, and the other pair keeps its own");
 
-    const GfMatrix4d far = turned(40, GfVec3d(2725, -1350, 1175));
-    world.place(2, far);
-    world.place(3, tilted * far);
+    const GfMatrix4d farOut = turned(40, GfVec3d(2725, -1350, 1175));
+    world.place(2, farOut);
+    world.place(3, tilted * farOut);
     world.update();
     const std::vector<ulr::Meeting> out = world.intersections.meetings();
     check(out.size() == 2 && out[1].crossings != first[0].crossings && std::abs(world.lengthOf(out[1]) - length) < 0.01,
