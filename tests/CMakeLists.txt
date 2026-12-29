@@ -297,6 +297,21 @@ foreach(case tones depth surfaces parts nothing borders inside blur shapes hides
     ulr_test_env(volume.${case})
 endforeach()
 
+# Volume prims with OpenVDB files, which the test writes.
+if(TARGET hioOpenVDB)
+    add_executable(volume_stage_test volume_stage_test.cpp)
+    target_link_libraries(volume_stage_test PRIVATE usdImagingGL cameraUtil usdGeom usdVol usd hd hioOpenVDB)
+    set_target_properties(volume_stage_test PROPERTIES BUILD_RPATH "${ULR_PXR_ROOT}/lib")
+    add_dependencies(volume_stage_test hdUlr)
+    foreach(case outlines shapes inheritance heat hiding files grids broken instances edits)
+        foreach(method rounding clip)
+            add_test(NAME volume_stage.${case}.${method} COMMAND volume_stage_test ${case} ${method}
+                "${CMAKE_CURRENT_BINARY_DIR}/volume_stage_${case}_${method}")
+            ulr_test_env(volume_stage.${case}.${method})
+        endforeach()
+    endforeach()
+endif()
+
 # Sticks of pigment, what rubs them, spray, lines under lines and ink that bleeds, without Hydra.
 add_executable(media_test media_test.cpp)
 target_link_libraries(media_test PRIVATE ulr_core)

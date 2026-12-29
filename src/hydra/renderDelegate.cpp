@@ -7,6 +7,9 @@
 #include "hydra/renderBuffer.h"
 #include "hydra/renderPass.h"
 #include "hydra/renderSettings.h"
+#ifdef ULR_WITH_OPENVDB
+#include "hydra/volume.h"
+#endif
 
 #include <pxr/base/gf/vec4f.h>
 #include <pxr/base/tf/diagnostic.h>
@@ -49,7 +52,12 @@ HdUlrRenderDelegate::~HdUlrRenderDelegate()
 
 TfTokenVector const& HdUlrRenderDelegate::GetSupportedRprimTypes() const
 {
-    static const TfTokenVector types = {HdPrimTypeTokens->mesh};
+    static const TfTokenVector types = {
+        HdPrimTypeTokens->mesh,
+#ifdef ULR_WITH_OPENVDB
+        HdPrimTypeTokens->volume,
+#endif
+    };
     return types;
 }
 
@@ -62,7 +70,12 @@ TfTokenVector const& HdUlrRenderDelegate::GetSupportedSprimTypes() const
 
 TfTokenVector const& HdUlrRenderDelegate::GetSupportedBprimTypes() const
 {
-    static const TfTokenVector types = {HdPrimTypeTokens->renderBuffer};
+    static const TfTokenVector types = {
+        HdPrimTypeTokens->renderBuffer,
+#ifdef ULR_WITH_OPENVDB
+        HdUlrFieldType(),
+#endif
+    };
     return types;
 }
 
@@ -85,6 +98,10 @@ HdAovDescriptor HdUlrRenderDelegate::GetDefaultAovDescriptor(TfToken const& name
 VtDictionary HdUlrRenderDelegate::GetRenderStats() const
 {
     const ulr::RenderStats stats = _job.GetStats();
+    // What a volume without a `line:volume:strength` got, by its path: with this number it stays the same.
+    VtDictionary strengths;
+    for (auto const& [id, strength] : stats.volumes.strengths)
+        strengths[id.GetString()] = VtValue(strength);
     return {{"instances", VtValue(int(stats.instances))},
             {"segments", VtValue(int(stats.segments))},
             {"strokes", VtValue(int(stats.strokes))},
@@ -92,6 +109,8 @@ VtDictionary HdUlrRenderDelegate::GetRenderStats() const
             {"motionLines", VtValue(int(stats.motionLines))},
             {"multiples", VtValue(int(stats.multiples))},
             {"mirrors", VtValue(int(stats.mirrors))},
+            {"volumes", VtValue(int(stats.volumes.volumes))},
+            {"volumeStrengths", VtValue(strengths)},
             {"materialsRead", VtValue(_renderParam->GetReadMaterials())},
             {"seconds", VtValue(stats.seconds)}};
 }
@@ -154,6 +173,10 @@ HdRprim* HdUlrRenderDelegate::CreateRprim(TfToken const& typeId, SdfPath const& 
 {
     if (typeId == HdPrimTypeTokens->mesh)
         return new HdUlrMesh(rprimId);
+#ifdef ULR_WITH_OPENVDB
+    if (typeId == HdPrimTypeTokens->volume)
+        return new HdUlrVolume(rprimId);
+#endif
     TF_CODING_ERROR("Unknown rprim type %s", typeId.GetText());
     return nullptr;
 }
@@ -191,6 +214,10 @@ HdBprim* HdUlrRenderDelegate::CreateBprim(TfToken const& typeId, SdfPath const& 
 {
     if (typeId == HdPrimTypeTokens->renderBuffer)
         return new HdUlrRenderBuffer(bprimId);
+#ifdef ULR_WITH_OPENVDB
+    if (typeId == HdUlrFieldType())
+        return new HdUlrField(bprimId);
+#endif
     TF_CODING_ERROR("Unknown bprim type %s", typeId.GetText());
     return nullptr;
 }

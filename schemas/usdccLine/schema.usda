@@ -279,6 +279,49 @@ class "LineMotionAPI" (
     )
 }
 
+class "LineVolumeAPI" (
+    inherits = </APISchemaBase>
+    doc = "How the smoke of a Volume is painted, for itself and all volumes below it. Its border is an outline and those between its tones are creases, so its lines have the styles of those."
+    customData = {
+        token apiSchemaType = "singleApply"
+    }
+)
+{
+    token line:volume:fill = "none" (
+        displayName = "Fill"
+        allowedTokens = ["none", "shapes"]
+        doc = "What is between its lines: nothing, or each of its tones as a shape of one color."
+    )
+    rel line:volume:fill:style (
+        displayName = "Fill Style"
+        doc = "The LineStyle of the paint: its medium with the numbers of that, its opacity, and its width for the brush. Without one it is ink."
+    )
+    color3f[] line:volume:colors = [(0.045, 0.06, 0.11), (0.25, 0.29, 0.38), (0.8, 0.78, 0.72)] (
+        displayName = "Colors"
+        doc = "One for each tone, from shadow to light."
+    )
+    color3f line:volume:hotColor = (1, 0.75, 0.35) (
+        displayName = "Hot Color"
+        doc = "Of what is hot, if the volume has a field temperature, heat or flame."
+    )
+    float[] line:volume:cuts = [0.3, 0.5] (
+        displayName = "Cuts"
+        doc = "How lit smoke is, from 0 to 1, where one tone ends and the next one begins: one less than there are colors. Without them they are spread evenly."
+    )
+    float line:volume:strength = 0 (
+        displayName = "Strength"
+        doc = "How much smoke hides: all but exp(-strength) of what is behind it, for a density of 1 over one unit of the scene. With 0 every picture finds its own, with which the body of the smoke just hides what is behind it. In an animation the shapes would swell and shrink with that."
+    )
+    float line:volume:smooth = 2.2 (
+        displayName = "Smooth"
+        doc = "Pixels by which the tones are blurred before they are cut, in a picture as high as the reference height."
+    )
+    int line:volume:resolution = 256 (
+        displayName = "Resolution"
+        doc = "The most voxels along a side that are read of a file, up to 512. A finer one is read in larger steps."
+    )
+}
+
 class "LineSettingsAPI" (
     inherits = </APISchemaBase>
     doc = "Which lines there are, and how wide each type is. LineTypeAPI has the rest of the look of a type."

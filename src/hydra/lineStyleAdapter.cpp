@@ -89,14 +89,15 @@ private:
     UsdImagingDataSourceStageGlobals const& _stageGlobals;
 };
 
-// What any prim may say about its motion, for itself and the prims below it.
-bool IsMotion(TfToken const& name)
+// What any prim may say in an attribute for itself and the prims below it: about its motion, and how smoke is painted.
+bool IsInherited(TfToken const& name)
 {
-    return name == HdUlrLineTokens->motion || name == HdUlrLineTokens->motionJoints;
+    return name == HdUlrLineTokens->motion || name == HdUlrLineTokens->motionJoints ||
+           (name != HdUlrLineTokens->volumeFillStyle && TfStringStartsWith(name.GetString(), "volume:"));
 }
 
 // The attributes of a prim that has a look, or the relationships of any other one, that are in the
-// namespace `line`. Of any other one also what it says about its motion.
+// namespace `line`. Of any other one also what it says about its motion and about smoke.
 class LineDataSource final : public HdContainerDataSource
 {
 public:
@@ -110,7 +111,7 @@ public:
             const TfToken name(property.GetName().GetString().substr(kPrefix.size()));
             if (property.Is<UsdAttribute>() == HasLook(_prim))
                 names.push_back(name);
-            else if (!HasLook(_prim) && IsMotion(name))
+            else if (!HasLook(_prim) && IsInherited(name))
             {
                 names.push_back(name);
                 if (name == HdUlrLineTokens->motion)
@@ -131,7 +132,7 @@ public:
                        ? HdRetainedTypedSampledDataSource<SdfPath>::New(_prim.GetPath())
                        : nullptr;
         }
-        if (HasLook(_prim) || IsMotion(name))
+        if (HasLook(_prim) || IsInherited(name))
         {
             UsdAttribute const attribute = _prim.GetAttribute(property);
             // Not so if it is blocked, or was never given a value.

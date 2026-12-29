@@ -136,6 +136,7 @@ struct Faces
 // One placed volume.
 struct VolumeInstance
 {
+    const pxr::SdfPath* id = nullptr;
     const Volume* volume = nullptr;
     const VolumePlacement* placement = nullptr;
     int index = 0;  // among the instances of its volume

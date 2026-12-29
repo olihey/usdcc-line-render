@@ -107,6 +107,8 @@ public:
     // One of the numbers the renderer tells about itself, or -1.
     int stat(const char* name) { return VtDictionaryGet<int>(_engine.GetRenderStats(), name, VtDefault = -1); }
 
+    VtDictionary stats() { return _engine.GetRenderStats(); }
+
     void setFrame(double frame) { _params.frame = UsdTimeCode(frame); }
 
     // The part of the buffer that the camera sees, as a host says it that shows more around it. Rows count from the

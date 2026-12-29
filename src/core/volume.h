@@ -86,8 +86,10 @@ struct VolumeLook
 struct VolumePlacement
 {
     std::vector<pxr::GfMatrix4d> instances;
-    // For its lines: the border of the smoke is an outline, and those between its tones are creases.
-    StyleBinding styles;
+    // For its lines: the border of the smoke is an outline, and those between its tones are creases. What styles the
+    // instances ask for, and which of these each instance does.
+    std::vector<StyleBinding> styles;
+    std::vector<int> instanceStyles;
     int primId = -1;
     pxr::TfToken renderTag;
     VolumeLook look;

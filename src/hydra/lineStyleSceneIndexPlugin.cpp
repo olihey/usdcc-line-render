@@ -12,9 +12,13 @@
 #include <pxr/imaging/hd/retainedDataSource.h>
 #include <pxr/imaging/hd/sceneIndexPlugin.h>
 #include <pxr/imaging/hd/sceneIndexPluginRegistry.h>
+#include <pxr/imaging/hd/tokens.h>
+#include <pxr/imaging/hd/volumeFieldBindingSchema.h>
+#include <pxr/imaging/hd/volumeFieldSchema.h>
 #include <pxr/imaging/hd/xformSchema.h>
 
 #include <algorithm>
+#include <optional>
 #include <set>
 #include <vector>
 
@@ -29,7 +33,8 @@ TF_DECLARE_REF_PTRS(DirtyBindingSceneIndex);
 
 // Hydra drops a change of something a mesh is not known to have. This makes it one of a primvar,
 // which is narrow enough not to touch the points. A native instance has no mesh of its own: there it is
-// the instancer that needs to know.
+// the instancer that needs to know. Nor does Hydra tell a volume that one of its fields has changed, as it does with
+// every frame of a sequence of files.
 class DirtyBindingSceneIndex final : public HdSingleInputFilteringSceneIndexBase
 {
 public:
@@ -66,10 +71,25 @@ public:
 protected:
     void _PrimsAdded(HdSceneIndexBase const&, HdSceneIndexObserver::AddedPrimEntries const& entries) override
     {
+        if (_volumes)
+            for (HdSceneIndexObserver::AddedPrimEntry const& entry : entries)
+            {
+                if (entry.primType == HdPrimTypeTokens->volume)
+                    _volumes->insert(entry.primPath);
+                else
+                    _volumes->erase(entry.primPath);
+            }
         _SendPrimsAdded(entries);
     }
     void _PrimsRemoved(HdSceneIndexBase const&, HdSceneIndexObserver::RemovedPrimEntries const& entries) override
     {
+        if (_volumes)
+            for (HdSceneIndexObserver::RemovedPrimEntry const& entry : entries)
+            {
+                auto first = _volumes->lower_bound(entry.primPath);
+                while (first != _volumes->end() && first->HasPrefix(entry.primPath))
+                    first = _volumes->erase(first);
+            }
         _SendPrimsRemoved(entries);
     }
     void _PrimsDirtied(HdSceneIndexBase const&, HdSceneIndexObserver::DirtiedPrimEntries const& entries) override
@@ -80,12 +100,14 @@ protected:
         const auto changes = [](HdSceneIndexObserver::DirtiedPrimEntry const& entry) {
             return entry.dirtyLocators.Intersects(binding);
         };
-        if (std::none_of(entries.begin(), entries.end(), changes))
+        const HdSceneIndexObserver::DirtiedPrimEntries volumes = _FindVolumes(entries);
+        if (volumes.empty() && std::none_of(entries.begin(), entries.end(), changes))
         {
             _SendPrimsDirtied(entries);
             return;
         }
         HdSceneIndexObserver::DirtiedPrimEntries mapped = entries;
+        mapped.insert(mapped.end(), volumes.begin(), volumes.end());
         SdfPathSet instancers;
         for (HdSceneIndexObserver::DirtiedPrimEntry& entry : mapped)
         {
@@ -105,6 +127,50 @@ private:
     explicit DirtyBindingSceneIndex(HdSceneIndexBaseRefPtr const& input) : HdSingleInputFilteringSceneIndexBase(input)
     {
     }
+
+    // The volumes with a field that has changed.
+    HdSceneIndexObserver::DirtiedPrimEntries _FindVolumes(HdSceneIndexObserver::DirtiedPrimEntries const& entries)
+    {
+        SdfPathSet fields;
+        for (HdSceneIndexObserver::DirtiedPrimEntry const& entry : entries)
+            if (entry.dirtyLocators.Intersects(HdVolumeFieldSchema::GetDefaultLocator()))
+                fields.insert(entry.primPath);
+        HdSceneIndexObserver::DirtiedPrimEntries found;
+        if (fields.empty())
+            return found;
+        // All prims are looked at once, and only in a scene where this happens.
+        if (!_volumes)
+        {
+            _volumes.emplace();
+            SdfPathVector open{SdfPath::AbsoluteRootPath()};
+            while (!open.empty())
+            {
+                const SdfPath path = open.back();
+                open.pop_back();
+                if (GetPrim(path).primType == HdPrimTypeTokens->volume)
+                    _volumes->insert(path);
+                for (SdfPath const& child : GetChildPrimPaths(path))
+                    open.push_back(child);
+            }
+        }
+        for (SdfPath const& path : *_volumes)
+        {
+            const HdVolumeFieldBindingSchema bindings =
+                HdVolumeFieldBindingSchema::GetFromParent(GetPrim(path).dataSource);
+            if (!bindings)
+                continue;
+            for (TfToken const& name : bindings.GetContainer()->GetNames())
+                if (HdPathDataSourceHandle const field = bindings.GetVolumeFieldBinding(name);
+                    field && fields.count(field->GetTypedValue(0.0f)))
+                {
+                    found.push_back({path, HdVolumeFieldBindingSchema::GetDefaultLocator()});
+                    break;
+                }
+        }
+        return found;
+    }
+
+    std::optional<SdfPathSet> _volumes;  // none until a field has changed
 };
 
 }  // namespace

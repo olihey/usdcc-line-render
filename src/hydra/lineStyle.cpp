@@ -27,6 +27,12 @@ constexpr float kHighest = 1e6f;
 // Widths of a line.
 constexpr float kLongest = 1e4f;
 constexpr int kMostCopies = 16;
+// Voxels along a side of a volume, unless it says otherwise, and the most it may say: that is half a gigabyte.
+constexpr int kVolumeResolution = 256;
+constexpr int kMostResolution = 512;
+constexpr size_t kMostTones = 32;
+// Pixels by which the tones of smoke are blurred.
+constexpr float kMostSmooth = 100.0f;
 // Units of the scene.
 constexpr float kFurthest = 1e30f;
 
@@ -239,6 +245,67 @@ HdUlrMotion HdUlrReadMotion(HdRenderIndex const& index, SdfPath const& id)
     motion.joints = read(HdUlrLineTokens->motionJoints).GetWithDefault<VtTokenArray>();
     motion.figure = read(HdUlrLineTokens->motionFigure).GetWithDefault<SdfPath>();
     return motion;
+}
+
+ulr::VolumeLook HdUlrReadVolumeLook(HdRenderIndex const& index, SdfPath const& id, int* resolution)
+{
+    ulr::VolumeLook look;
+    *resolution = kVolumeResolution;
+    HdContainerDataSourceHandle const container = ReadContainer(index, id, HdUlrLineTokens->lineBinding);
+    if (!container)
+        return look;
+    const auto read = [&](TfToken const& name) {
+        auto const source = HdSampledDataSource::Cast(container->Get(name));
+        return source ? source->GetValue(0.0f) : VtValue();
+    };
+    if (const std::optional<TfToken> fill = Read<TfToken>(read(HdUlrLineTokens->volumeFill)); fill && !fill->IsEmpty())
+    {
+        if (*fill == HdUlrLineTokens->shapes)
+            look.fill = ulr::VolumeLook::Fill::kShapes;
+        else if (*fill != HdUlrLineTokens->none)
+            TF_WARN("usdcc Line: no fill '%s' for a volume; there are 'none' and 'shapes'", fill->GetText());
+    }
+    const VtArray<SdfPath> styles = read(HdUlrLineTokens->volumeFillStyle).GetWithDefault<VtArray<SdfPath>>();
+    if (!styles.empty())
+        look.style = styles.cfront();
+    // Numbers that are none would go on into every pixel.
+    const auto readNumber = [&](TfToken const& name, float least, float most) {
+        const std::optional<float> value = Read<float>(read(name));
+        return value && std::isfinite(*value) ? std::optional<float>(std::clamp(*value, least, most)) : std::nullopt;
+    };
+    const auto isColor = [](GfVec3f const& c) {
+        return std::isfinite(c[0]) && std::isfinite(c[1]) && std::isfinite(c[2]);
+    };
+    if (const std::optional<VtVec3fArray> colors = Read<VtVec3fArray>(read(HdUlrLineTokens->volumeColors));
+        colors && !colors->empty() && std::all_of(colors->cbegin(), colors->cend(), isColor))
+        look.colors.assign(colors->cbegin(), colors->cbegin() + std::min(colors->size(), kMostTones));
+    if (const std::optional<GfVec3f> hot = HdUlrReadColor(read(HdUlrLineTokens->volumeHotColor)); hot && isColor(*hot))
+        look.hotColor = *hot;
+    const size_t cuts = look.colors.size() - 1;
+    const std::optional<VtFloatArray> asked = Read<VtFloatArray>(read(HdUlrLineTokens->volumeCuts));
+    const bool fits = asked && asked->size() == cuts &&
+                      std::all_of(asked->cbegin(), asked->cend(), [](float cut) { return std::isfinite(cut); });
+    if (fits)
+    {
+        look.cuts.assign(asked->cbegin(), asked->cend());
+        std::sort(look.cuts.begin(), look.cuts.end());
+    }
+    else
+    {
+        if (asked && !asked->empty())
+            TF_WARN("usdcc Line: <%s> has %zu tones and needs %zu cuts between them, not %zu", id.GetText(),
+                    look.colors.size(), cuts, asked->size());
+        // As far from each other as the default ones, which are around the same middle, or closer if there are many.
+        look.cuts.resize(cuts);
+        const float step = std::min(0.2f, 0.8f / float(cuts + 1));
+        for (size_t i = 0; i < cuts; ++i)
+            look.cuts[i] = 0.4f + step * (float(i) - 0.5f * float(cuts - 1));
+    }
+    look.strength = double(readNumber(HdUlrLineTokens->volumeStrength, 0.0f, kFurthest).value_or(0.0f));
+    look.smooth = readNumber(HdUlrLineTokens->volumeSmooth, 0.0f, kMostSmooth).value_or(look.smooth);
+    if (const std::optional<int> most = Read<int>(read(HdUlrLineTokens->volumeResolution)))
+        *resolution = std::clamp(*most, 2, kMostResolution);
+    return look;
 }
 
 void HdUlrLineStyle::Sync(HdSceneDelegate* sceneDelegate, HdRenderParam* renderParam, HdDirtyBits* dirtyBits)

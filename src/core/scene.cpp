@@ -811,7 +811,7 @@ bool Scene::commit(const Frame& frame, const std::function<bool()>& cancelled)
     for (const auto& [id, entry] : _volumes)
         if (entry.volume->isValid() && isShown(entry.placement.renderTag))
             for (size_t i = 0; i < entry.placement.instances.size(); ++i)
-                _volumeInstances.push_back({entry.volume.get(), &entry.placement, int(i)});
+                _volumeInstances.push_back({&id, entry.volume.get(), &entry.placement, int(i)});
     _mirrors.clear();
     _leftOutMirrors.clear();
     std::vector<Entry*> shown;
