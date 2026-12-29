@@ -52,6 +52,8 @@ These come with the renderer, in [styles](styles), and an object asks for one by
 - [Lines behind clear surfaces](#lines-behind-clear-surfaces), such as a pane of glass: paler the less it lets through.
 - [SVG files](#svg-files) with the same lines as strokes, to enlarge, print and edit.
 - Point instancers, nested ones included.
+- Meshes that are the same, point for point, are worked out once, also where a stage has each as a prim of its own
+  and not as an instance.
 - Meshes that a skeleton or blend shapes pose (UsdSkel), native instances of them included. Their points
   are worked out on the CPU, again for every frame.
 - The AOVs `color` (premultiplied), `depth`, `primId`, `instanceId` and `elementId`. Picking in a

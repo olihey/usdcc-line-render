@@ -180,10 +180,29 @@ std::vector<int> weldPoints(const GfVec3f* points, size_t count, double same)
     return weld;
 }
 
+namespace {
+
+const std::shared_ptr<const Geometry>& noGeometry()
+{
+    static const std::shared_ptr<const Geometry> none = std::make_shared<const Geometry>();
+    return none;
+}
+
+}  // namespace
+
+Mesh::Mesh() : _geometry(noGeometry()) {}
+
 void Mesh::build(const MeshInput& input)
 {
     _surface = nullptr;
-    _build(input);
+    _geometry = std::make_shared<const Geometry>(input);
+}
+
+void Mesh::setGeometry(std::shared_ptr<const Geometry> geometry)
+{
+    _surface = nullptr;
+    _level = -1;
+    _geometry = geometry ? std::move(geometry) : noGeometry();
 }
 
 void Mesh::setSurface(std::shared_ptr<const Surface> surface)
@@ -201,17 +220,13 @@ void Mesh::refine(int level, double tolerance)
 {
     _level = level;
     _tolerance = tolerance;
-    _build(_surface->tessellate(level, tolerance));
+    _geometry = std::make_shared<const Geometry>(_surface->tessellate(level, tolerance));
 }
 
-void Mesh::_build(const MeshInput& input)
+Geometry::Geometry(const MeshInput& input)
 {
     static std::atomic<uint64_t> versions{0};
     _version = ++versions;
-    _points.clear();
-    _triangles.clear();
-    _triangleFaces.clear();
-    _coordinates.clear();
     std::vector<const std::vector<GfVec2f>*> ofTriangles;  // those of the input, for each of these
     for (const TextureCoordinates& coordinates : input.coordinates)
         if (coordinates.corners.size() == input.triangles.size() * 3)
@@ -219,10 +234,6 @@ void Mesh::_build(const MeshInput& input)
             _coordinates.push_back({coordinates.name, {}, {}});
             ofTriangles.push_back(&coordinates.corners);
         }
-    _triangleNormals.clear();
-    _edges.clear();
-    _normals.clear();
-    _triangleEdges.clear();
 
     // Points at one place become the first of them.
     const size_t pointCount = input.points.size();
@@ -358,7 +369,7 @@ void Mesh::_build(const MeshInput& input)
                 }
     }
 
-    // They have grown one by one, and stay as long as the mesh.
+    // They have grown one by one, and stay as long as any mesh has them.
     _triangles.shrink_to_fit();
     _triangleFaces.shrink_to_fit();
     for (TextureCoordinates& coordinates : _coordinates)
@@ -367,7 +378,7 @@ void Mesh::_build(const MeshInput& input)
     _edges.shrink_to_fit();
 }
 
-const GfVec2f* Mesh::findCoordinates(const TfToken& name) const
+const GfVec2f* Geometry::findCoordinates(const TfToken& name) const
 {
     for (const TextureCoordinates& coordinates : _coordinates)
         if (coordinates.name == name && !coordinates.corners.empty())
@@ -375,7 +386,7 @@ const GfVec2f* Mesh::findCoordinates(const TfToken& name) const
     return nullptr;
 }
 
-int Mesh::findEdge(int a, int b) const
+int Geometry::findEdge(int a, int b) const
 {
     const std::pair<int, int> key(std::min(a, b), std::max(a, b));
     const auto last = _edges.begin() + std::ptrdiff_t(_sortedEdges);
@@ -383,7 +394,7 @@ int Mesh::findEdge(int a, int b) const
     return found != last && found->a == key.first && found->b == key.second ? int(found - _edges.begin()) : -1;
 }
 
-void Mesh::_markPairs(const int* pairs, size_t count, const std::vector<int>& weld, uint32_t kind)
+void Geometry::_markPairs(const int* pairs, size_t count, const std::vector<int>& weld, uint32_t kind)
 {
     for (size_t i = 0; i < count; ++i)
     {

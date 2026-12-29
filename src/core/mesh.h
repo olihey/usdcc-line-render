@@ -112,46 +112,32 @@ struct Placement
     std::optional<float> transmission;
 };
 
-class Mesh
+// What a mesh is made of: its triangles, and the edges that may become lines. It stays as it is made, so meshes that
+// are made from the same input can have one between them. Then what is made for it, such as a tree to trace rays in
+// or the places where it runs through itself, is made once for all of them.
+class Geometry
 {
 public:
-    // Replaces the geometry. Points at the same place become one, so that a mesh whose exporter
-    // split its points along seams still has neighbours there.
-    void build(const MeshInput& input);
-    // Replaces the geometry by a curved surface. It is built when a frame needs it, at the level that
-    // frame needs. A tolerance is for surfaces that adapt.
-    void setSurface(std::shared_ptr<const Surface> surface);
-    const Surface* surface() const { return _surface.get(); }
-    // Whether refine() has something to do.
-    bool needsLevel(int level, double tolerance = 0.0) const;
-    void refine(int level, double tolerance = 0.0);
+    // Nothing, with the version 0.
+    Geometry() = default;
+    // Points at the same place become one, so that a mesh whose exporter split its points along seams still has
+    // neighbours there.
+    explicit Geometry(const MeshInput& input);
 
     const std::vector<pxr::GfVec3f>& points() const { return _points; }
     const std::vector<pxr::GfVec3i>& triangles() const { return _triangles; }
-    // As in MeshInput. Empty if the surface is not smooth.
     const std::vector<pxr::GfVec3f>& normals() const { return _normals; }
-    // The three edges of a triangle of a mesh with normals, -1 for one it shares with too many others.
     const pxr::GfVec3i& edgesOf(int triangle) const { return _triangleEdges[size_t(triangle)]; }
     const std::vector<int>& triangleFaces() const { return _triangleFaces; }
-    // Three for each triangle, or null if it has none with this name.
     const pxr::GfVec2f* findCoordinates(const pxr::TfToken& name) const;
     const std::vector<pxr::GfVec3d>& triangleNormals() const { return _triangleNormals; }
-    // By their points, so in the same order every time.
     const std::vector<Edge>& edges() const { return _edges; }
-    // The index of the edge between two points of a triangle, or -1.
     int findEdge(int a, int b) const;
-    // The largest coordinate on each axis, without its sign.
     const pxr::GfVec3d& extent() const { return _extent; }
-    // Around all points.
     const pxr::GfRange3d& bounds() const { return _bounds; }
-    // Changes with the geometry, and no other mesh ever has the same.
     uint64_t version() const { return _version; }
 
-    // Set by the scene the mesh is in.
-    Placement placement;
-
 private:
-    void _build(const MeshInput& input);
     void _markPairs(const int* pairs, size_t count, const std::vector<int>& weld, uint32_t kind);
 
     std::vector<pxr::GfVec3f> _points;
@@ -164,11 +150,58 @@ private:
     pxr::GfVec3d _extent{0.0};
     pxr::GfRange3d _bounds;
     uint64_t _version = 0;
+    std::vector<pxr::GfVec3f> _normals;
+    std::vector<pxr::GfVec3i> _triangleEdges;
+};
+
+class Mesh
+{
+public:
+    Mesh();
+
+    // Replaces the geometry by a new one.
+    void build(const MeshInput& input);
+    // Replaces the geometry by one that another mesh was built with, from the same input. Both have it from then on.
+    void setGeometry(std::shared_ptr<const Geometry> geometry);
+    // What it is made of. Never null.
+    const std::shared_ptr<const Geometry>& geometry() const { return _geometry; }
+    // Replaces the geometry by a curved surface. It is built when a frame needs it, at the level that
+    // frame needs. A tolerance is for surfaces that adapt.
+    void setSurface(std::shared_ptr<const Surface> surface);
+    const Surface* surface() const { return _surface.get(); }
+    // Whether refine() has something to do.
+    bool needsLevel(int level, double tolerance = 0.0) const;
+    void refine(int level, double tolerance = 0.0);
+
+    const std::vector<pxr::GfVec3f>& points() const { return _geometry->points(); }
+    const std::vector<pxr::GfVec3i>& triangles() const { return _geometry->triangles(); }
+    // As in MeshInput. Empty if the surface is not smooth.
+    const std::vector<pxr::GfVec3f>& normals() const { return _geometry->normals(); }
+    // The three edges of a triangle of a mesh with normals, -1 for one it shares with too many others.
+    const pxr::GfVec3i& edgesOf(int triangle) const { return _geometry->edgesOf(triangle); }
+    const std::vector<int>& triangleFaces() const { return _geometry->triangleFaces(); }
+    // Three for each triangle, or null if it has none with this name.
+    const pxr::GfVec2f* findCoordinates(const pxr::TfToken& name) const { return _geometry->findCoordinates(name); }
+    const std::vector<pxr::GfVec3d>& triangleNormals() const { return _geometry->triangleNormals(); }
+    // By their points, so in the same order every time.
+    const std::vector<Edge>& edges() const { return _geometry->edges(); }
+    // The index of the edge between two points of a triangle, or -1.
+    int findEdge(int a, int b) const { return _geometry->findEdge(a, b); }
+    // The largest coordinate on each axis, without its sign.
+    const pxr::GfVec3d& extent() const { return _geometry->extent(); }
+    // Around all points.
+    const pxr::GfRange3d& bounds() const { return _geometry->bounds(); }
+    // Changes with the geometry. Only a mesh with the same geometry has the same.
+    uint64_t version() const { return _geometry->version(); }
+
+    // Set by the scene the mesh is in.
+    Placement placement;
+
+private:
+    std::shared_ptr<const Geometry> _geometry;
     std::shared_ptr<const Surface> _surface;
     int _level = -1;  // of the surface; -1 before it is built
     double _tolerance = 0.0;
-    std::vector<pxr::GfVec3f> _normals;
-    std::vector<pxr::GfVec3i> _triangleEdges;
 };
 
 }  // namespace ulr

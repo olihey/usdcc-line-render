@@ -158,6 +158,92 @@ void testPicture()
 
 }  // namespace
 
+// Meshes that are made from the same are one geometry, which is built once. The picture is that of meshes that each
+// have their own.
+void testShared()
+{
+    std::printf("-- shared\n");
+    // A box, and a slanted face that goes through it: a mesh that meets itself.
+    const auto shape = [](float size, int unused = 0) {
+        VtVec3fArray points;
+        for (int i = 0; i < 8; ++i)
+            points.push_back(size * GfVec3f(i & 1 ? 1.0f : -1.0f, i & 2 ? 1.0f : -1.0f, i & 4 ? 1.0f : -1.0f));
+        for (int i = 0; i < 4; ++i)
+            points.push_back(size * GfVec3f(i == 1 || i == 2 ? 1.5f : -1.5f, i < 2 ? -1.5f : 1.5f, i < 2 ? 0.4f : -0.4f));
+        // Points that no face has make another mesh of it that looks the same.
+        for (int i = 0; i < unused; ++i)
+            points.push_back(GfVec3f(0.01f * float(i), 0.0f, 0.0f));
+        return points;
+    };
+    struct Scene
+    {
+        UsdStageRefPtr stage = newStage();
+        std::vector<UsdGeomMesh> meshes;
+    };
+    const auto build = [&](bool same, bool twice) {
+        Scene scene;
+        const auto add = [&](const char* path, float size, const GfVec3d& place, bool turned = true) {
+            UsdGeomMesh mesh = UsdGeomMesh::Define(scene.stage, SdfPath(path));
+            mesh.CreatePointsAttr().Set(shape(size, same ? 0 : int(scene.meshes.size()) + 1));
+            mesh.CreateFaceVertexCountsAttr().Set(VtIntArray(7, 4));
+            mesh.CreateFaceVertexIndicesAttr().Set(VtIntArray{0, 2, 3, 1, 4, 5, 7, 6, 0, 1, 5, 4, 2, 6, 7, 3, 0, 4,
+                                                              6, 2, 1, 3, 7, 5, 8, 9, 10, 11});
+            mesh.CreateSubdivisionSchemeAttr().Set(UsdGeomTokens->none);
+            if (turned)
+            {
+                UsdGeomXformCommonAPI(mesh).SetTranslate(place);
+                UsdGeomXformCommonAPI(mesh).SetRotate(GfVec3f(30, 40, 0));
+            }
+            scene.meshes.push_back(mesh);
+        };
+        add("/A", 0.8f, GfVec3d(-2.5, 2, 0));
+        add("/B", 0.8f, GfVec3d(2.5, 2, 0));
+        // Through the first one.
+        add("/C", 0.8f, GfVec3d(-1.8, 2.5, 0.3));
+        add("/D", 0.4f, GfVec3d(0, -2.5, 0));
+        // Where they are made, as a mesh is when it meets itself.
+        if (twice)
+            for (const char* const path : {"/E", "/F"})
+                add(path, 0.8f, GfVec3d(0.0), false);
+        return scene;
+    };
+    const auto fresh = [](const UsdStageRefPtr& stage) {
+        Viewport viewport(stage, SdfPath("/Camera"));
+        return viewport.render();
+    };
+    const auto isSame = [](const Result& a, const Result& b) {
+        return a.color == b.color && a.primId == b.primId && a.depth == b.depth && a.segments == b.segments;
+    };
+
+    Scene scene = build(true, false);
+    Viewport viewport(scene.stage, SdfPath("/Camera"));
+    const Result first = viewport.render();
+    check(first.built == 2, "three that are the same are built once, and one that is not: " + std::to_string(first.built));
+    const Result apart = fresh(build(false, false).stage);
+    check(apart.built == 4, "four that differ are built each: " + std::to_string(apart.built));
+    check(first.strokes > 20 && isSame(first, apart),
+          "and look the same, also where they meet themselves and each other: " + std::to_string(first.strokes));
+
+    std::printf("-- changes\n");
+    UsdAttribute const points = scene.meshes[1].GetPointsAttr();
+    points.Set(shape(0.4f));
+    const Result like = viewport.render();
+    check(like.built == 0, "one that becomes like another takes what that one has: " + std::to_string(like.built));
+    check(!isSame(like, first) && isSame(like, fresh(scene.stage)), "and only that one changes");
+    points.Set(shape(0.6f));
+    const Result alone = viewport.render();
+    check(alone.built == 1, "one that becomes like none is built: " + std::to_string(alone.built));
+    check(!isSame(alone, like) && isSame(alone, fresh(scene.stage)), "and the other one stays");
+    points.Set(shape(0.8f));
+    const Result back = viewport.render();
+    check(back.built == 0 && isSame(back, first), "and back again: " + std::to_string(back.built));
+
+    std::printf("-- at one place\n");
+    const Result twice = fresh(build(true, true).stage);
+    check(twice.built == 2, "two that are the same are built once: " + std::to_string(twice.built));
+    check(isSame(twice, fresh(build(false, true).stage)), "and look like two that differ");
+}
+
 int main(int argc, char** argv)
 {
     const std::string name = argc > 1 ? argv[1] : "";
@@ -165,6 +251,7 @@ int main(int argc, char** argv)
         method = argv[2];
     const std::map<std::string, std::function<void()>> cases = {
         {"polygons", testPolygons}, {"welding", testWelding}, {"picture", testPicture},
+        {"shared", testShared},
     };
     const auto found = cases.find(name);
     if (found == cases.end())

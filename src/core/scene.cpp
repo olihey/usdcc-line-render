@@ -12,6 +12,7 @@
 #include <cmath>
 #include <iterator>
 #include <limits>
+#include <unordered_map>
 #include <utility>
 
 using namespace pxr;
@@ -778,23 +779,66 @@ bool Scene::commit(const Frame& frame, const std::function<bool()>& cancelled)
         if (shown[i]->mesh->needsLevel(fineness[i].level, fineness[i].tolerance) ||
             shown[i]->builtVersion != shown[i]->mesh->version())
             outdated.push_back({shown[i], fineness[i]});
-    _builtCount = outdated.size();
-    for (size_t round = 0; round < outdated.size(); round += kMeshesPerRound)
+    // Meshes with one geometry have one tree between them. One that is there is taken, also if the mesh that has it
+    // is about to get another: so each is held before any is let go. Otherwise the first of them builds it.
+    std::vector<std::pair<Entry*, Fineness>> builders;
+    std::vector<std::pair<Entry*, RTCScene>> taken;
+    std::vector<std::pair<Entry*, const Entry*>> followers;  // with the one that builds
+    if (!outdated.empty())
+    {
+        std::unordered_map<uint64_t, RTCScene> built;
+        for (const Entry* const entry : all)
+            if (entry->bvh)
+                built.emplace(entry->builtVersion, entry->bvh);
+        std::unordered_map<uint64_t, const Entry*> first;
+        for (const auto& [entry, wanted] : outdated)
+        {
+            const Mesh& mesh = *entry->mesh;
+            // A surface that is refined gets a geometry of its own.
+            if (mesh.needsLevel(wanted.level, wanted.tolerance))
+                builders.push_back({entry, wanted});
+            else if (const auto found = built.find(mesh.version()); found != built.end())
+            {
+                rtcRetainScene(found->second);
+                taken.push_back({entry, found->second});
+            }
+            else if (const auto [builder, isFirst] = first.emplace(mesh.version(), entry); isFirst)
+                builders.push_back({entry, wanted});
+            else
+                followers.push_back({entry, builder->second});
+        }
+    }
+    const auto take = [](Entry* entry, RTCScene tree) {
+        if (entry->bvh)
+            rtcReleaseScene(entry->bvh);
+        entry->bvh = tree;
+        entry->builtVersion = entry->mesh->version();
+    };
+    for (const auto& [entry, tree] : taken)
+        take(entry, tree);
+    _builtCount = builders.size();
+    for (size_t round = 0; round < builders.size(); round += kMeshesPerRound)
     {
         if (cancelled())
             return false;
         WorkParallelForN(
-            std::min(kMeshesPerRound, outdated.size() - round),
+            std::min(kMeshesPerRound, builders.size() - round),
             [&](size_t begin, size_t end) {
                 for (size_t i = round + begin; i < round + end; ++i)
                 {
-                    const auto& [entry, wanted] = outdated[i];
+                    const auto& [entry, wanted] = builders[i];
                     if (entry->mesh->needsLevel(wanted.level, wanted.tolerance))
                         entry->mesh->refine(wanted.level, wanted.tolerance);
                     _buildMesh(*entry);
                 }
             },
             1);
+    }
+    for (const auto& [entry, builder] : followers)
+    {
+        if (builder->bvh)
+            rtcRetainScene(builder->bvh);
+        take(entry, builder->bvh);
     }
     _findClear(shown, frame);
 
