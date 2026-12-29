@@ -27,6 +27,11 @@ constexpr double kSameEnd = 4.0;
 // The angle, in radians, between two triangles at one edge that count as lying on each other. The
 // rounding of their points comes on top.
 constexpr double kSameAngle = 1e-6;
+// How far the axes of a placement may be from the same length and from square to each other, and it still counts as
+// one that keeps the shape of things.
+constexpr double kUneven = 1e-6;
+// The steps of a placement as seen from another mesh, in one step of the rounding.
+constexpr double kStepsPerRounding = 16.0;
 
 // A triangle in the space where two meshes are compared.
 struct Triangle
@@ -77,14 +82,71 @@ bool apart(const GfVec3d& lowA, const GfVec3d& highA, const GfVec3d& lowB, const
     return false;
 }
 
+// By how much a placement makes things larger, if it only moves, turns, mirrors and scales them the same way
+// along all axes. 0 for any other.
+double evenScaleOf(const GfMatrix4d& placement)
+{
+    double lengths[3], sum = 0.0;
+    for (int i = 0; i < 3; ++i)
+    {
+        lengths[i] = GfVec3d(placement[i][0], placement[i][1], placement[i][2]).GetLengthSq();
+        sum += lengths[i];
+    }
+    const double square = sum / 3.0;
+    if (!(square > 0.0) || !std::isfinite(square))
+        return 0.0;
+    for (int i = 0; i < 3; ++i)
+    {
+        const int next = (i + 1) % 3;
+        const double across = placement[i][0] * placement[next][0] + placement[i][1] * placement[next][1] +
+                              placement[i][2] * placement[next][2];
+        if (!(std::abs(lengths[i] - square) <= kUneven * square) || !(std::abs(across) <= kUneven * square))
+            return 0.0;
+    }
+    return std::sqrt(square);
+}
+
+// Where the second of two instances is as seen from the mesh of the first, and how far rounding can have moved the
+// points of the two there. Both in steps, so that pairs that lie the same way come to the same. False if the first
+// is placed in a way that keeps no distances: then there is no rounding that goes for all directions.
+bool placeFromFirst(const Instance& first, const Instance& second, GfMatrix4d* placement, double* rounding)
+{
+    const double scale = evenScaleOf(first.transform);
+    const double exactRounding = (first.rounding + second.rounding) / scale;
+    if (scale == 0.0 || !(exactRounding > 0.0) || !std::isfinite(exactRounding))
+        return false;
+    const GfMatrix4d exact = second.transform * first.transform.GetInverse();
+    // Up to the next power of two: where a pair is in the scene changes the rounding, but seldom the step.
+    const double step = std::exp2(std::ceil(std::log2(exactRounding)));
+    const double fine = step / kStepsPerRounding;
+    // What turns and scales moves a point by as much as it is far out.
+    const GfVec3d& extent = second.mesh->extent();
+    const double farOut = std::max({extent[0], extent[1], extent[2]});
+    const double reach = farOut > 0.0 ? std::exp2(std::ceil(std::log2(farOut))) : 1.0;
+    placement->SetIdentity();
+    for (int row = 0; row < 4; ++row)
+        for (int column = 0; column < 3; ++column)
+        {
+            const double unit = row < 3 ? fine / reach : fine;
+            // Never a zero with a sign, which is the same number but not the same key.
+            const double value = std::round(exact[row][column] / unit) * unit + 0.0;
+            if (!std::isfinite(value))
+                return false;
+            (*placement)[row][column] = value;
+        }
+    // The steps move a point by half of one along each axis for where it is, and by three halves for the turn.
+    *rounding = step + 2.0 * std::sqrt(3.0) * fine;
+    return true;
+}
+
 // Compares two meshes, or one with itself.
 class Comparison
 {
 public:
     Comparison(const Mesh* const mesh[2], const std::shared_ptr<const BoxTree> tree[2],
-               const GfMatrix4d transform[2], double rounding)
-        : _mesh{mesh[0], mesh[1]}, _tree{tree[0], tree[1]}, _transform{transform[0], transform[1]},
-          _own(mesh[0] == mesh[1] && transform[0] == transform[1]), _touching(kRoundingSafety * rounding)
+               const GfMatrix4d transform[2], double rounding, bool isOwn)
+        : _mesh{mesh[0], mesh[1]}, _tree{tree[0], tree[1]}, _transform{transform[0], transform[1]}, _own(isOwn),
+          _touching(kRoundingSafety * rounding)
     {
         // Boxes are compared in the space of the first mesh, where its own are tight.
         double determinant = 0.0;
@@ -592,14 +654,20 @@ bool Intersections::update(const std::vector<Instance>& instances, const std::ve
         const Instance &first = instances[size_t(a)], &second = instances[size_t(b)];
         const GfMatrix4d unmoved(1.0);
         // A surface with itself has no second one: two that are the same, at the same place, are not it.
-        const Key key{{first.mesh->version(), a == b ? 0 : second.mesh->version()},
-                      {a == b ? unmoved : first.transform, a == b ? unmoved : second.transform}};
-        meetings.push_back({{a, b}, nullptr});
+        Key key{{first.mesh->version(), a == b ? 0 : second.mesh->version()}, {unmoved, unmoved}};
+        double rounding = 2.0 * roundingOf(*first.mesh, unmoved);
+        bool isInMesh = true;
+        if (a != b && !placeFromFirst(first, second, &key.transform[1], &rounding))
+        {
+            key.transform[0] = first.transform;
+            key.transform[1] = second.transform;
+            rounding = first.rounding + second.rounding;
+            isInMesh = false;
+        }
+        meetings.push_back({{a, b}, nullptr, isInMesh});
         keys.push_back(key);
         if (_known.count(key) || !jobOf.emplace(key, jobs.size()).second)
             return;
-        const double rounding =
-            a == b ? 2.0 * roundingOf(*first.mesh, unmoved) : first.rounding + second.rounding;
         jobs.push_back({key, {a, b}, rounding});
     };
     std::vector<int> items;
@@ -679,7 +747,8 @@ bool Intersections::update(const std::vector<Instance>& instances, const std::ve
                                              instances[size_t(jobs[i].instance[1])].mesh};
                 const std::shared_ptr<const BoxTree> tree[2] = {_trees.at(mesh[0]->version()),
                                                                 _trees.at(mesh[1]->version())};
-                comparisons[i] = std::make_unique<Comparison>(mesh, tree, jobs[i].key.transform, jobs[i].rounding);
+                comparisons[i] = std::make_unique<Comparison>(mesh, tree, jobs[i].key.transform, jobs[i].rounding,
+                                                              jobs[i].instance[0] == jobs[i].instance[1]);
                 comparisons[i]->split(&parts[i]);
             }
         },

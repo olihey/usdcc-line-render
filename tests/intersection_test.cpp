@@ -128,6 +128,18 @@ struct World
         meshes.back()->build(input);
         instances.push_back({meshes.back().get(), transform, 0, ulr::roundingOf(*meshes.back(), transform), 0});
     }
+    // One more of a mesh that is there, with its geometry.
+    void addLike(size_t like, const GfMatrix4d& transform)
+    {
+        meshes.push_back(std::make_unique<ulr::Mesh>());
+        meshes.back()->setGeometry(meshes[like]->geometry());
+        instances.push_back({meshes.back().get(), transform, 0, ulr::roundingOf(*meshes.back(), transform), 0});
+    }
+    void place(size_t instance, const GfMatrix4d& transform)
+    {
+        instances[instance].transform = transform;
+        instances[instance].rounding = ulr::roundingOf(*instances[instance].mesh, transform);
+    }
     void update()
     {
         const std::vector<char> wanted(instances.size(), 1);
@@ -138,8 +150,19 @@ struct World
         update();
         double sum = 0.0;
         for (const ulr::Meeting& meeting : intersections.meetings())
-            for (const ulr::Crossing& c : meeting.crossings->pieces)
-                sum += (meeting.crossings->points[size_t(c.point[0])] - meeting.crossings->points[size_t(c.point[1])]).GetLength();
+            sum += lengthOf(meeting);
+        return sum;
+    }
+    // In the scene, wherever the points of a meeting are.
+    double lengthOf(const ulr::Meeting& meeting) const
+    {
+        const GfMatrix4d placement =
+            meeting.isInMesh ? instances[size_t(meeting.instance[0])].transform : GfMatrix4d(1.0);
+        double sum = 0.0;
+        for (const ulr::Crossing& c : meeting.crossings->pieces)
+            sum += (placement.Transform(meeting.crossings->points[size_t(c.point[0])]) -
+                    placement.Transform(meeting.crossings->points[size_t(c.point[1])]))
+                       .GetLength();
         return sum;
     }
     // Whether every line goes on at each of its points. Those of closed surfaces do.
@@ -674,6 +697,77 @@ void testRays()
     }
 }
 
+// Two surfaces that lie to each other as two others do have the same lines, and they are found once.
+void testPairs()
+{
+    std::printf("-- pairs\n");
+    const GfMatrix4d tilted = turned(10, GfVec3d(0.3, 0, 0.2));
+    // About as far out as each other: rounding is as coarse at both places.
+    const GfMatrix4d here = turned(25, GfVec3d(-13.5, 11.75, 27.25));
+    const GfMatrix4d there = turned(40, GfVec3d(27.25, -13.5, 11.75));
+    // What a ball in a sheet has, with meshes of their own at that place.
+    const auto alone = [&](const GfMatrix4d& ball, const GfMatrix4d& sheet) {
+        World world;
+        world.add(::ball(1, 24), ball);
+        world.add(::sheet(3, 4, 0), sheet);
+        return world.length();
+    };
+    const auto isClose = [](double a, double b) { return std::abs(a - b) <= 1e-5 * std::max(a, b); };
+
+    World world;
+    world.add(ball(1, 24), here);
+    world.add(sheet(3, 4, 0), tilted * here);
+    world.addLike(0, there);
+    world.addLike(1, tilted * there);
+    world.update();
+    const std::vector<ulr::Meeting> first = world.intersections.meetings();
+    check(first.size() == 2 && first[0].crossings == first[1].crossings,
+          "two pairs that lie the same way have the same lines: " + std::to_string(first.size()));
+    const double length = alone(GfMatrix4d(1.0), tilted);
+    check(length > 6.0 && isClose(world.lengthOf(first[0]), length) && isClose(world.lengthOf(first[1]), length),
+          "as long as those of a pair that is alone: " + std::to_string(world.lengthOf(first[1])) + " and " +
+              std::to_string(length));
+    check(isClose(alone(there, tilted * there), length), "wherever that is");
+
+    const GfMatrix4d on = turned(-70, GfVec3d(-3, 14, 5), GfVec3d(0, 1, 0));
+    world.place(2, there * on);
+    world.place(3, tilted * there * on);
+    world.update();
+    check(world.intersections.meetings().size() == 2 && world.intersections.meetings()[1].crossings == first[1].crossings,
+          "a pair that moves as one keeps its lines");
+    world.place(3, turned(12, GfVec3d(0.3, 0, 0.2)) * there * on);
+    world.update();
+    check(world.intersections.meetings().size() == 2 && world.intersections.meetings()[1].crossings != first[1].crossings &&
+              world.intersections.meetings()[0].crossings == first[0].crossings,
+          "one that moves alone gets new ones, and the other pair keeps its own");
+
+    const GfMatrix4d far = turned(40, GfVec3d(2725, -1350, 1175));
+    world.place(2, far);
+    world.place(3, tilted * far);
+    world.update();
+    const std::vector<ulr::Meeting> out = world.intersections.meetings();
+    check(out.size() == 2 && out[1].crossings != first[0].crossings && std::abs(world.lengthOf(out[1]) - length) < 0.01,
+          "far out, where rounding is coarser, a pair has lines of its own: " + std::to_string(world.lengthOf(out[1])));
+
+    std::printf("-- sizes\n");
+    const GfMatrix4d large = GfMatrix4d().SetScale(3.0) * there;
+    world.place(2, large);
+    world.place(3, tilted * large);
+    world.update();
+    const std::vector<ulr::Meeting> scaled = world.intersections.meetings();
+    check(scaled.size() == 2 && scaled[1].isInMesh && isClose(world.lengthOf(scaled[1]), 3.0 * length),
+          "a pair that is larger has lines three times as long: " + std::to_string(world.lengthOf(scaled[1])));
+    const GfMatrix4d squashed = GfMatrix4d().SetScale(GfVec3d(1, 2, 0.5)) * there;
+    world.place(2, squashed);
+    world.place(3, tilted * squashed);
+    world.update();
+    const std::vector<ulr::Meeting> uneven = world.intersections.meetings();
+    check(uneven.size() == 2 && !uneven[1].isInMesh && uneven[1].crossings != first[0].crossings,
+          "a pair that is squashed has lines of its own");
+    check(isClose(world.lengthOf(uneven[1]), alone(squashed, tilted * squashed)),
+          "as long as with meshes of their own: " + std::to_string(world.lengthOf(uneven[1])));
+}
+
 int main(int argc, char** argv)
 {
     const std::string name = argc > 1 ? argv[1] : "";
@@ -682,7 +776,7 @@ int main(int argc, char** argv)
     const std::map<std::string, std::function<void()>> cases = {
         {"any", testAny},         {"exact", testExact},   {"touching", testTouching},   {"reuse", testReuse},
         {"picture", testPicture}, {"styles", testStyles}, {"instances", testInstances}, {"edges", testEdges},
-        {"rays", testRays},
+        {"rays", testRays},       {"pairs", testPairs},
     };
     const auto found = cases.find(name);
     if (found == cases.end())
