@@ -1,5 +1,7 @@
 #include "core/volumePaint.h"
 
+#include "core/noise.h"
+#include "core/places.h"
 #include "core/shapes.h"
 #include "core/toneMap.h"
 
@@ -9,6 +11,10 @@
 #include <cmath>
 #include <map>
 #include <memory>
+#include <optional>
+#include <string>
+#include <tuple>
+#include <unordered_set>
 #include <utility>
 
 using namespace pxr;
@@ -53,6 +59,24 @@ constexpr int kBisections = 8;
 // have it and not if only the one between them does, so neither a puff nor a hole shows for one frame.
 constexpr double kBeside = 0.3;
 
+// Of strokes that smoke carries, as parts of the brush: how wide those in the shadow are, how much less those in the
+// light and those that are hot, and how long they are for their width.
+constexpr float kDarkWidth = 1.25f, kLightWidth = 0.75f, kHotWidth = 0.55f, kStrokeLength = 3.4f;
+// Brushes of three sizes, and paint of as many tints.
+constexpr float kSizes[3] = {0.75f, 1.0f, 1.3f}, kTints[3] = {0.82f, 1.0f, 1.18f};
+// How many steps a stroke goes to each side of its place.
+constexpr int kStrokeSteps = 3;
+// Pixels by which the picture is blurred whose forms strokes follow.
+constexpr double kFormSmooth = 8.0;
+// How far a tone goes on for a stroke that had it, and by how much one in five is off.
+constexpr float kToneHold = 0.03f, kToneStray = 0.15f;
+// A square of the picture has from 2 to 4 places: so many on average.
+constexpr size_t kLeastInCell = 2, kMostInCell = 4;
+constexpr float kUsualInCell = 2.5f;
+// A stroke begins where smoke hides at least so much of what is behind it, and where so much is clear before the place.
+// It goes when either is less than the second number, so none comes and goes at the limit.
+constexpr double kHidesForNew = 0.33, kHidesForOld = 0.25, kClearForNew = 0.3, kClearForOld = 0.08;
+
 // The place in the world of a pixel's, and back.
 struct Projection
 {
@@ -66,6 +90,16 @@ struct Projection
         return toWorld.Transform(GfVec3d(2.0 * (double(p[0]) - window.GetMinX()) / window.GetWidth() - 1.0,
                                          2.0 * (double(p[1]) - window.GetMinY()) / window.GetHeight() - 1.0,
                                          2.0 * depth - 1.0));
+    }
+    // The pixel of a place. False behind the camera.
+    bool pixelOf(const GfVec3d& p, GfVec2f* pixel) const
+    {
+        if (!(w(p) > 0.0))
+            return false;
+        const GfVec3d clip = toClip.Transform(p);
+        *pixel = GfVec2f(float((clip[0] * 0.5 + 0.5) * window.GetWidth() + window.GetMinX()),
+                         float((clip[1] * 0.5 + 0.5) * window.GetHeight() + window.GetMinY()));
+        return std::isfinite((*pixel)[0]) && std::isfinite((*pixel)[1]) && clip[2] >= -1.0 && clip[2] <= 1.0;
     }
     double w(const GfVec3d& p) const { return p[0] * toClip[0][3] + p[1] * toClip[1][3] + p[2] * toClip[2][3] + toClip[3][3]; }
 
@@ -364,6 +398,128 @@ Shapes shapesOf(const Soft& soft, const VolumeLook& look, double scale)
     return shapes;
 }
 
+// A place with a stroke, and where the picture has it.
+struct Spot
+{
+    StrokePlace place;
+    GfVec2f pixel;
+};
+
+// The places of a frame: those it began with that are still seen, but not more than a square of the picture has room
+// for, and new ones where one has too few. `brush` is how wide a stroke is in the middle, in pixels.
+//
+// All goes by the whole picture and not by the image, which may be a part of it: every part has the same places then.
+std::vector<Spot> findSpots(const StrokePlaces& began, const Smoke& smoke, const GfMatrix4d& toWorld,
+                            const Frame& frame, const Projection& projection, float brush, float strokes, uint32_t key)
+{
+    const float cell = std::max(brush * std::sqrt(kUsualInCell * kStrokeLength / strokes), 2.0f);
+    // The picture and the image, with those around them that reach into them. The squares begin with the picture.
+    const float reach = kStrokeLength * brush;
+    const GfRect2i image(GfVec2i(0), frame.width, frame.height);
+    const GfRect2i all = frame.window.GetUnion(image);
+    const GfVec2i corner = frame.window.GetMin();
+    const auto squares = [&](float way) { return int(std::ceil((way + reach) / cell)); };
+    const int left = squares(float(corner[0] - all.GetMinX())), below = squares(float(corner[1] - all.GetMinY()));
+    const int columns = left + squares(float(all.GetMaxX() + 1 - corner[0]));
+    const int rows = below + squares(float(all.GetMaxY() + 1 - corner[1]));
+    const GfVec2f origin(float(corner[0]) - float(left) * cell, float(corner[1]) - float(below) * cell);
+
+    const GfMatrix4d toObject = toWorld.GetInverse();
+    struct Seen
+    {
+        Spot spot;
+        int cell = -1;
+        double clear = 0.0;
+    };
+    std::vector<Seen> old(began.size());
+    WorkParallelForN(old.size(), [&](size_t begin, size_t end) {
+        for (size_t i = begin; i < end; ++i)
+        {
+            Seen& seen = old[i];
+            seen.spot.place = began[i];
+            const GfVec3d world = toWorld.Transform(GfVec3d(began[i].at));
+            if (!projection.pixelOf(world, &seen.spot.pixel))
+                continue;
+            const GfVec2f in = (seen.spot.pixel - origin) / cell;
+            if (!(in[0] >= 0.0f && in[1] >= 0.0f && in[0] < float(columns) && in[1] < float(rows)))
+                continue;
+            const GfVec3d front = projection.worldAt(seen.spot.pixel, 0.0);
+            const GfVec3d back = projection.worldAt(seen.spot.pixel, 1.0);
+            seen.clear = smoke.clearOn(front, world);
+            if (smoke.densityAt(world) > 0.0 && seen.clear >= kClearForOld &&
+                smoke.clearOn(front, back) <= 1.0 - kHidesForOld)
+                seen.cell = int(in[1]) * columns + int(in[0]);
+        }
+    });
+    std::vector<std::vector<size_t>> cells(size_t(columns) * size_t(rows));
+    for (size_t i = 0; i < old.size(); ++i)
+        if (old[i].cell >= 0)
+            cells[size_t(old[i].cell)].push_back(i);
+    // Of too many, those that lie deepest go.
+    for (std::vector<size_t>& inside : cells)
+        if (inside.size() > kMostInCell)
+        {
+            std::stable_sort(inside.begin(), inside.end(),
+                             [&](size_t a, size_t b) { return old[a].clear > old[b].clear; });
+            for (size_t k = kMostInCell; k < inside.size(); ++k)
+                old[inside[k]].cell = -1;
+            inside.resize(kMostInCell);
+        }
+    std::vector<Spot> spots;
+    for (const Seen& seen : old)
+        if (seen.cell >= 0)
+            spots.push_back(seen.spot);
+
+    std::vector<std::vector<Spot>> added(cells.size());
+    WorkParallelForN(cells.size(), [&](size_t begin, size_t end) {
+        for (size_t i = begin; i < end; ++i)
+        {
+            const int column = int(i % size_t(columns)), row = int(i / size_t(columns));
+            for (size_t k = cells[i].size(); k < kLeastInCell; ++k)
+            {
+                // The same numbers for a square of the picture, wherever the image begins.
+                const uint32_t square = scramble(scramble(key + uint32_t(column - left)) + uint32_t(row - below));
+                const uint32_t own = scramble(square + uint32_t(k));
+                Spot spot;
+                const GfVec2f in(float(column + unitOf(own, 1u, 0u)), float(row + unitOf(own, 2u, 0u)));
+                spot.pixel = origin + in * cell;
+                const GfVec3d front = projection.worldAt(spot.pixel, 0.0), back = projection.worldAt(spot.pixel, 1.0);
+                const double hides = 1.0 - smoke.clearOn(front, back);
+                const double clear = 1.0 - unitOf(own, 3u, 0u) * std::min(hides, 1.0 - kClearForNew);
+                GfVec3d world;
+                if (hides < kHidesForNew || !smoke.findClear(front, back, clear, &world))
+                    continue;
+                spot.place.at = GfVec3f(toObject.Transform(world));
+                spot.place.id = std::max(own, 1u);
+                added[i].push_back(spot);
+            }
+        }
+    });
+    for (const std::vector<Spot>& more : added)
+        spots.insert(spots.end(), more.begin(), more.end());
+    // In an order that does not change from frame to frame: strokes that lie over each other would jump.
+    std::stable_sort(spots.begin(), spots.end(), [](const Spot& a, const Spot& b) { return a.place.id < b.place.id; });
+    return spots;
+}
+
+// How far places go in a frame, in the space of the volume's object.
+std::vector<GfVec3f> stepsOf(const std::vector<Spot>& spots, const Volume& volume, double seconds)
+{
+    if (!volume.flow.isValid())
+        return {};
+    const GfMatrix4d toVoxels = volume.toObject.GetInverse();
+    const auto flowAt = [&](const GfVec3d& p) { return GfVec3d(volume.flow.at(toVoxels.Transform(p))); };
+    std::vector<GfVec3f> steps;
+    steps.reserve(spots.size());
+    for (const Spot& spot : spots)
+    {
+        const GfVec3d at(spot.place.at), step = flowAt(at + flowAt(at) * (0.5 * seconds)) * seconds;
+        const bool isFinite = std::isfinite(step[0]) && std::isfinite(step[1]) && std::isfinite(step[2]);
+        steps.push_back(isFinite ? GfVec3f(step) : GfVec3f(0.0f));
+    }
+    return steps;
+}
+
 // Draws one volume. Its tones are found on a picture that is `margin` larger on all sides than the frame's, so that
 // nothing ends with the picture.
 class Painter
@@ -378,7 +534,8 @@ public:
         _toPlace = transform.RemoveScaleShear().GetInverse();
     }
 
-    void addLines(const Shapes& shapes, Strokes* out)
+    // Strokes do not end where a tone does, so there is no line between two tones then.
+    void addLines(const Shapes& shapes, bool isCarried, Strokes* out)
     {
         const VolumePlacement& placement = *_instance.placement;
         const int base = _styles.add(placement.styles[size_t(placement.instanceStyles[size_t(_instance.index)])]);
@@ -389,7 +546,7 @@ public:
                     return true;
             return false;
         };
-        if (_styles.draws(crease))
+        if (_styles.draws(crease) && !isCarried)
         {
             // What is hot covers the borders of the tones.
             const auto isCovered = [&](const GfVec2f& p) {
@@ -408,17 +565,164 @@ public:
     }
 
     // `order` is that of the first area, and there are fewer than kAreas.
-    static constexpr int kAreas = 64;
-    void addPaint(const Shapes& shapes, int order, Strokes* out)
+    static constexpr int kAreas = 128;
+    static constexpr size_t kMostTones = kAreas / 2 - 1;  // with what is hot, and strokes over areas
+
+    // A stroke at each place, over areas of the same tones: nothing is open between two strokes. What a place has of
+    // its stroke is set.
+    void addStrokes(const Shapes& shapes, const LineStyle& paint, int order, std::vector<Spot>* spots, Strokes* out)
     {
         const VolumeLook& look = _instance.placement->look;
+        const size_t tones = std::min(shapes.above.size() + 1, kMostTones), hot = tones;
+        // Those are flat, so that nothing of a brush is seen there that has another place in every frame.
+        LineStyle under;
+        under.width = paint.width;
+        under.opacity = paint.opacity;
+        addPaint(shapes, under, order, out);
+        order += int(tones) + 1;
+
+        // Strokes go along the forms: across the way in which smoke and light change.
+        Field form = _soft.alpha;
+        for (size_t i = 0; i < form.values.size(); ++i)
+            form.values[i] *= 1.0f + 1.5f * _soft.lit.values[i];
+        form = blur(form, kFormSmooth * double(_scale));
+        const float apart = std::max(3.0f * _scale, 1.0f);
+        const auto alongAt = [&](const GfVec2f& p) {
+            const GfVec2f x(apart, 0.0f), y(0.0f, apart);
+            const GfVec2f along(form.sample(p - y) - form.sample(p + y), form.sample(p + x) - form.sample(p - x));
+            const float length = along.GetLength();
+            return length > 1e-6f ? along / length : GfVec2f(0.0f);
+        };
+        // They end before a surface in the smoke, and do not go over it.
+        Field open;
+        for (size_t i = 0; i < _soft.alpha.values.size() && open.values.empty(); ++i)
+            if (_isCut(i))
+            {
+                open = Field(_soft.alpha.width, _soft.alpha.height, 1.0f);
+                for (size_t k = i; k < open.values.size(); ++k)
+                    open.values[k] = _isCut(k) ? -1.0f : 1.0f;
+                open = depthInside(open, 0.0f);
+            }
+        const auto roomAt = [&](const GfVec2f& p) { return open.values.empty() ? HUGE_VALF : open.sample(p); };
+
+        std::map<std::tuple<size_t, int, int>, int> known;  // styles, by tone, tint and width
+        const auto styleOf = [&](size_t tone, int tint, int width) {
+            const auto [found, isNew] = known.emplace(std::make_tuple(tone, tint, width), 0);
+            if (isNew)
+            {
+                LineStyle style = paint;
+                const GfVec3f color = tone == hot ? look.hotColor : look.colors[tone];
+                for (int i = 0; i < 3; ++i)
+                    style.color[i] = std::min(color[i] * kTints[tint], 1.0f);
+                if (look.style.IsEmpty() || !_styles.says(look.style, &StyleEdits::mixColor))
+                    // Some of the next lighter tone is on the brush too.
+                    style.oil.mixColor = tone + 1 < tones ? look.colors[tone + 1]
+                                         : shapes.hasHot  ? look.hotColor
+                                                          : style.color;
+                style.width = float(width);
+                found->second = _styles.addArea(style, order + int(tone));
+            }
+            return found->second;
+        };
+
+        const auto toneOf = [&](float lit) {
+            size_t tone = 0;
+            while (tone + 1 < tones && lit > look.cuts[tone])
+                ++tone;
+            return tone;
+        };
+        const GfVec2f margin{float(_margin)};
+        for (Spot& spot : *spots)
+        {
+            StrokePlace& place = spot.place;
+            const GfVec2f start = spot.pixel + margin;
+            if (!(start[0] >= 0.0f && start[1] >= 0.0f && start[0] < float(form.width) &&
+                  start[1] < float(form.height)) ||
+                shapes.smoke.sample(start) <= 0.0f)
+                continue;
+            size_t tone = hot;
+            if (!shapes.hasHot || shapes.hot.sample(start) <= 0.0f)
+            {
+                float lit = _soft.lit.sample(start);
+                // The shapes of the tones stay, but a painter is not that exact.
+                if (unitOf(place.id, 13u, 0u) < 0.2)
+                    lit += kToneStray * float(2.0 * unitOf(place.id, 14u, 0u) - 1.0);
+                tone = toneOf(lit);
+                // One that was there before keeps its tone where that is close.
+                if (place.tone >= 0 && size_t(place.tone) < tones && size_t(place.tone) != tone)
+                    tone = toneOf(lit + (size_t(place.tone) > tone ? kToneHold : -kToneHold));
+            }
+            const Field& area = tone == hot ? shapes.hot : tone == 0 ? shapes.smoke : shapes.above[tone - 1];
+            const float share = tones > 1 ? float(std::min(tone, tones - 1)) / float(tones - 1) : 0.5f;
+            const float size = kSizes[std::min(int(unitOf(place.id, 11u, 0u) * 3.0), 2)];
+            const float usual = tone == hot ? kHotWidth : kDarkWidth + (kLightWidth - kDarkWidth) * share;
+            const int width = int(std::lround(std::min(usual * size * paint.width, 2.0f * roomAt(start))));
+            if (width < 1)
+                continue;
+
+            // Smoke rises, and so does a stroke. One that was there before goes on as it went, and turns slowly.
+            const bool isOld = place.way.GetLength() > 0.5f;
+            const GfVec2f rises = isOld ? place.way : GfVec2f(0.0f, 1.0f);
+            GfVec2f first = alongAt(start);
+            if (GfDot(first, rises) < 0.0f)
+                first = -first;
+            if (isOld || first == GfVec2f(0.0f))
+                first = first + rises;
+            first = first.GetNormalized();
+            place.way = first;
+            place.tone = int32_t(tone);
+            // From a little behind the place to a little before it, and no farther than its tone goes.
+            const float step = 0.5f * kStrokeLength * usual * size * paint.width / float(kStrokeSteps);
+            Border points = {start};
+            for (const float side : {1.0f, -1.0f})
+            {
+                GfVec2f here = start, way = first * side;
+                for (int i = 0; i < kStrokeSteps; ++i)
+                {
+                    if (i > 0)
+                    {
+                        // A brush does not turn on the spot.
+                        GfVec2f along = alongAt(here);
+                        if (GfDot(along, way) < 0.0f)
+                            along = -along;
+                        way = (way * 0.6f + along * 0.4f).GetNormalized();
+                    }
+                    const GfVec2f next = here + way * step;
+                    if (roomAt(next) < 0.5f * float(width))
+                        break;
+                    here = next;
+                    // The first step is always taken: the shortest stroke still has a way.
+                    if (i > 0 && area.sample(here) < 0.0f)
+                        break;
+                    points.insert(side > 0.0f ? points.end() : points.begin(), here);
+                }
+            }
+            if (points.size() < 2)
+                continue;
+            const int tint = std::min(int(unitOf(place.id, 12u, 0u) * 3.0), 2);
+            _add(points, false, styleOf(tone, tint, width), kEndPoint, out);
+            out->strokes.back().brush = place.id;
+        }
+    }
+
+    // Nothing if nothing is painted.
+    static std::optional<LineStyle> paintOf(const VolumeLook& look, const StyleTable& styles, float scale)
+    {
         if (look.fill == VolumeLook::Fill::kNone || look.colors.empty())
-            return;
+            return std::nullopt;
         LineStyle paint;
-        paint.width = kBrush * _scale;
-        paint = _styles.edited(paint, look.style);
+        paint.width = kBrush * scale;
+        if (look.fill == VolumeLook::Fill::kStrokes)
+        {
+            // Of paint that shows its brush: strokes of ink would be an area again.
+            paint.medium = Medium::kOil;
+            paint.oil.runOut = 0.4f;
+            paint.oil.bristles = 0.6f;
+            paint.oil.mix = 0.3f;
+        }
+        paint = styles.edited(paint, look.style);
         if (!paint.show || !(paint.width > 0.0f))
-            return;
+            return std::nullopt;
         // Strokes that fill an area leave nothing open between them, so no hand may move them.
         const LineStyle plain;
         paint.dashes.clear();
@@ -434,8 +738,19 @@ public:
         paint.shapeWeight = plain.shapeWeight;
         paint.copies = plain.copies;
         paint.flatEnds = plain.flatEnds;
+        return paint;
+    }
 
-        const size_t tones = std::min(shapes.above.size() + 1, size_t(kAreas - 2));
+    // Whether a volume has strokes of its own. Watercolor has none: where washes lie over each other they get darker.
+    static bool isCarried(const VolumeLook& look, const std::optional<LineStyle>& paint)
+    {
+        return paint && look.fill == VolumeLook::Fill::kStrokes && paint->medium != Medium::kWatercolor;
+    }
+
+    void addPaint(const Shapes& shapes, const LineStyle& paint, int order, Strokes* out)
+    {
+        const VolumeLook& look = _instance.placement->look;
+        const size_t tones = std::min(shapes.above.size() + 1, kMostTones);
         if (paint.medium != Medium::kWatercolor)
         {
             // From the shadow to the light, each over the ones before it.
@@ -505,6 +820,9 @@ private:
             covered = middle + 0.5f * width;
         }
     }
+
+    // Whether a surface in the smoke, or before it, takes the smoke away at a pixel.
+    bool _isCut(size_t i) const { return _soft.whole.values[i] > kGoesOn && _soft.alpha.values[i] <= float(kHides); }
 
     // A border moved into its shape, which is to the left of it.
     static Border _inside(const Border& border, float way)
@@ -607,7 +925,7 @@ void append(Strokes&& more, Strokes* strokes)
 
 }  // namespace
 
-bool addVolumes(const Scene& scene, const Frame& frame, const std::function<bool()>& cancelled, StyleTable* styles,
+bool addVolumes(Scene& scene, const Frame& frame, const std::function<bool()>& cancelled, StyleTable* styles,
                 Strokes* strokes, VolumeStats* stats)
 {
     const std::vector<VolumeInstance>& volumes = scene.volumes();
@@ -640,30 +958,72 @@ bool addVolumes(const Scene& scene, const Frame& frame, const std::function<bool
         hideBehind(seen, projection, *styles, strokes);
 
     const double scale = styles->scale();
+    // What the places of the strokes come to, once the frame is drawn.
+    struct Ended
+    {
+        PlaceBook::Key key;
+        const std::string* file;
+        PlaceBook::Opened began;
+        StrokePlaces places;
+        std::vector<GfVec3f> steps;
+    };
+    std::vector<Ended> ended;
     for (size_t rank = 0; rank < order.size(); ++rank)
     {
         const VolumeInstance& instance = volumes[order[rank]];
+        const Moments& smoke = smokes[order[rank]];
         const VolumeLook& look = instance.placement->look;
+        const std::optional<LineStyle> paint = Painter::paintOf(look, *styles, float(scale));
+        const bool isCarried = Painter::isCarried(look, paint);
         const double smooth = std::max(double(look.smooth), 0.0) * scale;
-        const int margin = int(std::ceil(2.0 * double(kBrush) * scale + 3.0 * smooth)) + 2;
+        const double reach = isCarried ? kStrokeLength * double(paint->width) + 3.0 * kFormSmooth * scale
+                                       : 2.0 * double(kBrush) * scale;
+        const int margin = int(std::ceil(reach + 3.0 * smooth)) + 2;
         Frame wider = frame;
         wider.width += 2 * margin;
         wider.height += 2 * margin;
         wider.window.Translate(GfVec2i(margin));
         Soft soft;
-        if (!softOf(smokes[order[rank]], wider, scene, smooth, cancelled, &soft))
+        if (!softOf(smoke, wider, scene, smooth, cancelled, &soft))
             return false;
         const Shapes shapes = shapesOf(soft, look, scale);
         if (cancelled())
             return false;
         Painter painter(instance, projection, soft, margin, scale, styles);
         Strokes lines, areas;
-        painter.addPaint(shapes, int(rank) * Painter::kAreas, &areas);
-        painter.addLines(shapes, &lines);
+        const int first = int(rank) * Painter::kAreas;
+        if (isCarried)
+        {
+            const PlaceBook::Key key(*instance.id, instance.index);
+            PlaceBook::Opened began = scene.places().open(key, frame.time, frame.framesPerSecond, look.places);
+            const uint32_t random = scramble(uint32_t(std::llround(frame.time.value_or(0.0) * 1000.0)) + 1u);
+            std::vector<Spot> spots =
+                findSpots(began.places, smoke.now(), instance.placement->instances[size_t(instance.index)], frame,
+                          projection, paint->width, std::max(look.strokes, 0.1f), random);
+            painter.addStrokes(shapes, *paint, first, &spots, &areas);
+            stats->carried += spots.size();
+            stats->anew += began.start == PlaceBook::Start::kAnew;
+            Ended& end = ended.emplace_back(Ended{key, &look.places, {}, {}, {}});
+            size_t old = 0;
+            std::unordered_set<uint32_t> before;
+            for (const StrokePlace& place : began.places)
+                before.insert(place.id);
+            for (const Spot& spot : spots)
+            {
+                end.places.push_back(spot.place);
+                old += before.count(spot.place.id);
+            }
+            stats->fresh += spots.size() - old;
+            end.began = std::move(began);
+            end.steps = stepsOf(spots, *instance.volume, 1.0 / std::max(frame.framesPerSecond, 1e-3));
+        }
+        else if (paint)
+            painter.addPaint(shapes, *paint, first, &areas);
+        painter.addLines(shapes, isCarried, &lines);
         if (hides)
         {
             std::vector<const Moments*> others = seen;
-            others.erase(std::find(others.begin(), others.end(), &smokes[order[rank]]));
+            others.erase(std::find(others.begin(), others.end(), &smoke));
             hideBehind(others, projection, *styles, &lines);
         }
         stats->lines += lines.strokes.size();
@@ -673,6 +1033,9 @@ bool addVolumes(const Scene& scene, const Frame& frame, const std::function<bool
         if (cancelled())
             return false;
     }
+    for (Ended& end : ended)
+        scene.places().close(end.key, frame.time, *end.file, frame.writesPlaces, std::move(end.began),
+                             std::move(end.places), std::move(end.steps), &stats->problem);
     return true;
 }
 

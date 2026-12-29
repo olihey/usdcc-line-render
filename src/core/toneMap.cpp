@@ -118,6 +118,30 @@ double Smoke::clearOn(const GfVec3d& from, const GfVec3d& to) const
     return std::exp(-_strength * _smokeOn(ray, first, last, kCoarseStep));
 }
 
+bool Smoke::findClear(const GfVec3d& from, const GfVec3d& to, double clear, GfVec3d* place) const
+{
+    double first, last;
+    const Ray ray = _rayOf(from, to);
+    if (_strength <= 0.0 || !(ray.length > 0.0) || !_span(ray, &first, &last))
+        return false;
+    // The same steps as those of clearOn().
+    const double step = kCoarseStep * _voxel / ray.length, wanted = -std::log(std::max(clear, 1e-6)) / _strength;
+    double sum = 0.0;
+    for (double t = first; t < last; t += step)
+    {
+        const double part = std::min(step, last - t);
+        const double more = _densityAt(ray.at(t + 0.5 * part)) * part * ray.length;
+        if (more > 0.0 && sum + more >= wanted)
+        {
+            // Not before the middle of the step: there is smoke at that, and before it maybe not yet.
+            *place = from + (to - from) * (t + part * std::max((wanted - sum) / more, 0.5));
+            return true;
+        }
+        sum += more;
+    }
+    return false;
+}
+
 double Smoke::_usual(const GfVec3d& way) const
 {
     // Rays through a square around the ball that the box is in.

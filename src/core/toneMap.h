@@ -47,6 +47,10 @@ public:
     pxr::GfVec3d middle() const { return 0.5 * (_corner(0) + _corner(7)); }
     // How much of the way between two places in the world is clear of it, from 0 to 1.
     double clearOn(const pxr::GfVec3d& from, const pxr::GfVec3d& to) const;
+    // The place on that way up to which so much of it is clear. False if it is more to the end.
+    bool findClear(const pxr::GfVec3d& from, const pxr::GfVec3d& to, double clear, pxr::GfVec3d* place) const;
+    // How much smoke is at a place in the world.
+    double densityAt(const pxr::GfVec3d& place) const { return _densityAt(_toGrid.Transform(place)); }
 
     // The light is that of paint: it comes from the upper left, in front of the picture. Surfaces of `scene`, which has
     // to be committed for the frame, hide the smoke behind them, unless the frame's settings say that nothing hides

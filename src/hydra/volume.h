@@ -51,7 +51,7 @@ private:
     // that it has.
     void _ReadSmoke(HdSceneDelegate* sceneDelegate);
     // Hands the scene what it is and where, or takes it out if there is no smoke.
-    void _Place(HdRenderParam* renderParam) const;
+    void _Place(HdRenderParam* renderParam);
 
     // What has been read, that of the frame itself first. In the next frame most of it is asked for again.
     struct Read
@@ -64,6 +64,7 @@ private:
     ulr::StyleBinding _styles;  // of this prim and those above it, not of its instances
     HdUlrVolumeReading _reading;
     bool _isSynced = false;
+    bool _isCarried = false;  // whether it is counted as one with strokes that go with the smoke
 };
 
 PXR_NAMESPACE_CLOSE_SCOPE

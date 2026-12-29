@@ -1,11 +1,15 @@
 // Tones of a volume and shapes in them, without Hydra.
 #include "core/noise.h"
+#include "core/places.h"
 #include "core/renderer.h"
 #include "core/scene.h"
 #include "core/shapes.h"
 #include "core/toneMap.h"
 
+#include <pxr/base/arch/fileSystem.h>
 #include <pxr/base/gf/frustum.h>
+#include <pxr/base/tf/fileUtils.h>
+#include <pxr/base/tf/pathUtils.h>
 
 #include <algorithm>
 #include <cmath>
@@ -566,6 +570,195 @@ void testFrames()
     check(drawnAs(nothing, smoke) > 0.99f, "nor is a hole");
 }
 
+// A ball that stands still while its smoke goes to the right, so far in a second.
+std::shared_ptr<const Volume> streamingBall(float way)
+{
+    const auto volume = std::make_shared<Volume>(ball());
+    volume->flow.size[0] = volume->flow.size[1] = volume->flow.size[2] = 2;
+    volume->flow.step = 47.0;
+    volume->flow.ways.assign(8, GfVec3f(way, 0.0f, 0.0f));
+    return volume;
+}
+
+float differenceOf(const Drawn& a, const Drawn& b)
+{
+    float most = 0.0f;
+    for (size_t i = 0; i < a.image.color.size(); ++i)
+        most = std::max(most, std::abs(a.image.color[i] - b.image.color[i]));
+    return most;
+}
+
+void testStrokes()
+{
+    Frame frame = frameOf(400, 400, true);
+    frame.settings.styles.referenceHeight = 0.0f;
+    const auto smoke = streamingBall(2.4f);  // ten pixels a frame
+    const auto add = [&](Scene* scene) {
+        VolumePlacement placement = placed(GfVec3d(0.0), VolumeLook::Fill::kStrokes);
+        placement.look.strength = 5.0;
+        scene->setVolume(SdfPath("/Smoke"), smoke, placement);
+    };
+    const auto at = [&](Scene* scene, double time) {
+        frame.time = time;
+        return draw(scene, frame);
+    };
+    Scene scene;
+    add(&scene);
+    const Drawn first = at(&scene, 1.0);
+    size_t open = 0;
+    for (int y = 0; y < 400; ++y)
+        for (int x = 0; x < 400; ++x)
+            open += std::hypot(x - 200, y - 200) < 90.0 && first.alpha(x, y) < 0.99f;
+    check(first.stats.volumes.carried > 100 && open == 0,
+          std::to_string(first.stats.volumes.carried) + " strokes leave " + std::to_string(open) + " pixels open");
+    check(first.stats.volumes.anew == 1 && first.stats.volumes.fresh == first.stats.volumes.carried,
+          "the first frame begins anew");
+    check(differenceOf(first, at(&scene, 1.0)) == 0.0f, "a frame drawn again is the same");
+    const Drawn second = at(&scene, 2.0), third = at(&scene, 3.0), fourth = at(&scene, 4.0);
+    check(second.stats.volumes.anew == 0 && second.stats.volumes.fresh * 4 < second.stats.volumes.carried,
+          "the next one has most of its strokes: " + std::to_string(second.stats.volumes.fresh) + " are new");
+    check(differenceOf(first, second) > 0.1f, "and they have moved");
+    // Back, and forth again.
+    check(differenceOf(at(&scene, 2.0), second) == 0.0f && differenceOf(at(&scene, 4.0), fourth) == 0.0f &&
+              differenceOf(at(&scene, 3.0), third) == 0.0f,
+          "frames are the same in any order once they were drawn");
+    check(differenceOf(at(&scene, 1.0), first) == 0.0f, "the first one too");
+    check(at(&scene, 0.5).stats.volumes.anew == 1, "but not one before them that nobody has drawn");
+    Scene other;
+    add(&other);
+    check(differenceOf(at(&other, 3.0), third) > 0.1f && at(&other, 5.0).stats.volumes.anew == 0,
+          "one that begins later has others, and goes on over a gap");
+    frame.time.reset();
+    check(draw(&other, frame).stats.volumes.anew == 1, "without a time all begin anew");
+
+    // The strokes of a stream go with it.
+    Scene calm;
+    calm.setVolume(SdfPath("/Smoke"), std::make_shared<const Volume>(ball()),
+                   placed(GfVec3d(0.0), VolumeLook::Fill::kStrokes));
+    const VolumeStats one = at(&calm, 1.0).stats.volumes, two = at(&calm, 2.0).stats.volumes;
+    check(two.carried - two.fresh == one.carried && two.fresh * 10 < two.carried,
+          "without a flow all of them stay: " + std::to_string(one.carried) + ", and " + std::to_string(two.fresh) +
+              " come");
+
+    // A part of a picture has the strokes of the whole. In ink, as paint feels the canvas, which begins with the image.
+    Scene whole, part;
+    StyleEdits ink;
+    ink.medium = Medium::kInk;
+    for (Scene* const one : {&whole, &part})
+    {
+        one->setStyle(SdfPath("/Ink"), ink);
+        VolumePlacement inked = placed(GfVec3d(0.0), VolumeLook::Fill::kStrokes);
+        inked.look.strength = 5.0;
+        inked.look.style = SdfPath("/Ink");
+        one->setVolume(SdfPath("/Smoke"), smoke, inked);
+    }
+    const Drawn large = at(&whole, 1.0);
+    Frame right = frame;
+    right.width = 150;
+    right.window = GfRect2i(GfVec2i(-200, 0), 400, 400);
+    const Drawn tile = draw(&part, right);
+    float seam = 0.0f;
+    for (int y = 0; y < 400; ++y)
+        for (int x = 0; x < 150; ++x)
+            seam = std::max(seam, std::abs(tile.alpha(x, y) - large.alpha(x + 200, y)) +
+                                      (tile.color(x, y) - large.color(x + 200, y)).GetLength());
+    check(seam < 0.02f, "a part is the same by itself: " + std::to_string(seam));
+
+    // A surface in front of the left half has none on it.
+    Scene halved;
+    add(&halved);
+    addSheet(&halved, 0.0, 2.0);
+    const Drawn cut = at(&halved, 1.0);
+    float over = 0.0f;
+    for (int y = 0; y < 400; ++y)
+        for (int x = 204; x < 380; ++x)
+            over = std::max(over, cut.alpha(x, y));
+    check(over == 0.0f && cut.alpha(150, 200) > 0.99f, "strokes end before a surface: " + std::to_string(over));
+
+    // Washes get darker where they lie over each other.
+    Scene wet;
+    StyleEdits water;
+    water.medium = Medium::kWatercolor;
+    wet.setStyle(SdfPath("/Wash"), water);
+    VolumePlacement washed = placed(GfVec3d(0.0), VolumeLook::Fill::kStrokes);
+    washed.look.style = SdfPath("/Wash");
+    wet.setVolume(SdfPath("/Smoke"), smoke, washed);
+    const Drawn wash = at(&wet, 1.0);
+    check(wash.stats.volumes.carried == 0 && wash.stats.volumes.areas > 0, "watercolor has areas in their place");
+}
+
+void testPlaces()
+{
+    const PlaceBook::Key smoke(SdfPath("/A/Smoke"), 0), second(SdfPath("/A/Smoke"), 1);
+    const std::string folder = ArchMakeTmpSubdir(ArchGetTmpDir(), "ulr_places");
+    const std::string file = folder + "/new/smoke.places";
+    const auto placesOf = [](uint32_t first) {
+        return StrokePlaces{{GfVec3f(float(first), 0, 0), GfVec2f(0, 1), first, 1},
+                            {GfVec3f(0, 1, 0), GfVec2f(1, 0), first + 1, 0}};
+    };
+    const std::vector<GfVec3f> steps(2, GfVec3f(0.5f, 0, 0));
+    std::string problem;
+    PlaceBook book;
+    const auto draw = [&](PlaceBook* in, const PlaceBook::Key& key, double time, bool writes = true) {
+        PlaceBook::Opened began = in->open(key, time, 24.0, file);
+        const PlaceBook::Opened copy = began;
+        StrokePlaces places = began.places.empty() ? placesOf(key.second ? 10 : 1) : began.places;
+        check(in->close(key, time, file, writes, std::move(began), std::move(places), std::vector<GfVec3f>(steps),
+                        &problem),
+              "frame " + std::to_string(time) + " is kept " + problem);
+        return copy;
+    };
+    check(draw(&book, smoke, 1.0).start == PlaceBook::Start::kAnew && !TfPathExists(file),
+          "one that begins anew is not written");
+    draw(&book, second, 1.0);
+    const PlaceBook::Opened two = draw(&book, smoke, 2.0), three = draw(&book, smoke, 3.0);
+    check(two.start == PlaceBook::Start::kFollows && isNear(two.places[0].at[0], 1.5, 1e-6) &&
+              isNear(three.places[0].at[0], 2.0, 1e-6),
+          "places go on by their steps");
+    const PlaceBook::Opened otherTwo = draw(&book, second, 2.0);
+    check(otherTwo.places[0].id == 10, "each instance has its own");
+
+    const auto sizeOf = [&] { return ArchGetFileLength(file.c_str()); };
+    const int64_t size = sizeOf();
+    PlaceBook later;
+    const PlaceBook::Opened read = later.open(smoke, 3.0, 24.0, file);
+    check(read.start == PlaceBook::Start::kStored && read.places == three.places, "another run finds them in the file");
+    check(later.open(second, 2.0, 24.0, file).places == otherTwo.places, "those of an instance too");
+    check(later.open(smoke, 4.0, 24.0, file).start == PlaceBook::Start::kAnew, "but not what was not drawn");
+    draw(&later, smoke, 3.0);
+    draw(&later, smoke, 2.0);
+    check(sizeOf() == size, "what is there already is not written again");
+    draw(&later, smoke, 3.0, false);
+    draw(&later, smoke, 4.0, false);
+    check(sizeOf() == size, "nor is anything by someone who only looks");
+
+    // A record that someone is still writing, and something that is none.
+    std::string text(size_t(size), '\0');
+    FILE* const in = ArchOpenFile(file.c_str(), "rb");
+    check(in && std::fread(text.data(), 1, text.size(), in) == text.size(), "the file can be read");
+    std::fclose(in);
+    const auto write = [&](const std::string& all) {
+        FILE* const out = ArchOpenFile(file.c_str(), "wb");
+        std::fwrite(all.data(), 1, all.size(), out);
+        std::fclose(out);
+    };
+    const size_t record = text.find("ulrPlac1", 1);
+    const std::string odd = text.substr(0, record) + "ulrPlac1 what is this" + text.substr(record);
+    write(odd.substr(0, odd.size() - 5));
+    PlaceBook broken;
+    check(broken.open(smoke, 2.0, 24.0, file).places == two.places &&
+              broken.open(smoke, 3.0, 24.0, file).places == three.places &&
+              broken.open(second, 2.0, 24.0, file).start == PlaceBook::Start::kAnew,
+          "a broken file has what is whole in it");
+    write(odd);
+    check(broken.open(second, 2.0, 24.0, file).places == otherTwo.places, "and is read on when it grows");
+
+    const PlaceBook::Opened began{PlaceBook::Start::kFollows, placesOf(1)};
+    check(!book.close(smoke, 9.0, folder, true, PlaceBook::Opened(began), {}, {}, &problem) && !problem.empty(),
+          "a folder is no file: " + problem);
+    TfRmTree(folder);
+}
+
 // How far a place is from the middle of a round shape, less its radius.
 double beyond(const GfVec2f& p, double x, double y, double radius)
 {
@@ -673,7 +866,8 @@ int main(int argc, char** argv)
     const std::map<std::string, void (*)()> cases = {
         {"tones", testTones},     {"depth", testDepth},     {"surfaces", testSurfaces}, {"parts", testParts},
         {"nothing", testNothing}, {"borders", testBorders}, {"inside", testDepthInside}, {"blur", testBlur},
-        {"shapes", testShapes},   {"hides", testHides}, {"frames", testFrames}};
+        {"shapes", testShapes},   {"hides", testHides}, {"frames", testFrames},
+        {"strokes", testStrokes}, {"places", testPlaces}};
     const auto found = argc > 1 ? cases.find(argv[1]) : cases.end();
     if (found == cases.end())
     {

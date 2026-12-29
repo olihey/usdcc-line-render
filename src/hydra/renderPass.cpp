@@ -11,7 +11,10 @@
 #include <pxr/imaging/hd/renderDelegate.h>
 #include <pxr/imaging/hd/renderIndex.h>
 #include <pxr/imaging/hd/renderPassState.h>
+#include <pxr/imaging/hd/sceneGlobalsSchema.h>
 #include <pxr/imaging/hd/tokens.h>
+
+#include <cmath>
 
 PXR_NAMESPACE_OPEN_SCOPE
 
@@ -88,11 +91,26 @@ void HdUlrRenderPass::_Execute(HdRenderPassStateSharedPtr const& renderPassState
         frame.inParts = frame.inParts || binding.aovName == HdUlrAovTokens->reflection ||
                         binding.aovName == HdUlrAovTokens->direct;
 
+    if (HdSceneGlobalsSchema const globals =
+            HdSceneGlobalsSchema::GetFromSceneIndex(GetRenderIndex()->GetTerminalSceneIndex()))
+    {
+        // Not a number is a stage without a time.
+        if (HdDoubleDataSourceHandle const now = globals.GetCurrentFrame())
+            if (const double time = now->GetTypedValue(0.0f); std::isfinite(time))
+                frame.time = time;
+        if (HdDoubleDataSourceHandle const rate = globals.GetTimeCodesPerSecond())
+            if (const double perSecond = rate->GetTypedValue(0.0f); std::isfinite(perSecond) && perSecond > 0.0)
+                frame.framesPerSecond = perSecond;
+    }
+
+    const std::optional<double> time = _renderParam->HasCarried() ? frame.time : std::nullopt;
+
     // A viewport must not write files while someone moves around in it. A host that renders for good
     // says so.
     std::vector<HdUlrSvgFile> files;
     std::string problems;
     const bool isViewport = delegate->GetRenderSetting(HdRenderSettingsTokens->enableInteractive, true);
+    frame.writesPlaces = !isViewport;
     if (!isViewport)
         files = HdUlrFindSvgProducts(GetRenderIndex(), *renderPassState, frame, &problems);
     // Once, although a host comes here again and again until the image is whole.
@@ -104,7 +122,8 @@ void HdUlrRenderPass::_Execute(HdRenderPassStateSharedPtr const& renderPassState
         fullHeight == _fullHeight && width == _width && height == _height && renderTags == _renderTags && aovBindings == _aovBindings &&
         files == _files)
     {
-        if (sceneVersion == _sceneVersion && view == _view && projection == _projection && frame.lens == _lens)
+        if (sceneVersion == _sceneVersion && view == _view && projection == _projection && frame.lens == _lens &&
+            time == _time)
         {
             if (_isBehind)
                 _job->KeepFrame();
@@ -131,6 +150,7 @@ void HdUlrRenderPass::_Execute(HdRenderPassStateSharedPtr const& renderPassState
     _height = height;
     _renderTags = renderTags;
     _lens = frame.lens;
+    _time = time;
     _aovBindings = aovBindings;
     _files = files;
     _isBehind = false;

@@ -11,6 +11,7 @@
 #include <pxr/base/gf/vec4d.h>
 
 #include <cstddef>
+#include <cstdint>
 #include <vector>
 
 namespace ulr {
@@ -93,6 +94,8 @@ struct Stroke
     bool flatStart, flatEnd;
     // Not for a closed one.
     StrokeEnd ends[2] = {kEndPoint, kEndPoint};
+    // Which brush of its medium draws it, if it is to have the same one in every frame. 0 for the next one of its prim.
+    uint32_t brush = 0;
 };
 
 struct Strokes

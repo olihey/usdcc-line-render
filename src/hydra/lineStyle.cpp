@@ -32,6 +32,8 @@ constexpr int kMostResolution = 512;
 constexpr size_t kMostTones = 32;
 // Pixels by which the tones of smoke are blurred.
 constexpr float kMostSmooth = 100.0f;
+// Of strokes over each other.
+constexpr float kMostStrokes = 100.0f;
 // Units of the scene.
 constexpr float kFurthest = 1e30f;
 
@@ -261,8 +263,10 @@ ulr::VolumeLook HdUlrReadVolumeLook(HdRenderIndex const& index, SdfPath const& i
     {
         if (*fill == HdUlrLineTokens->shapes)
             look.fill = ulr::VolumeLook::Fill::kShapes;
+        else if (*fill == HdUlrLineTokens->strokes)
+            look.fill = ulr::VolumeLook::Fill::kStrokes;
         else if (*fill != HdUlrLineTokens->none)
-            TF_WARN("usdcc Line: no fill '%s' for a volume; there are 'none' and 'shapes'", fill->GetText());
+            TF_WARN("usdcc Line: no fill '%s' for a volume; there are 'none', 'shapes' and 'strokes'", fill->GetText());
     }
     const VtArray<SdfPath> styles = read(HdUlrLineTokens->volumeFillStyle).GetWithDefault<VtArray<SdfPath>>();
     if (!styles.empty())
@@ -303,6 +307,10 @@ ulr::VolumeLook HdUlrReadVolumeLook(HdRenderIndex const& index, SdfPath const& i
     look.strength = double(readNumber(HdUlrLineTokens->volumeStrength, 0.0f, kFurthest).value_or(0.0f));
     look.hottest = double(readNumber(HdUlrLineTokens->volumeHottest, 0.0f, kFurthest).value_or(0.0f));
     look.smooth = readNumber(HdUlrLineTokens->volumeSmooth, 0.0f, kMostSmooth).value_or(look.smooth);
+    look.strokes = readNumber(HdUlrLineTokens->volumeStrokes, 0.1f, kMostStrokes).value_or(look.strokes);
+    // The path is whole, whether or not the file is there yet (see lineStyleAdapter.cpp).
+    if (const std::optional<SdfAssetPath> places = Read<SdfAssetPath>(read(HdUlrLineTokens->volumePlaces)))
+        look.places = places->GetAssetPath();
     if (const std::optional<int> most = Read<int>(read(HdUlrLineTokens->volumeResolution)))
         reading->resolution = std::clamp(*most, 2, kMostResolution);
     reading->isOverTime = Read<int>(read(HdUlrLineTokens->volumeFrames)).value_or(1) > 1;

@@ -354,6 +354,97 @@ void testFrames()
     check(viewport.render().color == third.color, "a frame is the same whichever one was before it");
 }
 
+void testStrokes()
+{
+    // A ball whose smoke goes up, half a unit a frame.
+    const openvdb::FloatGrid::Ptr ball = ballGrid("density", 3.0);
+    const openvdb::Vec3fGrid::Ptr up = openvdb::Vec3fGrid::create(openvdb::Vec3f(0.0f));
+    up->setName("vel");
+    up->setTransform(ball->transform().copy());
+    up->fill(openvdb::CoordBBox(openvdb::Coord(-40), openvdb::Coord(40)), openvdb::Vec3f(0.0f, 6.0f, 0.0f));
+    openvdb::GridPtrVec grids = {ball, up};
+    const std::string file = write("stream.vdb", grids);
+    const fs::path places = folder / "kept" / "stream.places";
+    fs::remove(places);  // of the last run
+    // From a file, as paths go from where that is.
+    const auto open = [&](bool flows, bool keeps) {
+        const UsdStageRefPtr stage = newStage();
+        stage->SetTimeCodesPerSecond(12.0);
+        const UsdVolVolume volume = addSmoke(stage, file);
+        if (flows)
+            addField(volume, "vel", file, "vel");
+        const UsdPrim prim = volume.GetPrim();
+        say(prim, "line:volume:fill", SdfValueTypeNames->Token, TfToken("strokes"));
+        say(prim, "line:volume:strength", SdfValueTypeNames->Float, 2.0f);
+        if (keeps)
+            say(prim, "line:volume:places", SdfValueTypeNames->Asset, SdfAssetPath("./kept/stream.places"));
+        const char* const own = flows ? (keeps ? "both.usda" : "flows.usda") : (keeps ? "keeps.usda" : "none.usda");
+        const std::string name = (folder / own).generic_string();
+        stage->GetRootLayer()->Export(name);
+        return UsdStage::Open(name);
+    };
+    const auto changed = [](const Result& a, const Result& b) {
+        size_t count = 0;
+        for (size_t i = 0; i < a.color.size(); ++i)
+            count += std::abs(a.color[i] - b.color[i]) > 0.05f;
+        return count;
+    };
+    std::vector<Result> inOrder;
+    {
+        Viewport looking(open(true, true), kCamera);
+        for (const double frame : {1.0, 2.0})
+        {
+            looking.setFrame(frame);
+            looking.render();
+        }
+        check(looking.stat("volumeStrokes") > 20 && looking.stat("volumesAnew") == 0,
+              "a frame goes on from the one before");
+        check(!fs::exists(places), "a viewport writes no file");
+        looking.setFrame(1.5);
+        looking.render();
+        check(looking.stat("volumesAnew") == 1, "and one that nobody has drawn begins anew");
+
+        Viewport viewport(open(true, true), kCamera);
+        viewport.set("enableInteractive", VtValue(false));
+        for (int frame = 1; frame <= 4; ++frame)
+        {
+            viewport.setFrame(frame);
+            inOrder.push_back(viewport.render());
+        }
+        const int fresh = viewport.stat("volumeStrokesNew");
+        check(fresh > 0 && fresh < viewport.stat("volumeStrokes"),
+              "some strokes are new and others are not");
+        check(fs::exists(places), "a host that renders for good writes it, beside the stage");
+        check(changed(inOrder[0], inOrder[1]) > 100, "strokes move");
+    }
+    {
+        Viewport viewport(open(true, true), kCamera);
+        for (const int frame : {4, 2, 3})
+        {
+            viewport.setFrame(frame);
+            check(viewport.render().color == inOrder[size_t(frame - 1)].color,
+                  "frame " + std::to_string(frame) + " by itself is the same");
+        }
+    }
+    {
+        Viewport viewport(open(false, false), kCamera);
+        viewport.setFrame(4.0);
+        check(changed(viewport.render(), inOrder[3]) > 100, "without the file it is not");
+        viewport.setFrame(5.0);
+        viewport.render();
+        check(viewport.stat("volumeStrokesNew") * 5 < viewport.stat("volumeStrokes"),
+              "without a velocity strokes stay: " + std::to_string(viewport.stat("volumeStrokesNew")) + " of " +
+                  std::to_string(viewport.stat("volumeStrokes")) + " are new");
+    }
+    {
+        // What a grid with one number for each voxel says is no way to go.
+        const UsdStageRefPtr stage = open(false, false);
+        addField(UsdVolVolume(stage->GetPrimAtPath(kSmoke)), "vel", file, "density");
+        Viewport viewport(stage, kCamera);
+        check(around(viewport.render(), 0.0, 0.0, 0) > 0.99f, "smoke is there without a velocity that fits");
+    }
+}
+
 void testGrids()
 {
     const UsdStageRefPtr stage = newStage();
@@ -496,7 +587,7 @@ int main(int argc, char** argv)
         {"outlines", testOutlines}, {"shapes", testShapes},       {"inheritance", testInheritance},
         {"heat", testHeat},         {"hiding", testHiding},       {"files", testFiles},
         {"grids", testGrids},       {"broken", testBroken},       {"instances", testInstances},
-        {"edits", testEdits},       {"frames", testFrames}};
+        {"edits", testEdits},       {"frames", testFrames}, {"strokes", testStrokes}};
     const auto found = cases.find(name);
     if (found == cases.end())
     {

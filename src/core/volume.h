@@ -13,9 +13,46 @@
 #include <algorithm>
 #include <cstddef>
 #include <memory>
+#include <string>
 #include <vector>
 
 namespace ulr {
+
+// How smoke moves, on a grid that is coarser than that of the smoke: it takes strokes along, and those are large.
+struct Flow
+{
+    int size[3] = {0, 0, 0};
+    double step = 1.0;  // voxels of the volume from one to the next. The first one is at the volume's first voxel
+    std::vector<pxr::GfVec3f> ways;  // for each, x first: how far in a second, in the object's space
+
+    bool isValid() const
+    {
+        return size[0] > 0 && size[1] > 0 && size[2] > 0 && step > 0.0 &&
+               ways.size() == size_t(size[0]) * size_t(size[1]) * size_t(size[2]);
+    }
+    // At a place among the volume's voxels, or the one in the box that is nearest to it.
+    pxr::GfVec3f at(const pxr::GfVec3d& p) const
+    {
+        size_t low[3], high[3];
+        float t[3];
+        for (int i = 0; i < 3; ++i)
+        {
+            const double x = std::clamp(p[i] / step, 0.0, double(size[i] - 1));
+            low[i] = size_t(x);
+            high[i] = std::min(low[i] + 1, size_t(size[i] - 1));
+            t[i] = float(x - double(low[i]));
+        }
+        pxr::GfVec3f way(0.0f);
+        for (int corner = 0; corner < 8; ++corner)
+        {
+            const size_t x = corner & 1 ? high[0] : low[0], y = corner & 2 ? high[1] : low[1],
+                         z = corner & 4 ? high[2] : low[2];
+            way += ways[(z * size_t(size[1]) + y) * size_t(size[0]) + x] * (corner & 1 ? t[0] : 1.0f - t[0]) *
+                   (corner & 2 ? t[1] : 1.0f - t[1]) * (corner & 4 ? t[2] : 1.0f - t[2]);
+        }
+        return way;
+    }
+};
 
 struct Volume
 {
@@ -24,6 +61,7 @@ struct Volume
     int size[3] = {0, 0, 0};
     std::vector<float> density;  // for each voxel, x first. 0 or less is none
     std::vector<float> heat;     // the same in any unit, or empty if nothing is hot. 0 or less is cold
+    Flow flow;                   // without a size if nothing says how it moves
     // From the voxels' numbers, which are where their middles are, to the object's space.
     pxr::GfMatrix4d toObject{1.0};
 
@@ -67,6 +105,7 @@ struct VolumeLook
     {
         kNone,    // only its outlines are drawn
         kShapes,  // each tone is an area of one color
+        kStrokes,  // strokes of a brush that the smoke carries along, each in the tone of its place
     };
     Fill fill = Fill::kNone;
     // What it is filled with: the medium of this style and the numbers of that, its opacity, and its width for the
@@ -83,6 +122,10 @@ struct VolumeLook
     // Pixels by which the tones are blurred before they are cut, in a picture as high as
     // StyleSettings::referenceHeight.
     float smooth = 2.2f;
+    // Of strokes: how many of them lie over each other, on average, and the file that keeps where they are in each
+    // frame. That may be empty (see PlaceBook).
+    float strokes = 8.0f;
+    std::string places;
 };
 
 struct VolumePlacement
