@@ -104,10 +104,17 @@ struct UsdccSmear_News
 
 // The prims that say how they move, and the meshes of the scene. A mesh goes by the nearest such prim at or above
 // it: its figure. Renderers ask on many threads. The scene tells of changes on one, and not while they ask.
+//
+// What the filter hands out shares this, and Hydra throws such things away on a thread of its own, some time after
+// the filter is gone. So this keeps no scene alive: the last one to let go of a scene takes it down, with all
+// before it up to the stage, and that is for the one who made it. Nobody asks for points once the filter is gone.
 class UsdccSmear_Figures
 {
 public:
-    explicit UsdccSmear_Figures(HdSceneIndexBaseRefPtr const& input);
+    // The scene before the filter, and the same with the points worked out that a skeleton or blend shapes
+    // compute. A render delegate would run that computation. Here it runs before, at any time asked for. Whoever
+    // makes this keeps both.
+    UsdccSmear_Figures(HdSceneIndexBasePtr const& input, HdSceneIndexBasePtr const& computed);
 
     // Whether any prim says anything.
     bool any() const { return _any.load(std::memory_order_acquire); }
@@ -153,9 +160,10 @@ private:
     UsdccSmear_Points _smear(SdfPath const& mesh, SdfPath const& figure, Said const& said, UsdccSmear_Memory& memory,
                              HdContainerDataSourceHandle const& posed, UsdccSmear_Time time) const;
 
-    // The scene before the filter, and the same with the points worked out that a skeleton or blend shapes
-    // compute. A render delegate would run that computation. Here it runs before, at any time asked for.
-    HdSceneIndexBaseRefPtr const _input, _computed;
+    // A mesh as it came in. Nothing once the scene is gone.
+    HdContainerDataSourceHandle _given(SdfPath const& mesh) const;
+
+    HdSceneIndexBasePtr const _input, _computed;
     mutable std::shared_mutex _mutex;
     std::atomic<bool> _any{false};
     std::map<SdfPath, Said> _said;

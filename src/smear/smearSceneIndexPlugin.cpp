@@ -18,6 +18,7 @@
 #include <pxr/imaging/hd/sceneIndexPluginRegistry.h>
 #include <pxr/imaging/hd/tokens.h>
 #include <pxr/imaging/hd/xformSchema.h>
+#include <pxr/imaging/hdsi/extComputationPrimvarPruningSceneIndex.h>
 
 #include <algorithm>
 #include <memory>
@@ -227,6 +228,42 @@ private:
     FiguresPtr _figures;
 };
 
+// The scene before the filter for a scene index whose data sources keep their scene alive, as those of Hydra's
+// own that works out computed points do. This is what they keep alive then. It keeps nothing alive itself, so
+// whoever lets go of it last takes down this and no more.
+class BorrowedScene;
+TF_DECLARE_REF_PTRS(BorrowedScene);
+
+class BorrowedScene final : public HdSceneIndexBase
+{
+public:
+    static BorrowedSceneRefPtr New(HdSceneIndexBasePtr const& scene) { return TfCreateRefPtr(new BorrowedScene(scene)); }
+
+    // Nothing once the scene is gone.
+    HdSceneIndexPrim GetPrim(SdfPath const& path) const override
+    {
+        HdSceneIndexBase const* const scene = get_pointer(_scene);
+        return scene ? scene->GetPrim(path) : HdSceneIndexPrim();
+    }
+
+    SdfPathVector GetChildPrimPaths(SdfPath const& path) const override
+    {
+        HdSceneIndexBase const* const scene = get_pointer(_scene);
+        return scene ? scene->GetChildPrimPaths(path) : SdfPathVector();
+    }
+
+    // What the scene tells, passed on by the filter. This does not listen to the scene itself: it may be thrown
+    // away on any thread, also while the scene tells of something.
+    void added(HdSceneIndexObserver::AddedPrimEntries const& entries) { _SendPrimsAdded(entries); }
+    void removed(HdSceneIndexObserver::RemovedPrimEntries const& entries) { _SendPrimsRemoved(entries); }
+    void dirtied(HdSceneIndexObserver::DirtiedPrimEntries const& entries) { _SendPrimsDirtied(entries); }
+
+private:
+    explicit BorrowedScene(HdSceneIndexBasePtr const& scene) : _scene(scene) {}
+
+    HdSceneIndexBasePtr const _scene;
+};
+
 class SmearSceneIndex;
 TF_DECLARE_REF_PTRS(SmearSceneIndex);
 
@@ -254,6 +291,7 @@ public:
 protected:
     void _PrimsAdded(HdSceneIndexBase const&, HdSceneIndexObserver::AddedPrimEntries const& entries) override
     {
+        _borrowed->added(entries);
         Dirtied dirtied;
         for (HdSceneIndexObserver::AddedPrimEntry const& entry : entries)
             _Tell(_Add(entry.primPath, entry.primType), true, &dirtied);
@@ -270,6 +308,7 @@ protected:
 
     void _PrimsRemoved(HdSceneIndexBase const&, HdSceneIndexObserver::RemovedPrimEntries const& entries) override
     {
+        _borrowed->removed(entries);
         Dirtied dirtied;
         for (HdSceneIndexObserver::RemovedPrimEntry const& entry : entries)
             _Tell(_figures->forget(entry.primPath), false, &dirtied);
@@ -304,6 +343,7 @@ protected:
         const auto speaks = [](HdSceneIndexObserver::DirtiedPrimEntry const& entry) {
             return entry.dirtyLocators.Intersects(says);
         };
+        _borrowed->dirtied(entries);
         if (!_figures->any() && std::none_of(entries.begin(), entries.end(), speaks))
         {
             _SendPrimsDirtied(entries);
@@ -350,7 +390,9 @@ private:
     };
 
     explicit SmearSceneIndex(HdSceneIndexBaseRefPtr const& input)
-        : HdSingleInputFilteringSceneIndexBase(input), _figures(std::make_shared<UsdccSmear_Figures>(input))
+        : HdSingleInputFilteringSceneIndexBase(input), _borrowed(BorrowedScene::New(input)),
+          _computed(HdSiExtComputationPrimvarPruningSceneIndex::New(_borrowed)),
+          _figures(std::make_shared<UsdccSmear_Figures>(input, _computed))
     {
         // A scene that is there already tells of nothing.
         SdfPathVector open{SdfPath::AbsoluteRootPath()};
@@ -421,6 +463,10 @@ private:
             _SendPrimsDirtied(dirtied->entries);
     }
 
+    // The scene with the points worked out that a skeleton or blend shapes compute. Kept here and not by the
+    // figures: the data sources share those, and may be the last to let go of them.
+    BorrowedSceneRefPtr _borrowed;
+    HdSceneIndexBaseRefPtr _computed;
     FiguresPtr _figures;
 };
 
