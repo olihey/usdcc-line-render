@@ -113,6 +113,41 @@ void ignoreClear(const RTCFilterFunctionNArguments* args)
             args->valid[i] = 0;
 }
 
+// For a ray that looks for what is seen.
+struct SeenContext
+{
+    RTCRayQueryContext base;  // first, as above
+    const std::vector<Instance>* instances;
+    // The nearest clear surface on the way that is there.
+    unsigned paneInstance = RTC_INVALID_GEOMETRY_ID, paneTriangle = RTC_INVALID_GEOMETRY_ID;
+    float paneAt = std::numeric_limits<float>::infinity();
+};
+
+// What is clear hides nothing, but the nearest of it is kept.
+void notePanes(const RTCFilterFunctionNArguments* args)
+{
+    auto* context = reinterpret_cast<SeenContext*>(args->context);
+    for (unsigned i = 0; i < args->N; ++i)
+    {
+        if (args->valid[i] == 0)
+            continue;
+        const unsigned index = RTCHitN_instID(args->hit, args->N, i, 0);
+        const unsigned triangle = RTCHitN_primID(args->hit, args->N, i);
+        const float clear = clearAt((*context->instances)[index], int(triangle),
+                                    double(RTCHitN_u(args->hit, args->N, i)), double(RTCHitN_v(args->hit, args->N, i)));
+        if (clear <= 0.0f)
+            continue;
+        args->valid[i] = 0;
+        const float at = RTCRayN_tfar(args->ray, args->N, i);
+        if (clear < 1.0f && at < context->paneAt)
+        {
+            context->paneInstance = index;
+            context->paneTriangle = triangle;
+            context->paneAt = at;
+        }
+    }
+}
+
 // The triangle that hid the last point a thread has asked for. Lines next to each other are often behind the same
 // one, and most lines are hidden.
 struct LastHit
@@ -985,6 +1020,59 @@ double Scene::firstHit(const GfVec3d& from, const GfVec3d& to) const
     args.filter = ignoreClear;
     rtcIntersect1(_top, &ray, &args);
     return ray.hit.geomID == RTC_INVALID_GEOMETRY_ID ? 1.0 : double(ray.ray.tfar);
+}
+
+Seen Scene::firstSeen(const GfVec3d& from, const GfVec3d& to) const
+{
+    Seen seen;
+    if (!_top)
+        return seen;
+    RTCRayHit ray;
+    ray.ray = rayBetween(from, to);
+    ray.hit.geomID = RTC_INVALID_GEOMETRY_ID;
+    ray.hit.instID[0] = RTC_INVALID_GEOMETRY_ID;
+    unsigned instance = RTC_INVALID_GEOMETRY_ID, triangle = RTC_INVALID_GEOMETRY_ID;
+    float at = 1.0f;
+    if (!_hasClear)
+    {
+        rtcIntersect1(_top, &ray);
+    }
+    else
+    {
+        SeenContext context;
+        rtcInitRayQueryContext(&context.base);
+        context.instances = &_instances;
+        RTCIntersectArguments args;
+        rtcInitIntersectArguments(&args);
+        args.flags = RTC_RAY_QUERY_FLAG_INVOKE_ARGUMENT_FILTER;
+        args.context = &context.base;
+        args.filter = notePanes;
+        rtcIntersect1(_top, &ray, &args);
+        instance = context.paneInstance;
+        triangle = context.paneTriangle;
+        at = context.paneAt;
+    }
+    if (ray.hit.geomID != RTC_INVALID_GEOMETRY_ID)
+    {
+        instance = ray.hit.instID[0];
+        triangle = ray.hit.primID;
+        at = ray.ray.tfar;
+    }
+    if (instance == RTC_INVALID_GEOMETRY_ID || size_t(instance) >= _instances.size())
+        return seen;
+    seen.instance = int(instance);
+    seen.triangle = int(triangle);
+    // Where the way meets the triangle's plane: Embree's own answer is a float along all of the way, which is
+    // coarse close to a camera that sees far.
+    const Instance& hit = _instances[instance];
+    const GfVec3i& v = hit.mesh->triangles()[triangle];
+    const GfVec3d a = hit.point(v[0]), way = to - from;
+    const GfVec3d normal = GfCross(hit.point(v[1]) - a, hit.point(v[2]) - a);
+    const double toward = GfDot(normal, way);
+    const double part = toward != 0.0 ? GfDot(normal, a - from) / toward : double(at);
+    // An edge-on triangle's plane says nothing.
+    seen.place = from + way * (std::abs(part - double(at)) <= 1e-3 ? part : double(at));
+    return seen;
 }
 
 }  // namespace ulr

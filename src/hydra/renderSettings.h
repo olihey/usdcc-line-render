@@ -21,6 +21,7 @@ PXR_NAMESPACE_OPEN_SCOPE
     ((visibility, "line:visibility"))         \
     ((depthOfField, "line:depthOfField"))     \
     ((preview, "line:preview"))               \
+    ((pickSurfaces, "line:pickSurfaces"))     \
     ((mirrors, "line:reflection:mirrors"))    \
     ((throughFade, "line:through:fade"))      \
     ((svgFile, "line:svgFile"))               \

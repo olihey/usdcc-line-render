@@ -199,6 +199,9 @@ HdRenderSettingDescriptorList HdUlrSettingDescriptors()
                     VtValue(defaults.depthOfField)});
     list.push_back({"Preview (faster: coarser curves, no depth of field)", HdUlrSettingsTokens->preview,
                     VtValue(defaults.preview)});
+    // On, unlike in the core: a host's viewport is where someone clicks.
+    list.push_back({"Pick Surfaces (in a viewport: ids and depth between the lines too)",
+                    HdUlrSettingsTokens->pickSurfaces, VtValue(true)});
     const ulr::MotionSettings& motion = defaults.motion;
     list.push_back({"Motion (none, lines, multiples)", HdUlrSettingsTokens->motion, VtValue(HdUlrLineTokens->none)});
     list.push_back({"Motion Length (frames)", HdUlrSettingsTokens->motionLength, VtValue(motion.length)});
@@ -306,6 +309,7 @@ ulr::Settings HdUlrReadSettings(HdRenderDelegate const& delegate, VtDictionary c
     settings.hideOccluded = finder.find(HdUlrSettingsTokens->hideOccluded, settings.hideOccluded);
     settings.depthOfField = finder.find(HdUlrSettingsTokens->depthOfField, settings.depthOfField);
     settings.preview = finder.find(HdUlrSettingsTokens->preview, settings.preview);
+    settings.pickSurfaces = finder.find(HdUlrSettingsTokens->pickSurfaces, true);
     const TfToken method = finder.find(HdUlrSettingsTokens->visibility, HdUlrSettingsTokens->rounding);
     if (method == HdUlrSettingsTokens->clip)
         settings.visibility = ulr::Visibility::kClip;

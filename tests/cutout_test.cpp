@@ -1190,6 +1190,11 @@ void testOutline()
     check(border(result) < 0.05f, "and none around the card");
     const int id = result.primId[at(156, 100)];
     check(id >= 0 && result.elementId[at(156, 100)] == 0 && result.primId[at(20, 60)] < 0, "it is the card's");
+    picture.viewport->set("line:pickSurfaces", VtValue(true));
+    const Result filled = picture.viewport->render();
+    check(filled.primId[at(100, 100)] == id && filled.primId[at(30, 100)] < 0,
+          "a click finds the card where it is there, and nothing where it is cut out");
+    picture.viewport->set("line:pickSurfaces", VtValue(false));
     picture.viewport->set("line:border:color", VtValue(GfVec3f(1.0f, 0.0f, 0.0f)));
     result = picture.viewport->render();
     check(result.color[4 * at(156, 100)] > 0.9f, "it looks as a border does");

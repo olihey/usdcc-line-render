@@ -64,6 +64,9 @@ public:
         // After the plugin: choosing it turns presentation on, and there is no window.
         _engine.SetEnablePresentation(false);
         _engine.SetRendererSetting(TfToken("line:visibility"), VtValue(TfToken(method)));
+        // The tests look at lines: an id says where one is. Those of the surfaces between them are asked for
+        // where they are tested.
+        _engine.SetRendererSetting(TfToken("line:pickSurfaces"), VtValue(false));
         _engine.SetCameraPath(_camera);
         _engine.SetRenderViewport(GfVec4d(0, 0, kSize, kSize));
         // Color alone, as a viewport does: Hydra then adds the depth and the ids itself, and picks

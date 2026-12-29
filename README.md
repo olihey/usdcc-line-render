@@ -56,8 +56,8 @@ These come with the renderer, in [styles](styles), and an object asks for one by
   and not as an instance.
 - Meshes that a skeleton or blend shapes pose (UsdSkel), native instances of them included. Their points
   are worked out on the CPU, again for every frame.
-- The AOVs `color` (premultiplied), `depth`, `primId`, `instanceId` and `elementId`. Picking in a
-  viewport works on the lines, not on the empty faces between them. The depth of a line is that of 4
+- The AOVs `color` (premultiplied), `depth`, `primId`, `instanceId` and `elementId`. In a viewport a click
+  [picks](#picking) a line, or between the lines the surface that is seen there. The depth of a line is that of 4
   pixels before its place, so that a grid or a surface it lies on does not cut it into dots. `line:reflection` and `line:direct`
   are [two parts of the color](#over-a-floor-that-shines).
 - Renders on a thread of its own, and starts again after an edit.
@@ -109,6 +109,7 @@ a host has changed from the default wins over the prim. Styles of objects win ov
 | `line:visibility` | `rounding` | `rounding`, or `clip`: slower, and the same at any resolution |
 | `line:depthOfField` | false | Blurs lines as the camera's lens does. See [Depth of field](#depth-of-field) |
 | `line:preview` | false | Draws faster, with coarser curves and no depth of field. See [Preview](#preview) |
+| `line:pickSurfaces` | true | In a viewport, the depth and the ids are those of the surfaces where there is no line. See [Picking](#picking) |
 | `line:motion` | `none` | What shows that something moves: `none`, `lines` or `multiples`, and on a prim also `smear`. See [Motion](#motion) |
 | `line:motion:length`, `:subframes`, `:threshold` and others | | See [Motion](#motion) |
 | `line:svgFile` | | Where the command `writeSvg` writes to |
@@ -170,6 +171,29 @@ depth of field about 80 ms instead of 330.
 
 It is meant for a host to set. A stage's `RenderSettings` prim can turn it on too, but then a host can't turn it off:
 to the renderer, a setting at its default is one that the host leaves alone.
+
+## Picking
+
+A host picks in the ids and the depth of the last picture. A line has those of its prim, its instance and the face it
+is named after. In a viewport the pixels between the lines have those of the surface that is seen there, so a click
+anywhere on something picks it, and it hides a grid or a gizmo that a host draws behind it. The picture itself is the
+same: surfaces are still not drawn.
+
+- A line keeps its pixels, with its own depth and ids.
+- Under a [clear surface](#lines-behind-clear-surfaces) it is what shows through, and the clear one itself where nothing
+  does. Its own lines pick it everywhere. Where a texture cuts a surface out, there is nothing to pick.
+- A [mirror](#lines-in-mirrors) is picked, not what it reflects.
+- Surfaces are looked at in squares of 4 pixels, and pixel by pixel only where a square has a line or its corners see
+  different faces. What has no lines of its own and is smaller than that can be missed.
+- It costs a ray for about a quarter of the pixels of a kitchen at 1920 by 1080, and far fewer where much of the
+  picture is empty.
+- The depth is that of the surface as its lines are drawn: a subdivision surface is smooth, however coarsely a host
+  shows it. A host that compares this depth with its own of a coarser one can find parts of it hidden: in usdcc at a
+  low complexity, the outline of a selected ball is faint in places.
+- A picture that is rendered for good has the depth and the ids of the lines alone, whatever the setting says.
+
+`line:pickSurfaces = false` turns it off: then only lines are picked, and what a host draws behind something shows
+between its lines.
 
 ## Schemas
 
@@ -904,7 +928,8 @@ shows the lines of its object behind clear surfaces, whatever `line:through:show
 - Glass at a flat angle lets through as much as seen from the front.
 - Hidden lines are the same behind clear surfaces as elsewhere, and no lines are [under](#line-and-wash) the others
   there.
-- Depth and ids at such a line are its own, so a click picks what is behind the glass.
+- Depth and ids at such a line are its own, so a click picks what is behind the glass. So does a click
+  [between the lines](#picking) there.
 
 [docs/lines-through-glass.md](docs/lines-through-glass.md) has the design and what is to come.
 

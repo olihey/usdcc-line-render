@@ -228,6 +228,81 @@ void testPicking(const std::string& scenes)
     check(viewport.pick(3, 3, &instance).IsEmpty(), "picks nothing beside the lines");
 }
 
+// A pane over the left half of a card, as in the tests of clear surfaces. A unit is 20 pixels: the pane is 9 away
+// from a camera that sees from 1 to 21, and the card 12.
+void testSurfaces()
+{
+    std::printf("-- the surfaces between the lines\n");
+    UsdStageRefPtr stage = newStage();
+    const UsdGeomMesh pane = addPanel(stage, "/Pane", 2.0f, 1.0f);
+    const UsdGeomMesh card = addPanel(stage, "/World/Card", 1.0f, -2.0f);
+    UsdGeomXformCommonAPI(card).SetTranslate(GfVec3d(2, 0, 0));
+    const UsdGeomMesh leaning = addPanel(stage, "/World/Leaning", 1.0f, 0.0f);
+    UsdGeomXformCommonAPI(leaning).SetTranslate(GfVec3d(0, 3.5, 0));
+    UsdGeomXformCommonAPI(leaning).SetRotate(GfVec3f(0, 45, 0));
+    Viewport viewport(stage, SdfPath("/Camera"));
+    const Result lines = viewport.render();
+    const size_t onPane = at(80, 100), onBoth = at(130, 100), onCard = at(150, 100), beside = at(20, 20);
+    check(lines.primId[onPane] < 0 && lines.primId[onCard] < 0 && lines.depth[onPane] == 1.0f,
+          "without the setting only lines have an id and a depth");
+    const int paneId = lines.primId[at(60, 100)], cardId = lines.primId[at(160, 100)];
+    check(paneId >= 0 && cardId >= 0 && paneId != cardId, "the lines of two prims");
+
+    viewport.set("line:pickSurfaces", VtValue(true));
+    const Result filled = viewport.render();
+    const auto isAt = [](float depth, double distance) { return std::abs(double(depth) - (distance - 1.0) / 20.0) < 1e-4; };
+    check(filled.primId[onPane] == paneId && filled.primId[onBoth] == paneId && filled.primId[onCard] == cardId,
+          "with it a surface has the id of its prim, and hides what is behind it");
+    check(filled.elementId[onPane] == 0 && filled.elementId[at(110, 100)] == 1 && filled.elementId[onCard] == 1 &&
+              filled.instanceId[onPane] == 0,
+          "its face and its instance");
+    check(isAt(filled.depth[onPane], 9.0) && isAt(filled.depth[onCard], 12.0),
+          "and its depth: " + std::to_string(filled.depth[onPane]) + " and " + std::to_string(filled.depth[onCard]));
+    check(filled.primId[beside] < 0 && filled.depth[beside] == 1.0f, "nothing where nothing is");
+    // Turned by 45 degrees around the middle of the picture's width, it is as much farther as it is to the right.
+    bool isEven = true;
+    for (int x = 90; x <= 110; ++x)
+        for (int y = 155; y <= 185; ++y)
+            isEven = isEven && filled.primId[at(x, y)] == filled.primId[at(100, 170)] &&
+                     isAt(filled.depth[at(x, y)], 10.0 + (x + 0.5 - 100.0) / 20.0);
+    check(isEven && filled.primId[at(100, 170)] >= 0 && filled.primId[at(100, 170)] != paneId,
+          "a surface that leans has its depth at every pixel");
+    bool isSame = filled.color == lines.color;
+    for (size_t p = 0; p < lines.primId.size(); ++p)
+        if (lines.primId[p] >= 0)
+            isSame = isSame && filled.primId[p] == lines.primId[p] && filled.elementId[p] == lines.elementId[p] &&
+                     filled.depth[p] == lines.depth[p];
+    check(isSame, "the lines are what they were, in color, ids and depth");
+    if (engineParameters().gpuEnabled)
+    {
+        int instance = -1;
+        check(viewport.pick(80, 100, &instance) == SdfPath("/Pane") &&
+                  viewport.pick(150, 100, &instance) == SdfPath("/World/Card") &&
+                  viewport.pick(20, 20, &instance).IsEmpty(),
+              "a click between the lines picks the prim");
+    }
+
+    // The pane lets half through: what is seen under it is the card.
+    UsdGeomPrimvarsAPI(pane)
+        .CreatePrimvar(TfToken("line:transmission"), SdfValueTypeNames->Float, UsdGeomTokens->constant)
+        .Set(0.5f);
+    viewport.set("line:through:show", VtValue(true));
+    const Result clear = viewport.render();
+    check(clear.primId[onBoth] == cardId && clear.elementId[onBoth] == 0 && isAt(clear.depth[onBoth], 12.0),
+          "under a clear surface it is what shows through");
+    check(clear.primId[onPane] == paneId && isAt(clear.depth[onPane], 9.0), "and the clear one where nothing does");
+    viewport.set("line:through:show", VtValue(false));
+    check(viewport.render().primId[onBoth] == paneId, "which hides again when no lines show through");
+
+    viewport.set("enableInteractive", VtValue(false));
+    const Result forGood = viewport.render();
+    check(forGood.primId[onPane] < 0 && forGood.depth[onPane] == 1.0f && forGood.primId[at(60, 100)] == paneId,
+          "a picture that is rendered for good has the lines alone");
+    viewport.set("enableInteractive", VtValue(true));
+    viewport.set("line:pickSurfaces", VtValue(false));
+    check(viewport.render().primId[onPane] < 0, "and so has a viewport that turns it off");
+}
+
 void testNestedInstances()
 {
     std::printf("-- instancers in instancers, and mirrored\n");
@@ -558,6 +633,7 @@ int main(int argc, char** argv)
         {"near_plane", testNearPlane},
         {"instances", [&] { testInstances(scenes); }},
         {"picking", [&] { testPicking(scenes); }},
+        {"surfaces", testSurfaces},
         {"nested_instances", testNestedInstances},
         {"edits_while_rendering", testEditsWhileRendering},
         {"turning", testTurning},
