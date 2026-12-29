@@ -62,13 +62,19 @@ FILL = "npr:volume:fill"
 FILLS = (("none", "Only its lines"), ("shapes", "Flat shapes"), ("strokes", "Strokes"))
 FILL_STYLE = "npr:volume:fill:style"
 COLORS, CUTS, HOT_COLOR = "npr:volume:colors", "npr:volume:cuts", "npr:volume:hotColor"
+HEAT_COLORS, HEAT_CUTS = "npr:volume:heatColors", "npr:volume:heatCuts"
+COLORS_FROM = "npr:volume:colorsFrom"
+SOURCES = (("auto", "What is set, or the material"), ("material", "The material"), ("colors", "The colors below"))
 STRENGTH, HOTTEST = "npr:volume:strength", "npr:volume:hottest"
 # With what the renderer has where nobody says anything.
 VOLUME_FIELDS = {
     FILL: (Sdf.ValueTypeNames.Token, "none"),
     COLORS: (Sdf.ValueTypeNames.Color3fArray, [(0.045, 0.06, 0.11), (0.25, 0.29, 0.38), (0.8, 0.78, 0.72)]),
     CUTS: (Sdf.ValueTypeNames.FloatArray, [0.3, 0.5]),
+    COLORS_FROM: (Sdf.ValueTypeNames.Token, "auto"),
     HOT_COLOR: (Sdf.ValueTypeNames.Color3f, (1.0, 0.75, 0.35)),
+    HEAT_COLORS: (Sdf.ValueTypeNames.Color3fArray, [(1.0, 0.75, 0.35)]),
+    HEAT_CUTS: (Sdf.ValueTypeNames.FloatArray, [0.42]),
     STRENGTH: (Sdf.ValueTypeNames.Float, 0.0),
     HOTTEST: (Sdf.ValueTypeNames.Float, 0.0),
 }
@@ -195,8 +201,11 @@ def inherited(prim, name: str, time=Usd.TimeCode.Default()):
 
 def painted(prim, name: str, time=Usd.TimeCode.Default()):
     """As inherited(), but with the cuts that the renderer takes where those that are said do not fit the colors: as far
-    from each other as its own ones, or closer if there are many."""
+    from each other as its own ones, or closer if there are many. The hot color is a list of one if there is none."""
     found, source = inherited(prim, name, time)
+    if name == HEAT_COLORS and source is None:
+        one, source = inherited(prim, HOT_COLOR, time)
+        return [one], source
     if name == CUTS:
         count = max(len(inherited(prim, COLORS, time)[0]) - 1, 0)
         if len(found) != count:

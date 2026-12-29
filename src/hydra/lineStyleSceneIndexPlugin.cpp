@@ -8,6 +8,9 @@
 #include <pxr/imaging/hd/flatteningSceneIndex.h>
 #include <pxr/imaging/hd/instanceSchema.h>
 #include <pxr/imaging/hd/instancerTopologySchema.h>
+#include <pxr/imaging/hd/materialBindingSchema.h>
+#include <pxr/imaging/hd/materialBindingsSchema.h>
+#include <pxr/imaging/hd/materialSchema.h>
 #include <pxr/imaging/hd/primvarsSchema.h>
 #include <pxr/imaging/hd/retainedDataSource.h>
 #include <pxr/imaging/hd/sceneIndexPlugin.h>
@@ -34,7 +37,7 @@ TF_DECLARE_REF_PTRS(DirtyBindingSceneIndex);
 // Hydra drops a change of something a mesh is not known to have. This makes it one of a primvar,
 // which is narrow enough not to touch the points. A native instance has no mesh of its own: there it is
 // the instancer that needs to know. Nor does Hydra tell a volume that one of its fields has changed, as it does with
-// every frame of a sequence of files.
+// every frame of a sequence of files, or that its material has.
 class DirtyBindingSceneIndex final : public HdSingleInputFilteringSceneIndexBase
 {
 public:
@@ -128,15 +131,19 @@ private:
     {
     }
 
-    // The volumes with a field that has changed.
+    // The volumes with a field or a material that has changed.
     HdSceneIndexObserver::DirtiedPrimEntries _FindVolumes(HdSceneIndexObserver::DirtiedPrimEntries const& entries)
     {
-        SdfPathSet fields;
+        SdfPathSet fields, materials;
         for (HdSceneIndexObserver::DirtiedPrimEntry const& entry : entries)
+        {
             if (entry.dirtyLocators.Intersects(HdVolumeFieldSchema::GetDefaultLocator()))
                 fields.insert(entry.primPath);
+            if (entry.dirtyLocators.Intersects(HdMaterialSchema::GetDefaultLocator()))
+                materials.insert(entry.primPath);
+        }
         HdSceneIndexObserver::DirtiedPrimEntries found;
-        if (fields.empty())
+        if (fields.empty() && materials.empty())
             return found;
         // All prims are looked at once, and only in a scene where this happens.
         if (!_volumes)
@@ -155,8 +162,16 @@ private:
         }
         for (SdfPath const& path : *_volumes)
         {
-            const HdVolumeFieldBindingSchema bindings =
-                HdVolumeFieldBindingSchema::GetFromParent(GetPrim(path).dataSource);
+            HdContainerDataSourceHandle const prim = GetPrim(path).dataSource;
+            if (!materials.empty())
+            {
+                const HdMaterialBindingsSchema bound = HdMaterialBindingsSchema::GetFromParent(prim);
+                HdPathDataSourceHandle const material =
+                    bound ? bound.GetMaterialBinding().GetPath() : HdPathDataSourceHandle();
+                if (material && materials.count(material->GetTypedValue(0.0f)))
+                    found.push_back({path, HdMaterialBindingsSchema::GetDefaultLocator()});
+            }
+            const HdVolumeFieldBindingSchema bindings = HdVolumeFieldBindingSchema::GetFromParent(prim);
             if (!bindings)
                 continue;
             for (TfToken const& name : bindings.GetContainer()->GetNames())

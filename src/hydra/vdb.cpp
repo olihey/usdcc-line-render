@@ -113,6 +113,30 @@ std::string NamesOf(openvdb::GridPtrVec const& grids)
     return names.empty() ? "none" : names;
 }
 
+// Makes light of the heat.
+void Light(HdUsdccNprVdbLight const& light, usdcc_npr::Volume* volume)
+{
+    volume->glows = true;
+    volume->dims = light.dims;
+    const float hottest = std::max(*std::max_element(volume->heat.begin(), volume->heat.end()), 0.0f);
+    // A material may be long to ask, and there are millions of voxels.
+    constexpr size_t kSteps = 1024;
+    std::vector<float> known(kSteps + 1);
+    for (size_t i = 0; i <= kSteps; ++i)
+        known[i] = std::max(light.of(hottest * float(i) / float(kSteps)), 0.0f);
+    for (float& value : volume->heat)
+    {
+        if (!(value > 0.0f) || !(hottest > 0.0f))
+        {
+            value = 0.0f;
+            continue;
+        }
+        const float at = std::min(value / hottest, 1.0f) * float(kSteps);
+        const size_t low = std::min(size_t(at), kSteps - 1);
+        value = known[low] + (known[low + 1] - known[low]) * (at - float(low));
+    }
+}
+
 // The voxels of a volume as places in a grid.
 struct Steps
 {
@@ -238,7 +262,11 @@ std::shared_ptr<const usdcc_npr::Volume> Read(HdUsdccNprVdbSmoke const& smoke, s
             smoke.heat->file == smoke.density.file ? grids : ReadGrids(smoke.heat->file);
         openvdb::FloatGrid::ConstPtr const heat = others ? FindGrid(*others, *smoke.heat) : nullptr;
         if (heat && heat->transform().isLinear())
+        {
             volume->heat = Sample(*heat, *density, steps, *volume);
+            if (smoke.light)
+                Light(*smoke.light, volume.get());
+        }
         else  // The smoke is there without it.
             *problem = "'" + smoke.heat->file + "' has no grid '" + smoke.heat->name +
                        "' for what is hot. There are: " + (others ? NamesOf(*others) : "none");

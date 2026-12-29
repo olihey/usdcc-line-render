@@ -377,6 +377,85 @@ void testShapes()
           "a larger picture has as many strokes: " + std::to_string(low) + " and " + std::to_string(high));
 }
 
+void testHeat()
+{
+    // A block that gives off the same light everywhere, 2 deep. How much of it comes out is known.
+    Frame frame = frameOf(400, 400, true);
+    frame.settings.styles.referenceHeight = 0.0f;
+    for (const float dims : {0.0f, 0.5f, 3.0f})
+    {
+        Volume glowing = block();
+        glowing.heat.assign(glowing.density.size(), 0.8f);
+        glowing.glows = true;
+        glowing.dims = dims;
+        // Whatever the strength of the paint is.
+        for (const double strength : {0.5, 50.0})
+        {
+            const double light = dims > 0.0f ? 0.8 * (1.0 - std::exp(-2.0 * dims)) / dims : 1.6;
+            const float heat = look(glowing, frame, strength).heat.at(200, 200);
+            check(isNear(heat, light / (1.0 + light), 0.03),
+                  "light through smoke of " + std::to_string(dims) + ": " + std::to_string(heat));
+        }
+        check(Smoke(glowing, GfMatrix4d(1.0), frame, 1.0).hottest() == 0.0, "it needs no hottest place");
+    }
+
+    // Three colors for what is hot, which gets hotter from the left to the right.
+    auto burning = std::make_shared<Volume>(ball());
+    burning->heat.resize(burning->density.size());
+    for (int z = 0; z < burning->size[2]; ++z)
+        for (int y = 0; y < burning->size[1]; ++y)
+            for (int x = 0; x < burning->size[0]; ++x)
+                burning->heat[burning->index(x, y, z)] = float(x) / float(burning->size[0] - 1);
+    const GfVec3f gray(0.2f), red(1, 0, 0), green(0, 1, 0), blue(0, 0, 1);
+    const auto scene = [&](VolumeLook::Fill fill, Medium medium) {
+        auto made = std::make_unique<Scene>();
+        StyleEdits paint;
+        paint.medium = medium;
+        made->setStyle(SdfPath("/Paint"), paint);
+        VolumePlacement placement = placed(GfVec3d(0.0), fill);
+        placement.look.style = SdfPath("/Paint");
+        placement.look.strength = 20.0;
+        placement.look.colors = {gray};
+        placement.look.cuts.clear();
+        placement.look.heatColors = {red, green, blue};
+        placement.look.heatCuts = {0.35f, 0.5f, 0.65f};
+        made->setVolume(SdfPath("/Smoke"), burning, placement);
+        return made;
+    };
+    // The box is 300 pixels wide in the middle of the picture, and the heat goes by that.
+    const auto shapes = scene(VolumeLook::Fill::kShapes, Medium::kInk);
+    const Drawn flat = draw(shapes.get(), frame);
+    const auto columnOf = [](double heat) { return int(std::lround(50.0 + 300.0 * heat)); };
+    check(GfIsClose(flat.color(columnOf(0.28), 200), gray, 1e-4) && GfIsClose(flat.color(columnOf(0.42), 200), red, 1e-4) &&
+              GfIsClose(flat.color(columnOf(0.57), 200), green, 1e-4) &&
+              GfIsClose(flat.color(columnOf(0.75), 200), blue, 1e-4),
+          "each heat has its color");
+    size_t open = 0;
+    for (int x = columnOf(0.25); x < columnOf(0.8); ++x)
+        open += flat.alpha(x, 200) < 0.99f;
+    check(open == 0, "and nothing is open between them");
+
+    // Watercolor has washes of them, which are not under the ones of the smoke.
+    const auto wet = scene(VolumeLook::Fill::kShapes, Medium::kWatercolor);
+    const Drawn wash = draw(wet.get(), frame);
+    const GfVec3f hottest = wash.color(columnOf(0.75), 200);
+    check(wash.alpha(columnOf(0.75), 200) > 0.02f && hottest[2] >= hottest[0] && hottest[2] >= hottest[1],
+          "so it has in watercolor");
+
+    // Strokes have what is between two of them, too.
+    const auto strokes = scene(VolumeLook::Fill::kStrokes, Medium::kInk);
+    frame.time = 1.0;
+    const Drawn painted = draw(strokes.get(), frame);
+    size_t between = 0;
+    for (int y = 120; y < 280; ++y)
+        for (int x = columnOf(0.45); x < columnOf(0.6); ++x)
+        {
+            const GfVec3f color = painted.color(x, y);
+            between += color[0] > 0.15f && color[1] > 0.15f && color[2] < 0.05f;
+        }
+    check(between > 200, "strokes have " + std::to_string(between) + " pixels between two of the colors");
+}
+
 void testHides()
 {
     Frame frame = frameOf(400, 400, true);
@@ -984,7 +1063,7 @@ int main(int argc, char** argv)
     const std::map<std::string, void (*)()> cases = {
         {"tones", testTones},     {"depth", testDepth},     {"surfaces", testSurfaces}, {"parts", testParts},
         {"nothing", testNothing}, {"borders", testBorders}, {"inside", testDepthInside}, {"blur", testBlur},
-        {"shapes", testShapes},   {"hides", testHides}, {"frames", testFrames},
+        {"shapes", testShapes},   {"hides", testHides}, {"heat", testHeat}, {"frames", testFrames},
         {"strokes", testStrokes}, {"places", testPlaces},   {"whole", testWhole}};
     const auto found = argc > 1 ? cases.find(argv[1]) : cases.end();
     if (found == cases.end())

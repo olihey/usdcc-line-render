@@ -61,6 +61,10 @@ struct Volume
     int size[3] = {0, 0, 0};
     std::vector<float> density;  // for each voxel, x first. 0 or less is none
     std::vector<float> heat;     // the same in any unit, or empty if nothing is hot. 0 or less is cold
+    // If this is set the heat is light: how much of it a voxel gives off over a length of 1 in the scene. Of that,
+    // smoke with a density of 1 swallows all but exp(-dims) over the same length.
+    bool glows = false;
+    float dims = 0.0f;
     Flow flow;                   // without a size if nothing says how it moves
     // From the voxels' numbers, which are where their middles are, to the object's space.
     pxr::GfMatrix4d toObject{1.0};
@@ -114,11 +118,15 @@ struct VolumeLook
     // Of the tones, from shadow to light. Linear.
     std::vector<pxr::GfVec3f> colors = {pxr::GfVec3f(0.045f, 0.06f, 0.11f), pxr::GfVec3f(0.25f, 0.29f, 0.38f),
                                         pxr::GfVec3f(0.80f, 0.78f, 0.72f)};
-    pxr::GfVec3f hotColor = pxr::GfVec3f(1.0f, 0.75f, 0.35f);
+    // Of what is hot, from cool to hot, and how hot it is, from 0 to 1, where each of them begins: as many. Anything
+    // cooler than the first is smoke. Strokes have the colors in between, too.
+    std::vector<pxr::GfVec3f> heatColors = {pxr::GfVec3f(1.0f, 0.75f, 0.35f)};
+    std::vector<float> heatCuts = {0.42f};
     // How lit smoke is, from 0 to 1, where one tone ends and the next one begins: one less than there are tones.
     std::vector<float> cuts = {0.3f, 0.5f};
     double strength = 0.0;  // see Smoke. 0 finds one for each picture
-    double hottest = 0.0;   // what counts as hot as can be, in the unit of the heat. 0 for the hottest place there is
+    // What counts as hot as can be, in the unit of the heat. 0 for the hottest place there is. Not for what glows.
+    double hottest = 0.0;
     // Pixels by which the tones are blurred before they are cut, in a picture as high as
     // StyleSettings::referenceHeight.
     float smooth = 2.2f;

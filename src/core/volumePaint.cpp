@@ -46,8 +46,6 @@ constexpr float kGoesOn = 0.65f;
 // A tone's border lies on that of the smoke, or on that of a surface in it, if that is not farther away than this, in
 // pixels of the picture.
 constexpr float kAtRim = 1.0f;
-// From where on smoke is hot.
-constexpr float kHot = 0.42f;
 // Points of a part of a border that is worth a line.
 constexpr size_t kLeastPoints = 6;
 // Pixels of the picture between two places where a line is looked at, and how often a change is looked for more
@@ -60,12 +58,13 @@ constexpr int kBisections = 8;
 constexpr double kBeside = 0.3;
 
 // Of strokes that smoke carries, as parts of the brush: how wide those in the shadow are, how much less those in the
-// light and those that are hot, and how long they are for their width.
+// light and the hottest ones, and how long they are for their width.
 constexpr float kDarkWidth = 1.25f, kLightWidth = 0.75f, kHotWidth = 0.55f, kStrokeLength = 3.4f;
 // Brushes of three sizes, and paint of as many tints.
 constexpr float kSizes[3] = {0.75f, 1.0f, 1.3f}, kTints[3] = {0.82f, 1.0f, 1.18f};
-// In how many steps the light takes on the color of what is hot, the nearer it is to that.
-constexpr int kWarmths = 6;
+// In how many steps the light takes on the color of what is hot, the nearer it is to that, and how many colors there
+// are from no heat to all of it.
+constexpr int kWarmths = 6, kHeats = 24;
 // How many steps a stroke goes to each side of its place.
 constexpr int kStrokeSteps = 3;
 // Pixels by which the picture is blurred whose forms strokes follow.
@@ -375,9 +374,30 @@ struct Shapes
 {
     Field smoke;
     std::vector<Field> above, below;  // each of the cuts: what is more lit, and what is less
-    Field hot, cold;
-    bool hasHot = false;
+    std::vector<Field> hot;           // each of the cuts of the heat that something is above: what that is
+    Field cold;                       // what is above none of them. Only there if something is hot
+
+    bool isHot(const GfVec2f& p) const { return !hot.empty() && hot.front().sample(p) > 0.0f; }
 };
+
+// How many colors what is hot has.
+size_t heatsOf(const VolumeLook& look) { return std::min(look.heatColors.size(), look.heatCuts.size()); }
+
+// The color of a heat: that of a cut halfway to the next one, and a mix between two such places.
+GfVec3f heatColor(const VolumeLook& look, float heat)
+{
+    const size_t count = heatsOf(look);
+    const auto middle = [&](size_t i) {
+        return 0.5f * (look.heatCuts[i] + (i + 1 < count ? look.heatCuts[i + 1] : 1.0f));
+    };
+    size_t next = 0;
+    while (next < count && heat > middle(next))
+        ++next;
+    if (next == 0 || next == count)
+        return next == 0 ? look.heatColors.front() : look.heatColors[count - 1];
+    const float from = middle(next - 1), t = (heat - from) / std::max(middle(next) - from, 1e-6f);
+    return look.heatColors[next - 1] * (1.0f - t) + look.heatColors[next] * t;
+}
 
 Shapes shapesOf(const Soft& soft, const VolumeLook& look, double scale)
 {
@@ -397,13 +417,14 @@ Shapes shapesOf(const Soft& soft, const VolumeLook& look, double scale)
         shapes.above.push_back(within([&](size_t i) { return soft.lit.values[i] - look.cuts[k]; }));
         shapes.below.push_back(within([&](size_t i) { return look.cuts[k] - soft.lit.values[i]; }));
     }
-    for (size_t i = 0; i < soft.alpha.values.size() && !shapes.hasHot; ++i)
-        shapes.hasHot = soft.alpha.values[i] > float(kHides) && soft.heat.values[i] > kHot;
-    if (shapes.hasHot)
-    {
-        shapes.hot = within([&](size_t i) { return soft.heat.values[i] - kHot; });
-        shapes.cold = within([&](size_t i) { return kHot - soft.heat.values[i]; });
-    }
+    float hottest = 0.0f;
+    for (size_t i = 0; i < soft.alpha.values.size(); ++i)
+        if (soft.alpha.values[i] > float(kHides))
+            hottest = std::max(hottest, soft.heat.values[i]);
+    for (size_t k = 0; k < heatsOf(look) && hottest > look.heatCuts[k]; ++k)
+        shapes.hot.push_back(within([&](size_t i) { return soft.heat.values[i] - look.heatCuts[k]; }));
+    if (!shapes.hot.empty())
+        shapes.cold = within([&](size_t i) { return look.heatCuts.front() - soft.heat.values[i]; });
     return shapes;
 }
 
@@ -560,12 +581,12 @@ public:
         {
             // What is hot covers the borders of the tones.
             const auto isCovered = [&](const GfVec2f& p) {
-                return isAtRim(p) || (shapes.hasHot && shapes.hot.sample(p) > 0.0f);
+                return isAtRim(p) || shapes.isHot(p);
             };
             for (const Field& tone : shapes.above)
                 _addBorders(tone, crease, isCovered, kEndPoint, out);
-            if (shapes.hasHot)
-                _addBorders(shapes.hot, crease, isAtRim, kEndPoint, out);
+            for (const Field& hot : shapes.hot)
+                _addBorders(hot, crease, isAtRim, kEndPoint, out);
         }
         const int outline = base + StyleTable::index(kLineOutline, false);
         // Where a surface ends the smoke that is the surface's outline.
@@ -576,20 +597,23 @@ public:
 
     // `order` is that of the first area, and there are fewer than kAreas.
     static constexpr int kAreas = 128;
-    static constexpr size_t kMostTones = kAreas / 2 - 1;  // with what is hot, and strokes over areas
+    // With strokes over areas of both.
+    static constexpr size_t kMostHeats = 16, kMostTones = kAreas / 2 - kMostHeats;
 
     // A stroke at each place, over areas of the same tones: nothing is open between two strokes. What a place has of
     // its stroke is set.
     void addStrokes(const Shapes& shapes, const LineStyle& paint, int order, std::vector<Spot>* spots, Strokes* out)
     {
         const VolumeLook& look = _instance.placement->look;
-        const size_t tones = std::min(shapes.above.size() + 1, kMostTones), hot = tones;
+        // What is hot goes on where the tones end.
+        const size_t tones = std::min(shapes.above.size() + 1, kMostTones);
+        const size_t heats = std::min(shapes.hot.size(), kMostHeats), allHeats = heatsOf(look);
         // Those are flat, so that nothing of a brush is seen there that has another place in every frame.
         LineStyle under;
         under.width = paint.width;
         under.opacity = paint.opacity;
         addPaint(shapes, under, order, out);
-        order += int(tones) + 1;
+        order += int(tones + heats);
 
         // Strokes go along the forms: across the way in which smoke and light change.
         Field form = _soft.alpha;
@@ -620,15 +644,19 @@ public:
             if (isNew)
             {
                 LineStyle style = paint;
-                const GfVec3f color = tone == hot ? look.hotColor : look.colors[tone];
+                const bool isHot = tone >= tones;
+                const GfVec3f color = isHot ? heatColor(look, float(warmth) / kHeats) : look.colors[tone];
                 for (int i = 0; i < 3; ++i)
                     style.color[i] = std::min(color[i] * kTints[tint], 1.0f);
                 if (look.style.IsEmpty() || !_styles.says(look.style, &StyleEdits::mixColor))
                     // Some of the next lighter tone is on the brush too, and for the lightest some of what is hot by it.
                     // Only by it: else all the light in a picture would change with a fire that comes into it.
                     style.oil.mixColor =
-                        tone + 1 < tones ? look.colors[tone + 1]
-                                         : style.color + (look.hotColor - style.color) * (float(warmth) / kWarmths);
+                        isHot              ? look.heatColors[std::min(tone - tones + 1, allHeats - 1)]
+                        : tone + 1 < tones ? look.colors[tone + 1]
+                        : allHeats == 0    ? style.color
+                                           : style.color + (look.heatColors.front() - style.color) *
+                                                               (float(warmth) / kWarmths);
                 style.width = float(width);
                 found->second = _styles.addArea(style, order + int(tone));
             }
@@ -650,8 +678,11 @@ public:
                   start[1] < float(form.height)) ||
                 shapes.smoke.sample(start) <= 0.0f)
                 continue;
-            size_t tone = hot;
-            if (!shapes.hasHot || shapes.hot.sample(start) <= 0.0f)
+            size_t heat = 0;  // how many of the cuts it is above
+            while (heat < heats && shapes.hot[heat].sample(start) > 0.0f)
+                ++heat;
+            size_t tone = tones + heat - 1;
+            if (heat == 0)
             {
                 float lit = _soft.lit.sample(start);
                 // The shapes of the tones stay, but a painter is not that exact.
@@ -662,10 +693,11 @@ public:
                 if (place.tone >= 0 && size_t(place.tone) < tones && size_t(place.tone) != tone)
                     tone = toneOf(lit + (size_t(place.tone) > tone ? kToneHold : -kToneHold));
             }
-            const Field& area = tone == hot ? shapes.hot : tone == 0 ? shapes.smoke : shapes.above[tone - 1];
+            const Field& area = heat > 0 ? shapes.hot[heat - 1] : tone == 0 ? shapes.smoke : shapes.above[tone - 1];
             const float share = tones > 1 ? float(std::min(tone, tones - 1)) / float(tones - 1) : 0.5f;
             const float size = kSizes[std::min(int(unitOf(place.id, 11u, 0u) * 3.0), 2)];
-            const float usual = tone == hot ? kHotWidth : kDarkWidth + (kLightWidth - kDarkWidth) * share;
+            const float usual = heat > 0 ? 1.0f + (kHotWidth - 1.0f) * float(heat) / float(allHeats)
+                                         : kDarkWidth + (kLightWidth - kDarkWidth) * share;
             const int width = int(std::lround(std::min(usual * size * paint.width, 2.0f * roomAt(start))));
             if (width < 1)
                 continue;
@@ -710,8 +742,12 @@ public:
             if (points.size() < 2)
                 continue;
             const int tint = std::min(int(unitOf(place.id, 12u, 0u) * 3.0), 2);
-            const float heat = tone == hot ? 1.0f : tone + 1 == tones ? _soft.heat.sample(start) / kHot : 0.0f;
-            const int warmth = int(std::lround(std::clamp(heat, 0.0f, 1.0f) * float(kWarmths)));
+            const float felt = std::clamp(_soft.heat.sample(start), 0.0f, 1.0f);
+            int warmth = 0;
+            if (heat > 0)
+                warmth = allHeats > 1 ? int(std::lround(felt * float(kHeats))) : 0;
+            else if (tone + 1 == tones && allHeats > 0)
+                warmth = int(std::lround(std::min(felt / std::max(look.heatCuts.front(), 1e-6f), 1.0f) * kWarmths));
             _add(points, false, styleOf(tone, tint, width, warmth), kEndPoint, out);
             out->strokes.back().brush = place.id;
         }
@@ -763,6 +799,7 @@ public:
     {
         const VolumeLook& look = _instance.placement->look;
         const size_t tones = std::min(shapes.above.size() + 1, kMostTones);
+        const size_t heats = std::min(shapes.hot.size(), kMostHeats);
         if (paint.medium != Medium::kWatercolor)
         {
             // From the shadow to the light, each over the ones before it.
@@ -772,19 +809,28 @@ public:
                 Field shape = tone == 0 ? shapes.smoke : shapes.above[tone - 1];
                 forPixels(shape, [&](size_t i) {
                     if ((tone + 1 < tones && _soft.lit.values[i] > look.cuts[tone]) ||
-                        (shapes.hasHot && _soft.heat.values[i] > kHot))
+                        (heats > 0 && _soft.heat.values[i] > look.heatCuts.front()))
                         shape.values[i] = std::min(shape.values[i], depth.values[i] - kInset);
                 });
                 _fill(shape, paint, look.colors[tone], order++, out);
             }
-            if (shapes.hasHot)
-                _fill(shapes.hot, paint, look.hotColor, order, out);
+            for (size_t heat = 0; heat < heats; ++heat)
+            {
+                Field shape = shapes.hot[heat];
+                if (heat + 1 < heats)
+                    forPixels(shape, [&](size_t i) {
+                        if (_soft.heat.values[i] > look.heatCuts[heat + 1])
+                            shape.values[i] = std::min(shape.values[i], depth.values[i] - kInset);
+                    });
+                _fill(shape, paint, look.heatColors[heat], order++, out);
+            }
             return;
         }
         // Watercolor goes from light to dark: a pale wash over all of the smoke, and one over the other for what is
-        // darker. What is hot stays bare paper. A wash filters the ones below it, so it is paler than its tone.
+        // darker. A wash filters the ones below it, so it is paler than its tone. What is hot has washes beside those,
+        // or it would be dark. If it has one color only it stays bare paper.
         Field all = shapes.smoke;
-        if (shapes.hasHot)
+        if (heats > 0)
             for (size_t i = 0; i < all.values.size(); ++i)
                 all.values[i] = std::min(all.values[i], shapes.cold.values[i]);
         for (size_t tone = tones; tone-- > 0;)
@@ -795,7 +841,19 @@ public:
             GfVec3f color = look.colors[tone];
             for (int i = 0; i < 3 && !isFirst; ++i)
                 color[i] = std::min(tone == 0 ? color[i] * 2.2f + 0.1f : color[i] * 1.25f + 0.12f, 1.0f);
-            _fill(isFirst ? all : shapes.below[tone], wash, color, order++, out);
+            Field shape = isFirst ? all : shapes.below[tone];
+            if (!isFirst && heats > 0 && heatsOf(look) > 1)
+                forPixels(shape, [&](size_t i) { shape.values[i] = std::min(shape.values[i], shapes.cold.values[i]); });
+            _fill(shape, wash, color, order++, out);
+        }
+        for (size_t heat = 0; heat < heats && heatsOf(look) > 1; ++heat)
+        {
+            Field shape = shapes.hot[heat];
+            if (heat + 1 < heats)
+                forPixels(shape, [&](size_t i) {
+                    shape.values[i] = std::min(shape.values[i], look.heatCuts[heat + 1] - _soft.heat.values[i]);
+                });
+            _fill(shape, paint, look.heatColors[heat], order++, out);
         }
     }
 

@@ -72,7 +72,7 @@ if(TARGET hioOpenVDB)
         INTERFACE_LINK_LIBRARIES "ar;gf;hio;tf;usd;${USDCC_NPR_OPENVDB_LIBRARY}"
         INTERFACE_COMPILE_DEFINITIONS "$<$<PLATFORM_ID:Windows>:OPENVDB_DLL>"
     )
-    target_sources(hdUsdccNpr PRIVATE hydra/vdb.cpp hydra/volume.cpp)
+    target_sources(hdUsdccNpr PRIVATE hydra/vdb.cpp hydra/volume.cpp hydra/volumeMaterial.cpp)
     target_link_libraries(hdUsdccNpr PRIVATE hioOpenVDB work)
     target_compile_definitions(hdUsdccNpr PRIVATE USDCC_NPR_WITH_OPENVDB)
 else()

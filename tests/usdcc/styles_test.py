@@ -233,6 +233,29 @@ class VolumeTest(unittest.TestCase):
         self.assertIsNone(styles.value(steam, styles.HOTTEST))  # Nothing is hot
         self.assertEqual(styles.held([steam], {}), {})
 
+    def test_the_hot_color_is_a_list_of_one(self):
+        stage = make_smoke()
+        world, smoke = stage.GetPrimAtPath("/World"), stage.GetPrimAtPath("/World/Group/Smoke")
+        self.assertEqual(styles.painted(smoke, styles.HEAT_COLORS), ([(1.0, 0.75, 0.35)], None))
+        styles.set_value(smoke, styles.HOT_COLOR, (1, 0, 0))
+        self.assertEqual(styles.painted(smoke, styles.HEAT_COLORS), ([(1, 0, 0)], smoke.GetPath()))
+        # The renderer looks for the colors first, on all prims.
+        styles.set_value(world, styles.HEAT_COLORS, [(0, 1, 0), (0, 0, 1)])
+        colors, source = styles.painted(smoke, styles.HEAT_COLORS)
+        self.assertEqual((list(colors), source), ([(0, 1, 0), (0, 0, 1)], world.GetPath()))
+
+    def test_a_preset_for_smoke_leaves_the_material_its_colors(self):
+        found = {preset.name: preset for preset in styles.presets(STYLES_DIR)}
+        stage = make_smoke()
+        smoke = stage.GetPrimAtPath("/World/Group/Smoke")
+        of_colors = (styles.COLORS, styles.HOT_COLOR, styles.HEAT_COLORS, styles.COLORS_FROM)
+        styles.apply_preset(stage, [smoke], found["Fire"])
+        self.assertIsNotNone(styles.value(smoke, styles.COLORS))
+        for name in ("OilSmoke", "FlatSmoke"):
+            styles.set_value(smoke, styles.COLORS_FROM, "colors")
+            styles.apply_preset(stage, [smoke], found[name])
+            self.assertEqual([styles.value(smoke, one) for one in of_colors], [None] * 4, name)
+
     def test_a_preset_for_smoke_goes_to_volumes_only(self):
         found = {preset.name: preset for preset in styles.presets(STYLES_DIR)}
         stage = make_smoke()
@@ -331,6 +354,8 @@ class SchemaTest(unittest.TestCase):
         self.assertIn(styles.FILL_STYLE, volume.GetPropertyNames())
         words = volume.GetAttributeDefinition(styles.FILL).GetMetadata("allowedTokens")
         self.assertEqual([fill for fill, _ in styles.FILLS], list(words))
+        words = volume.GetAttributeDefinition(styles.COLORS_FROM).GetMetadata("allowedTokens")
+        self.assertEqual([source for source, _ in styles.SOURCES], list(words))
         for name in styles._OF_THE_SMOKE:
             self.assertIn(name, volume.GetPropertyNames())
         # A default is no value here either.

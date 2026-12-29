@@ -24,7 +24,9 @@ struct ToneMap
     // Of that smoke, the nearer the more it counts, also where a surface hides it: so a tone goes on to the surface,
     // and does not change beside it. 0 where there is none.
     Field lit;   // from 0 in its own shadow to 1 in full light
-    Field heat;  // from 0 to 1
+    // From 0 to 1. Of a volume that glows it is not that of the smoke but of the light that comes out of it: x / (1 + x)
+    // for x of it, as an eye or a film has less and less of more and more light.
+    Field heat;
     Field depth;  // of what is seen, as an image has it. 1 where nothing is
 };
 
@@ -38,12 +40,13 @@ public:
     // of what is behind it. If it is 0 the volume gets one with which its body just hides what is behind it. That
     // depends on the volume and on the side it is seen from, not on the size of the picture or how near it is.
     //
-    // `hottest` is the heat that a map has as 1. If it is 0 that is the hottest place in the volume.
+    // `hottest` is the heat that a map has as 1. If it is 0 that is the hottest place in the volume. One that glows
+    // needs none.
     Smoke(const Volume& volume, const pxr::GfMatrix4d& toWorld, const Frame& frame, double strength,
           double hottest = 0.0);
 
     double strength() const { return _strength; }  // 0 if there is nothing to see
-    double hottest() const { return _hottest; }    // 0 if nothing is hot
+    double hottest() const { return _volume.glows ? 0.0 : _hottest; }  // 0 if nothing is hot, and of what glows
     pxr::GfVec3d middle() const { return 0.5 * (_corner(0) + _corner(7)); }
     // How much of the way between two places in the world is clear of it, from 0 to 1.
     double clearOn(const pxr::GfVec3d& from, const pxr::GfVec3d& to) const;

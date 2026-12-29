@@ -9,6 +9,10 @@
 #include <pxr/usd/usdGeom/pointInstancer.h>
 #include <pxr/usd/usdGeom/scope.h>
 #include <pxr/usd/usdGeom/xform.h>
+#include <pxr/usd/usdShade/connectableAPI.h>
+#include <pxr/usd/usdShade/material.h>
+#include <pxr/usd/usdShade/materialBindingAPI.h>
+#include <pxr/usd/usdShade/shader.h>
 #include <pxr/usd/usdVol/openVDBAsset.h>
 #include <pxr/usd/usdVol/volume.h>
 
@@ -244,6 +248,123 @@ void testHeat()
             isWhole = isWhole && (std::hypot(x, y) > 1.0 || GfIsClose(colorAt(hot, x, y), GfVec3f(1, 0, 1), 1e-3));
     check(isWhole, "without the lines between light and shadow, which it covers");
     check(!GfIsClose(colorAt(hot, 2.4, 0), GfVec3f(1, 0, 1), 1e-3), "and not farther out");
+}
+
+// A material in MaterialX: smoke that scatters `on` of the light and swallows the rest, and light of a color for each
+// unit of the field `flames`.
+struct Burning
+{
+    explicit Burning(const UsdStageRefPtr& stage)
+        : material(UsdShadeMaterial::Define(stage, SdfPath("/Burning"))), volume(node("Volume", "ND_volume")),
+          vdf(node("Vdf", "ND_anisotropic_vdf")), edf(node("Edf", "ND_uniform_edf")),
+          light(node("Light", "ND_multiply_color3FA")), flames(node("Flames", "ND_geompropvalue_float"))
+    {
+        const TfToken out("out");
+        material.CreateOutput(TfToken("mtlx:volume"), SdfValueTypeNames->Token)
+            .ConnectToSource(volume.CreateOutput(out, SdfValueTypeNames->Token));
+        volume.CreateInput(TfToken("vdf"), SdfValueTypeNames->Token)
+            .ConnectToSource(vdf.CreateOutput(out, SdfValueTypeNames->Token));
+        volume.CreateInput(TfToken("edf"), SdfValueTypeNames->Token)
+            .ConnectToSource(edf.CreateOutput(out, SdfValueTypeNames->Token));
+        edf.CreateInput(TfToken("color"), SdfValueTypeNames->Color3f)
+            .ConnectToSource(light.CreateOutput(out, SdfValueTypeNames->Color3f));
+        light.CreateInput(TfToken("in2"), SdfValueTypeNames->Float)
+            .ConnectToSource(flames.CreateOutput(out, SdfValueTypeNames->Float));
+        flames.CreateInput(TfToken("geomprop"), SdfValueTypeNames->String).Set(std::string("flames"));
+        setAlbedo(0.5f);
+        setLight(GfVec3f(0, 0.01f, 0));
+    }
+    UsdShadeShader node(const char* name, const char* id) const
+    {
+        const UsdShadeShader made =
+            UsdShadeShader::Define(material.GetPrim().GetStage(), material.GetPath().AppendChild(TfToken(name)));
+        made.CreateIdAttr(VtValue(TfToken(id)));
+        return made;
+    }
+    void setAlbedo(float on)
+    {
+        vdf.CreateInput(TfToken("scattering"), SdfValueTypeNames->Float3).Set(GfVec3f(on));
+        vdf.CreateInput(TfToken("absorption"), SdfValueTypeNames->Float3).Set(GfVec3f(1.0f - on));
+    }
+    void setLight(const GfVec3f& color) { light.CreateInput(TfToken("in1"), SdfValueTypeNames->Color3f).Set(color); }
+
+    UsdShadeMaterial material;
+    UsdShadeShader volume, vdf, edf, light, flames;
+};
+
+void testMaterials()
+{
+    const UsdStageRefPtr stage = newStage();
+    // What is hot elsewhere, and in another unit, is not what the material asks for.
+    const std::string file =
+        write("fire.vdb", {ballGrid("density", 3.0), ballGrid("flames", 1.6, 900.0f), ballGrid("degrees", 2.9, 5.0f)});
+    const UsdVolVolume volume = addSmoke(stage, file);
+    addField(volume, "temperature", file, "degrees");
+    addField(volume, "flames", file, "flames");
+    UsdPrim prim = volume.GetPrim();
+    fill(prim);
+    Burning burning(stage);
+    Viewport viewport(stage, kCamera);
+    // A place of the shadow and one of the light, beside the fire, and the fire.
+    const auto shadow = [](const Result& result) { return colorAt(result, 1.6, -1.6); };
+    const auto light = [](const Result& result) { return colorAt(result, -1.6, 1.6); };
+    const auto isGray = [](const GfVec3f& c) { return isNear(c[0], c[1], 1e-3) && isNear(c[1], c[2], 1e-3); };
+    const auto isGreen = [](const GfVec3f& c) { return c[1] > 0.7f && c[0] < 0.01f && c[2] < 0.01f; };
+    const auto isBlue = [](const GfVec3f& c) { return c[2] > 0.7f && c[0] < 0.01f && c[1] < 0.01f; };
+    const Result without = viewport.render();
+    check(!isGray(light(without)), "without a material it has colors of its own");
+
+    UsdShadeMaterialBindingAPI::Apply(prim).Bind(burning.material);
+    const Result with = viewport.render();
+    const float half = light(with)[0];
+    check(isGray(light(with)) && isGray(shadow(with)) && isNear(half, 0.425, 1e-3) && shadow(with)[0] < 0.05f,
+          "smoke is as light as its material is: " + std::to_string(half));
+    check(isGreen(colorAt(with, 0, 0)), "and fire has the color of its light");
+    const VtDictionary numbers =
+        VtDictionaryGet<VtDictionary>(viewport.stats(), "volumeHottest", VtDefault = VtDictionary());
+    check(numbers.empty(), "which needs no number to stay the same in every frame");
+    burning.setAlbedo(0.9f);
+    check(light(viewport.render())[0] > half + 0.2f, "it changes with the material");
+    burning.setLight(GfVec3f(0, 0, 0.01f));
+    check(isBlue(colorAt(viewport.render(), 0, 0)), "and so does the fire");
+    burning.setLight(GfVec3f(0, 0, 1e-6f));
+    check(isGray(colorAt(viewport.render(), 0, 0)), "which is none if there is next to no light");
+    burning.setLight(GfVec3f(0, 0, 0.01f));
+
+    // What the prims say wins, each for itself.
+    const GfVec3f red(1, 0, 0), yellow(1, 1, 0);
+    say(prim, "npr:volume:colors", SdfValueTypeNames->Color3fArray, VtVec3fArray{red});
+    Result result = viewport.render();
+    check(GfIsClose(light(result), red, 1e-3) && isBlue(colorAt(result, 0, 0)), "a volume can say what its smoke has");
+    say(prim, "npr:volume:heatColors", SdfValueTypeNames->Color3fArray, VtVec3fArray{yellow});
+    check(GfIsClose(colorAt(viewport.render(), 0, 0), yellow, 1e-3), "and its fire");
+    const auto from = [&](const char* source) {
+        say(prim, "npr:volume:colorsFrom", SdfValueTypeNames->Token, TfToken(source));
+        return viewport.render();
+    };
+    result = from("material");
+    check(isGray(light(result)) && isBlue(colorAt(result, 0, 0)), "unless it wants those of the material");
+    result = from("colors");
+    check(GfIsClose(light(result), yellow, 1e-3) && GfIsClose(colorAt(result, 0, 0), yellow, 1e-3),
+          "or none of them, and what is hot goes by the temperature again");
+    prim.RemoveProperty(TfToken("npr:volume:colors"));
+    prim.RemoveProperty(TfToken("npr:volume:heatColors"));
+    check(viewport.render().color == without.color, "it is as without a material then");
+
+    // What can't be read leaves the colors as they are without it, and the rest is still that of the material.
+    from("material");
+    burning.light.GetIdAttr().Set(TfToken("ND_noise3d_color3FA"));
+    result = viewport.render();
+    check(GfIsClose(colorAt(result, 0, 0), GfVec3f(1, 0.75f, 0.35f), 1e-3), "fire that can't be read is the usual one");
+
+    // Colors by degrees.
+    UsdShadeShader hot = burning.node("Hot", "ND_blackbody");
+    hot.CreateInput(TfToken("temperature"), SdfValueTypeNames->Float)
+        .ConnectToSource(burning.flames.CreateOutput(TfToken("out"), SdfValueTypeNames->Float));
+    burning.edf.GetInput(TfToken("color"))
+        .ConnectToSource(hot.CreateOutput(TfToken("out"), SdfValueTypeNames->Color3f));
+    const GfVec3f ember = colorAt(viewport.render(), 0, 0);
+    check(ember[0] > 0.7f && ember[0] > 1.2f * ember[1] && ember[1] > 1.2f * ember[2], "a black body has those of fire");
 }
 
 void testHiding()
@@ -605,7 +726,7 @@ int main(int argc, char** argv)
     openvdb::initialize();
     const std::map<std::string, std::function<void()>> cases = {
         {"outlines", testOutlines}, {"shapes", testShapes},       {"inheritance", testInheritance},
-        {"heat", testHeat},         {"hiding", testHiding},       {"files", testFiles},
+        {"heat", testHeat},         {"materials", testMaterials}, {"hiding", testHiding},       {"files", testFiles},
         {"grids", testGrids},       {"broken", testBroken},       {"instances", testInstances},
         {"edits", testEdits},       {"frames", testFrames}, {"strokes", testStrokes}};
     const auto found = cases.find(name);
