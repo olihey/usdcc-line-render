@@ -11,6 +11,9 @@
 
 namespace ulr {
 
+// Where the light comes from that falls on paint: the upper left, in front of the picture. Rows count from the bottom.
+inline const pxr::GfVec3f kLight = pxr::GfVec3f(-0.55f, 0.62f, 0.56f).GetNormalized();
+
 // Where a pixel is on a stroke.
 struct BrushPlace
 {

@@ -21,10 +21,12 @@ add_library(ulr_core STATIC
     core/feather.cpp
     core/spray.cpp
     core/shadows.cpp
+    core/shapes.cpp
     core/visibility.cpp
     core/style.cpp
     core/subdivision.cpp
     core/surface.cpp
+    core/toneMap.cpp
     core/stroke.cpp
     core/rasterizer.cpp
     core/round.cpp
