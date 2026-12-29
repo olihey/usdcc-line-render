@@ -150,9 +150,12 @@ hosts show the list as it is, and nothing else depends on the file.
 | Motion | Motion lines and multiples, with a folded group for what only one of them has |
 | Paper | The sheet and its grain |
 | Quality | Preview, depth of field, and how round curves are |
-| SVG File | Where Write SVG writes to |
+| SVG File | Where Write SVG writes to. Only in a usdcc that does not ask for the file yet |
 
-A new setting in `HdUlrSettingDescriptors()` needs a place in the file: the test `hints` fails without one.
+The file also says how usdcc asks for the file of the command [Write SVG](#svg-files), under `commands`. A usdcc that
+knows this opens a dialog for it and leaves out the group SVG File; an older one ignores it.
+
+A new setting in `HdUlrSettingDescriptors()` or a new command needs a place in the file: the test `hints` fails without one.
 
 ## Preview
 
@@ -935,7 +938,8 @@ dashes, over nothing. One unit is one pixel. There are two ways to get one:
   ```
 
 - The renderer's command `writeSvg` ("Write SVG" in a host's menu) writes what a viewport shows, to its
-  argument `file`, or without one to the file in the setting `line:svgFile`.
+  argument `file`, or without one to the file in the setting `line:svgFile`. usdcc asks for the file; the
+  setting is for hosts that run a command without arguments.
 
 An existing file is replaced, and a folder that is not there is made.
 
