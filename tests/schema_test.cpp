@@ -114,7 +114,7 @@ void testGenerated()
         // A LineStyle has those of the schemas that are built in.
         check(schema == "LineStyle" ? !declared.empty() : declared.empty(), schema + " has nothing else");
     }
-    check(schemas == 12, "all of them: " + std::to_string(schemas));
+    check(schemas == 13, "all of them: " + std::to_string(schemas));
 }
 
 // Every name the renderer knows is in a schema, and every name in a schema is one it knows.
@@ -169,7 +169,7 @@ void testNames()
             for (const std::string& kind : kinds)
                 settings.insert("npr:" + kind + name.substr(3));
     }
-    for (const char* const schema : {"LineSettingsAPI", "LinePaperAPI", "LineMotionSettingsAPI"})
+    for (const char* const schema : {"LineSettingsAPI", "LinePaperAPI", "LineMotionSettingsAPI", "LineFrameStyleAPI"})
         for (const std::string& name : names(schema))
             check(declared.insert(name).second, name + " is in one schema");
     check(declared == settings, "of the settings: " + std::to_string(declared.size()) + " of " +
@@ -257,7 +257,7 @@ void testDefaults()
     for (const UsdImagingGLRendererSetting& setting : engine.GetRendererSettingsList())
         settings[setting.key.GetString()] = setting.defValue;
     int compared = 0;
-    for (const char* const schema : {"LineSettingsAPI", "LinePaperAPI", "LineMotionSettingsAPI"})
+    for (const char* const schema : {"LineSettingsAPI", "LinePaperAPI", "LineMotionSettingsAPI", "LineFrameStyleAPI"})
         for (const std::string& name : names(schema))
         {
             const auto found = settings.find(name);
@@ -331,7 +331,7 @@ void testUnset()
     apply(world, "LineMotionAPI");
     check(viewport.render().color == plain, "applying the schemas for a prim changes nothing");
     for (const char* const api : {"LineLookAPI", "LineHandAPI", "LineDryMediaAPI", "LinePaintAPI", "LineSettingsAPI",
-                                  "LinePaperAPI", "LineMotionSettingsAPI"})
+                                  "LinePaperAPI", "LineMotionSettingsAPI", "LineFrameStyleAPI"})
         apply(settings, api);
     for (const char* const kind : {"outline", "border", "hidden", "motion", "reflection"})
         check(settings.ApplyAPI(TfToken("LineTypeAPI"), TfToken(kind)), std::string("LineTypeAPI:") + kind);

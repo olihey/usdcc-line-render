@@ -16,6 +16,58 @@
 
 namespace usdcc_npr {
 
+// Full-frame stylization mode (opt-in; off keeps hdUsdccNpr lines-only).
+enum class FrameStyleMode
+{
+    kOff,
+    kWatercolor,
+    kPainterly,
+    kComic,
+    kCel,
+    kLigneClaire,
+    kGouache,
+    kOil,
+    kSumie,
+    kHatching,
+    kWoodblock,
+    kPastel,
+    kPixel,
+};
+
+inline bool frameStyleNeedsLpes(FrameStyleMode mode)
+{
+    switch (mode)
+    {
+    case FrameStyleMode::kPainterly:
+    case FrameStyleMode::kComic:
+    case FrameStyleMode::kCel:
+    case FrameStyleMode::kLigneClaire:
+    case FrameStyleMode::kGouache:
+    case FrameStyleMode::kOil:
+    case FrameStyleMode::kHatching:
+        return true;
+    default:
+        return false;
+    }
+}
+
+struct FrameStyleSettings
+{
+    FrameStyleMode mode = FrameStyleMode::kOff;
+    int baseSamples = 32;
+    bool baseDenoise = true;
+    float lineMix = 0.7f;
+    int seed = 0;
+
+    float brushSize = 5.0f;
+    float granulation = 0.45f;
+    float edgeDarkening = 0.55f;
+    float wetness = 0.35f;
+    float paperScale = 4.0f;
+    int lightSteps = 4;
+    float shadowCoolness = 0.35f;
+};
+
 // How to tell which parts of a line are hidden. Neither lets a face hide a line that lies on it, as
 // far as rounding can tell.
 enum class Visibility
@@ -39,6 +91,7 @@ enum class RoundMeshes
 struct Settings
 {
     StyleSettings styles;
+    FrameStyleSettings frameStyle;
     float creaseAngle = 30.0f;  // degrees between two faces' normals
     // Pixels that a curve may be off, where it is drawn by straight pieces: those of the image, whatever its size.
     float curveTolerance = 0.1f;

@@ -1,0 +1,78 @@
+// Full-frame stylization types, G-buffer transport, and final line compositing.
+#pragma once
+
+#include "core/frame.h"
+
+#include <cstdint>
+#include <functional>
+#include <string>
+#include <vector>
+
+namespace usdcc_npr {
+
+// All channels share the same width x height layout (rows from bottom, matching Hydra buffers).
+// Optional channels may be empty when not produced or not required by a backend.
+struct StyleBuffers
+{
+    int width = 0;
+    int height = 0;
+
+    // From the base renderer (hdUcr):
+    std::vector<float> color;            // 4 floats/pixel, linear RGBA (premultiplied)
+    std::vector<float> albedo;           // 3 floats/pixel, linear RGB
+    std::vector<float> normal;           // 3 floats/pixel, camera-space normal (Neye)
+    std::vector<float> depth;            // 1 float/pixel, Hydra NDC depth [0, 1]
+    std::vector<float> directDiffuse;    // 3 floats/pixel, lpe:C<RD>L
+    std::vector<float> indirectDiffuse;  // 3 floats/pixel, lpe:C<RD>.+L
+    std::vector<float> specular;         // 3 floats/pixel, lpe:C<RS>.*L
+    std::vector<int32_t> primId;         // 1 int/pixel, -1 for background
+
+    // From usdcc_npr_core (lines):
+    std::vector<float> linesColor;       // 4 floats/pixel, premultiplied linear RGBA
+    std::vector<float> linesDepth;       // 1 float/pixel, lifted NDC depth
+
+    // Monotonic counter incremented when base renderer writes new pixels (0 = unversioned / always upload).
+    uint64_t baseGeneration = 0;
+
+    // Future-proofing for Phase 2 animation coherence (unused for stills).
+    int frameIndex = 0;
+    const std::vector<float>* prevStylizedColor = nullptr;
+
+    void reset(int w, int h)
+    {
+        width = w;
+        height = h;
+        baseGeneration = 0;
+        const size_t n = size_t(w) * size_t(h);
+        color.assign(n * 4, 0.0f);
+        albedo.assign(n * 3, 0.0f);
+        normal.assign(n * 3, 0.0f);
+        depth.assign(n, 1.0f);
+        directDiffuse.assign(n * 3, 0.0f);
+        indirectDiffuse.assign(n * 3, 0.0f);
+        specular.assign(n * 3, 0.0f);
+        primId.assign(n, -1);
+        linesColor.clear();
+        linesDepth.clear();
+    }
+};
+
+// Result of a full-frame stylizer pass: 4 floats/pixel, premultiplied linear RGBA.
+struct StylizedResult
+{
+    int width = 0;
+    int height = 0;
+    std::vector<float> color;
+    std::string error;
+    bool ok = false;
+};
+
+// Composites usdcc_npr_core's premultiplied linear lines over a premultiplied linear base image,
+// scaled by `lineMix` in [0, 1]. Output is written into `rgba` in place.
+void compositeLinesOver(const std::vector<float>& linesColor, float lineMix, std::vector<float>* rgba);
+
+// Fast parallel bilinear upsample of premultiplied linear RGBA (for interactive half-res previews).
+void upsampleRgbaBilinear(const std::vector<float>& src, int srcW, int srcH, int dstW, int dstH,
+                          std::vector<float>* dst);
+
+}  // namespace usdcc_npr

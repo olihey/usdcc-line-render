@@ -225,6 +225,27 @@ HdRenderSettingDescriptorList HdUsdccNprSettingDescriptors()
     list.push_back({"Motion of Whole Figures", HdUsdccNprSettingsTokens->motionWhole, VtValue(motion.whole)});
     list.push_back({"Multiples", HdUsdccNprSettingsTokens->motionCount, VtValue(motion.count)});
     list.push_back({"File for Write SVG", HdUsdccNprSettingsTokens->svgFile, VtValue(std::string())});
+
+    // Full-frame stylization (opt-in; powered by usdcc Render / hdUcr at runtime).
+    const usdcc_npr::FrameStyleSettings& fs = defaults.frameStyle;
+    list.push_back(
+        {"Frame Style Mode (off, watercolor, painterly, comic, cel, ligneClaire, gouache, oil, sumie, hatching, "
+         "woodblock, pastel, pixel)",
+         HdUsdccNprSettingsTokens->styleMode, VtValue(HdUsdccNprSettingsTokens->off)});
+    list.push_back({"Style Base Samples (hdUcr)", HdUsdccNprSettingsTokens->styleBaseSamples, VtValue(fs.baseSamples)});
+    list.push_back({"Style Base Denoise (hdUcr OIDN)", HdUsdccNprSettingsTokens->styleBaseDenoise,
+                    VtValue(fs.baseDenoise)});
+    list.push_back({"Style Line Overlay Mix", HdUsdccNprSettingsTokens->styleLineMix, VtValue(fs.lineMix)});
+    list.push_back({"Style Seed", HdUsdccNprSettingsTokens->styleSeed, VtValue(fs.seed)});
+    list.push_back({"Style Brush Size (pixels)", HdUsdccNprSettingsTokens->styleBrushSize, VtValue(fs.brushSize)});
+    list.push_back({"Style Paper Granulation", HdUsdccNprSettingsTokens->styleGranulation, VtValue(fs.granulation)});
+    list.push_back({"Style Edge Darkening", HdUsdccNprSettingsTokens->styleEdgeDarkening, VtValue(fs.edgeDarkening)});
+    list.push_back({"Style Wetness (bleed)", HdUsdccNprSettingsTokens->styleWetness, VtValue(fs.wetness)});
+    list.push_back({"Style Paper Scale (pixels)", HdUsdccNprSettingsTokens->stylePaperScale, VtValue(fs.paperScale)});
+    list.push_back({"Style Light Steps (0=smooth)", HdUsdccNprSettingsTokens->styleLightSteps,
+                    VtValue(fs.lightSteps)});
+    list.push_back({"Style Shadow Coolness", HdUsdccNprSettingsTokens->styleShadowCoolness,
+                    VtValue(fs.shadowCoolness)});
     return list;
 }
 
@@ -331,6 +352,51 @@ usdcc_npr::Settings HdUsdccNprReadSettings(HdRenderDelegate const& delegate, VtD
     else if (method != HdUsdccNprSettingsTokens->rounding)
         TF_WARN("usdcc NPR: no visibility method '%s'; using 'rounding'", method.GetText());
     settings.motion = ReadMotion(finder, true);
+
+    usdcc_npr::FrameStyleSettings& fs = settings.frameStyle;
+    const auto findToken = [&](TfToken const& key, TfToken const& fallback) {
+        const VtValue v = finder.find(key);
+        if (v.IsHolding<TfToken>())
+            return v.UncheckedGet<TfToken>();
+        if (v.IsHolding<std::string>())
+            return TfToken(v.UncheckedGet<std::string>());
+        return fallback;
+    };
+    const TfToken modeToken = findToken(HdUsdccNprSettingsTokens->styleMode, HdUsdccNprSettingsTokens->off);
+    const std::pair<TfToken, usdcc_npr::FrameStyleMode> modes[] = {
+        {HdUsdccNprSettingsTokens->off, usdcc_npr::FrameStyleMode::kOff},
+        {HdUsdccNprSettingsTokens->watercolor, usdcc_npr::FrameStyleMode::kWatercolor},
+        {HdUsdccNprSettingsTokens->painterly, usdcc_npr::FrameStyleMode::kPainterly},
+        {HdUsdccNprSettingsTokens->comic, usdcc_npr::FrameStyleMode::kComic},
+        {HdUsdccNprSettingsTokens->cel, usdcc_npr::FrameStyleMode::kCel},
+        {HdUsdccNprSettingsTokens->ligneClaire, usdcc_npr::FrameStyleMode::kLigneClaire},
+        {HdUsdccNprSettingsTokens->gouache, usdcc_npr::FrameStyleMode::kGouache},
+        {HdUsdccNprSettingsTokens->oil, usdcc_npr::FrameStyleMode::kOil},
+        {HdUsdccNprSettingsTokens->sumie, usdcc_npr::FrameStyleMode::kSumie},
+        {HdUsdccNprSettingsTokens->hatching, usdcc_npr::FrameStyleMode::kHatching},
+        {HdUsdccNprSettingsTokens->woodblock, usdcc_npr::FrameStyleMode::kWoodblock},
+        {HdUsdccNprSettingsTokens->pastel, usdcc_npr::FrameStyleMode::kPastel},
+        {HdUsdccNprSettingsTokens->pixel, usdcc_npr::FrameStyleMode::kPixel},
+    };
+    const auto modeFound =
+        std::find_if(std::begin(modes), std::end(modes), [&](auto const& m) { return m.first == modeToken; });
+    if (modeFound != std::end(modes))
+        fs.mode = modeFound->second;
+    else
+        TF_WARN("usdcc NPR: unknown npr:style:mode '%s'; using 'off'", modeToken.GetText());
+
+    fs.baseSamples = std::clamp(finder.find(HdUsdccNprSettingsTokens->styleBaseSamples, fs.baseSamples), 1, 4096);
+    fs.baseDenoise = finder.find(HdUsdccNprSettingsTokens->styleBaseDenoise, fs.baseDenoise);
+    fs.lineMix = std::clamp(finder.find(HdUsdccNprSettingsTokens->styleLineMix, fs.lineMix), 0.0f, 1.0f);
+    fs.seed = finder.find(HdUsdccNprSettingsTokens->styleSeed, fs.seed);
+    fs.brushSize = std::clamp(finder.find(HdUsdccNprSettingsTokens->styleBrushSize, fs.brushSize), 1.0f, 32.0f);
+    fs.granulation = std::clamp(finder.find(HdUsdccNprSettingsTokens->styleGranulation, fs.granulation), 0.0f, 1.0f);
+    fs.edgeDarkening = std::clamp(finder.find(HdUsdccNprSettingsTokens->styleEdgeDarkening, fs.edgeDarkening), 0.0f, 1.0f);
+    fs.wetness = std::clamp(finder.find(HdUsdccNprSettingsTokens->styleWetness, fs.wetness), 0.0f, 1.0f);
+    fs.paperScale = std::clamp(finder.find(HdUsdccNprSettingsTokens->stylePaperScale, fs.paperScale), 0.5f, 64.0f);
+    fs.lightSteps = std::clamp(finder.find(HdUsdccNprSettingsTokens->styleLightSteps, fs.lightSteps), 0, 16);
+    fs.shadowCoolness =
+        std::clamp(finder.find(HdUsdccNprSettingsTokens->styleShadowCoolness, fs.shadowCoolness), 0.0f, 1.0f);
     return settings;
 }
 

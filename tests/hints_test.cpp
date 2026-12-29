@@ -53,7 +53,7 @@ std::vector<std::string> textsIn(const JsObject& object, const std::string& key)
 // The values the schemas for a RenderSettings prim allow for a token.
 std::vector<std::string> allowed(const TfToken& key)
 {
-    for (const char* schema : {"LineSettingsAPI", "LinePaperAPI", "LineMotionSettingsAPI"})
+    for (const char* schema : {"LineSettingsAPI", "LinePaperAPI", "LineMotionSettingsAPI", "LineFrameStyleAPI"})
     {
         const UsdPrimDefinition* const d =
             UsdSchemaRegistry::GetInstance().FindAppliedAPIPrimDefinition(TfToken(schema));

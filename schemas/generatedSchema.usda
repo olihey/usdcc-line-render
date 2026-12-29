@@ -1142,3 +1142,85 @@ class "LineTypeAPI" (
     )
 }
 
+class "LineFrameStyleAPI" (
+    customData = {
+        string userDocBrief = "Full-frame stylization powered by usdcc Render (hdUcr) at runtime."
+    }
+    doc = "Full-frame stylization powered by usdcc Render (hdUcr) at runtime."
+)
+{
+    bool npr:style:baseDenoise = 1 (
+        customData = {
+            string userDocBrief = "Denoise the base render from hdUcr with Open Image Denoise."
+        }
+        doc = "Denoise the base render from hdUcr with Open Image Denoise."
+    )
+    int npr:style:baseSamples = 32 (
+        customData = {
+            string userDocBrief = "Path-traced samples per pixel requested from hdUcr."
+        }
+        doc = "Path-traced samples per pixel requested from hdUcr."
+    )
+    float npr:style:brushSize = 5 (
+        customData = {
+            string userDocBrief = "Stroke radius in pixels for wash, painterly, gouache and oil modes, stroke width for hatching, or cell size for pixel mode."
+        }
+        doc = "Stroke radius in pixels for wash, painterly, gouache and oil modes, stroke width for hatching, or cell size for pixel mode."
+    )
+    float npr:style:edgeDarkening = 0.55 (
+        customData = {
+            string userDocBrief = "Edge emphasis along silhouettes, creases and depth jumps: pigment pooling, ink rims, key-block outlines, or palette-knife ridges."
+        }
+        doc = "Edge emphasis along silhouettes, creases and depth jumps: pigment pooling, ink rims, key-block outlines, or palette-knife ridges."
+    )
+    float npr:style:granulation = 0.45 (
+        customData = {
+            string userDocBrief = "Strength of paper granulation, canvas/bristle grain, halftone dots, cross-hatching, wood grain, pastel tooth, or pixel dithering."
+        }
+        doc = "Strength of paper granulation, canvas/bristle grain, halftone dots, cross-hatching, wood grain, pastel tooth, or pixel dithering."
+    )
+    int npr:style:lightSteps = 4 (
+        customData = {
+            string userDocBrief = "Quantized light or tonal bands across stylized modes (0 for smooth lighting)."
+        }
+        doc = "Quantized light or tonal bands across stylized modes (0 for smooth lighting)."
+    )
+    float npr:style:lineMix = 0.7 (
+        customData = {
+            string userDocBrief = "How strongly usdcc NPR lines composite on top of the stylized frame."
+        }
+        doc = "How strongly usdcc NPR lines composite on top of the stylized frame."
+    )
+    token npr:style:mode = "off" (
+        allowedTokens = ["off", "watercolor", "painterly", "comic", "cel", "ligneClaire", "gouache", "oil", "sumie", "hatching", "woodblock", "pastel", "pixel"]
+        customData = {
+            string userDocBrief = "Full-frame stylization mode."
+        }
+        doc = "Full-frame stylization mode."
+    )
+    float npr:style:paperScale = 4 (
+        customData = {
+            string userDocBrief = "Scale in pixels for paper/canvas grain, halftone dot pitch, cross-hatch spacing, or woodblock grain."
+        }
+        doc = "Scale in pixels for paper/canvas grain, halftone dot pitch, cross-hatch spacing, or woodblock grain."
+    )
+    int npr:style:seed = 0 (
+        customData = {
+            string userDocBrief = "Deterministic seed for paper grain, brush breakup, and halftone/hatch patterns."
+        }
+        doc = "Deterministic seed for paper grain, brush breakup, and halftone/hatch patterns."
+    )
+    float npr:style:shadowCoolness = 0.35 (
+        customData = {
+            string userDocBrief = "Warm-highlight / cool-shadow color shift (or mineral accent tint in sumi-e)."
+        }
+        doc = "Warm-highlight / cool-shadow color shift (or mineral accent tint in sumi-e)."
+    )
+    float npr:style:wetness = 0.35 (
+        customData = {
+            string userDocBrief = "Wet-in-wet bleed (watercolor, sumi-e), color-plate offset (comic, woodblock), impasto relief (oil), smudge (pastel), tint (hatching), or bloom (cel)."
+        }
+        doc = "Wet-in-wet bleed (watercolor, sumi-e), color-plate offset (comic, woodblock), impasto relief (oil), smudge (pastel), tint (hatching), or bloom (cel)."
+    )
+}
+

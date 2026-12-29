@@ -2,10 +2,13 @@
 #pragma once
 
 #include "core/renderer.h"
+#include "core/styleFrame.h"
+#include "hydra/baseRenderer.h"
 #include "hydra/renderProducts.h"
 
 #include <pxr/pxr.h>
 #include <pxr/imaging/hd/aov.h>
+#include <pxr/imaging/hd/renderPassState.h>
 #include <pxr/imaging/hd/renderThread.h>
 
 #include <mutex>
@@ -18,15 +21,24 @@ PXR_NAMESPACE_OPEN_SCOPE
 class HdUsdccNprRenderJob
 {
 public:
-    explicit HdUsdccNprRenderJob(usdcc_npr::Scene* scene) : _scene(scene) {}
+    HdUsdccNprRenderJob(usdcc_npr::Scene* scene, HdUsdccNprBaseRenderer* baseRenderer)
+        : _scene(scene), _baseRenderer(baseRenderer)
+    {
+    }
 
     // Only while the render thread is stopped. The frame shows the scene with all edits so far.
     void Set(usdcc_npr::Frame const& frame, HdRenderPassAovBindingVector const& aovBindings,
-             std::vector<HdUsdccNprSvgFile> const& files)
+             std::vector<HdUsdccNprSvgFile> const& files, HdRenderPassStateSharedPtr const& renderPassState,
+             bool isViewport, int sceneVersion = 0, int baseSceneVersion = 0, int lineSettingsVersion = 0)
     {
         _frame = frame;
         _aovBindings = aovBindings;
         _files = files;
+        _renderPassState = renderPassState;
+        _isViewport = isViewport;
+        _sceneVersion = sceneVersion;
+        _baseSceneVersion = baseSceneVersion;
+        _lineSettingsVersion = lineSettingsVersion;
         _scene->applyEdits();
         std::lock_guard<std::mutex> lock(_stateMutex);
         _isDrawing = true;
@@ -61,11 +73,68 @@ private:
     void _WriteAovs();
     void _SetConverged();
 
+    struct LinesCacheKey
+    {
+        int sceneVersion = -1;
+        int lineSettingsVersion = -1;
+        int width = 0, height = 0;
+        pxr::GfRect2i window;
+        double fullHeight = 0.0;
+        pxr::GfMatrix4d view{0.0}, projection{0.0};
+        pxr::TfTokenVector renderTags;
+        usdcc_npr::Lens lens;
+        std::optional<double> time;
+        bool inParts = false;
+        bool pickSurfaces = false;
+
+        bool operator==(const LinesCacheKey& o) const
+        {
+            return sceneVersion == o.sceneVersion && lineSettingsVersion == o.lineSettingsVersion &&
+                   width == o.width && height == o.height && window == o.window && fullHeight == o.fullHeight &&
+                   view == o.view && projection == o.projection && renderTags == o.renderTags && lens == o.lens &&
+                   time == o.time && inParts == o.inParts && pickSurfaces == o.pickSurfaces;
+        }
+    };
+
+    struct BaseCacheKey
+    {
+        int baseSceneVersion = -1;
+        int width = 0, height = 0;
+        pxr::GfRect2i window;
+        pxr::GfMatrix4d view{0.0}, projection{0.0};
+        pxr::TfTokenVector renderTags;
+        int baseSamples = 0;
+        bool baseDenoise = false;
+        int seed = 0;
+        bool needLpes = false;
+
+        bool operator==(const BaseCacheKey& o) const
+        {
+            return baseSceneVersion == o.baseSceneVersion && width == o.width && height == o.height &&
+                   window == o.window && view == o.view && projection == o.projection &&
+                   renderTags == o.renderTags && baseSamples == o.baseSamples && baseDenoise == o.baseDenoise &&
+                   seed == o.seed && needLpes == o.needLpes;
+        }
+    };
+
     usdcc_npr::Scene* _scene;
+    HdUsdccNprBaseRenderer* _baseRenderer;
     usdcc_npr::Frame _frame;
     HdRenderPassAovBindingVector _aovBindings;
     std::vector<HdUsdccNprSvgFile> _files;
+    HdRenderPassStateSharedPtr _renderPassState;
+    bool _isViewport = true;
+    int _sceneVersion = 0;
+    int _baseSceneVersion = 0;
+    int _lineSettingsVersion = 0;
     usdcc_npr::Image _image;
+    usdcc_npr::StyleBuffers _styleBuffers;
+    bool _hasLinesCache = false;
+    LinesCacheKey _cachedLinesKey;
+    usdcc_npr::Image _cachedLinesImage;
+    usdcc_npr::RenderStats _cachedLinesStats;
+    bool _hasBaseCache = false;
+    BaseCacheKey _cachedBaseKey;
     std::mutex _stateMutex;
     bool _isDrawing = false;
     bool _isWhole = false;  // the buffers show the frame that was set: it may be stopped and start again before

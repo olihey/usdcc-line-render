@@ -2,6 +2,7 @@
 // for a camera that moves.
 #pragma once
 
+#include "hydra/baseRenderer.h"
 #include "hydra/renderJob.h"
 #include "hydra/renderParam.h"
 
@@ -16,7 +17,7 @@ class HdUsdccNprRenderPass final : public HdRenderPass
 {
 public:
     HdUsdccNprRenderPass(HdRenderIndex* index, HdRprimCollection const& collection, HdUsdccNprRenderParam* renderParam,
-                         HdRenderThread* renderThread, HdUsdccNprRenderJob* job);
+                         HdRenderThread* renderThread, HdUsdccNprRenderJob* job, HdUsdccNprBaseRenderer* baseRenderer);
     ~HdUsdccNprRenderPass() override;
 
     bool IsConverged() const override;
@@ -28,10 +29,14 @@ private:
     HdUsdccNprRenderParam* _renderParam;
     HdRenderThread* _renderThread;
     HdUsdccNprRenderJob* _job;
+    HdUsdccNprBaseRenderer* _baseRenderer;
 
     // What the last render was started with.
     int _sceneVersion = 0;
+    int _baseSceneVersion = 0;
     int _settingsVersion = -1;
+    int _lineSettingsVersion = 0;
+    VtDictionary _nonStyleSettings;
     VtDictionary _stageSettings;
     GfMatrix4d _view{0.0}, _projection{0.0};
     GfRect2i _window;

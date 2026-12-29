@@ -1,0 +1,169 @@
+// Runtime bridge to usdcc-render (hdUcr) via OpenUSD's Hydra plugin registry.
+// Loaded lazily only when full-frame stylization is enabled. Zero compile-time link to hdUcr.
+#pragma once
+
+#include "core/styleFrame.h"
+
+#include <pxr/pxr.h>
+#include <pxr/base/gf/matrix4d.h>
+#include <pxr/base/vt/dictionary.h>
+#include <pxr/imaging/hd/pluginRenderDelegateUniqueHandle.h>
+#include <pxr/imaging/hd/renderBuffer.h>
+#include <pxr/imaging/hd/renderIndex.h>
+#include <pxr/imaging/hd/renderPass.h>
+#include <pxr/imaging/hd/renderPassState.h>
+#include <pxr/imaging/hd/sceneIndex.h>
+#include <pxr/imaging/hd/sceneIndexObserver.h>
+#include <pxr/imaging/hd/tokens.h>
+
+#include <atomic>
+#include <functional>
+#include <memory>
+#include <mutex>
+#include <string>
+#include <vector>
+
+PXR_NAMESPACE_OPEN_SCOPE
+
+class HdUsdccNprBaseRenderer
+{
+public:
+    HdUsdccNprBaseRenderer();
+    ~HdUsdccNprBaseRenderer();
+
+    HdUsdccNprBaseRenderer(const HdUsdccNprBaseRenderer&) = delete;
+    HdUsdccNprBaseRenderer& operator=(const HdUsdccNprBaseRenderer&) = delete;
+
+    // Must be called when hdUsdccNpr receives its terminal scene index.
+    void SetTerminalSceneIndex(HdSceneIndexBaseRefPtr const& terminalSceneIndex);
+
+    // Increments whenever any prim (including lights/materials) changes in the terminal scene index.
+    int GetSceneVersion() const { return _sceneVersion.load(); }
+
+    // Callback invoked on progressive milestones in viewport mode (buffers may be half-res on the initial preview).
+    using ProgressCallback = std::function<void(const usdcc_npr::StyleBuffers& buffers, int samples, bool isFinal)>;
+
+    // Renders the shaded base frame + G-buffer + LPEs using hdUcr.
+    // Returns false if cancelled or if hdUcr is unavailable (logs a warning once).
+    bool Render(HdRenderPassStateSharedPtr const& sourcePassState, TfTokenVector const& renderTags, int width,
+                int height, const usdcc_npr::FrameStyleSettings& styleSettings, bool isViewport,
+                const std::function<bool()>& cancelled, usdcc_npr::StyleBuffers* outBuffers,
+                const ProgressCallback& onProgress = {});
+
+private:
+    class VersionObserver final : public HdSceneIndexObserver
+    {
+    public:
+        explicit VersionObserver(std::atomic<int>* version) : _version(version) {}
+        static bool _IsSceneContent(const HdSceneIndexBase& sender, SdfPath const& path)
+        {
+            if (path.IsEmpty() || path == SdfPath::AbsoluteRootPath())
+                return false;
+            const std::string& s = path.GetString();
+            if (s.size() >= 2 && s[0] == '/' && s[1] == '_')
+                return false;
+            const TfToken type = sender.GetPrim(path).primType;
+            return type != HdPrimTypeTokens->renderSettings && type != HdPrimTypeTokens->camera &&
+                   type != HdPrimTypeTokens->renderBuffer;
+        }
+        void PrimsAdded(const HdSceneIndexBase& sender, const AddedPrimEntries& entries) override
+        {
+            for (const auto& e : entries)
+                if (_IsSceneContent(sender, e.primPath))
+                {
+                    ++(*_version);
+                    return;
+                }
+        }
+        void PrimsRemoved(const HdSceneIndexBase&, const RemovedPrimEntries& entries) override
+        {
+            for (const auto& e : entries)
+            {
+                const std::string& s = e.primPath.GetString();
+                if (!(s.size() >= 2 && s[0] == '/' && s[1] == '_'))
+                {
+                    ++(*_version);
+                    return;
+                }
+            }
+        }
+        void PrimsDirtied(const HdSceneIndexBase& sender, const DirtiedPrimEntries& entries) override
+        {
+            for (const auto& e : entries)
+                if (_IsSceneContent(sender, e.primPath))
+                {
+                    ++(*_version);
+                    return;
+                }
+        }
+        void PrimsRenamed(const HdSceneIndexBase&, const RenamedPrimEntries&) override { ++(*_version); }
+
+    private:
+        std::atomic<int>* _version;
+    };
+
+    struct AovSlot
+    {
+        TfToken name;
+        HdFormat format = HdFormatInvalid;
+        HdRenderBuffer* buffer = nullptr;
+    };
+
+    struct BufferPool
+    {
+        int width = 0;
+        int height = 0;
+        bool hasLpes = false;
+        std::vector<AovSlot> slots;
+    };
+
+    struct RenderKey
+    {
+        int width = 0;
+        int height = 0;
+        int sceneVersion = 0;
+        int samples = 0;
+        int seed = 0;
+        bool denoise = false;
+        bool needLpes = false;
+        GfMatrix4d view{0.0};
+        GfMatrix4d projection{0.0};
+
+        bool operator==(const RenderKey& o) const
+        {
+            return width == o.width && height == o.height && sceneVersion == o.sceneVersion && samples == o.samples &&
+                   seed == o.seed && denoise == o.denoise && needLpes == o.needLpes && view == o.view &&
+                   projection == o.projection;
+        }
+    };
+
+    bool _EnsureInitialized(HdSceneIndexBaseRefPtr const& terminalSceneIndex);
+    void _ReleasePool(BufferPool* pool);
+    bool _AllocatePool(BufferPool* pool, const char* prefix, int width, int height, bool needLpes);
+    void _CopyPoolToBuffers(const BufferPool& pool, usdcc_npr::StyleBuffers* out) const;
+    void _SetUcrSettingIfChanged(TfToken const& key, VtValue const& value);
+
+    // Protects _terminalSceneIndex ONLY (never held during rendering, so UI thread never blocks).
+    std::mutex _sceneIndexMutex;
+    HdSceneIndexBaseRefPtr _terminalSceneIndex;
+    std::atomic<int> _sceneVersion{1};
+    VersionObserver _observer{&_sceneVersion};
+
+    // Protects hdUcr render state on the render thread.
+    std::mutex _renderMutex;
+    HdSceneIndexBaseRefPtr _attachedSceneIndex;
+    bool _initAttempted = false;
+    bool _available = false;
+    HdPluginRenderDelegateUniqueHandle _ucrDelegate;
+    std::unique_ptr<HdRenderIndex> _ucrRenderIndex;
+    HdSceneIndexBaseRefPtr _ucrSceneIndex;
+    HdRenderPassSharedPtr _ucrRenderPass;
+
+    BufferPool _fullPool;
+    BufferPool _previewPool;
+    RenderKey _lastKey;
+    bool _hasCompletedRender = false;
+    VtDictionary _cachedUcrSettings;
+};
+
+PXR_NAMESPACE_CLOSE_SCOPE
