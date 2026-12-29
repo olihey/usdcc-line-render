@@ -688,11 +688,13 @@ Six looks come with the renderer, in [styles/volumes.usda](styles/volumes.usda).
 |---|---|---|
 | `npr:volume:fill` | `none` | `none`, `shapes` or `strokes` |
 | `npr:volume:fill:style` | | A relationship to the `LineStyle` of the paint: its medium with the numbers of that, its opacity, and its width for the brush. Without one shapes are ink and strokes are oil |
+| `npr:volume:colorsFrom` | `auto` | Where the [colors](#colors-of-smoke-and-fire) come from: `material`, `colors` for those below, or `auto` for those that are set and the material for the rest |
 | `npr:volume:colors` | three | One for each tone, from shadow to light |
-| `npr:volume:hotColor` | yellow | Of what is hot |
+| `npr:volume:heatColors` | yellow | Of what is hot, from cool to hot. `npr:volume:hotColor` is the same for one color |
+| `npr:volume:heatCuts` | 0.42 | How hot it is, from 0 to 1, where each of the heat colors begins: as many as there are colors. Without them they are spread evenly |
 | `npr:volume:cuts` | 0.3, 0.5 | How lit smoke is, from 0 to 1, where one tone ends and the next one begins. Without them they are spread evenly |
 | `npr:volume:strength` | 0 | How much smoke hides: all but exp(-strength) of what is behind it, for a density of 1 over one unit of the scene. With 0 each picture finds its own |
-| `npr:volume:hottest` | 0 | The heat that counts as hot as can be, in the unit of the file. With 0 that is the hottest place of each picture |
+| `npr:volume:hottest` | 0 | The heat that counts as hot as can be, in the unit of the file. With 0 that is the hottest place of each picture. For the colors of a material it is the heat with the last of them, and need not be set |
 | `npr:volume:smooth` | 2.2 | Pixels at the [reference height](#picture-size) by which the tones are blurred before they are cut |
 | `npr:volume:frames` | 1 | With 3 the tones are a mix of this frame and those before and after it |
 | `npr:volume:resolution` | 256 | The most voxels along a side that are read, up to 512. A finer file is read in larger steps |
@@ -701,14 +703,15 @@ Six looks come with the renderer, in [styles/volumes.usda](styles/volumes.usda).
 
 What a prim says goes for all volumes below it, unless one says otherwise.
 
-- The smoke is the field `density`, or the only one there is. What is hot is `temperature`, `heat` or `flame`. A level set
-  is as good as smoke. Grids need one `float` for each voxel.
+- The smoke is the field `density`, or the only one there is. What is hot is the field its material has light from, or
+  else `temperature`, `heat`, `flame` or `flames`. Fire without a `density` is there where it is hot. A level set is as
+  good as smoke. Grids need one `float` for each voxel.
 - The light comes from the upper left, as it does for [paint](#paint). Lights of the stage do nothing.
 - Smoke hides a line where it hides more than half of it. Surfaces hide smoke, and get their own outline there.
 - Areas lie under all lines, those of the far volume first. [Watercolor](#watercolor) lies under everything, so smoke in
   watercolor is under smoke in ink whichever is nearer.
-- For an animation, set `npr:volume:strength`, and `npr:volume:hottest` for fire. Without them the shapes swell and
-  shrink with what each picture finds. [In usdcc](#styles-in-usdcc) a button takes those of one frame for all. Elsewhere
+- For an animation, set `npr:volume:strength`, and `npr:volume:hottest` for fire without a material. Without them the
+  shapes swell and shrink with what each picture finds. [In usdcc](#styles-in-usdcc) a button takes those of one frame for all. Elsewhere
   the render stats have them as `volumeStrengths` and `volumeHottest`, by the path of the volume, and the renderer's
   command `writeVolumes` writes them to its `file`:
   `{"volumes": {"/World/Smoke": {"strength": 8.8, "hottest": 1200}}}`.
@@ -716,8 +719,40 @@ What a prim says goes for all volumes below it, unless one says otherwise.
   away. What is there for one frame only is not drawn. It reads the files of the frames before and after, one new file for
   each frame of a sequence that is played, and looks at the smoke three times. Smoke that moves smoothly does not need it.
 - Volumes are not in [SVG files](#svg-files), and not seen in [mirrors](#lines-in-mirrors).
-- A material does nothing, and there are no Field3D files.
+- There are no Field3D files.
 - It needs an OpenUSD that was [built with OpenVDB](#build).
+
+### Colors of smoke and fire
+
+An explosion begins yellow, breaks up into fire between dark smoke and ends gray. A file has no colors for that, only
+numbers such as `density` and `flames`, and it is the material that makes colors of them. So smoke and fire are painted in
+those of their material, if it has a volume in MaterialX:
+
+![An explosion as Storm draws it, in strokes and in flat shapes](docs/volume_colors.jpg)
+
+- **Smoke** is as light as its material scatters light: `scattering` against `absorption`, in as many tones as there are
+  `npr:volume:cuts`, and one more.
+- **Fire** has the color of the light that comes out of the volume, and is where enough of it gets through the smoke before
+  it. The paint of a fire is never dark. That does not depend on the picture, so nothing has to be held in an animation.
+- The light has to come from one field, by nodes that do arithmetic: `add`, `subtract`, `multiply`, `divide`, `power`,
+  `sqrt`, `min`, `max`, `clamp`, `mix`, `remap`, `smoothstep`, `invert`, `combine3`, `convert` and `blackbody`. The volume
+  is a `volume` with a `uniform_edf` and an `anisotropic_vdf` or `absorption_vdf`, or sums, mixes and multiples of those.
+  With `npr:volume:colorsFrom = "material"` there is a warning about what can't be read.
+- A shader in `glslfx`, which is Storm's own, can't be read, and neither can noise or textures in a volume.
+
+Without such a material, or to paint it otherwise, say the colors of the heat, from cool to hot. All of them are there at
+the same time, each where it is that hot:
+
+```usda
+color3f[] npr:volume:colors = [(0.02, 0.02, 0.022), (0.09, 0.08, 0.075), (0.3, 0.27, 0.24)]
+color3f[] npr:volume:heatColors = [(0.5, 0.05, 0.01), (1, 0.3, 0.03), (1, 0.8, 0.3)]
+float npr:volume:hottest = 5
+```
+
+- What is set wins over the material, the smoke and the fire each for itself. The looks `Fire`, `Shimmer` and
+  `WashedSmoke` set both. `FlatSmoke` and `OilSmoke` set none.
+- Strokes have the colors in between two of the heat colors, too. Shapes have an area for each.
+- [Watercolor](#watercolor) has a wash for each heat color, and leaves the paper bare if there is only one.
 
 ### Strokes of smoke
 
@@ -749,7 +784,7 @@ def Volume "Smoke" (prepend apiSchemas = ["LineVolumeAPI"])
 - Strokes change more from frame to frame than flat shapes. When the camera moves they go with the smoke, and what comes
   into view gets new ones. Around still smoke that changes the paint no more than smoke that moves does by itself: about
   4 % a frame at 2.5 degrees a frame. In a fast move it is more.
-- The lightest strokes take on some of `npr:volume:hotColor` near what is hot, unless the style of the paint has a
+- The lightest strokes take on some of the first of the `npr:volume:heatColors` near what is hot, unless the style of the paint has a
   `npr:mixColor`.
 - There are no lines between the tones, and strokes go a little beyond the outline. A style with `npr:show = false` for the
   `outline` takes that away.

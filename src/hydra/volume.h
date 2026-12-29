@@ -3,6 +3,7 @@
 
 #include "hydra/lineStyle.h"
 #include "hydra/vdb.h"
+#include "hydra/volumeMaterial.h"
 #include "core/volume.h"
 
 #include <pxr/pxr.h>
@@ -47,6 +48,8 @@ protected:
     HdDirtyBits _PropagateDirtyBits(HdDirtyBits bits) const override { return bits; }
 
 private:
+    // Gives the look the colors of the material where it wants those.
+    void _TakeColors();
     // Reads the files that its fields name now, and in the frames beside this one if it is asked to, but for those
     // that it has.
     void _ReadSmoke(HdSceneDelegate* sceneDelegate);
@@ -62,7 +65,11 @@ private:
     std::vector<Read> _read;
     usdcc_npr::VolumePlacement _placement;
     usdcc_npr::StyleBinding _styles;  // of this prim and those above it, not of its instances
+    usdcc_npr::VolumeLook _look;      // as the prims say it. That of the placement has the colors of the material
     HdUsdccNprVolumeReading _reading;
+    HdUsdccNprVolumeMaterial _material;
+    bool _glows = false;     // whether what is hot is what the material says
+    std::string _told;       // what has been warned of
     bool _isSynced = false;
     bool _isCarried = false;  // whether it is counted as one with strokes that go with the smoke
 };

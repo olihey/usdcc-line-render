@@ -7,7 +7,10 @@
     )
 
 A volume needs a npr:volume:strength of its own to stay the same in an animation, and one that is hot a
-npr:volume:hottest. Those depend on the smoke, so no look has them. The panel Line Styles in usdcc finds them."""
+npr:volume:hottest, unless its fire has the colors of its material. Those numbers depend on the smoke, so no look has
+them. The panel Line Styles in usdcc finds them.
+
+FlatSmoke and OilSmoke say nothing about colors: smoke has those of its material, or else three tones of a cool gray."""
 )
 
 def "InkedSmoke" (
@@ -44,12 +47,10 @@ def "InkedSmoke" (
 }
 
 def "FlatSmoke" (
-    doc = "Three flat tones with sharp borders, and a thin line around them."
+    doc = "Flat tones with sharp borders in the colors of the material, and a thin line around them."
 )
 {
     token npr:volume:fill = "shapes"
-    color3f[] npr:volume:colors = [(0.045, 0.06, 0.11), (0.25, 0.29, 0.38), (0.8, 0.78, 0.72)]
-    color3f npr:volume:hotColor = (1, 0.75, 0.35)
     rel npr:volume:fill:style = <LineStyles/Paint>
     rel npr:outline:style = <LineStyles/Outline>
     rel npr:crease:style = <LineStyles/Inside>
@@ -77,12 +78,10 @@ def "FlatSmoke" (
 }
 
 def "OilSmoke" (
-    doc = "Strokes of oil paint that go with the smoke, and no line around them."
+    doc = "Strokes of oil paint in the colors of the material that go with the smoke, and no line around them."
 )
 {
     token npr:volume:fill = "strokes"
-    color3f[] npr:volume:colors = [(0.045, 0.06, 0.11), (0.25, 0.29, 0.38), (0.8, 0.78, 0.72)]
-    color3f npr:volume:hotColor = (1, 0.75, 0.35)
     rel npr:volume:fill:style = <LineStyles/Paint>
     rel npr:outline:style = <LineStyles/Outline>
 

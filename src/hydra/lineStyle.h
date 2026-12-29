@@ -84,7 +84,10 @@ PXR_NAMESPACE_OPEN_SCOPE
     ((volumeFill, "volume:fill"))           \
     ((volumeFillStyle, "volume:fill:style")) \
     ((volumeColors, "volume:colors"))       \
+    ((volumeColorsFrom, "volume:colorsFrom")) \
     ((volumeHotColor, "volume:hotColor"))   \
+    ((volumeHeatColors, "volume:heatColors")) \
+    ((volumeHeatCuts, "volume:heatCuts"))   \
     ((volumeCuts, "volume:cuts"))           \
     ((volumeStrength, "volume:strength"))   \
     ((volumeHottest, "volume:hottest"))     \
@@ -93,6 +96,9 @@ PXR_NAMESPACE_OPEN_SCOPE
     ((volumeResolution, "volume:resolution")) \
     ((volumeStrokes, "volume:strokes"))     \
     ((volumePlaces, "volume:places"))       \
+    ((automatic, "auto"))                   \
+    (material)                              \
+    (colors)                                \
     (shapes)                                \
     (strokes)                               \
     (none)                                  \
@@ -132,6 +138,11 @@ struct HdUsdccNprVolumeReading
 {
     int resolution = 256;     // the most voxels along a side
     bool isOverTime = false;  // whether its tones are those of the frames beside it too
+    // Whether the smoke and what is hot have the colors of the material, if it has some that can be read. If not, or if
+    // these say no, those of the look are what the prims say, or the usual ones.
+    bool wantsSmoke = true, wantsHeat = true;
+    bool isAsked = false;  // for the material, by name: then it is worth a warning that it has none
+    bool hasHeatCuts = false;
 };
 
 // The same about how smoke is painted.

@@ -296,13 +296,26 @@ class "LineVolumeAPI" (
         displayName = "Fill Style"
         doc = "The LineStyle of the paint: its medium with the numbers of that, its opacity, and its width for the brush. Without one shapes are ink and strokes are oil."
     )
+    token npr:volume:colorsFrom = "auto" (
+        displayName = "Colors From"
+        allowedTokens = ["auto", "material", "colors"]
+        doc = "Where the colors come from. With material the smoke is as light as its material says, and what is hot has the color of the light that the material gives off there, as far as both can be read from MaterialX; the colors below are for the rest. With colors it is these only. With auto a volume has the colors that it or a prim above it says, and those of its material for what nobody says."
+    )
     color3f[] npr:volume:colors = [(0.045, 0.06, 0.11), (0.25, 0.29, 0.38), (0.8, 0.78, 0.72)] (
         displayName = "Colors"
         doc = "One for each tone, from shadow to light."
     )
     color3f npr:volume:hotColor = (1, 0.75, 0.35) (
         displayName = "Hot Color"
-        doc = "Of what is hot, if the volume has a field temperature, heat or flame."
+        doc = "Of what is hot, if the volume has a field temperature, heat, flame or flames. For more than one color there are the Heat Colors."
+    )
+    color3f[] npr:volume:heatColors = [(1, 0.75, 0.35)] (
+        displayName = "Heat Colors"
+        doc = "Of what is hot, from cool to hot, instead of the Hot Color. Strokes have the colors in between, too."
+    )
+    float[] npr:volume:heatCuts = [0.42] (
+        displayName = "Heat Cuts"
+        doc = "How hot it is, from 0 to 1, where each of the heat colors begins: as many as there are colors. What is cooler is smoke. Without them they are spread evenly. With the colors of a material there are as many as there are cuts."
     )
     float[] npr:volume:cuts = [0.3, 0.5] (
         displayName = "Cuts"
@@ -314,7 +327,7 @@ class "LineVolumeAPI" (
     )
     float npr:volume:hottest = 0 (
         displayName = "Hottest"
-        doc = "The heat that counts as hot as can be, in the unit of the file. With 0 that is the hottest place of each picture, and in an animation the border of what is hot would move with that."
+        doc = "The heat that counts as hot as can be, in the unit of the file. With the colors of a material it is the heat with the last of them, which is found if this is 0. Else with 0 that is the hottest place of each picture, and in an animation the border of what is hot would move with that."
     )
     float npr:volume:smooth = 2.2 (
         displayName = "Smooth"

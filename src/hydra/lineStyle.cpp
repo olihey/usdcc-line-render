@@ -30,6 +30,8 @@ constexpr int kMostCopies = 16;
 // The most voxels along a side of a volume that one may ask for: that is half a gigabyte.
 constexpr int kMostResolution = 512;
 constexpr size_t kMostTones = 32;
+// The same for what is hot.
+constexpr size_t kMostHeats = 16;
 // Pixels by which the tones of smoke are blurred.
 constexpr float kMostSmooth = 100.0f;
 // Of strokes over each other.
@@ -282,32 +284,67 @@ usdcc_npr::VolumeLook HdUsdccNprReadVolumeLook(HdRenderIndex const& index, SdfPa
     const auto isColor = [](GfVec3f const& c) {
         return std::isfinite(c[0]) && std::isfinite(c[1]) && std::isfinite(c[2]);
     };
-    if (const std::optional<VtVec3fArray> colors = Read<VtVec3fArray>(read(HdUsdccNprLineTokens->volumeColors));
-        colors && !colors->empty() && std::all_of(colors->cbegin(), colors->cend(), isColor))
-        look.colors.assign(colors->cbegin(), colors->cbegin() + std::min(colors->size(), kMostTones));
+    const auto readColors = [&](TfToken const& name, size_t most, std::vector<GfVec3f>* colors) {
+        const std::optional<VtVec3fArray> said = Read<VtVec3fArray>(read(name));
+        if (!said || said->empty() || !std::all_of(said->cbegin(), said->cend(), isColor))
+            return false;
+        colors->assign(said->cbegin(), said->cbegin() + std::min(said->size(), most));
+        return true;
+    };
+    bool saysSmoke = readColors(HdUsdccNprLineTokens->volumeColors, kMostTones, &look.colors);
+    bool saysHeat = readColors(HdUsdccNprLineTokens->volumeHeatColors, kMostHeats, &look.heatColors);
     if (const std::optional<GfVec3f> hot = HdUsdccNprReadColor(read(HdUsdccNprLineTokens->volumeHotColor));
-        hot && isColor(*hot))
-        look.hotColor = *hot;
+        hot && isColor(*hot) && !saysHeat)
+    {
+        look.heatColors = {*hot};
+        saysHeat = true;
+    }
+    const TfToken from = Read<TfToken>(read(HdUsdccNprLineTokens->volumeColorsFrom)).value_or(TfToken());
+    if (from == HdUsdccNprLineTokens->material || from == HdUsdccNprLineTokens->colors)
+        saysSmoke = saysHeat = from == HdUsdccNprLineTokens->colors;
+    else if (!from.IsEmpty() && from != HdUsdccNprLineTokens->automatic)
+        TF_WARN("usdcc NPR: a volume can't have its colors from '%s'; there are 'auto', 'material' and 'colors'",
+                from.GetText());
+    reading->wantsSmoke = !saysSmoke;
+    reading->wantsHeat = !saysHeat;
+    reading->isAsked = from == HdUsdccNprLineTokens->material;
+    // The cuts that a prim says, if there are `count` of them. False if it says none.
+    const auto readCuts = [&](TfToken const& name, size_t count, std::vector<float>* cuts) {
+        const std::optional<VtFloatArray> asked = Read<VtFloatArray>(read(name));
+        if (!asked || asked->empty())
+            return false;
+        if (asked->size() != count ||
+            !std::all_of(asked->cbegin(), asked->cend(), [](float cut) { return std::isfinite(cut); }))
+        {
+            TF_WARN("usdcc NPR: <%s> needs %zu numbers in npr:%s for its colors, not %zu", id.GetText(), count,
+                    name.GetText(), asked->size());
+            return false;
+        }
+        cuts->assign(asked->cbegin(), asked->cend());
+        std::sort(cuts->begin(), cuts->end());
+        return true;
+    };
+    // As far from each other as the default ones, which are around the same middle, or closer if there are many.
+    const auto spread = [](size_t count, float middle, float step, std::vector<float>* cuts) {
+        cuts->resize(count);
+        for (size_t i = 0; i < count; ++i)
+            (*cuts)[i] = middle + step * (float(i) - 0.5f * float(count - 1));
+    };
     const size_t cuts = look.colors.size() - 1;
-    const std::optional<VtFloatArray> asked = Read<VtFloatArray>(read(HdUsdccNprLineTokens->volumeCuts));
-    const bool fits = asked && asked->size() == cuts &&
-                      std::all_of(asked->cbegin(), asked->cend(), [](float cut) { return std::isfinite(cut); });
-    if (fits)
+    if (!readCuts(HdUsdccNprLineTokens->volumeCuts, cuts, &look.cuts))
+        spread(cuts, 0.4f, std::min(0.2f, 0.8f / float(cuts + 1)), &look.cuts);
+    const size_t heats = look.heatColors.size();
+    if (reading->wantsHeat)
     {
-        look.cuts.assign(asked->cbegin(), asked->cend());
-        std::sort(look.cuts.begin(), look.cuts.end());
+        // A material has as many colors as there are cuts.
+        const std::optional<VtFloatArray> asked = Read<VtFloatArray>(read(HdUsdccNprLineTokens->volumeHeatCuts));
+        const size_t count = asked ? std::min(asked->size(), kMostHeats) : 0;
+        reading->hasHeatCuts = count > 0 && readCuts(HdUsdccNprLineTokens->volumeHeatCuts, count, &look.heatCuts);
+        if (reading->hasHeatCuts && count != heats)
+            look.heatColors.resize(count, look.heatColors.back());
     }
-    else
-    {
-        if (asked && !asked->empty())
-            TF_WARN("usdcc NPR: <%s> has %zu tones and needs %zu cuts between them, not %zu", id.GetText(),
-                    look.colors.size(), cuts, asked->size());
-        // As far from each other as the default ones, which are around the same middle, or closer if there are many.
-        look.cuts.resize(cuts);
-        const float step = std::min(0.2f, 0.8f / float(cuts + 1));
-        for (size_t i = 0; i < cuts; ++i)
-            look.cuts[i] = 0.4f + step * (float(i) - 0.5f * float(cuts - 1));
-    }
+    else if (!readCuts(HdUsdccNprLineTokens->volumeHeatCuts, heats, &look.heatCuts))
+        spread(heats, 0.42f, std::min(0.17f, 0.72f / float(heats)), &look.heatCuts);
     look.strength = double(readNumber(HdUsdccNprLineTokens->volumeStrength, 0.0f, kFurthest).value_or(0.0f));
     look.hottest = double(readNumber(HdUsdccNprLineTokens->volumeHottest, 0.0f, kFurthest).value_or(0.0f));
     look.smooth = readNumber(HdUsdccNprLineTokens->volumeSmooth, 0.0f, kMostSmooth).value_or(look.smooth);

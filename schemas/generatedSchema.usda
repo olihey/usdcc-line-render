@@ -435,6 +435,14 @@ class "LineVolumeAPI" (
         displayName = "Colors"
         doc = "One for each tone, from shadow to light."
     )
+    token npr:volume:colorsFrom = "auto" (
+        allowedTokens = ["auto", "material", "colors"]
+        customData = {
+            string userDocBrief = "Where the colors come from."
+        }
+        displayName = "Colors From"
+        doc = "Where the colors come from. With material the smoke is as light as its material says, and what is hot has the color of the light that the material gives off there, as far as both can be read from MaterialX; the colors below are for the rest. With colors it is these only. With auto a volume has the colors that it or a prim above it says, and those of its material for what nobody says."
+    )
     float[] npr:volume:cuts = [0.3, 0.5] (
         customData = {
             string userDocBrief = "How lit smoke is, from 0 to 1, where one tone ends and the next one begins: one less than there are colors."
@@ -464,19 +472,33 @@ class "LineVolumeAPI" (
         displayName = "Frames"
         doc = "With 3 the tones are a mix of this frame and those before and after it, so that what is there for one frame only does not flicker. For that the files of those are read too."
     )
+    color3f[] npr:volume:heatColors = [(1, 0.75, 0.35)] (
+        customData = {
+            string userDocBrief = "Of what is hot, from cool to hot, instead of the Hot Color."
+        }
+        displayName = "Heat Colors"
+        doc = "Of what is hot, from cool to hot, instead of the Hot Color. Strokes have the colors in between, too."
+    )
+    float[] npr:volume:heatCuts = [0.42] (
+        customData = {
+            string userDocBrief = "How hot it is, from 0 to 1, where each of the heat colors begins: as many as there are colors."
+        }
+        displayName = "Heat Cuts"
+        doc = "How hot it is, from 0 to 1, where each of the heat colors begins: as many as there are colors. What is cooler is smoke. Without them they are spread evenly. With the colors of a material there are as many as there are cuts."
+    )
     color3f npr:volume:hotColor = (1, 0.75, 0.35) (
         customData = {
-            string userDocBrief = "Of what is hot, if the volume has a field temperature, heat or flame."
+            string userDocBrief = "Of what is hot, if the volume has a field temperature, heat, flame or flames."
         }
         displayName = "Hot Color"
-        doc = "Of what is hot, if the volume has a field temperature, heat or flame."
+        doc = "Of what is hot, if the volume has a field temperature, heat, flame or flames. For more than one color there are the Heat Colors."
     )
     float npr:volume:hottest = 0 (
         customData = {
             string userDocBrief = "The heat that counts as hot as can be, in the unit of the file."
         }
         displayName = "Hottest"
-        doc = "The heat that counts as hot as can be, in the unit of the file. With 0 that is the hottest place of each picture, and in an animation the border of what is hot would move with that."
+        doc = "The heat that counts as hot as can be, in the unit of the file. With the colors of a material it is the heat with the last of them, which is found if this is 0. Else with 0 that is the hottest place of each picture, and in an animation the border of what is hot would move with that."
     )
     asset npr:volume:places (
         customData = {

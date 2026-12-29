@@ -127,7 +127,8 @@ void testNames()
                                      _style->motionJoints, _style->motionFigure, _style->ink,         _style->pencil,
                                      _style->oil,          _style->watercolor,   _style->pastel,      _style->crayon,
                                      _style->airbrush,     _style->none,         _style->lines,       _style->multiples,
-                                     _style->smear,        _style->shapes,       _style->strokes};
+                                     _style->smear,        _style->shapes,       _style->strokes,     _style->automatic,
+                                     _style->material,     _style->colors};
     const auto isOfVolume = [](const TfToken& token) { return TfStringStartsWith(token.GetString(), "volume:"); };
     for (const TfToken& token : _style->allTokens)
         if (other.count(token) == 0 && !isOfVolume(token))
@@ -238,7 +239,11 @@ void testDefaults()
                   VtValue(VtVec3fArray(look.colors.begin(), look.colors.end())) &&
               fallback("LineVolumeAPI", "npr:volume:cuts") ==
                   VtValue(VtFloatArray(look.cuts.begin(), look.cuts.end())) &&
-              fallback("LineVolumeAPI", "npr:volume:hotColor") == VtValue(look.hotColor) &&
+              fallback("LineVolumeAPI", "npr:volume:hotColor") == VtValue(look.heatColors.front()) &&
+              fallback("LineVolumeAPI", "npr:volume:heatColors") ==
+                  VtValue(VtVec3fArray(look.heatColors.begin(), look.heatColors.end())) &&
+              fallback("LineVolumeAPI", "npr:volume:heatCuts") ==
+                  VtValue(VtFloatArray(look.heatCuts.begin(), look.heatCuts.end())) &&
               fallback("LineVolumeAPI", "npr:volume:strength") == VtValue(float(look.strength)) &&
               fallback("LineVolumeAPI", "npr:volume:hottest") == VtValue(float(look.hottest)) &&
               fallback("LineVolumeAPI", "npr:volume:strokes") == VtValue(look.strokes) &&

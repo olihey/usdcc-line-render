@@ -274,9 +274,12 @@ bool Smoke::look(const Frame& frame, const Scene* scene, const std::function<boo
                 const double to = hasSurfaces ? whole * scene->firstHit(first, first + (last - first) * whole) : whole;
                 const double step = kStep * _voxel / ray.length;
                 double clear = 1.0, lit = 0.0, heat = 0.0, distance = 0.0, alpha = 0.0;
+                // Light comes through smoke as the material of that has it, which may be less thick than the paint.
+                const bool glows = _volume.glows && _hottest > 0.0;
+                double through = glows ? 1.0 : 0.0;
                 // Rays do not all take their steps at the same depth, or those would show as rings.
                 double part = step * unitOf(uint32_t(column), uint32_t(row), 7u);
-                for (double t = from; t < whole && clear > kLeast; t += part, part = step)
+                for (double t = from; t < whole && (clear > kLeast || through > kLeast); t += part, part = step)
                 {
                     // One step ends where the surface is.
                     const bool isSeen = t < to;
@@ -284,11 +287,17 @@ bool Smoke::look(const Frame& frame, const Scene* scene, const std::function<boo
                     const double middle = t + 0.5 * part;
                     const GfVec3d here = ray.at(middle);
                     const double density = _densityAt(here);
+                    if (glows)
+                    {
+                        const double length = part * ray.length;
+                        heat += through * std::max(double(_volume.at(_volume.heat, here)), 0.0) * length;
+                        through *= std::exp(-double(_volume.dims) * density * length);
+                    }
                     if (density <= 0.0)
                         continue;
                     const double seen = clear * (1.0 - std::exp(-_strength * density * part * ray.length));
                     lit += seen * _litAt(here, light, shade);
-                    if (_hottest > 0.0)
+                    if (_hottest > 0.0 && !glows)
                         heat += seen * std::clamp(double(_volume.at(_volume.heat, here)) / _hottest, 0.0, 1.0);
                     clear -= seen;
                     if (!isSeen)
@@ -301,7 +310,7 @@ bool Smoke::look(const Frame& frame, const Scene* scene, const std::function<boo
                     continue;
                 map->whole.set(x, y) = float(all);
                 map->lit.set(x, y) = float(lit / all);
-                map->heat.set(x, y) = float(heat / all);
+                map->heat.set(x, y) = float(glows ? heat / (1.0 + heat) : heat / all);
                 if (alpha < 1e-4)
                     continue;
                 map->alpha.set(x, y) = float(alpha);

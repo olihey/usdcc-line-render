@@ -92,7 +92,8 @@ HdDirtyBits HdUsdccNprVolume::GetInitialDirtyBitsMask() const
 {
     return HdChangeTracker::InitRepr | HdChangeTracker::DirtyPrimID | HdChangeTracker::DirtyRenderTag |
            HdChangeTracker::DirtyTransform | HdChangeTracker::DirtyVisibility | HdChangeTracker::DirtyPrimvar |
-           HdChangeTracker::DirtyInstancer | HdChangeTracker::DirtyInstanceIndex | HdChangeTracker::DirtyVolumeField;
+           HdChangeTracker::DirtyInstancer | HdChangeTracker::DirtyInstanceIndex | HdChangeTracker::DirtyVolumeField |
+           HdChangeTracker::DirtyMaterialId;
 }
 
 void HdUsdccNprVolume::Sync(HdSceneDelegate* sceneDelegate, HdRenderParam* renderParam, HdDirtyBits* dirtyBits,
@@ -105,8 +106,14 @@ void HdUsdccNprVolume::Sync(HdSceneDelegate* sceneDelegate, HdRenderParam* rende
     if (isStyled)
     {
         _styles = HdUsdccNprReadBinding(index, id);
-        _placement.look = HdUsdccNprReadVolumeLook(index, id, &_reading);
+        _look = HdUsdccNprReadVolumeLook(index, id, &_reading);
     }
+    // The scene index reports a change of the material itself as one of which material it is.
+    const bool isMaterial = *dirtyBits & HdChangeTracker::DirtyMaterialId;
+    if (isMaterial)
+        _material = HdUsdccNprReadVolumeMaterial(index.GetTerminalSceneIndex(), sceneDelegate->GetMaterialId(id));
+    if (isStyled || isMaterial)
+        _TakeColors();
     _UpdateVisibility(sceneDelegate, dirtyBits);
     _UpdateInstancer(sceneDelegate, dirtyBits);
     HdInstancer::_SyncInstancerAndParents(index, GetInstancerId());
@@ -142,6 +149,25 @@ void HdUsdccNprVolume::Sync(HdSceneDelegate* sceneDelegate, HdRenderParam* rende
     *dirtyBits &= HdChangeTracker::Varying;
 }
 
+void HdUsdccNprVolume::_TakeColors()
+{
+    _placement.look = _look;
+    _glows = _reading.wantsHeat && !_material.heat.IsEmpty();
+    if (_glows)
+    {
+        // Of light as a map has it: from a quarter to six times what makes a pixel white.
+        if (!_reading.hasHeatCuts)
+            _placement.look.heatCuts = {0.2f, 0.42f, 0.66f, 0.86f};
+        HdUsdccNprTakeHeatColors(_material, &_placement.look);
+    }
+    if (_reading.wantsSmoke && (_material.hasSmoke || _glows))
+        HdUsdccNprTakeSmokeColors(_material, &_placement.look);
+    if (!_reading.isAsked || _material.problem.empty() || _material.problem == _told)
+        return;
+    _told = _material.problem;
+    TF_WARN("usdcc NPR: <%s> can't have all colors of its material: %s", GetId().GetText(), _told.c_str());
+}
+
 void HdUsdccNprVolume::_ReadSmoke(HdSceneDelegate* sceneDelegate)
 {
     HdVolumeFieldDescriptorVector const fields = sceneDelegate->GetVolumeFieldDescriptors(GetId());
@@ -149,7 +175,14 @@ void HdUsdccNprVolume::_ReadSmoke(HdSceneDelegate* sceneDelegate)
     // One field is the smoke, whatever its name is.
     if (!density && fields.size() == 1)
         density = &fields.front();
-    HdVolumeFieldDescriptor const* const heat = FindField(fields, kHeat);
+    HdVolumeFieldDescriptor const* heat = FindField(fields, kHeat);
+    const char* const lit[] = {_material.heat.GetText()};
+    HdVolumeFieldDescriptor const* const light = _glows ? FindField(fields, lit) : nullptr;
+    if (_glows)
+        heat = light;
+    // Fire without smoke is there where it is hot.
+    if (!density)
+        density = heat;
     // Only strokes go with the smoke.
     HdVolumeFieldDescriptor const* const velocity =
         _placement.look.fill == usdcc_npr::VolumeLook::Fill::kStrokes ? FindField(fields, kVelocity) : nullptr;
@@ -164,6 +197,12 @@ void HdUsdccNprVolume::_ReadSmoke(HdSceneDelegate* sceneDelegate)
         {
             smoke.density = *grid;
             smoke.heat = ReadGrid(sceneDelegate->GetRenderIndex(), heat, time);
+            if (light)
+                smoke.light = HdUsdccNprVdbLight{[of = _material.light](float x) {
+                                                     const GfVec3f all = of(x);
+                                                     return std::max({all[0], all[1], all[2]});
+                                                 },
+                                                 _material.dims, _material.key};
             smoke.velocity = ReadGrid(sceneDelegate->GetRenderIndex(), velocity, time);
             smoke.resolution = _reading.resolution;
         }
