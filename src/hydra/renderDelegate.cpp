@@ -19,6 +19,7 @@
 #include <pxr/imaging/hd/resourceRegistry.h>
 #include <pxr/imaging/hd/tokens.h>
 
+#include <map>
 #include <string>
 
 PXR_NAMESPACE_OPEN_SCOPE
@@ -98,10 +99,14 @@ HdAovDescriptor HdUlrRenderDelegate::GetDefaultAovDescriptor(TfToken const& name
 VtDictionary HdUlrRenderDelegate::GetRenderStats() const
 {
     const ulr::RenderStats stats = _job.GetStats();
-    // What a volume without a `line:volume:strength` got, by its path: with this number it stays the same.
-    VtDictionary strengths;
-    for (auto const& [id, strength] : stats.volumes.strengths)
-        strengths[id.GetString()] = VtValue(strength);
+    // What a volume without a `line:volume:strength` or `line:volume:hottest` got, by its path: with these numbers it
+    // stays the same.
+    const auto byPath = [](std::map<SdfPath, double> const& numbers) {
+        VtDictionary all;
+        for (auto const& [id, number] : numbers)
+            all[id.GetString()] = VtValue(number);
+        return VtValue(all);
+    };
     return {{"instances", VtValue(int(stats.instances))},
             {"segments", VtValue(int(stats.segments))},
             {"strokes", VtValue(int(stats.strokes))},
@@ -110,7 +115,8 @@ VtDictionary HdUlrRenderDelegate::GetRenderStats() const
             {"multiples", VtValue(int(stats.multiples))},
             {"mirrors", VtValue(int(stats.mirrors))},
             {"volumes", VtValue(int(stats.volumes.volumes))},
-            {"volumeStrengths", VtValue(strengths)},
+            {"volumeStrengths", byPath(stats.volumes.strengths)},
+            {"volumeHottest", byPath(stats.volumes.hottest)},
             {"materialsRead", VtValue(_renderParam->GetReadMaterials())},
             {"seconds", VtValue(stats.seconds)}};
 }

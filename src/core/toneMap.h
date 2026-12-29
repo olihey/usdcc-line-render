@@ -37,9 +37,13 @@ public:
     // `strength` is how much smoke with a density of 1 hides over a length of 1 in the scene: all but exp(-strength)
     // of what is behind it. If it is 0 the volume gets one with which its body just hides what is behind it. That
     // depends on the volume and on the side it is seen from, not on the size of the picture or how near it is.
-    Smoke(const Volume& volume, const pxr::GfMatrix4d& toWorld, const Frame& frame, double strength);
+    //
+    // `hottest` is the heat that a map has as 1. If it is 0 that is the hottest place in the volume.
+    Smoke(const Volume& volume, const pxr::GfMatrix4d& toWorld, const Frame& frame, double strength,
+          double hottest = 0.0);
 
     double strength() const { return _strength; }  // 0 if there is nothing to see
+    double hottest() const { return _hottest; }    // 0 if nothing is hot
     pxr::GfVec3d middle() const { return 0.5 * (_corner(0) + _corner(7)); }
     // How much of the way between two places in the world is clear of it, from 0 to 1.
     double clearOn(const pxr::GfVec3d& from, const pxr::GfVec3d& to) const;
@@ -81,7 +85,7 @@ private:
     const Volume& _volume;
     pxr::GfMatrix4d _toWorld, _toGrid;
     double _voxel = 0.0;  // its shortest side in the world
-    double _strength = 0.0;
+    double _strength = 0.0, _hottest = 0.0;
 };
 
 }  // namespace ulr

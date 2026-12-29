@@ -310,6 +310,50 @@ void testFiles()
     check(isNear(radiusOf(viewport.render()), first, 1e-6), "and back");
 }
 
+void testFrames()
+{
+    // A puff beside the ball that is there in one frame only.
+    const UsdStageRefPtr stage = newStage();
+    const std::string ball = write("ball.vdb", {ballGrid("density", 2.0), ballGrid("heat", 1.5, 100.0f)});
+    const openvdb::FloatGrid::Ptr both = ballGrid("density", 2.0), puff = ballGrid("puff", 1.0);
+    for (auto voxel = puff->cbeginValueOn(); voxel; ++voxel)
+        both->tree().setValue(voxel.getCoord().offsetBy(35, 0, 0), *voxel);
+    const std::string more = write("more.vdb", {both, ballGrid("heat", 1.5, 400.0f)});
+    const UsdVolVolume volume = addSmoke(stage, ball);
+    const UsdVolOpenVDBAsset density(stage->GetPrimAtPath(kSmoke.AppendChild(TfToken("density"))));
+    const UsdVolOpenVDBAsset heat = addField(volume, "heat", ball, "heat");
+    for (const UsdVolOpenVDBAsset& field : {density, heat})
+        for (int frame = 1; frame <= 5; ++frame)
+            field.GetFilePathAttr().Set(SdfAssetPath(frame == 3 ? more : ball), double(frame));
+    const UsdPrim prim = volume.GetPrim();
+    fill(prim);
+    say(prim, "line:volume:strength", SdfValueTypeNames->Float, 2.0f);
+    Viewport viewport(stage, kCamera);
+    viewport.setFrame(3.0);
+    check(around(viewport.render(), 3.5, 0.0, 0) > 0.9f, "a frame by itself has all of its smoke");
+    const auto hottest = [&] {
+        const VtDictionary stats = viewport.stats();
+        const VtDictionary all = VtDictionaryGet<VtDictionary>(stats, "volumeHottest", VtDefault = VtDictionary());
+        return VtDictionaryGet<double>(all, kSmoke.GetString(), VtDefault = 0.0);
+    };
+    check(isNear(hottest(), 400.0, 1.0), "the renderer says how hot it is: " + std::to_string(hottest()));
+    say(prim, "line:volume:hottest", SdfValueTypeNames->Float, 100.0f);
+    viewport.render();
+    check(hottest() == 100.0, "or takes the number it is given");
+
+    say(prim, "line:volume:frames", SdfValueTypeNames->Int, 3);
+    const Result third = viewport.render();
+    check(around(third, 3.5, 0.0, 0) == 0.0f && around(third, 0.0, 0.0, 0) > 0.99f,
+          "with those beside it what is there once is gone");
+    viewport.setFrame(2.0);
+    const Result second = viewport.render();
+    check(around(second, 3.5, 0.0, 0) == 0.0f, "and does not come a frame early");
+    viewport.setFrame(5.0);
+    check(around(viewport.render(), 0.0, 0.0, 0) > 0.99f, "the last frame has none after it");
+    viewport.setFrame(3.0);
+    check(viewport.render().color == third.color, "a frame is the same whichever one was before it");
+}
+
 void testGrids()
 {
     const UsdStageRefPtr stage = newStage();
@@ -446,7 +490,7 @@ int main(int argc, char** argv)
         {"outlines", testOutlines}, {"shapes", testShapes},       {"inheritance", testInheritance},
         {"heat", testHeat},         {"hiding", testHiding},       {"files", testFiles},
         {"grids", testGrids},       {"broken", testBroken},       {"instances", testInstances},
-        {"edits", testEdits}};
+        {"edits", testEdits},       {"frames", testFrames}};
     const auto found = cases.find(name);
     if (found == cases.end())
     {

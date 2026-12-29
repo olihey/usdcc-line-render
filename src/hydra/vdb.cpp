@@ -126,15 +126,7 @@ std::shared_ptr<const ulr::Volume> Read(HdUlrVdbSmoke const& smoke, std::string*
             smoke.heat->file == smoke.density.file ? grids : HioOpenVDBGridsFromAsset(smoke.heat->file);
         openvdb::FloatGrid::ConstPtr const heat = others ? FindGrid(*others, *smoke.heat) : nullptr;
         if (heat && heat->transform().isLinear())
-        {
             volume->heat = Sample(*heat, *density, steps, *volume);
-            const float hottest = *std::max_element(volume->heat.begin(), volume->heat.end());
-            if (hottest > 0.0f)
-                for (float& value : volume->heat)
-                    value = std::clamp(value / hottest, 0.0f, 1.0f);
-            else
-                volume->heat.clear();
-        }
         else  // The smoke is there without it.
             *problem = "'" + smoke.heat->file + "' has no grid '" + smoke.heat->name +
                        "' for what is hot. There are: " + (others ? NamesOf(*others) : "none");

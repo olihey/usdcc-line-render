@@ -27,8 +27,7 @@ constexpr float kHighest = 1e6f;
 // Widths of a line.
 constexpr float kLongest = 1e4f;
 constexpr int kMostCopies = 16;
-// Voxels along a side of a volume, unless it says otherwise, and the most it may say: that is half a gigabyte.
-constexpr int kVolumeResolution = 256;
+// The most voxels along a side of a volume that one may ask for: that is half a gigabyte.
 constexpr int kMostResolution = 512;
 constexpr size_t kMostTones = 32;
 // Pixels by which the tones of smoke are blurred.
@@ -247,10 +246,10 @@ HdUlrMotion HdUlrReadMotion(HdRenderIndex const& index, SdfPath const& id)
     return motion;
 }
 
-ulr::VolumeLook HdUlrReadVolumeLook(HdRenderIndex const& index, SdfPath const& id, int* resolution)
+ulr::VolumeLook HdUlrReadVolumeLook(HdRenderIndex const& index, SdfPath const& id, HdUlrVolumeReading* reading)
 {
     ulr::VolumeLook look;
-    *resolution = kVolumeResolution;
+    *reading = {};
     HdContainerDataSourceHandle const container = ReadContainer(index, id, HdUlrLineTokens->lineBinding);
     if (!container)
         return look;
@@ -302,9 +301,11 @@ ulr::VolumeLook HdUlrReadVolumeLook(HdRenderIndex const& index, SdfPath const& i
             look.cuts[i] = 0.4f + step * (float(i) - 0.5f * float(cuts - 1));
     }
     look.strength = double(readNumber(HdUlrLineTokens->volumeStrength, 0.0f, kFurthest).value_or(0.0f));
+    look.hottest = double(readNumber(HdUlrLineTokens->volumeHottest, 0.0f, kFurthest).value_or(0.0f));
     look.smooth = readNumber(HdUlrLineTokens->volumeSmooth, 0.0f, kMostSmooth).value_or(look.smooth);
     if (const std::optional<int> most = Read<int>(read(HdUlrLineTokens->volumeResolution)))
-        *resolution = std::clamp(*most, 2, kMostResolution);
+        reading->resolution = std::clamp(*most, 2, kMostResolution);
+    reading->isOverTime = Read<int>(read(HdUlrLineTokens->volumeFrames)).value_or(1) > 1;
     return look;
 }
 

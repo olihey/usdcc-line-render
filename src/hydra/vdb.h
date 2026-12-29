@@ -35,8 +35,8 @@ struct HdUlrVdbSmoke
     }
 };
 
-// The density is that of the file, but for a level set, which has 1 inside. What is hot goes from 0 to 1, for the
-// hottest place there. Null if there is no smoke, and `problem` says why unless that is just how the file is.
+// The density and the heat are those of the file, but for a level set, which has 1 inside. Null if there is no smoke,
+// and `problem` says why unless that is just how the file is.
 std::shared_ptr<const ulr::Volume> HdUlrReadVdb(HdUlrVdbSmoke const& smoke, std::string* problem);
 
 PXR_NAMESPACE_CLOSE_SCOPE

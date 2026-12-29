@@ -19,6 +19,7 @@ struct VolumeStats
     size_t lines = 0, areas = 0;    // strokes for their outlines, and for their paint
     // Of each of the scene's volumes, or of its first instance: see Smoke. 0 for one without smoke.
     std::map<pxr::SdfPath, double> strengths;
+    std::map<pxr::SdfPath, double> hottest;  // the same of those with something hot
 };
 
 // Takes out the parts of the strokes that the scene's volumes hide, or gives them the style of hidden lines, and adds

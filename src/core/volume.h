@@ -12,6 +12,7 @@
 
 #include <algorithm>
 #include <cstddef>
+#include <memory>
 #include <vector>
 
 namespace ulr {
@@ -22,7 +23,7 @@ struct Volume
     // cut off there.
     int size[3] = {0, 0, 0};
     std::vector<float> density;  // for each voxel, x first. 0 or less is none
-    std::vector<float> heat;     // the same, from 0 to 1, or empty if nothing is hot
+    std::vector<float> heat;     // the same in any unit, or empty if nothing is hot. 0 or less is cold
     // From the voxels' numbers, which are where their middles are, to the object's space.
     pxr::GfMatrix4d toObject{1.0};
 
@@ -77,7 +78,8 @@ struct VolumeLook
     pxr::GfVec3f hotColor = pxr::GfVec3f(1.0f, 0.75f, 0.35f);
     // How lit smoke is, from 0 to 1, where one tone ends and the next one begins: one less than there are tones.
     std::vector<float> cuts = {0.3f, 0.5f};
-    double strength = 0.0;  // see ToneMap. 0 finds one for each picture
+    double strength = 0.0;  // see Smoke. 0 finds one for each picture
+    double hottest = 0.0;   // what counts as hot as can be, in the unit of the heat. 0 for the hottest place there is
     // Pixels by which the tones are blurred before they are cut, in a picture as high as
     // StyleSettings::referenceHeight.
     float smooth = 2.2f;
@@ -93,6 +95,9 @@ struct VolumePlacement
     int primId = -1;
     pxr::TfToken renderTag;
     VolumeLook look;
+    // The same smoke a frame before and after, or null. The tones are a mix of all there are, so that what is there for
+    // one frame only does not flicker.
+    std::shared_ptr<const Volume> before, after;
 };
 
 }  // namespace ulr
