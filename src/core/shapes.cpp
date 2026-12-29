@@ -2,6 +2,7 @@
 
 #include <pxr/base/work/loops.h>
 
+#include <algorithm>
 #include <unordered_map>
 #include <unordered_set>
 #include <utility>
@@ -233,6 +234,47 @@ Field depthInside(const Field& field, float level)
             out.set(x - 1, y - 1) = std::max(0.0f, std::sqrt(to[size_t(x)]) - 0.5f);
     }
     return out;
+}
+
+Field withoutSpecks(Field field, double leastArea)
+{
+    // First the shapes, then what is a hole without them.
+    for (const bool isShape : {true, false})
+    {
+        std::vector<char> seen(field.values.size(), 0);
+        std::vector<size_t> part;
+        for (size_t start = 0; start < seen.size(); ++start)
+        {
+            if (seen[start] || (field.values[start] >= 0.0f) != isShape)
+                continue;
+            part.assign(1, start);
+            seen[start] = 1;
+            const auto add = [&](size_t next) {
+                if (!seen[next] && (field.values[next] >= 0.0f) == isShape)
+                {
+                    seen[next] = 1;
+                    part.push_back(next);
+                }
+            };
+            const size_t width = size_t(field.width);
+            for (size_t k = 0; k < part.size(); ++k)
+            {
+                const size_t here = part[k], x = here % width;
+                if (x > 0)
+                    add(here - 1);
+                if (x + 1 < width)
+                    add(here + 1);
+                if (here >= width)
+                    add(here - width);
+                if (here + width < seen.size())
+                    add(here + width);
+            }
+            if (double(part.size()) < leastArea)
+                for (const size_t p : part)
+                    field.values[p] = isShape ? std::min(-field.values[p], -1e-6f) : -field.values[p];
+        }
+    }
+    return field;
 }
 
 }  // namespace ulr

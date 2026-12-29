@@ -1,18 +1,86 @@
 #include "hydra/vdb.h"
 
 #include <pxr/base/work/loops.h>
-#include <pxr/imaging/hioOpenVDB/utils.h>
+#include <pxr/imaging/hioOpenVDB/vdbAssetInterface.h>
+#include <pxr/usd/ar/asset.h>
+#include <pxr/usd/ar/resolvedPath.h>
+#include <pxr/usd/ar/resolver.h>
 
+#include <openvdb/io/Stream.h>
 #include <openvdb/openvdb.h>
 #include <openvdb/tools/Interpolation.h>
 
 #include <algorithm>
 #include <cmath>
 #include <exception>
+#include <istream>
+#include <stdexcept>
+#include <streambuf>
 
 PXR_NAMESPACE_OPEN_SCOPE
 
 namespace {
+
+// The bytes of a file. Nothing is read or looked for outside of them.
+class Bytes : public std::streambuf
+{
+public:
+    Bytes(char const* bytes, size_t count)
+    {
+        char* const start = const_cast<char*>(bytes);  // It is only read
+        setg(start, start, start + count);
+    }
+
+protected:
+    pos_type seekoff(off_type offset, std::ios_base::seekdir from, std::ios_base::openmode) override
+    {
+        const off_type size = egptr() - eback();
+        const off_type start = from == std::ios_base::beg ? 0 : from == std::ios_base::cur ? gptr() - eback() : size;
+        if (offset < -start || offset > size - start)
+            return pos_type(off_type(-1));
+        setg(eback(), eback() + start + offset, egptr());
+        return pos_type(start + offset);
+    }
+
+    pos_type seekpos(pos_type place, std::ios_base::openmode mode) override
+    {
+        return seekoff(off_type(place), std::ios_base::beg, mode);
+    }
+};
+
+// As HioOpenVDBGridsFromAsset, but it throws where a file ends too early. OpenVDB does not look for that: it goes on
+// with whatever is in the memory as the number of what comes next, which can take all the memory there is.
+openvdb::GridPtrVecPtr ReadGrids(std::string const& file)
+{
+    std::shared_ptr<ArAsset> const asset = ArGetResolver().OpenAsset(ArResolvedPath(file));
+    if (!asset)
+        return nullptr;
+    if (auto const* const own = dynamic_cast<HioOpenVDBArAssetInterface const*>(asset.get()))
+        return own->GetGrids();
+    std::shared_ptr<const char> const buffer = asset->GetBuffer();
+    if (!buffer)
+        return nullptr;
+    Bytes bytes(buffer.get(), asset->GetSize());
+    std::istream stream(&bytes);
+    stream.exceptions(std::ios_base::failbit | std::ios_base::badbit);
+    openvdb::GridPtrVecPtr grids;
+    try
+    {
+        // At once: else it reads from a copy of the file that it makes, and does not look for the end of that.
+        grids = openvdb::io::Stream(stream, /* delayLoad = */ false).getGrids();
+    }
+    catch (std::ios_base::failure const&)
+    {
+        throw std::runtime_error("it ends too early");
+    }
+    // In the order in which OpenVDB has those of a copy, and so Storm.
+    if (grids)
+        std::stable_sort(grids->begin(), grids->end(), [](openvdb::GridBase::Ptr const& a,
+                                                          openvdb::GridBase::Ptr const& b) {
+            return a && b && a->getName() < b->getName();
+        });
+    return grids;
+}
 
 // Of the grids in a file. The same rules as Storm's.
 openvdb::FloatGrid::ConstPtr FindGrid(openvdb::GridPtrVec const& grids, HdUlrVdbGrid const& asked)
@@ -79,7 +147,7 @@ std::vector<float> Sample(openvdb::FloatGrid const& grid, openvdb::FloatGrid con
 std::shared_ptr<const ulr::Volume> Read(HdUlrVdbSmoke const& smoke, std::string* problem)
 {
     openvdb::initialize();
-    openvdb::GridPtrVecPtr const grids = HioOpenVDBGridsFromAsset(smoke.density.file);
+    openvdb::GridPtrVecPtr const grids = ReadGrids(smoke.density.file);
     if (!grids)
     {
         *problem = "'" + smoke.density.file + "' cannot be read";
@@ -123,18 +191,10 @@ std::shared_ptr<const ulr::Volume> Read(HdUlrVdbSmoke const& smoke, std::string*
     if (smoke.heat)
     {
         openvdb::GridPtrVecPtr const others =
-            smoke.heat->file == smoke.density.file ? grids : HioOpenVDBGridsFromAsset(smoke.heat->file);
+            smoke.heat->file == smoke.density.file ? grids : ReadGrids(smoke.heat->file);
         openvdb::FloatGrid::ConstPtr const heat = others ? FindGrid(*others, *smoke.heat) : nullptr;
         if (heat && heat->transform().isLinear())
-        {
             volume->heat = Sample(*heat, *density, steps, *volume);
-            const float hottest = *std::max_element(volume->heat.begin(), volume->heat.end());
-            if (hottest > 0.0f)
-                for (float& value : volume->heat)
-                    value = std::clamp(value / hottest, 0.0f, 1.0f);
-            else
-                volume->heat.clear();
-        }
         else  // The smoke is there without it.
             *problem = "'" + smoke.heat->file + "' has no grid '" + smoke.heat->name +
                        "' for what is hot. There are: " + (others ? NamesOf(*others) : "none");

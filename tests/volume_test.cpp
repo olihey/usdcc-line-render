@@ -1,4 +1,5 @@
 // Tones of a volume and shapes in them, without Hydra.
+#include "core/noise.h"
 #include "core/renderer.h"
 #include "core/scene.h"
 #include "core/shapes.h"
@@ -164,6 +165,14 @@ void testTones()
                 smoke.heat[smoke.index(x, y, z)] = 1.0f;
     const ToneMap hot = look(smoke, frame);
     check(hot.heat.at(70, 100) > 0.99f && hot.heat.at(130, 100) < 0.01f, "the left half is hot");
+    for (float& value : smoke.heat)
+        value *= 900.0f;
+    check(difference(look(smoke, frame).heat, hot.heat) < 1e-5, "in any unit");
+    ToneMap cooler;
+    const Smoke cool(smoke, GfMatrix4d(1.0), frame, 0.0, 1800.0);
+    check(cool.hottest() == 1800.0 && cool.look(frame, nullptr, nullptr, &cooler) &&
+              isNear(cooler.heat.at(70, 100), 0.5, 0.01),
+          "and as hot as one says");
 
     // Moved and turned by the prim it is of.
     const ToneMap moved = look(ball(), frame, strength, nullptr, GfMatrix4d().SetTranslate(GfVec3d(1.0, 0.0, 0.0)));
@@ -326,6 +335,22 @@ void testShapes()
         check(isNear(drawn.image.depth[size_t(row + 200)], map.depth.at(200, 200), 2e-3), "and its depth");
     }
 
+    // A puff that is too small for a border gets no paint either.
+    for (const double radius : {0.04, 0.12})
+    {
+        const auto two = std::make_shared<const Volume>(box(96, 1.5, [&](const GfVec3d& p) {
+            const double nearest = std::min(p.GetLength() - 0.7, (p - GfVec3d(1.1, 0, 0)).GetLength() - radius);
+            return std::clamp(0.5 - nearest / 0.05, 0.0, 1.0);
+        }));
+        VolumePlacement placement = placed(GfVec3d(0.0), VolumeLook::Fill::kShapes);
+        placement.look.strength = 100.0;
+        Scene scene;
+        scene.setVolume(SdfPath("/Smoke"), two, placement);
+        const Drawn drawn = draw(&scene, frame);
+        check(drawn.around(200, 200) > 0.9f && (drawn.around(311, 200, 12) > 0.9f) == (radius > 0.1),
+              radius > 0.1 ? "a small puff is painted" : "a speck is not");
+    }
+
     // Smoke that goes on beyond the picture has no border there.
     Scene scene;
     scene.setVolume(SdfPath("/Smoke"), smoke, placed(GfVec3d(0, 0, 7)));
@@ -415,6 +440,132 @@ void testHides()
     check(draw(&scene, frame).stats.volumes.volumes == 1, "but is if that is shown");
 }
 
+// A ball of smoke that rises and grows. If it is rough every frame has other lumps and holes.
+Volume puffAt(int frame, double rough)
+{
+    const double t = 0.01 * frame;
+    return box(48, 1.6, [&](const GfVec3d& p) {
+        const GfVec3d q = p - GfVec3d(0, t, 0);
+        const double lumps = 0.25 * kNoiseScale * noise(q * 2.0, 5u) +
+                             0.12 * rough * kNoiseScale * noise(p * 6.0, 100u + uint32_t(frame));
+        const double thin = std::max(0.0, 1.0 + rough * kNoiseScale * noise(p * 9.0, 200u + uint32_t(frame)));
+        return thin * std::clamp((1.0 + 0.3 * t + lumps - q.GetLength()) / 0.2 + 0.5, 0.0, 1.0);
+    });
+}
+
+// Of the pixels that show smoke, the part with a tone that is there for one frame only, in percent.
+double flickerOf(double rough, bool isOverTime)
+{
+    constexpr int kFrames = 8;
+    Frame frame = frameOf(200, 200, false);
+    frame.settings.styles.referenceHeight = 0.0f;
+    std::vector<std::shared_ptr<const Volume>> puffs;
+    for (int i = 0; i < kFrames + 2; ++i)
+        puffs.push_back(std::make_shared<const Volume>(puffAt(i, rough)));
+    const double strength = strengthOf(*puffs[kFrames / 2], frame);
+    std::vector<std::vector<int>> tones;
+    for (int i = 1; i <= kFrames; ++i)
+    {
+        Scene scene;
+        VolumePlacement placement = placed(GfVec3d(0.0), VolumeLook::Fill::kShapes);
+        placement.look.colors = {GfVec3f(0.2f), GfVec3f(0.6f), GfVec3f(1.0f)};
+        placement.look.strength = strength;
+        if (isOverTime)
+        {
+            placement.before = puffs[size_t(i - 1)];
+            placement.after = puffs[size_t(i + 1)];
+        }
+        scene.setStyle(SdfPath("/None"), [] { StyleEdits none; none.show = false; return none; }());
+        placement.styles[0].all = SdfPath("/None");
+        scene.setVolume(SdfPath("/Smoke"), puffs[size_t(i)], placement);
+        scene.applyEdits();
+        Image image;
+        RenderStats stats;
+        if (!render(scene, frame, [] { return false; }, &image, &stats))
+            return HUGE_VAL;
+        std::vector<int>& tone = tones.emplace_back();
+        for (size_t p = 0; p < image.color.size(); p += 4)
+            tone.push_back(image.color[p + 3] < 0.5f ? 0 : image.color[p] < 0.4f ? 1 : image.color[p] < 0.8f ? 2 : 3);
+    }
+    size_t smoke = 0, once = 0;
+    for (size_t i = 1; i + 1 < tones.size(); ++i)
+        for (size_t p = 0; p < tones[i].size(); ++p)
+        {
+            smoke += tones[i][p] != 0;
+            once += tones[i][p] != tones[i - 1][p] && tones[i - 1][p] == tones[i + 1][p];
+        }
+    return smoke > 0 ? 100.0 * double(once) / double(smoke) : HUGE_VAL;
+}
+
+void testFrames()
+{
+    const double still = flickerOf(0.0, false), rough = flickerOf(0.5, false), held = flickerOf(0.5, true);
+    check(still < 0.5, "smooth smoke holds by itself: " + std::to_string(still) + " % flicker");
+    check(rough > 2.0, "rough smoke does not: " + std::to_string(rough) + " %");
+    check(held < 0.3 * rough, "but does over three frames: " + std::to_string(held) + " %");
+
+    // Smoke that is the same in all three is drawn as by itself.
+    Frame frame = frameOf(200, 200, true);
+    frame.settings.styles.referenceHeight = 0.0f;
+    const auto smoke = std::make_shared<const Volume>(ball());
+    using Shared = std::shared_ptr<const Volume>;
+    const auto drawnWith = [&](const Shared& before, const Shared& after) {
+        Scene scene;
+        addSheet(&scene, 0.0, -3.0);
+        VolumePlacement placement = placed(GfVec3d(0.0), VolumeLook::Fill::kShapes);
+        placement.before = before;
+        placement.after = after;
+        scene.setVolume(SdfPath("/Smoke"), smoke, placement);
+        return draw(&scene, frame);
+    };
+    const Drawn alone = drawnWith(nullptr, nullptr);
+    const Drawn same = drawnWith(std::make_shared<const Volume>(ball()), std::make_shared<const Volume>(ball()));
+    float most = 0.0f, deepest = 0.0f;
+    for (size_t i = 0; i < alone.image.color.size(); ++i)
+        most = std::max(most, std::abs(alone.image.color[i] - same.image.color[i]));
+    for (size_t i = 0; i < alone.image.depth.size(); ++i)
+        deepest = std::max(deepest, std::abs(alone.image.depth[i] - same.image.depth[i]));
+    check(most < 0.02f && deepest < 1e-3f,
+          "three equal frames are one: " + std::to_string(most) + ", in depth " + std::to_string(deepest));
+
+    // Paint covers small shapes to where they are deepest. A pixel would be left there that is unlike all around it.
+    size_t pinholes = 0;
+    Frame large = frameOf(800, 800, false);
+    large.settings.styles.referenceHeight = 0.0f;
+    for (int i = 0; i < 4; ++i)
+    {
+        Scene scene;
+        VolumePlacement placement = placed(GfVec3d(0.0), VolumeLook::Fill::kShapes);
+        placement.look.smooth = 1.5f;
+        scene.setVolume(SdfPath("/Smoke"), std::make_shared<const Volume>(puffAt(i, 1.0)), placement);
+        const Drawn drawn = draw(&scene, large);
+        for (int y = 1; y + 1 < 800; ++y)
+            for (int x = 1; x + 1 < 800; ++x)
+            {
+                const GfVec3f beside = drawn.color(x - 1, y);
+                bool isAlone = drawn.alpha(x, y) > 0.0f && !GfIsClose(drawn.color(x, y), beside, 1e-3);
+                for (int j = -1; j <= 1 && isAlone; ++j)
+                    for (int k = -1; k <= 1 && isAlone; ++k)
+                        isAlone = (j == 0 && k == 0) || GfIsClose(drawn.color(x + k, y + j), beside, 1e-3);
+                pinholes += isAlone;
+            }
+    }
+    check(pinholes == 0, "paint has " + std::to_string(pinholes) + " pinholes");
+
+    // What is there, or missing, in one frame only is not seen.
+    const auto nothing = std::make_shared<const Volume>(box(8, 1.5, [](const GfVec3d&) { return 0.0; }));
+    const auto drawnAs = [&](const Shared& now, const Shared& beside) {
+        Scene scene;
+        VolumePlacement placement = placed(GfVec3d(0.0), VolumeLook::Fill::kShapes);
+        placement.look.strength = 5.0;
+        placement.before = placement.after = beside;
+        scene.setVolume(SdfPath("/Smoke"), now, placement);
+        return draw(&scene, frame).alpha(100, 100);
+    };
+    check(drawnAs(smoke, nothing) == 0.0f, "a puff in one frame is not there");
+    check(drawnAs(nothing, smoke) > 0.99f, "nor is a hole");
+}
+
 // How far a place is from the middle of a round shape, less its radius.
 double beyond(const GfVec2f& p, double x, double y, double radius)
 {
@@ -457,6 +608,20 @@ void testBorders()
             corners.set(x, y) = (x < 10) == (y < 10) ? 1.0f : 0.0f;
     check(findBorders(corners, 0.4f, 10.0).size() == 1, "two squares are one shape at a low level");
     check(findBorders(corners, 0.6f, 10.0).size() == 2, "and two at a high one");
+
+    // A large square with a small hole, and a small one beside it.
+    Field specks(60, 40, -1.0f);
+    for (int y = 5; y < 35; ++y)
+        for (int x = 5; x < 35; ++x)
+            specks.set(x, y) = x >= 15 && x < 20 && y >= 15 && y < 20 ? -1.0f : 1.0f;
+    for (int y = 10; y < 15; ++y)
+        for (int x = 45; x < 50; ++x)
+            specks.set(x, y) = 1.0f;
+    check(findBorders(specks, 0.0f, 0.0).size() == 3, "there are a shape, a hole and a speck");
+    const Field clean = withoutSpecks(specks, 26.0);
+    check(findBorders(clean, 0.0f, 0.0).size() == 1 && clean.at(17, 17) > 0.0f && clean.at(47, 12) <= 0.0f,
+          "small ones are gone");
+    check(difference(withoutSpecks(specks, 25.0), specks) == 0.0, "and others as they were");
 
     // Those of smoke.
     const ToneMap map = look(ball(), frameOf(200, 200, false));
@@ -508,7 +673,7 @@ int main(int argc, char** argv)
     const std::map<std::string, void (*)()> cases = {
         {"tones", testTones},     {"depth", testDepth},     {"surfaces", testSurfaces}, {"parts", testParts},
         {"nothing", testNothing}, {"borders", testBorders}, {"inside", testDepthInside}, {"blur", testBlur},
-        {"shapes", testShapes},   {"hides", testHides}};
+        {"shapes", testShapes},   {"hides", testHides}, {"frames", testFrames}};
     const auto found = argc > 1 ? cases.find(argv[1]) : cases.end();
     if (found == cases.end())
     {

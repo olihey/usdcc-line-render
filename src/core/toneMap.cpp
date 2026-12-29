@@ -38,7 +38,7 @@ constexpr int kProbes = 64;
 
 }  // namespace
 
-Smoke::Smoke(const Volume& volume, const GfMatrix4d& toWorld, const Frame& frame, double strength)
+Smoke::Smoke(const Volume& volume, const GfMatrix4d& toWorld, const Frame& frame, double strength, double hottest)
     : _volume(volume), _toWorld(volume.toObject * toWorld)
 {
     const double size = _toWorld.GetDeterminant3();
@@ -46,6 +46,9 @@ Smoke::Smoke(const Volume& volume, const GfMatrix4d& toWorld, const Frame& frame
         return;
     _toGrid = _toWorld.GetInverse();
     _voxel = std::min({_toWorld.GetRow3(0).GetLength(), _toWorld.GetRow3(1).GetLength(), _toWorld.GetRow3(2).GetLength()});
+    if (!volume.heat.empty())
+        _hottest = hottest > 0.0 ? hottest
+                                 : std::max(double(*std::max_element(volume.heat.begin(), volume.heat.end())), 0.0);
     if (strength > 0.0)
     {
         _strength = strength;
@@ -261,8 +264,8 @@ bool Smoke::look(const Frame& frame, const Scene* scene, const std::function<boo
                         continue;
                     const double seen = clear * (1.0 - std::exp(-_strength * density * part * ray.length));
                     lit += seen * _litAt(here, light, shade);
-                    if (!_volume.heat.empty())
-                        heat += seen * double(_volume.at(_volume.heat, here));
+                    if (_hottest > 0.0)
+                        heat += seen * std::clamp(double(_volume.at(_volume.heat, here)) / _hottest, 0.0, 1.0);
                     clear -= seen;
                     if (!isSeen)
                         continue;

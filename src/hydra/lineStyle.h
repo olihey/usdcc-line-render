@@ -87,7 +87,9 @@ PXR_NAMESPACE_OPEN_SCOPE
     ((volumeHotColor, "volume:hotColor"))   \
     ((volumeCuts, "volume:cuts"))           \
     ((volumeStrength, "volume:strength"))   \
+    ((volumeHottest, "volume:hottest"))     \
     ((volumeSmooth, "volume:smooth"))       \
+    ((volumeFrames, "volume:frames"))       \
     ((volumeResolution, "volume:resolution")) \
     (shapes)                                \
     (none)                                  \
@@ -122,9 +124,15 @@ std::optional<ulr::MotionKind> HdUlrReadMotionKind(VtValue const& value);
 
 HdUlrMotion HdUlrReadMotion(HdRenderIndex const& index, SdfPath const& id);
 
-// What a prim or one of its parents says about how smoke is painted, and how fine a volume is read: the most voxels
-// along a side.
-ulr::VolumeLook HdUlrReadVolumeLook(HdRenderIndex const& index, SdfPath const& id, int* resolution);
+// What a prim or one of its parents says about how a volume is read.
+struct HdUlrVolumeReading
+{
+    int resolution = 256;     // the most voxels along a side
+    bool isOverTime = false;  // whether its tones are those of the frames beside it too
+};
+
+// The same about how smoke is painted.
+ulr::VolumeLook HdUlrReadVolumeLook(HdRenderIndex const& index, SdfPath const& id, HdUlrVolumeReading* reading);
 
 // Makes every mesh read again where it is and was, before the next frame. For settings that change which
 // times that is: nothing else tells a mesh.

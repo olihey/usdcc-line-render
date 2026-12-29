@@ -49,6 +49,10 @@ constexpr size_t kLeastPoints = 6;
 constexpr double kLookEvery = 4.0;
 constexpr int kBisections = 8;
 
+// How much each of the two frames beside one counts for its tones. Smoke that hides all but a little is seen if both
+// have it and not if only the one between them does, so neither a puff nor a hole shows for one frame.
+constexpr double kBeside = 0.3;
+
 // The place in the world of a pixel's, and back.
 struct Projection
 {
@@ -69,8 +73,45 @@ struct Projection
     GfRect2i window;
 };
 
+// The smoke of one volume in one frame and in those beside it, and how much each of them counts: 1 for all together.
+struct Moments
+{
+    std::vector<std::pair<std::unique_ptr<Smoke>, double>> all;  // that of the frame itself first
+
+    const Smoke& now() const { return *all.front().first; }
+    // What Smoke says of each.
+    double clearOn(const GfVec3d& from, const GfVec3d& to) const
+    {
+        double clear = 0.0;
+        for (const auto& [smoke, weight] : all)
+            clear += weight * smoke->clearOn(from, to);
+        return clear;
+    }
+};
+
+Moments momentsOf(const VolumeInstance& instance, const Frame& frame)
+{
+    const VolumePlacement& placement = *instance.placement;
+    const GfMatrix4d& place = placement.instances[size_t(instance.index)];
+    Moments moments;
+    moments.all.emplace_back(std::make_unique<Smoke>(*instance.volume, place, frame, placement.look.strength,
+                                                     placement.look.hottest),
+                             1.0);
+    const double strength = moments.now().strength(), hottest = moments.now().hottest();
+    if (strength <= 0.0)
+        return moments;
+    // The others as this one is seen, or the mix would have steps. One that is missing is taken to be like it.
+    for (const Volume* const other : {placement.before.get(), placement.after.get()})
+        if (other && other != instance.volume && other->isValid())
+        {
+            moments.all.emplace_back(std::make_unique<Smoke>(*other, place, frame, strength, hottest), kBeside);
+            moments.all.front().second -= kBeside;
+        }
+    return moments;
+}
+
 // The strokes, without what is behind any of these. That is drawn as hidden lines are, where they are.
-void hideBehind(const std::vector<const Smoke*>& smokes, const Projection& projection, const StyleTable& styles,
+void hideBehind(const std::vector<const Moments*>& smokes, const Projection& projection, const StyleTable& styles,
                 Strokes* strokes)
 {
     if (smokes.empty() || strokes->strokes.empty())
@@ -78,7 +119,7 @@ void hideBehind(const std::vector<const Smoke*>& smokes, const Projection& proje
     const auto isHidden = [&](const GfVec2f& p, double depth) {
         const GfVec3d from = projection.worldAt(p, 0.0), to = projection.worldAt(p, depth);
         double clear = 1.0;
-        for (const Smoke* const smoke : smokes)
+        for (const Moments* const smoke : smokes)
             clear *= smoke->clearOn(from, to);
         return clear < 1.0 - kHides;
     };
@@ -243,6 +284,50 @@ Soft soften(const ToneMap& map, double smooth)
             weighted(map.depth, map.alpha, alpha)};
 }
 
+// Of the smoke in one frame and in those beside it. False if cancelled.
+bool softOf(const Moments& moments, const Frame& frame, const Scene& scene, double smooth,
+            const std::function<bool()>& cancelled, Soft* out)
+{
+    const auto softAt = [&](size_t i, Soft* soft) {
+        ToneMap map;
+        if (!moments.all[i].first->look(frame, &scene, cancelled, &map))
+            return false;
+        *soft = soften(map, smooth);
+        return true;
+    };
+    if (moments.all.size() == 1)
+        return softAt(0, out);
+    const size_t count = size_t(frame.width) * size_t(frame.height);
+    *out = Soft();
+    for (Field* const field : {&out->alpha, &out->whole, &out->lit, &out->heat, &out->depth})
+        *field = Field(frame.width, frame.height);
+    for (size_t i = 0; i < moments.all.size(); ++i)
+    {
+        Soft soft;
+        if (!softAt(i, &soft))
+            return false;
+        // What there is no smoke of has no light and no depth to add.
+        const float weight = float(moments.all[i].second);
+        for (size_t p = 0; p < count; ++p)
+        {
+            const float seen = weight * soft.alpha.values[p], whole = weight * soft.whole.values[p];
+            out->alpha.values[p] += seen;
+            out->whole.values[p] += whole;
+            out->lit.values[p] += whole * soft.lit.values[p];
+            out->heat.values[p] += whole * soft.heat.values[p];
+            out->depth.values[p] += seen * soft.depth.values[p];
+        }
+    }
+    for (size_t p = 0; p < count; ++p)
+    {
+        const float seen = std::max(out->alpha.values[p], 1e-4f), whole = std::max(out->whole.values[p], 1e-4f);
+        out->lit.values[p] /= whole;
+        out->heat.values[p] /= whole;
+        out->depth.values[p] /= seen;
+    }
+    return true;
+}
+
 // Shapes as fields that are above 0 inside them. All lie within the first.
 struct Shapes
 {
@@ -252,13 +337,14 @@ struct Shapes
     bool hasHot = false;
 };
 
-Shapes shapesOf(const Soft& soft, const VolumeLook& look)
+Shapes shapesOf(const Soft& soft, const VolumeLook& look, double scale)
 {
     const auto within = [&](auto&& tone) {
         Field field(soft.alpha.width, soft.alpha.height);
         for (size_t i = 0; i < field.values.size(); ++i)
             field.values[i] = std::min(kSteep * (soft.alpha.values[i] - float(kHides)), float(tone(i)));
-        return field;
+        // Before anything is drawn of them, so that no paint is where there is no border.
+        return withoutSpecks(std::move(field), kLeastArea * scale * scale);
     };
     Shapes shapes;
     shapes.smoke = within([](size_t) { return 1e9f; });
@@ -405,15 +491,15 @@ private:
             }
             return found->second;
         };
-        for (const Border& border : findBorders(shape, 0.0f, kLeastArea * _scale * _scale, _spacing()))
+        for (const Border& border : findBorders(shape, 0.0f, _leastArea(), _spacing()))
             _add(_inside(border, 0.5f * edge), true, styleOf(edge), kEndPoint, out);
         const Field depth = blur(depthInside(shape, 0.0f), 0.7);
         const float deepest = depth.values.empty() ? 0.0f : *std::max_element(depth.values.begin(), depth.values.end());
         // The middle of a stroke is well within what the one before it covers, so wherever something is left open
-        // there is a place for the next one.
-        for (float covered = edge; covered < deepest;)
+        // there is a place for the next one. The blur has taken up to a pixel from where the shape is deepest.
+        for (float covered = edge; covered < deepest + 1.0f;)
         {
-            const float middle = covered - std::min(overlap, 0.25f * covered), width = std::min(brush, 2.0f * middle);
+            const float middle = covered - std::min(overlap, 0.4f * covered), width = std::min(brush, 2.0f * middle);
             for (const Border& border : findBorders(depth, middle, 0.0, std::max(_spacing(), 0.2f * width)))
                 _add(border, true, styleOf(width), kEndPoint, out);
             covered = middle + 0.5f * width;
@@ -432,11 +518,14 @@ private:
         return out;
     }
 
+    // Shapes have no specks any more, so this only keeps out what rounding makes of one that was just large enough.
+    double _leastArea() const { return 0.5 * kLeastArea * _scale * _scale; }
+
     // The borders of a shape without the parts where `isOff` says so. `end` is why a line ends there.
     template <class IsOff>
     void _addBorders(const Field& shape, int style, IsOff&& isOff, StrokeEnd end, Strokes* out)
     {
-        for (const Border& border : findBorders(shape, 0.0f, kLeastArea * _scale * _scale, _spacing()))
+        for (const Border& border : findBorders(shape, 0.0f, _leastArea(), _spacing()))
         {
             const size_t count = border.size();
             // From a point that is off, if there is one, so that no part is cut in two.
@@ -525,24 +614,26 @@ bool addVolumes(const Scene& scene, const Frame& frame, const std::function<bool
     if (volumes.empty())
         return true;
     const Projection projection(frame);
-    std::vector<std::unique_ptr<Smoke>> smokes;
+    std::vector<Moments> smokes;
+    smokes.reserve(volumes.size());
     std::vector<size_t> order;  // the farthest first
-    std::vector<const Smoke*> seen;
+    std::vector<const Moments*> seen;
     for (size_t i = 0; i < volumes.size(); ++i)
     {
-        const VolumePlacement& placement = *volumes[i].placement;
-        smokes.push_back(std::make_unique<Smoke>(*volumes[i].volume, placement.instances[size_t(volumes[i].index)],
-                                                 frame, placement.look.strength));
-        stats->strengths.emplace(*volumes[i].id, smokes[i]->strength());
+        smokes.push_back(momentsOf(volumes[i], frame));
+        const Smoke& now = smokes[i].now();
+        stats->strengths.emplace(*volumes[i].id, now.strength());
+        if (now.hottest() > 0.0)
+            stats->hottest.emplace(*volumes[i].id, now.hottest());
         if (cancelled())
             return false;
-        if (smokes[i]->strength() <= 0.0)
+        if (now.strength() <= 0.0)
             continue;
         order.push_back(i);
-        seen.push_back(smokes[i].get());
+        seen.push_back(&smokes[i]);
     }
     stats->volumes = order.size();
-    const auto heightOf = [&](size_t i) { return frame.view.Transform(smokes[i]->middle())[2]; };
+    const auto heightOf = [&](size_t i) { return frame.view.Transform(smokes[i].now().middle())[2]; };
     std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) { return heightOf(a) < heightOf(b); });
     const bool hides = frame.settings.hideOccluded;
     if (hides)
@@ -559,11 +650,10 @@ bool addVolumes(const Scene& scene, const Frame& frame, const std::function<bool
         wider.width += 2 * margin;
         wider.height += 2 * margin;
         wider.window.Translate(GfVec2i(margin));
-        ToneMap map;
-        if (!smokes[order[rank]]->look(wider, &scene, cancelled, &map))
+        Soft soft;
+        if (!softOf(smokes[order[rank]], wider, scene, smooth, cancelled, &soft))
             return false;
-        const Soft soft = soften(map, smooth);
-        const Shapes shapes = shapesOf(soft, look);
+        const Shapes shapes = shapesOf(soft, look, scale);
         if (cancelled())
             return false;
         Painter painter(instance, projection, soft, margin, scale, styles);
@@ -572,8 +662,8 @@ bool addVolumes(const Scene& scene, const Frame& frame, const std::function<bool
         painter.addLines(shapes, &lines);
         if (hides)
         {
-            std::vector<const Smoke*> others = seen;
-            others.erase(std::find(others.begin(), others.end(), smokes[order[rank]].get()));
+            std::vector<const Moments*> others = seen;
+            others.erase(std::find(others.begin(), others.end(), &smokes[order[rank]]));
             hideBehind(others, projection, *styles, &lines);
         }
         stats->lines += lines.strokes.size();

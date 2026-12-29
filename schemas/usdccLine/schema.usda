@@ -312,9 +312,17 @@ class "LineVolumeAPI" (
         displayName = "Strength"
         doc = "How much smoke hides: all but exp(-strength) of what is behind it, for a density of 1 over one unit of the scene. With 0 every picture finds its own, with which the body of the smoke just hides what is behind it. In an animation the shapes would swell and shrink with that."
     )
+    float line:volume:hottest = 0 (
+        displayName = "Hottest"
+        doc = "The heat that counts as hot as can be, in the unit of the file. With 0 that is the hottest place of each picture, and in an animation the border of what is hot would move with that."
+    )
     float line:volume:smooth = 2.2 (
         displayName = "Smooth"
         doc = "Pixels by which the tones are blurred before they are cut, in a picture as high as the reference height."
+    )
+    int line:volume:frames = 1 (
+        displayName = "Frames"
+        doc = "With 3 the tones are a mix of this frame and those before and after it, so that what is there for one frame only does not flicker. For that the files of those are read too."
     )
     int line:volume:resolution = 256 (
         displayName = "Resolution"

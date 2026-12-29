@@ -680,19 +680,25 @@ def Volume "Smoke" (prepend apiSchemas = ["LineVolumeAPI"])
 | `line:volume:hotColor` | yellow | Of what is hot |
 | `line:volume:cuts` | 0.3, 0.5 | How lit smoke is, from 0 to 1, where one tone ends and the next one begins. Without them they are spread evenly |
 | `line:volume:strength` | 0 | How much smoke hides: all but exp(-strength) of what is behind it, for a density of 1 over one unit of the scene. With 0 each picture finds its own |
+| `line:volume:hottest` | 0 | The heat that counts as hot as can be, in the unit of the file. With 0 that is the hottest place of each picture |
 | `line:volume:smooth` | 2.2 | Pixels at the [reference height](#picture-size) by which the tones are blurred before they are cut |
+| `line:volume:frames` | 1 | With 3 the tones are a mix of this frame and those before and after it |
 | `line:volume:resolution` | 256 | The most voxels along a side that are read, up to 512. A finer file is read in larger steps |
 
 What a prim says goes for all volumes below it, unless one says otherwise.
 
-- The smoke is the field `density`, or the only one there is. What is hot is `temperature`, `heat` or `flame`, and the
-  hottest place of a file counts as 1. A level set is as good as smoke. Grids need one `float` for each voxel.
+- The smoke is the field `density`, or the only one there is. What is hot is `temperature`, `heat` or `flame`. A level set
+  is as good as smoke. Grids need one `float` for each voxel.
 - The light comes from the upper left, as it does for [paint](#paint). Lights of the stage do nothing.
 - Smoke hides a line where it hides more than half of it. Surfaces hide smoke, and get their own outline there.
 - Areas lie under all lines, those of the far volume first. [Watercolor](#watercolor) lies under everything, so smoke in
   watercolor is under smoke in ink whichever is nearer.
-- For an animation, set `line:volume:strength`. Without it the shapes swell and shrink with what each picture finds. The
-  render stats have the number of each volume as `volumeStrengths`.
+- For an animation, set `line:volume:strength`, and `line:volume:hottest` for fire. Without them the shapes swell and
+  shrink with what each picture finds. The render stats have the numbers of each volume as `volumeStrengths` and
+  `volumeHottest`: take those of one frame for all.
+- Smoke that is rough and changes with every frame flickers all the same, and `line:volume:frames = 3` takes most of that
+  away. What is there for one frame only is not drawn. It reads the files of the frames before and after, one new file for
+  each frame of a sequence that is played, and looks at the smoke three times. Smoke that moves smoothly does not need it.
 - Volumes are not in [SVG files](#svg-files), and not seen in [mirrors](#lines-in-mirrors).
 - A material does nothing, and there are no Field3D files.
 - It needs an OpenUSD that was [built with OpenVDB](#build).

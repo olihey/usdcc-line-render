@@ -1,6 +1,7 @@
 // Smoke in Hydra: a volume, and the fields that say which grid of which file it is made of.
 #pragma once
 
+#include "hydra/lineStyle.h"
 #include "hydra/vdb.h"
 #include "core/volume.h"
 
@@ -9,6 +10,7 @@
 #include <pxr/imaging/hd/volume.h>
 
 #include <memory>
+#include <vector>
 
 PXR_NAMESPACE_OPEN_SCOPE
 
@@ -45,16 +47,22 @@ protected:
     HdDirtyBits _PropagateDirtyBits(HdDirtyBits bits) const override { return bits; }
 
 private:
-    // Reads the files that its fields name now, unless it has.
+    // Reads the files that its fields name now, and in the frames beside this one if it is asked to, but for those
+    // that it has.
     void _ReadSmoke(HdSceneDelegate* sceneDelegate);
     // Hands the scene what it is and where, or takes it out if there is no smoke.
     void _Place(HdRenderParam* renderParam) const;
 
-    HdUlrVdbSmoke _smoke;                        // what has been read
-    std::shared_ptr<const ulr::Volume> _volume;  // null if there is none
+    // What has been read, that of the frame itself first. In the next frame most of it is asked for again.
+    struct Read
+    {
+        HdUlrVdbSmoke smoke;
+        std::shared_ptr<const ulr::Volume> volume;  // null if there is none
+    };
+    std::vector<Read> _read;
     ulr::VolumePlacement _placement;
     ulr::StyleBinding _styles;  // of this prim and those above it, not of its instances
-    int _resolution = 0;
+    HdUlrVolumeReading _reading;
     bool _isSynced = false;
 };
 

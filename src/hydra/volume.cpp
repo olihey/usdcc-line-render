@@ -7,9 +7,14 @@
 #include <pxr/base/tf/diagnostic.h>
 #include <pxr/imaging/hd/renderIndex.h>
 #include <pxr/imaging/hd/sceneDelegate.h>
+#include <pxr/imaging/hd/sceneIndex.h>
+#include <pxr/imaging/hd/volumeFieldSchema.h>
 #include <pxr/usd/sdf/assetPath.h>
 
 #include <algorithm>
+#include <optional>
+#include <string>
+#include <utility>
 
 PXR_NAMESPACE_OPEN_SCOPE
 
@@ -20,6 +25,11 @@ namespace {
 const char* const kDensity[] = {"density"};
 const char* const kHeat[] = {"temperature", "heat", "flame", "flames"};
 
+std::string FileOf(SdfAssetPath const& path)
+{
+    return path.GetResolvedPath().empty() ? path.GetAssetPath() : path.GetResolvedPath();
+}
+
 template <size_t N>
 HdVolumeFieldDescriptor const* FindField(HdVolumeFieldDescriptorVector const& fields, const char* const (&names)[N])
 {
@@ -28,6 +38,32 @@ HdVolumeFieldDescriptor const* FindField(HdVolumeFieldDescriptorVector const& fi
             if (field.fieldName == name)
                 return &field;
     return nullptr;
+}
+
+// What a field says at a time, in frames from this one. Nothing if there is no file, or it is no OpenVDB field.
+std::optional<HdUlrVdbGrid> ReadGrid(HdRenderIndex const& index, HdVolumeFieldDescriptor const* field, float time)
+{
+    if (!field || field->fieldPrimType != HdUlrFieldType())
+        return std::nullopt;
+    if (time == 0.0f)
+    {
+        auto const* const own = static_cast<HdUlrField*>(index.GetBprim(field->fieldPrimType, field->fieldId));
+        return own && !own->GetGrid().file.empty() ? std::optional<HdUlrVdbGrid>(own->GetGrid()) : std::nullopt;
+    }
+    // Hydra has this frame only, and the scene itself has any.
+    HdSceneIndexBaseRefPtr const scene = index.GetTerminalSceneIndex();
+    HdVolumeFieldSchema const said =
+        HdVolumeFieldSchema::GetFromParent(scene ? scene->GetPrim(field->fieldId).dataSource : nullptr);
+    HdAssetPathDataSourceHandle const path = said ? said.GetFilePath() : nullptr;
+    if (!path)
+        return std::nullopt;
+    HdUlrVdbGrid grid;
+    grid.file = FileOf(path->GetTypedValue(time));
+    if (HdTokenDataSourceHandle const name = said.GetFieldName())
+        grid.name = name->GetTypedValue(time).GetString();
+    if (HdIntDataSourceHandle const number = said.GetFieldIndex())
+        grid.index = number->GetTypedValue(time);
+    return grid.file.empty() ? std::nullopt : std::optional<HdUlrVdbGrid>(grid);
 }
 
 }  // namespace
@@ -44,8 +80,7 @@ void HdUlrField::Sync(HdSceneDelegate* sceneDelegate, HdRenderParam*, HdDirtyBit
     static const TfToken fieldIndex("fieldIndex");
     if (*dirtyBits & DirtyParams)
     {
-        const SdfAssetPath file = sceneDelegate->Get(GetId(), HdFieldTokens->filePath).GetWithDefault<SdfAssetPath>();
-        _grid.file = file.GetResolvedPath().empty() ? file.GetAssetPath() : file.GetResolvedPath();
+        _grid.file = FileOf(sceneDelegate->Get(GetId(), HdFieldTokens->filePath).GetWithDefault<SdfAssetPath>());
         _grid.name = sceneDelegate->Get(GetId(), HdFieldTokens->fieldName).GetWithDefault<TfToken>().GetString();
         _grid.index = sceneDelegate->Get(GetId(), fieldIndex).GetWithDefault<int>(0);
     }
@@ -69,7 +104,7 @@ void HdUlrVolume::Sync(HdSceneDelegate* sceneDelegate, HdRenderParam* renderPara
     if (isStyled)
     {
         _styles = HdUlrReadBinding(index, id);
-        _placement.look = HdUlrReadVolumeLook(index, id, &_resolution);
+        _placement.look = HdUlrReadVolumeLook(index, id, &_reading);
     }
     _UpdateVisibility(sceneDelegate, dirtyBits);
     _UpdateInstancer(sceneDelegate, dirtyBits);
@@ -109,42 +144,59 @@ void HdUlrVolume::Sync(HdSceneDelegate* sceneDelegate, HdRenderParam* renderPara
 void HdUlrVolume::_ReadSmoke(HdSceneDelegate* sceneDelegate)
 {
     HdVolumeFieldDescriptorVector const fields = sceneDelegate->GetVolumeFieldDescriptors(GetId());
-    const auto gridOf = [&](HdVolumeFieldDescriptor const* field) -> HdUlrVdbGrid const* {
-        if (!field || field->fieldPrimType != HdUlrFieldType())
-            return nullptr;
-        auto const* const own =
-            static_cast<HdUlrField*>(sceneDelegate->GetRenderIndex().GetBprim(field->fieldPrimType, field->fieldId));
-        return own && !own->GetGrid().file.empty() ? &own->GetGrid() : nullptr;
-    };
     HdVolumeFieldDescriptor const* density = FindField(fields, kDensity);
     // One field is the smoke, whatever its name is.
     if (!density && fields.size() == 1)
         density = &fields.front();
-    HdUlrVdbSmoke smoke;
-    if (HdUlrVdbGrid const* const grid = gridOf(density))
+    HdVolumeFieldDescriptor const* const heat = FindField(fields, kHeat);
+
+    std::vector<HdUlrVdbSmoke> asked;
+    for (float const time : {0.0f, -1.0f, 1.0f})
     {
-        smoke.density = *grid;
-        smoke.resolution = _resolution;
-        if (HdUlrVdbGrid const* const heat = gridOf(FindField(fields, kHeat)))
-            smoke.heat = *heat;
+        if (time != 0.0f && !_reading.isOverTime)
+            break;
+        HdUlrVdbSmoke smoke;
+        if (std::optional<HdUlrVdbGrid> const grid = ReadGrid(sceneDelegate->GetRenderIndex(), density, time))
+        {
+            smoke.density = *grid;
+            smoke.heat = ReadGrid(sceneDelegate->GetRenderIndex(), heat, time);
+            smoke.resolution = _reading.resolution;
+        }
+        asked.push_back(std::move(smoke));
     }
-    if (smoke == _smoke)
-        return;
-    _smoke = smoke;
-    _volume = nullptr;
-    if (smoke.density.file.empty())
-        return;
-    std::string problem;
-    _volume = HdUlrReadVdb(smoke, &problem);
-    if (!problem.empty())
-        TF_WARN("usdcc Line: <%s>: %s", GetId().GetText(), problem.c_str());
+
+    std::vector<Read> read;
+    for (HdUlrVdbSmoke const& smoke : asked)
+    {
+        const auto isSame = [&](Read const& other) { return other.smoke == smoke; };
+        // Two frames may have the same file, too.
+        auto found = std::find_if(_read.begin(), _read.end(), isSame);
+        if (found == _read.end() && (found = std::find_if(read.begin(), read.end(), isSame)) == read.end())
+        {
+            std::shared_ptr<const ulr::Volume> volume;
+            std::string problem;
+            if (!smoke.density.file.empty())
+                volume = HdUlrReadVdb(smoke, &problem);
+            if (!problem.empty())
+                TF_WARN("usdcc Line: <%s>: %s", GetId().GetText(), problem.c_str());
+            read.push_back({smoke, std::move(volume)});
+        }
+        else
+        {
+            const Read same = *found;
+            read.push_back(same);
+        }
+    }
+    _read = std::move(read);
+    _placement.before = _read.size() > 1 ? _read[1].volume : nullptr;
+    _placement.after = _read.size() > 2 ? _read[2].volume : nullptr;
 }
 
 void HdUlrVolume::_Place(HdRenderParam* renderParam) const
 {
     ulr::Scene* const edits = static_cast<HdUlrRenderParam*>(renderParam)->EditScene();
-    if (_volume && !_placement.instances.empty())
-        edits->setVolume(GetId(), _volume, _placement);
+    if (!_read.empty() && _read.front().volume && !_placement.instances.empty())
+        edits->setVolume(GetId(), _read.front().volume, _placement);
     else
         edits->removeVolume(GetId());
 }

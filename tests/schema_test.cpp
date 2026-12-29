@@ -217,6 +217,7 @@ void testDefaults()
               fallback("LineVolumeAPI", "line:volume:cuts") == VtValue(VtFloatArray(look.cuts.begin(), look.cuts.end())) &&
               fallback("LineVolumeAPI", "line:volume:hotColor") == VtValue(look.hotColor) &&
               fallback("LineVolumeAPI", "line:volume:strength") == VtValue(float(look.strength)) &&
+              fallback("LineVolumeAPI", "line:volume:hottest") == VtValue(float(look.hottest)) &&
               fallback("LineVolumeAPI", "line:volume:smooth") == VtValue(look.smooth),
           "of a volume");
 
