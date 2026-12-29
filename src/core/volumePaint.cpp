@@ -64,15 +64,18 @@ constexpr double kBeside = 0.3;
 constexpr float kDarkWidth = 1.25f, kLightWidth = 0.75f, kHotWidth = 0.55f, kStrokeLength = 3.4f;
 // Brushes of three sizes, and paint of as many tints.
 constexpr float kSizes[3] = {0.75f, 1.0f, 1.3f}, kTints[3] = {0.82f, 1.0f, 1.18f};
+// In how many steps the light takes on the color of what is hot, the nearer it is to that.
+constexpr int kWarmths = 6;
 // How many steps a stroke goes to each side of its place.
 constexpr int kStrokeSteps = 3;
 // Pixels by which the picture is blurred whose forms strokes follow.
 constexpr double kFormSmooth = 8.0;
 // How far a tone goes on for a stroke that had it, and by how much one in five is off.
 constexpr float kToneHold = 0.03f, kToneStray = 0.15f;
-// A square of the picture has from 2 to 4 places: so many on average.
-constexpr size_t kLeastInCell = 2, kMostInCell = 4;
-constexpr float kUsualInCell = 2.5f;
+// A square of the picture has from 2 to 4 places: so many on average. One that has none yet begins with 3, so that a
+// picture does not begin with fewer than it comes to when the smoke or the camera moves.
+constexpr size_t kLeastInCell = 2, kFirstInCell = 3, kMostInCell = 4;
+constexpr float kUsualInCell = 3.5f;
 // A stroke begins where smoke hides at least so much of what is behind it, and where so much is clear before the place.
 // It goes when either is less than the second number, so none comes and goes at the limit.
 constexpr double kHidesForNew = 0.33, kHidesForOld = 0.25, kClearForNew = 0.3, kClearForOld = 0.08;
@@ -481,7 +484,8 @@ std::vector<Spot> findSpots(const StrokePlaces& began, const Smoke& smoke, const
         for (size_t i = begin; i < end; ++i)
         {
             const int column = int(i % size_t(columns)), row = int(i / size_t(columns));
-            for (size_t k = cells[i].size(); k < kLeastInCell; ++k)
+            const size_t wanted = cells[i].empty() ? kFirstInCell : kLeastInCell;
+            for (size_t k = cells[i].size(); k < wanted; ++k)
             {
                 // The same numbers for a square of the picture, wherever the image begins.
                 const uint32_t square = scramble(scramble(key + uint32_t(column - left)) + uint32_t(row - below));
@@ -610,9 +614,9 @@ public:
             }
         const auto roomAt = [&](const GfVec2f& p) { return open.values.empty() ? HUGE_VALF : open.sample(p); };
 
-        std::map<std::tuple<size_t, int, int>, int> known;  // styles, by tone, tint and width
-        const auto styleOf = [&](size_t tone, int tint, int width) {
-            const auto [found, isNew] = known.emplace(std::make_tuple(tone, tint, width), 0);
+        std::map<std::tuple<size_t, int, int, int>, int> known;  // styles, by tone, tint, width and warmth
+        const auto styleOf = [&](size_t tone, int tint, int width, int warmth) {
+            const auto [found, isNew] = known.emplace(std::make_tuple(tone, tint, width, warmth), 0);
             if (isNew)
             {
                 LineStyle style = paint;
@@ -620,10 +624,11 @@ public:
                 for (int i = 0; i < 3; ++i)
                     style.color[i] = std::min(color[i] * kTints[tint], 1.0f);
                 if (look.style.IsEmpty() || !_styles.says(look.style, &StyleEdits::mixColor))
-                    // Some of the next lighter tone is on the brush too.
-                    style.oil.mixColor = tone + 1 < tones ? look.colors[tone + 1]
-                                         : shapes.hasHot  ? look.hotColor
-                                                          : style.color;
+                    // Some of the next lighter tone is on the brush too, and for the lightest some of what is hot by it.
+                    // Only by it: else all the light in a picture would change with a fire that comes into it.
+                    style.oil.mixColor =
+                        tone + 1 < tones ? look.colors[tone + 1]
+                                         : style.color + (look.hotColor - style.color) * (float(warmth) / kWarmths);
                 style.width = float(width);
                 found->second = _styles.addArea(style, order + int(tone));
             }
@@ -705,7 +710,9 @@ public:
             if (points.size() < 2)
                 continue;
             const int tint = std::min(int(unitOf(place.id, 12u, 0u) * 3.0), 2);
-            _add(points, false, styleOf(tone, tint, width), kEndPoint, out);
+            const float heat = tone == hot ? 1.0f : tone + 1 == tones ? _soft.heat.sample(start) / kHot : 0.0f;
+            const int warmth = int(std::lround(std::clamp(heat, 0.0f, 1.0f) * float(kWarmths)));
+            _add(points, false, styleOf(tone, tint, width, warmth), kEndPoint, out);
             out->strokes.back().brush = place.id;
         }
     }

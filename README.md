@@ -746,8 +746,11 @@ def Volume "Smoke" (prepend apiSchemas = ["LineVolumeAPI"])
   `volumeStrokesNew`, and as `volumesAnew` how many volumes had no frame to go on from.
 - Velocities are three numbers for each voxel, in units of the volume a second. The stage says how many frames that is with
   `timeCodesPerSecond`. Without them the strokes stay where they are in the volume, which is calm too.
-- Strokes change more from frame to frame than flat shapes. When the camera moves, those that stay move with the smoke, but
-  how that looks in a long move has not been tried.
+- Strokes change more from frame to frame than flat shapes. When the camera moves they go with the smoke, and what comes
+  into view gets new ones. Around still smoke that changes the paint no more than smoke that moves does by itself: about
+  4 % a frame at 2.5 degrees a frame. In a fast move it is more.
+- The lightest strokes take on some of `line:volume:hotColor` near what is hot, unless the style of the paint has a
+  `line:mixColor`.
 - There are no lines between the tones, and strokes go a little beyond the outline. A style with `line:show = false` for the
   `outline` takes that away.
 - [Watercolor](#watercolor) has no strokes, as it gets darker where they lie over each other. It has shapes.
