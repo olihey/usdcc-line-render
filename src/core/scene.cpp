@@ -412,9 +412,29 @@ void Scene::setClearMaterial(const SdfPath& id, ClearMaterial material)
     _clearEdits[id] = std::move(material);
 }
 
+void Scene::setVolume(const SdfPath& id, std::shared_ptr<const Volume> volume, VolumePlacement placement)
+{
+    std::lock_guard<std::mutex> lock(_editMutex);
+    _volumeEdits[id] = {std::move(volume), std::move(placement)};
+}
+
+void Scene::removeVolume(const SdfPath& id)
+{
+    std::lock_guard<std::mutex> lock(_editMutex);
+    _volumeEdits[id] = {};
+}
+
 void Scene::applyEdits()
 {
     std::lock_guard<std::mutex> lock(_editMutex);
+    if (!_volumeEdits.empty())
+        _volumeInstances.clear();  // they point into the volumes
+    for (auto& [id, edit] : _volumeEdits)
+        if (edit.volume)
+            _volumes[id] = std::move(edit);
+        else
+            _volumes.erase(id);
+    _volumeEdits.clear();
     if (!_meshEdits.empty())
         _instances.clear();  // they point into the meshes
     bool sameOrder = true;
@@ -784,6 +804,14 @@ bool Scene::commit(const Frame& frame, const std::function<bool()>& cancelled)
     static std::atomic<uint64_t> commits{0};
     _commit = ++commits;
     _instances.clear();
+    _volumeInstances.clear();
+    const auto isShown = [&tags = frame.renderTags](const TfToken& tag) {
+        return tags.empty() || std::find(tags.begin(), tags.end(), tag) != tags.end();
+    };
+    for (const auto& [id, entry] : _volumes)
+        if (entry.volume->isValid() && isShown(entry.placement.renderTag))
+            for (size_t i = 0; i < entry.placement.instances.size(); ++i)
+                _volumeInstances.push_back({entry.volume.get(), &entry.placement, int(i)});
     _mirrors.clear();
     _leftOutMirrors.clear();
     std::vector<Entry*> shown;
@@ -794,9 +822,7 @@ bool Scene::commit(const Frame& frame, const std::function<bool()>& cancelled)
     for (Entry* const entry : all)
     {
         const Mesh& mesh = *entry->mesh;
-        const TfTokenVector& tags = frame.renderTags;
-        if (mesh.placement.instances.empty() ||
-            (!tags.empty() && std::find(tags.begin(), tags.end(), mesh.placement.renderTag) == tags.end()))
+        if (mesh.placement.instances.empty() || !isShown(mesh.placement.renderTag))
             continue;
         shown.push_back(entry);
     }

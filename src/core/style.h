@@ -328,8 +328,16 @@ public:
     int addFaded(int base, float opacity);
     // Styles that show nothing.
     int addNone();
+    // A style for strokes that together make an area of paint. All areas lie under all lines, those with a lower
+    // order first. Its width is pixels of this picture.
+    int addArea(const LineStyle& look, int order);
+    // A look with what a prim's style says about it. The width that says is the only one that is made to fit this
+    // picture. The same look if there is no such style.
+    LineStyle edited(const LineStyle& look, const pxr::SdfPath& style) const;
     // Of what goes under a visible line.
     static int underOf(int visibleStyle) { return visibleStyle + kLineTypeCount; }
+    // Of what hides a line of any style. Those in mirrors have none.
+    static int hiddenOf(int style) { return style - style % kPerBinding + index(typeOf(style), true); }
     static bool isVisible(int style) { return style % kPerBinding / kLineTypeCount == 1; }
     // Of a line in a mirror.
     static int reflectionOf(int visibleStyle) { return visibleStyle + 2 * kLineTypeCount; }
@@ -391,6 +399,7 @@ private:
     double _height, _scale;
     std::map<StyleBinding, int> _known;
     std::map<std::pair<int, float>, int> _faded;
+    std::map<int, int> _areas;  // the order of each, by the first style of its block
     int _none = -1;
     std::vector<LineStyle> _styles;
     std::map<int, float> _wholeReflections;  // the opacity of the visible line, by the style of a paler one

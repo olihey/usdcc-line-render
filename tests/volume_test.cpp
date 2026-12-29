@@ -1,4 +1,5 @@
 // Tones of a volume and shapes in them, without Hydra.
+#include "core/renderer.h"
 #include "core/scene.h"
 #include "core/shapes.h"
 #include "core/toneMap.h"
@@ -80,8 +81,13 @@ ToneMap look(const Volume& volume, const Frame& frame, double strength = 0.0, co
              const GfMatrix4d& toWorld = GfMatrix4d(1.0))
 {
     ToneMap map;
-    check(makeToneMap(volume, toWorld, frame, scene, strength, nullptr, &map), "a map is made");
+    check(Smoke(volume, toWorld, frame, strength).look(frame, scene, nullptr, &map), "a map is made");
     return map;
+}
+
+double strengthOf(const Volume& volume, const Frame& frame)
+{
+    return Smoke(volume, GfMatrix4d(1.0), frame, 0.0).strength();
 }
 
 // The largest difference between two pictures.
@@ -139,15 +145,16 @@ void testTones()
     check(low >= 0.0f && high <= 1.0f, "all is from 0 to 1");
     check(difference(map.heat, Field(200, 200)) == 0.0, "nothing is hot in smoke that does not say so");
 
-    const ToneMap again = look(smoke, frame, map.strength);
+    const double strength = strengthOf(smoke, frame);
+    const ToneMap again = look(smoke, frame, strength);
     check(difference(map.alpha, again.alpha) == 0.0 && difference(map.lit, again.lit) == 0.0,
           "the strength it finds gives the same picture");
-    check(isNear(look(smoke, frameOf(50, 40, false)).strength, map.strength, 1e-9), "a smaller picture has the same strength");
+    check(isNear(strengthOf(smoke, frameOf(50, 40, false)), strength, 1e-9), "a smaller picture has the same strength");
     // The same smoke with twice the numbers is as strong with half the strength.
     Volume dense = smoke;
     for (float& value : dense.density)
         value *= 2.0f;
-    check(isNear(look(dense, frame).strength, 0.5 * map.strength, 1e-6 * map.strength), "denser smoke needs less strength");
+    check(isNear(strengthOf(dense, frame), 0.5 * strength, 1e-6 * strength), "denser smoke needs less strength");
 
     // What is hot is so where it is seen.
     smoke.heat.assign(smoke.density.size(), 0.0f);
@@ -159,7 +166,7 @@ void testTones()
     check(hot.heat.at(70, 100) > 0.99f && hot.heat.at(130, 100) < 0.01f, "the left half is hot");
 
     // Moved and turned by the prim it is of.
-    const ToneMap moved = look(ball(), frame, map.strength, nullptr, GfMatrix4d().SetTranslate(GfVec3d(1.0, 0.0, 0.0)));
+    const ToneMap moved = look(ball(), frame, strength, nullptr, GfMatrix4d().SetTranslate(GfVec3d(1.0, 0.0, 0.0)));
     check(moved.alpha.at(150, 100) > 0.95f && moved.alpha.at(40, 100) == 0.0f, "it is where its place says");
 }
 
@@ -192,6 +199,11 @@ void testSurfaces()
     check(isNear(middle.alpha.at(55, 50), 1.0 - std::exp(-0.7), 2e-3),
           "one in the middle hides half of it: " + std::to_string(middle.alpha.at(55, 50)));
     check(difference(back.alpha, alone.alpha) == 0.0, "one behind it changes nothing");
+    check(difference(front.whole, alone.whole) < 1e-3 && difference(middle.whole, alone.whole) < 1e-3 &&
+              difference(alone.whole, alone.alpha) == 0.0,
+          "the map knows the smoke without the sheet");
+    check(difference(front.lit, alone.lit) < 1e-6 && difference(middle.lit, alone.lit) < 2e-2,
+          "and its light does not change beside it");
     frame.settings.hideOccluded = false;
     check(difference(behind(3.0).alpha, alone.alpha) == 0.0, "nor does any if nothing hides anything");
 }
@@ -218,13 +230,187 @@ void testNothing()
     const Frame frame = frameOf(40, 40, false);
     const Field none(40, 40);
     check(difference(look(Volume(), frame).alpha, none) == 0.0, "no voxels");
-    const ToneMap empty = look(box(8, 1.0, [](const GfVec3d&) { return 0.0; }), frame);
-    check(difference(empty.alpha, none) == 0.0 && empty.strength == 0.0, "no smoke in them");
+    const Volume empty = box(8, 1.0, [](const GfVec3d&) { return 0.0; });
+    check(difference(look(empty, frame).alpha, none) == 0.0 && strengthOf(empty, frame) == 0.0, "no smoke in them");
     check(difference(look(ball(), frame, 0.0, nullptr, GfMatrix4d().SetScale(GfVec3d(1, 0, 1))).alpha, none) == 0.0, "made flat");
     check(difference(look(ball(), frame, 0.0, nullptr, GfMatrix4d().SetTranslate(GfVec3d(0, 0, 20))).alpha, none) == 0.0,
           "behind the camera");
     ToneMap map;
-    check(!makeToneMap(ball(), GfMatrix4d(1.0), frame, nullptr, 0.0, [] { return true; }, &map), "it can be stopped");
+    const Volume smoke = ball();
+    check(!Smoke(smoke, GfMatrix4d(1.0), frame, 0.0).look(frame, nullptr, [] { return true; }, &map), "it can be stopped");
+}
+
+VolumePlacement placed(const GfVec3d& where, VolumeLook::Fill fill = VolumeLook::Fill::kNone, int primId = 7)
+{
+    VolumePlacement placement;
+    placement.instances = {GfMatrix4d().SetTranslate(where)};
+    placement.primId = primId;
+    placement.look.fill = fill;
+    return placement;
+}
+
+struct Drawn
+{
+    Image image;
+    RenderStats stats;
+    float alpha(int x, int y) const { return image.color[4 * (size_t(y) * size_t(image.width) + size_t(x)) + 3]; }
+    GfVec3f color(int x, int y) const
+    {
+        const float* c = &image.color[4 * (size_t(y) * size_t(image.width) + size_t(x))];
+        return GfVec3f(c[0], c[1], c[2]);
+    }
+    // The most that is drawn close to a place.
+    float around(int x, int y, int reach = 3) const
+    {
+        float most = 0.0f;
+        for (int j = std::max(y - reach, 0); j <= std::min(y + reach, image.height - 1); ++j)
+            for (int i = std::max(x - reach, 0); i <= std::min(x + reach, image.width - 1); ++i)
+                most = std::max(most, alpha(i, j));
+        return most;
+    }
+};
+
+Drawn draw(Scene* scene, const Frame& frame)
+{
+    Drawn drawn;
+    scene->applyEdits();
+    check(render(*scene, frame, [] { return false; }, &drawn.image, &drawn.stats), "a picture is made");
+    return drawn;
+}
+
+void testShapes()
+{
+    // Pixels of 1 for 1 of the settings.
+    Frame frame = frameOf(400, 400, false);
+    frame.settings.styles.referenceHeight = 0.0f;
+    const auto smoke = std::make_shared<const Volume>(ball());
+    const ToneMap map = look(*smoke, frame);
+    const int row = 400 * 200;
+    for (const Medium medium : {Medium::kInk, Medium::kOil, Medium::kWatercolor})
+    {
+        Scene scene;
+        StyleEdits paint;
+        paint.medium = medium;
+        paint.load = 1.6f;
+        scene.setStyle(SdfPath("/Paint"), paint);
+        VolumePlacement placement = placed(GfVec3d(0.0), VolumeLook::Fill::kShapes);
+        placement.look.style = SdfPath("/Paint");
+        placement.look.colors = {GfVec3f(0.1f, 0, 0), GfVec3f(0, 0.4f, 0), GfVec3f(0.8f, 0.8f, 0.9f)};
+        scene.setVolume(SdfPath("/Smoke"), smoke, placement);
+        const Drawn drawn = draw(&scene, frame);
+        const std::string name = medium == Medium::kInk ? "ink" : medium == Medium::kOil ? "oil" : "watercolor";
+        // A wash is thin.
+        const float least = medium == Medium::kInk ? 0.99f : medium == Medium::kOil ? 0.5f : 0.02f;
+        size_t open = 0, inside = 0, spilled = 0;
+        for (int y = 0; y < 400; ++y)
+            for (int x = 0; x < 400; ++x)
+            {
+                const float is = map.alpha.at(x, y);
+                inside += is > 0.7f;
+                open += is > 0.7f && drawn.alpha(x, y) < least;
+                spilled += is < 0.2f && map.alpha.at(x - 1, y) < 0.2f && map.alpha.at(x + 1, y) < 0.2f &&
+                           map.alpha.at(x, y - 1) < 0.2f && map.alpha.at(x, y + 1) < 0.2f && drawn.alpha(x, y) > 0.1f &&
+                           medium == Medium::kInk;
+            }
+        check(inside > 10000 && open == 0,
+              name + ": of " + std::to_string(inside) + " pixels of smoke " + std::to_string(open) + " are open");
+        check(spilled == 0, "and " + std::to_string(spilled) + " beside it are not");
+        check(drawn.stats.volumes.volumes == 1 && drawn.stats.volumes.areas > 3, "it is painted in strokes");
+        if (medium != Medium::kInk)
+            continue;
+        check(GfIsClose(drawn.color(150, 250), GfVec3f(0.8f, 0.8f, 0.9f), 1e-5), "its light side has the light tone");
+        check(GfIsClose(drawn.color(250, 150), GfVec3f(0.1f, 0, 0), 1e-5), "and its shadow the dark one");
+        check(drawn.image.primId[size_t(row + 200)] == 7 && drawn.image.primId[size_t(row + 5)] == -1, "it has its id");
+        check(isNear(drawn.image.depth[size_t(row + 200)], map.depth.at(200, 200), 2e-3), "and its depth");
+    }
+
+    // Smoke that goes on beyond the picture has no border there.
+    Scene scene;
+    scene.setVolume(SdfPath("/Smoke"), smoke, placed(GfVec3d(0, 0, 7)));
+    const Drawn close = draw(&scene, frame);
+    check(close.stats.volumes.volumes == 1 && close.around(0, 200) == 0.0f && close.around(200, 399) == 0.0f,
+          "no line is along the picture's sides");
+
+    // Settings that make lines wider for a larger picture do so with the brush, too.
+    const auto areasAt = [&](int size) {
+        Scene scaled;
+        scaled.setVolume(SdfPath("/Smoke"), smoke, placed(GfVec3d(0.0), VolumeLook::Fill::kShapes));
+        Frame larger = frameOf(size, size, false);
+        larger.fullHeight = size;
+        larger.settings.styles.referenceHeight = 400.0f;
+        return draw(&scaled, larger).stats.volumes.areas;
+    };
+    const size_t low = areasAt(400), high = areasAt(800);
+    check(high <= low + 2 && low <= high + 2,
+          "a larger picture has as many strokes: " + std::to_string(low) + " and " + std::to_string(high));
+}
+
+void testHides()
+{
+    Frame frame = frameOf(400, 400, true);
+    frame.settings.styles.referenceHeight = 0.0f;
+    const auto smoke = std::make_shared<const Volume>(ball());
+    // The sheet's left side is a line in the middle of the picture. The ball's border is 100 pixels from there.
+    for (const Visibility method : {Visibility::kRounding, Visibility::kClip})
+    {
+        frame.settings.visibility = method;
+        Scene scene;
+        addSheet(&scene, 0.0, -3.0);
+        scene.setVolume(SdfPath("/Smoke"), smoke, placed(GfVec3d(0.0)));
+        const Drawn behind = draw(&scene, frame);
+        check(behind.around(200, 200) == 0.0f && behind.around(200, 280) == 0.0f, "smoke hides a line behind it");
+        check(behind.around(200, 340) > 0.7f && behind.around(200, 60) > 0.7f, "but not beside it");
+        check(behind.around(100, 200, 6) > 0.7f && behind.around(300, 200, 6) > 0.7f, "it has an outline");
+
+        addSheet(&scene, 0.0, 3.0);
+        const Drawn before = draw(&scene, frame);
+        check(before.around(200, 200) > 0.7f, "a line in front of it is there");
+        check(before.around(100, 200, 6) > 0.7f && before.around(300, 200, 10) == 0.0f, "the sheet hides its outline");
+        check(before.around(206, 250, 2) == 0.0f, "and where that cuts it off it has none");
+
+        frame.settings.hideOccluded = false;
+        addSheet(&scene, 0.0, -3.0);
+        check(draw(&scene, frame).around(200, 200) > 0.7f, "nothing hides anything if the settings say so");
+        frame.settings.hideOccluded = true;
+
+        // With a style for hidden lines what is behind the smoke is one.
+        frame.settings.styles.hidden.show = true;
+        const Drawn hidden = draw(&scene, frame);
+        check(hidden.around(200, 200, 12) > 0.2f, "a hidden line is drawn as one");
+        frame.settings.styles.hidden.show.reset();
+
+        scene.removeVolume(SdfPath("/Smoke"));
+        const Drawn without = draw(&scene, frame);
+        check(without.around(200, 200) > 0.7f && without.around(100, 200, 6) == 0.0f, "without it all is as it was");
+    }
+
+    // One before the other: the near one's paint lies over the far one's, whatever their paths are.
+    for (const double z : {-3.0, 3.0})
+    {
+        Scene scene;
+        VolumePlacement first = placed(GfVec3d(-0.5, 0, 0), VolumeLook::Fill::kShapes, 1);
+        VolumePlacement second = placed(GfVec3d(0.5, 0, z), VolumeLook::Fill::kShapes, 2);
+        first.look.colors = {GfVec3f(1, 0, 0)};
+        second.look.colors = {GfVec3f(0, 1, 0)};
+        first.look.cuts = second.look.cuts = {};
+        scene.setVolume(SdfPath("/A"), smoke, first);
+        scene.setVolume(SdfPath("/B"), smoke, second);
+        const Drawn two = draw(&scene, frame);
+        check(two.color(200, 200) == (z > 0.0 ? GfVec3f(0, 1, 0) : GfVec3f(1, 0, 0)), "the near one is over the far one");
+        check(two.image.primId[400 * 200 + 200] == (z > 0.0 ? 2 : 1), "and what there is to pick");
+        // The far one's outline would be here.
+        check(two.color(z > 0.0 ? 250 : 150, 200) == two.color(200, 200), "it hides the other's outline");
+    }
+
+    // Tags as those of meshes.
+    Scene scene;
+    VolumePlacement guide = placed(GfVec3d(0.0));
+    guide.renderTag = TfToken("guide");
+    scene.setVolume(SdfPath("/Smoke"), smoke, guide);
+    frame.renderTags = {TfToken("geometry")};
+    check(draw(&scene, frame).stats.volumes.volumes == 0, "one with another tag is not there");
+    frame.renderTags.push_back(TfToken("guide"));
+    check(draw(&scene, frame).stats.volumes.volumes == 1, "but is if that is shown");
 }
 
 // How far a place is from the middle of a round shape, less its radius.
@@ -319,7 +505,8 @@ int main(int argc, char** argv)
 {
     const std::map<std::string, void (*)()> cases = {
         {"tones", testTones},     {"depth", testDepth},     {"surfaces", testSurfaces}, {"parts", testParts},
-        {"nothing", testNothing}, {"borders", testBorders}, {"inside", testDepthInside}, {"blur", testBlur}};
+        {"nothing", testNothing}, {"borders", testBorders}, {"inside", testDepthInside}, {"blur", testBlur},
+        {"shapes", testShapes},   {"hides", testHides}};
     const auto found = argc > 1 ? cases.find(argv[1]) : cases.end();
     if (found == cases.end())
     {

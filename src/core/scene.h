@@ -8,6 +8,7 @@
 #include "core/intersection.h"
 #include "core/mesh.h"
 #include "core/mirror.h"
+#include "core/volume.h"
 
 #include <embree4/rtcore.h>
 
@@ -132,6 +133,14 @@ struct Faces
     int triangle[2];
 };
 
+// One placed volume.
+struct VolumeInstance
+{
+    const Volume* volume = nullptr;
+    const VolumePlacement* placement = nullptr;
+    int index = 0;  // among the instances of its volume
+};
+
 class Scene
 {
 public:
@@ -145,6 +154,9 @@ public:
     // again to place it anew.
     void setMesh(const pxr::SdfPath& id, std::shared_ptr<Mesh> mesh, Placement placement);
     void removeMesh(const pxr::SdfPath& id);
+    // The same for smoke, which rays do not meet: it is for whoever draws the scene to look at.
+    void setVolume(const pxr::SdfPath& id, std::shared_ptr<const Volume> volume, VolumePlacement placement);
+    void removeVolume(const pxr::SdfPath& id);
     void setStyle(const pxr::SdfPath& id, const StyleEdits& style);
     void removeStyle(const pxr::SdfPath& id);
     // Whether what has a material is a mirror where it is flat. Without a word it is none.
@@ -169,7 +181,9 @@ public:
 
     // As of the last commit(), in the order that the meshes' placements ask for.
     const std::vector<Instance>& instances() const { return _instances; }
-    // Around all of them, as of the same. Empty without any.
+    // Those that the frame's render tags show, by their paths.
+    const std::vector<VolumeInstance>& volumes() const { return _volumeInstances; }
+    // Around all the instances of meshes, as of the same. Empty without any.
     pxr::GfRange3d bounds() const;
     // How many meshes the last commit() had to build.
     size_t builtCount() const { return _builtCount; }
@@ -233,6 +247,12 @@ private:
         Placement placement;
     };
 
+    struct VolumeEntry
+    {
+        std::shared_ptr<const Volume> volume;  // null in an edit that removes it
+        VolumePlacement placement;
+    };
+
     void _buildMesh(Entry& entry);
     // Whether something that is not clear lies on a way, as for occluded(), and what is clear there if `sight` is
     // not null.
@@ -254,6 +274,8 @@ private:
     std::mutex _editMutex;
     std::map<pxr::SdfPath, MeshEdit> _meshEdits;
     std::map<pxr::SdfPath, std::optional<StyleEdits>> _styleEdits;  // none to remove it
+    std::map<pxr::SdfPath, VolumeEntry> _volumeEdits, _volumes;
+    std::vector<VolumeInstance> _volumeInstances;
     std::map<pxr::SdfPath, Entry> _meshes;
     std::vector<Entry*> _sorted;  // the same ones
     std::vector<Entry> _extras;
