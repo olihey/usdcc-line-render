@@ -92,6 +92,7 @@ VtDictionary HdUlrRenderDelegate::GetRenderStats() const
             {"motionLines", VtValue(int(stats.motionLines))},
             {"multiples", VtValue(int(stats.multiples))},
             {"mirrors", VtValue(int(stats.mirrors))},
+            {"materialsRead", VtValue(_renderParam->GetReadMaterials())},
             {"seconds", VtValue(stats.seconds)}};
 }
 

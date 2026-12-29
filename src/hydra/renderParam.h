@@ -48,6 +48,19 @@ public:
     // 0 before any mesh was asked.
     uint64_t GetSampling() const { return _sampling.load(); }
 
+    // Whether a frame can use what materials say: it draws lines in mirrors or behind clear surfaces. Nothing else
+    // needs a material, and reading one takes long, as a host puts together all of its network for it. The settings
+    // say so, as of the last render pass, or a style of an object does, which stays said.
+    void SetMaterialsShown(bool shown) { _materialsShown = shown; }
+    void AskForMaterials() { _materialsAsked = true; }
+    bool WantsMaterials() const { return _materialsShown.load() || _materialsAsked.load(); }
+    // How many materials have not been read for that, as of their last Sync().
+    void AddUnreadMaterials(int count) { _unreadMaterials += count; }
+    bool HasUnreadMaterials() const { return _unreadMaterials.load() > 0; }
+    // How many times one has been read.
+    void CountReadMaterial() { ++_readMaterials; }
+    int GetReadMaterials() const { return _readMaterials.load(); }
+
     // The texture coordinates that a material asks its meshes for, or an empty name for none. True if meshes must be
     // read again, as one has asked for this material and got another answer.
     bool SetCoordinates(SdfPath const& material, TfToken const& name)
@@ -79,6 +92,8 @@ private:
     HdRenderThread* _renderThread;
     std::atomic<int> _sceneVersion{1};
     std::atomic<uint64_t> _sampling{0};
+    std::atomic<bool> _materialsShown{false}, _materialsAsked{false};
+    std::atomic<int> _unreadMaterials{0}, _readMaterials{0};
     std::mutex _coordinatesMutex;
     std::map<SdfPath, TfToken> _coordinates;  // by material
     std::set<SdfPath> _asked;                 // the materials that meshes have been read with

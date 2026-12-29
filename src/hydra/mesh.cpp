@@ -589,6 +589,10 @@ void HdUlrMesh::Sync(HdSceneDelegate* sceneDelegate, HdRenderParam* renderParam,
             _placement.order = instancer->ComputeOrder(id);
         }
     }
+    // As the scene asks: a style for lines in mirrors or behind clear surfaces has them drawn, whatever the settings say.
+    for (ulr::StyleBinding const& binding : _placement.styles)
+        if (!binding.reflection.IsEmpty() || !binding.through.IsEmpty())
+            static_cast<HdUlrRenderParam*>(renderParam)->AskForMaterials();
     _placement.primId = GetPrimId();
     _placement.renderTag = GetRenderTag();
     _placement.mirror = _mirror;

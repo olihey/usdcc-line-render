@@ -7,6 +7,7 @@
 #include <pxr/base/gf/vec3f.h>
 #include <pxr/base/tf/diagnostic.h>
 #include <pxr/base/tf/staticTokens.h>
+#include <pxr/base/work/loops.h>
 #include <pxr/imaging/hd/materialConnectionSchema.h>
 #include <pxr/imaging/hd/materialNetworkSchema.h>
 #include <pxr/imaging/hd/materialNodeParameterSchema.h>
@@ -302,13 +303,11 @@ std::optional<Look> lookOf(HdMaterialNetworkSchema const& network)
     return look;
 }
 
-}  // namespace
-
-void HdUlrMaterial::Sync(HdSceneDelegate* sceneDelegate, HdRenderParam* renderParam, HdDirtyBits* dirtyBits)
+// What a material says. From any thread: it only reads the scene.
+HdUlrMaterial::Told ReadMaterial(HdSceneIndexBaseRefPtr const& scene, SdfPath const& id)
 {
     // From the scene itself: it only makes what is asked for, and not a copy of all nodes.
-    const HdSceneIndexBaseRefPtr scene = sceneDelegate->GetRenderIndex().GetTerminalSceneIndex();
-    HdContainerDataSourceHandle const prim = scene ? scene->GetPrim(GetId()).dataSource : nullptr;
+    HdContainerDataSourceHandle const prim = scene ? scene->GetPrim(id).dataSource : nullptr;
     HdMaterialSchema const material = prim ? HdMaterialSchema::GetFromParent(prim) : HdMaterialSchema(nullptr);
     // The one in MaterialX, or if there is none the one for all renderers.
     std::optional<Look> look = lookOf(material.GetMaterialNetwork(_tokens->mtlx));
@@ -321,7 +320,7 @@ void HdUlrMaterial::Sync(HdSceneDelegate* sceneDelegate, HdRenderParam* renderPa
     // What is wrong is only told when a picture needs it, and once.
     std::string problem;
     if (!look->problem.empty() && (look->texture || !(look->transmission > 0.0f)))
-        problem = "usdcc Line: <" + GetId().GetString() + "> hides lines behind it that may show through: it uses " +
+        problem = "usdcc Line: <" + id.GetString() + "> hides lines behind it that may show through: it uses " +
                   look->problem + ", which is not supported";
     if (look->texture || !problem.empty())
     {
@@ -333,18 +332,75 @@ void HdUlrMaterial::Sync(HdSceneDelegate* sceneDelegate, HdRenderParam* renderPa
             return texture ? texture->Load() : nullptr;
         };
     }
+    return {look->isMirror, std::move(clear)};
+}
+
+}  // namespace
+
+void HdUlrMaterial::_ReadAhead(HdRenderIndex& index)
+{
+    // Those that Hydra is about to ask: the ones before this one have been told and are clean.
+    std::vector<HdUlrMaterial*> materials = {this};
+    HdChangeTracker& tracker = index.GetChangeTracker();
+    for (SdfPath const& id : index.GetSprimSubtree(HdPrimTypeTokens->material, SdfPath::AbsoluteRootPath()))
+    {
+        auto* const material = dynamic_cast<HdUlrMaterial*>(index.GetSprim(HdPrimTypeTokens->material, id));
+        if (material && material != this && !material->_ahead && tracker.GetSprimDirtyBits(id) != Clean)
+            materials.push_back(material);
+    }
+    const HdSceneIndexBaseRefPtr scene = index.GetTerminalSceneIndex();
+    WorkParallelForN(
+        materials.size(),
+        [&](size_t begin, size_t end) {
+            for (size_t i = begin; i < end; ++i)
+                materials[i]->_ahead = ReadMaterial(scene, materials[i]->GetId());
+        },
+        1);
+}
+
+void HdUlrMaterial::_SetUnread(HdRenderParam* renderParam, bool isUnread)
+{
+    if (isUnread != _isUnread)
+        static_cast<HdUlrRenderParam*>(renderParam)->AddUnreadMaterials(isUnread ? 1 : -1);
+    _isUnread = isUnread;
+}
+
+void HdUlrMaterial::Sync(HdSceneDelegate* sceneDelegate, HdRenderParam* renderParam, HdDirtyBits* dirtyBits)
+{
     HdUlrRenderParam* const param = static_cast<HdUlrRenderParam*>(renderParam);
+    *dirtyBits = Clean;
+    _SetUnread(renderParam, !param->WantsMaterials());
+    // What the scene knows of it from before does no harm: nothing looks at it until a frame asks, and it is read
+    // again before that frame.
+    if (_isUnread)
+    {
+        _ahead.reset();
+        return;
+    }
+    if (!_ahead)
+        _ReadAhead(sceneDelegate->GetRenderIndex());
+    Told told = std::move(*_ahead);
+    _ahead.reset();
+    param->CountReadMaterial();
     // Meshes have been read without the coordinates that it needs now.
-    if (param->SetCoordinates(GetId(), clear.coordinates))
+    if (param->SetCoordinates(GetId(), told.clear.coordinates))
         HdUlrDirtyPlacements(sceneDelegate->GetRenderIndex());
     ulr::Scene* const edits = param->EditScene();
-    edits->setMirrorMaterial(GetId(), look->isMirror);
-    edits->setClearMaterial(GetId(), std::move(clear));
-    *dirtyBits = Clean;
+    edits->setMirrorMaterial(GetId(), told.isMirror);
+    edits->setClearMaterial(GetId(), std::move(told.clear));
+}
+
+void HdUlrDirtyUnreadMaterials(HdRenderIndex& index)
+{
+    for (SdfPath const& id : index.GetSprimSubtree(HdPrimTypeTokens->material, SdfPath::AbsoluteRootPath()))
+        if (auto* const material = dynamic_cast<HdUlrMaterial*>(index.GetSprim(HdPrimTypeTokens->material, id));
+            material && material->_isUnread)
+            index.GetChangeTracker().MarkSprimDirty(id, HdMaterial::AllDirty);
 }
 
 void HdUlrMaterial::Finalize(HdRenderParam* renderParam)
 {
+    _SetUnread(renderParam, false);
     ulr::Scene* const edits = static_cast<HdUlrRenderParam*>(renderParam)->EditScene();
     edits->setMirrorMaterial(GetId(), false);
     edits->setClearMaterial(GetId(), 0.0f);
