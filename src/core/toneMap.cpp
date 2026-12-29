@@ -266,7 +266,7 @@ bool makeToneMap(const Volume& volume, const GfMatrix4d& toWorld, const Frame& f
                 if (hasSurfaces)
                     to *= scene->firstHit(first, first + (last - first) * to);
                 const double step = kStep * smoke.voxel() / ray.length;
-                double clear = 1.0, lit = 0.0, heat = 0.0, far = 0.0;
+                double clear = 1.0, lit = 0.0, heat = 0.0, distance = 0.0;
                 // Rays do not all take their steps at the same depth, or those would show as rings.
                 double part = step * unitOf(uint32_t(column), uint32_t(row), 7u);
                 for (double t = from; t < to && clear > kLeast; t += part, part = step)
@@ -279,7 +279,7 @@ bool makeToneMap(const Volume& volume, const GfMatrix4d& toWorld, const Frame& f
                     const double seen = clear * (1.0 - std::exp(-strength * density * length * ray.length));
                     lit += seen * smoke.litAt(here, strength);
                     heat += seen * smoke.heatAt(here);
-                    far += seen * middle;
+                    distance += seen * middle;
                     clear -= seen;
                 }
                 const double alpha = 1.0 - clear;
@@ -288,7 +288,7 @@ bool makeToneMap(const Volume& volume, const GfMatrix4d& toWorld, const Frame& f
                 map->alpha.set(x, y) = float(alpha);
                 map->lit.set(x, y) = float(lit / alpha);
                 map->heat.set(x, y) = float(heat / alpha);
-                const double z = worldToClip.Transform(first + (last - first) * (far / alpha))[2];
+                const double z = worldToClip.Transform(first + (last - first) * (distance / alpha))[2];
                 map->depth.set(x, y) = float(std::clamp(z * 0.5 + 0.5, 0.0, 1.0));
             }
         }
