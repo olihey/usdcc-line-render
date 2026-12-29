@@ -21,6 +21,9 @@ PXR_NAMESPACE_OPEN_SCOPE
 
 namespace {
 
+// The most places along a side where the way that smoke goes is kept: strokes are larger than what is between them.
+constexpr int kMostFlow = 64;
+
 // The bytes of a file. Nothing is read or looked for outside of them.
 class Bytes : public std::streambuf
 {
@@ -83,14 +86,15 @@ openvdb::GridPtrVecPtr ReadGrids(std::string const& file)
 }
 
 // Of the grids in a file. The same rules as Storm's.
-openvdb::FloatGrid::ConstPtr FindGrid(openvdb::GridPtrVec const& grids, HdUlrVdbGrid const& asked)
+template <class Grid = openvdb::FloatGrid>
+typename Grid::ConstPtr FindGrid(openvdb::GridPtrVec const& grids, HdUlrVdbGrid const& asked)
 {
     int index = 0;
     for (openvdb::GridBase::Ptr const& grid : grids)
     {
         if (!grid || (!asked.name.empty() && grid->getName() != asked.name))
             continue;
-        openvdb::FloatGrid::ConstPtr const found = openvdb::gridConstPtrCast<openvdb::FloatGrid>(grid);
+        typename Grid::ConstPtr const found = openvdb::gridConstPtrCast<Grid>(grid);
         // Without a name the others do not count.
         if (!found && asked.name.empty())
             continue;
@@ -142,6 +146,46 @@ std::vector<float> Sample(openvdb::FloatGrid const& grid, openvdb::FloatGrid con
                 }
     });
     return values;
+}
+
+// How smoke moves, around the places of the volume's voxels, which `steps` has in the grid `from`.
+ulr::Flow SampleFlow(openvdb::Vec3fGrid const& grid, openvdb::FloatGrid const& from, Steps const& steps,
+                     ulr::Volume const& volume)
+{
+    ulr::Flow flow;
+    const int most = std::max({volume.size[0], volume.size[1], volume.size[2]});
+    const int step = std::max(1, (most + kMostFlow - 2) / (kMostFlow - 1));
+    flow.step = double(step);
+    for (int i = 0; i < 3; ++i)
+        flow.size[i] = (volume.size[i] - 1 + step - 1) / step + 1;
+    flow.ways.resize(size_t(flow.size[0]) * size_t(flow.size[1]) * size_t(flow.size[2]));
+    // Some have each number of a way on another side of the voxel.
+    const bool isStaggered = grid.getGridClass() == openvdb::GRID_STAGGERED;
+    WorkParallelForN(size_t(flow.size[2]), [&](size_t begin, size_t end) {
+        const openvdb::Vec3fGrid::ConstAccessor accessor = grid.getConstAccessor();
+        for (size_t z = begin; z < end; ++z)
+            for (int y = 0; y < flow.size[1]; ++y)
+                for (int x = 0; x < flow.size[0]; ++x)
+                {
+                    // The mean of eight places around it.
+                    openvdb::Vec3d sum(0.0);
+                    for (int corner = 0; corner < 8; ++corner)
+                    {
+                        const auto side = [&](int axis) { return corner >> axis & 1 ? 0.25 : -0.25; };
+                        const openvdb::Vec3d place = grid.transform().worldToIndex(from.transform().indexToWorld(
+                            steps.at((x + side(0)) * step, (y + side(1)) * step, (double(z) + side(2)) * step)));
+                        openvdb::Vec3d way(isStaggered ? openvdb::tools::StaggeredBoxSampler::sample(accessor, place)
+                                                       : openvdb::tools::BoxSampler::sample(accessor, place));
+                        if (!grid.isInWorldSpace())
+                            way = grid.transform().baseMap()->applyJacobian(way, place);
+                        sum += way / 8.0;
+                    }
+                    if (std::isfinite(sum.x()) && std::isfinite(sum.y()) && std::isfinite(sum.z()))
+                        flow.ways[(z * size_t(flow.size[1]) + size_t(y)) * size_t(flow.size[0]) + size_t(x)] =
+                            GfVec3f(float(sum.x()), float(sum.y()), float(sum.z()));
+                }
+    });
+    return flow;
 }
 
 std::shared_ptr<const ulr::Volume> Read(HdUlrVdbSmoke const& smoke, std::string* problem)
@@ -198,6 +242,20 @@ std::shared_ptr<const ulr::Volume> Read(HdUlrVdbSmoke const& smoke, std::string*
         else  // The smoke is there without it.
             *problem = "'" + smoke.heat->file + "' has no grid '" + smoke.heat->name +
                        "' for what is hot. There are: " + (others ? NamesOf(*others) : "none");
+    }
+
+    if (smoke.velocity)
+    {
+        openvdb::GridPtrVecPtr const others =
+            smoke.velocity->file == smoke.density.file ? grids : ReadGrids(smoke.velocity->file);
+        openvdb::Vec3fGrid::ConstPtr const velocity =
+            others ? FindGrid<openvdb::Vec3fGrid>(*others, *smoke.velocity) : nullptr;
+        if (velocity && velocity->transform().isLinear())
+            volume->flow = SampleFlow(*velocity, *density, steps, *volume);
+        else
+            *problem = "'" + smoke.velocity->file + "' has no grid '" + smoke.velocity->name +
+                       "' with three numbers for how the smoke moves. There are: " +
+                       (others ? NamesOf(*others) : "none");
     }
 
     const auto placeOf = [&](double x, double y, double z) {

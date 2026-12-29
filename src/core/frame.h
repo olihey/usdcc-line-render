@@ -11,6 +11,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <optional>
 #include <vector>
 
 namespace ulr {
@@ -82,6 +83,12 @@ struct Frame
     Lens lens;
     // Whether the image is wanted in two parts as well, for a host that lays them over a picture in its own way.
     bool inParts = false;
+    // Which frame of the scene this is, if someone knows, and how many of them there are in a second. Only strokes that
+    // smoke carries along need to know.
+    std::optional<double> time;
+    double framesPerSecond = 24.0;
+    // Whether the places of those go to a file. Someone who only looks around must not write files.
+    bool writesPlaces = false;
     Settings settings;
 };
 

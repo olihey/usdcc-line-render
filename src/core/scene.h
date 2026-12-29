@@ -8,6 +8,7 @@
 #include "core/intersection.h"
 #include "core/mesh.h"
 #include "core/mirror.h"
+#include "core/places.h"
 #include "core/volume.h"
 
 #include <embree4/rtcore.h>
@@ -184,6 +185,8 @@ public:
     const std::vector<Instance>& instances() const { return _instances; }
     // Those that the frame's render tags show, by their paths.
     const std::vector<VolumeInstance>& volumes() const { return _volumeInstances; }
+    // Of the strokes on them. Only for the thread that draws the scene.
+    PlaceBook& places() { return _places; }
     // Around all the instances of meshes, as of the same. Empty without any.
     pxr::GfRange3d bounds() const;
     // How many meshes the last commit() had to build.
@@ -277,6 +280,7 @@ private:
     std::map<pxr::SdfPath, std::optional<StyleEdits>> _styleEdits;  // none to remove it
     std::map<pxr::SdfPath, VolumeEntry> _volumeEdits, _volumes;
     std::vector<VolumeInstance> _volumeInstances;
+    PlaceBook _places;
     std::map<pxr::SdfPath, Entry> _meshes;
     std::vector<Entry*> _sorted;  // the same ones
     std::vector<Entry> _extras;

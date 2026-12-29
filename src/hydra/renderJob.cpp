@@ -85,6 +85,9 @@ void HdUlrRenderJob::Run(HdRenderThread* renderThread)
             TF_WARN("usdcc Line: %s; '%s' sets how many do", stats.leftOutMirrors.c_str(),
                     HdUlrSettingsTokens->mirrors.GetText());
         _leftOutMirrors = stats.leftOutMirrors;
+        if (!stats.volumes.problem.empty() && stats.volumes.problem != _volumeProblem)
+            TF_WARN("usdcc Line: %s", stats.volumes.problem.c_str());
+        _volumeProblem = stats.volumes.problem;
         std::lock_guard<std::mutex> lock(_statsMutex);
         _stats = stats;
         return true;

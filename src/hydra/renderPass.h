@@ -8,6 +8,8 @@
 #include <pxr/pxr.h>
 #include <pxr/imaging/hd/renderPass.h>
 
+#include <optional>
+
 PXR_NAMESPACE_OPEN_SCOPE
 
 class HdUlrRenderPass final : public HdRenderPass
@@ -36,6 +38,7 @@ private:
     double _fullHeight = 0.0;
     int _width = 0, _height = 0;
     TfTokenVector _renderTags;
+    std::optional<double> _time;  // if anything goes by it
     ulr::Lens _lens;
     HdRenderPassAovBindingVector _aovBindings;
     std::vector<HdUlrSvgFile> _files;

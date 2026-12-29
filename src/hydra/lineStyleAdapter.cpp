@@ -13,7 +13,12 @@
 #include <pxr/base/vt/array.h>
 #include <pxr/imaging/hd/dataSourceLocator.h>
 #include <pxr/imaging/hd/retainedDataSource.h>
+#include <pxr/usd/ar/resolver.h>
+#include <pxr/usd/sdf/assetPath.h>
+#include <pxr/usd/sdf/layer.h>
 #include <pxr/usd/sdf/path.h>
+#include <pxr/usd/sdf/propertySpec.h>
+#include <pxr/usd/sdf/types.h>
 #include <pxr/usd/usd/attribute.h>
 #include <pxr/usd/usd/prim.h>
 #include <pxr/usd/usd/relationship.h>
@@ -89,6 +94,42 @@ private:
     UsdImagingDataSourceStageGlobals const& _stageGlobals;
 };
 
+// The path of a file that the renderer writes, and which may not be there yet: from the folder of the layer that says
+// it.
+class NewFileDataSource final : public HdTypedSampledDataSource<SdfAssetPath>
+{
+public:
+    HD_DECLARE_DATASOURCE(NewFileDataSource);
+
+    VtValue GetValue(Time shutterOffset) override { return VtValue(GetTypedValue(shutterOffset)); }
+    SdfAssetPath GetTypedValue(Time) override
+    {
+        SdfAssetPath path;
+        _attribute.Get(&path);
+        if (!path.GetResolvedPath().empty())
+            return SdfAssetPath(path.GetResolvedPath());
+        if (path.GetAssetPath().empty())
+            return SdfAssetPath();
+        ArResolver& resolver = ArGetResolver();
+        std::string anchor;
+        for (SdfPropertySpecHandle const& spec : _attribute.GetPropertyStack())
+            if (spec->HasDefaultValue())
+            {
+                anchor = spec->GetLayer()->GetResolvedPath().GetPathString();
+                break;
+            }
+        const std::string file = resolver.CreateIdentifierForNewAsset(path.GetAssetPath(), ArResolvedPath(anchor));
+        const std::string whole = resolver.ResolveForNewAsset(file).GetPathString();
+        return SdfAssetPath(whole.empty() ? file : whole);
+    }
+    bool GetContributingSampleTimesForInterval(Time, Time, std::vector<Time>*) override { return false; }
+
+private:
+    explicit NewFileDataSource(UsdAttribute const& attribute) : _attribute(attribute) {}
+
+    UsdAttribute _attribute;
+};
+
 // What any prim may say in an attribute for itself and the prims below it: about its motion, and how smoke is painted.
 bool IsInherited(TfToken const& name)
 {
@@ -138,6 +179,8 @@ public:
             // Not so if it is blocked, or was never given a value.
             if (!attribute || !attribute.HasAuthoredValue())
                 return nullptr;
+            if (name == HdUlrLineTokens->volumePlaces && attribute.GetTypeName() == SdfValueTypeNames->Asset)
+                return NewFileDataSource::New(attribute);
             // Also if there is no value at this time: there may be one at the next.
             if (attribute.ValueMightBeTimeVarying())
                 _stageGlobals.FlagAsTimeVarying(

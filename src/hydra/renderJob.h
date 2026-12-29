@@ -72,7 +72,8 @@ private:
     std::optional<ulr::Frame> _next;  // what the frame that was set is outdated by
     mutable std::mutex _statsMutex;
     ulr::RenderStats _stats;
-    std::string _leftOutMirrors;  // what has been said of them, by the thread that renders
+    // What has been said of them, by the thread that renders.
+    std::string _leftOutMirrors, _volumeProblem;
 };
 
 PXR_NAMESPACE_CLOSE_SCOPE

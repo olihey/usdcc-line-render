@@ -43,7 +43,7 @@ These come with the renderer, in [styles](styles), and an object asks for one by
 - [Watercolor](#watercolor) that flows before it dries: dark borders, pigment in the hollows of the paper, and
   colors that run into each other, with three styles, and two for ink washes and sumi-e.
 - [An airbrush and a spray can](#airbrush), with soft borders and drops.
-- [Volumes](#volumes) from OpenVDB files: smoke as outlines, or painted in a few flat tones.
+- [Volumes](#volumes) from OpenVDB files: smoke as outlines, or painted in a few flat tones or with strokes that go with it.
 - [Paper](#paper) of five kinds, canvas among them, that pencil and paint feel, and that can be drawn too.
 - Hidden line removal with Embree, and anti-aliased lines from a deterministic CPU rasterizer.
 - [Depth of field](#depth-of-field): lines as blurred as the camera's lens makes what they are on.
@@ -650,7 +650,8 @@ A style of your own:
 
 A `Volume` prim with an `OpenVDBAsset` is drawn as smoke is in a comic. By itself it gets lines: its border is an `outline`,
 and the borders between its light, its middle tone and its shadow are `crease`s. They have the [styles](#line-styles)
-of those. With `line:volume:fill = "shapes"` each tone is also an area of one color:
+of those. With `line:volume:fill = "shapes"` each tone is also an area of one color, and with `"strokes"` it is painted
+with [strokes of a brush](#strokes-of-smoke):
 
 ```usda
 def Volume "Smoke" (prepend apiSchemas = ["LineVolumeAPI"])
@@ -674,8 +675,8 @@ def Volume "Smoke" (prepend apiSchemas = ["LineVolumeAPI"])
 
 | Attribute | Default | |
 |---|---|---|
-| `line:volume:fill` | `none` | `none` or `shapes` |
-| `line:volume:fill:style` | | A relationship to the `LineStyle` of the paint: its medium with the numbers of that, its opacity, and its width for the brush. Without one it is ink |
+| `line:volume:fill` | `none` | `none`, `shapes` or `strokes` |
+| `line:volume:fill:style` | | A relationship to the `LineStyle` of the paint: its medium with the numbers of that, its opacity, and its width for the brush. Without one shapes are ink and strokes are oil |
 | `line:volume:colors` | three | One for each tone, from shadow to light |
 | `line:volume:hotColor` | yellow | Of what is hot |
 | `line:volume:cuts` | 0.3, 0.5 | How lit smoke is, from 0 to 1, where one tone ends and the next one begins. Without them they are spread evenly |
@@ -684,6 +685,8 @@ def Volume "Smoke" (prepend apiSchemas = ["LineVolumeAPI"])
 | `line:volume:smooth` | 2.2 | Pixels at the [reference height](#picture-size) by which the tones are blurred before they are cut |
 | `line:volume:frames` | 1 | With 3 the tones are a mix of this frame and those before and after it |
 | `line:volume:resolution` | 256 | The most voxels along a side that are read, up to 512. A finer file is read in larger steps |
+| `line:volume:strokes` | 8 | How many strokes lie over each other, on average |
+| `line:volume:places` | | A file that keeps where the strokes of each frame begin |
 
 What a prim says goes for all volumes below it, unless one says otherwise.
 
@@ -702,6 +705,39 @@ What a prim says goes for all volumes below it, unless one says otherwise.
 - Volumes are not in [SVG files](#svg-files), and not seen in [mirrors](#lines-in-mirrors).
 - A material does nothing, and there are no Field3D files.
 - It needs an OpenUSD that was [built with OpenVDB](#build).
+
+### Strokes of smoke
+
+With `line:volume:fill = "strokes"` each stroke belongs to a place in the smoke. It has the tone of the picture there, goes
+along the forms, and keeps its brush for as long as it is there. If the volume has a field `vel`, `velocity` or `v` its
+places go with that:
+
+```usda
+def Volume "Smoke" (prepend apiSchemas = ["LineVolumeAPI"])
+{
+    token line:volume:fill = "strokes"
+    asset line:volume:places = @./smoke.places@
+    rel field:density = </Smoke/density>
+    rel field:vel = </Smoke/vel>
+}
+```
+
+- **A frame goes on from the one before it.** So a frame that is drawn by itself has other strokes than the same one in a
+  sequence. For frames that are drawn out of order, or on several machines, name a file with `line:volume:places` and draw
+  them once in order: from then on each has the strokes it had, whichever is drawn first.
+- That file is written by a host that renders for good, such as `usdrecord`, and not by a viewport, which only reads it.
+  Its path goes from the layer that names it. Frames that are drawn in order again bring it up to date. Delete it if the
+  smoke has become another one.
+- A viewport remembers the frames it has drawn, so going back to one shows it as it was. It skips up to a second when it
+  plays too slowly. The render stats have the number of strokes as `volumeStrokes`, how many of them are new as
+  `volumeStrokesNew`, and as `volumesAnew` how many volumes had no frame to go on from.
+- Velocities are three numbers for each voxel, in units of the volume a second. The stage says how many frames that is with
+  `timeCodesPerSecond`. Without them the strokes stay where they are in the volume, which is calm too.
+- Strokes change more from frame to frame than flat shapes. When the camera moves, those that stay move with the smoke, but
+  how that looks in a long move has not been tried.
+- There are no lines between the tones, and strokes go a little beyond the outline. A style with `line:show = false` for the
+  `outline` takes that away.
+- [Watercolor](#watercolor) has no strokes, as it gets darker where they lie over each other. It has shapes.
 
 ## Paper
 
@@ -1210,7 +1246,7 @@ PYTHONPATH=$HOME/deps/usd-26.11/lib/python3.13/site-packages python3.13 -m unitt
   brush from `paint` and the water from `wash`. For a file, `overlap` makes one line of those that lie on each
   other or meet, `curve` makes them smooth and `svg` writes them.
   `volume` is smoke, `toneMap` finds how much of it a pixel sees and how lit that is, `shapes` finds the borders of
-  its tones, and `volumePaint` draws those and takes out the lines that smoke hides.
+  its tones, `volumePaint` draws those and takes out the lines that smoke hides, and `places` remembers where strokes were.
 - `src/hydra`: the render delegate around it, with `rendererHints.json` for [usdcc](#in-usdcc). `vdb` reads OpenVDB
   files, and nothing else knows that library.
 - `schemas`: the codeless [schemas](#schemas), and `tools/generate_schemas.py` for them.

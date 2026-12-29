@@ -15,6 +15,7 @@ add_library(ulr_core STATIC
     core/polygon.cpp
     core/paint.cpp
     core/pencil.cpp
+    core/places.cpp
     core/ribbon.cpp
     core/scene.cpp
     core/smudge.cpp

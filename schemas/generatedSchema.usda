@@ -443,19 +443,19 @@ class "LineVolumeAPI" (
         doc = "How lit smoke is, from 0 to 1, where one tone ends and the next one begins: one less than there are colors. Without them they are spread evenly."
     )
     token line:volume:fill = "none" (
-        allowedTokens = ["none", "shapes"]
+        allowedTokens = ["none", "shapes", "strokes"]
         customData = {
-            string userDocBrief = "What is between its lines: nothing, or each of its tones as a shape of one color."
+            string userDocBrief = "What is between its lines: nothing, each of its tones as a shape of one color, or strokes of a brush that go with the smoke."
         }
         displayName = "Fill"
-        doc = "What is between its lines: nothing, or each of its tones as a shape of one color."
+        doc = "What is between its lines: nothing, each of its tones as a shape of one color, or strokes of a brush that go with the smoke. Strokes have no lines between the tones."
     )
     rel line:volume:fill:style (
         customData = {
             string userDocBrief = "The LineStyle of the paint: its medium with the numbers of that, its opacity, and its width for the brush."
         }
         displayName = "Fill Style"
-        doc = "The LineStyle of the paint: its medium with the numbers of that, its opacity, and its width for the brush. Without one it is ink."
+        doc = "The LineStyle of the paint: its medium with the numbers of that, its opacity, and its width for the brush. Without one shapes are ink and strokes are oil."
     )
     int line:volume:frames = 1 (
         customData = {
@@ -478,6 +478,13 @@ class "LineVolumeAPI" (
         displayName = "Hottest"
         doc = "The heat that counts as hot as can be, in the unit of the file. With 0 that is the hottest place of each picture, and in an animation the border of what is hot would move with that."
     )
+    asset line:volume:places (
+        customData = {
+            string userDocBrief = "A file for where the strokes of each frame begin."
+        }
+        displayName = "Places"
+        doc = "A file for where the strokes of each frame begin. A host that renders frames in order writes it, and any frame can be drawn by itself then, as it was. Without it only a frame that follows another one goes on with its strokes."
+    )
     int line:volume:resolution = 256 (
         customData = {
             string userDocBrief = "The most voxels along a side that are read of a file, up to 512."
@@ -498,6 +505,13 @@ class "LineVolumeAPI" (
         }
         displayName = "Strength"
         doc = "How much smoke hides: all but exp(-strength) of what is behind it, for a density of 1 over one unit of the scene. With 0 every picture finds its own, with which the body of the smoke just hides what is behind it. In an animation the shapes would swell and shrink with that."
+    )
+    float line:volume:strokes = 8 (
+        customData = {
+            string userDocBrief = "How many strokes lie over each other, on average."
+        }
+        displayName = "Strokes"
+        doc = "How many strokes lie over each other, on average. With fewer more is seen of the flat shapes under them."
     )
 }
 

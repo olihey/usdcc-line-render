@@ -289,12 +289,12 @@ class "LineVolumeAPI" (
 {
     token line:volume:fill = "none" (
         displayName = "Fill"
-        allowedTokens = ["none", "shapes"]
-        doc = "What is between its lines: nothing, or each of its tones as a shape of one color."
+        allowedTokens = ["none", "shapes", "strokes"]
+        doc = "What is between its lines: nothing, each of its tones as a shape of one color, or strokes of a brush that go with the smoke. Strokes have no lines between the tones."
     )
     rel line:volume:fill:style (
         displayName = "Fill Style"
-        doc = "The LineStyle of the paint: its medium with the numbers of that, its opacity, and its width for the brush. Without one it is ink."
+        doc = "The LineStyle of the paint: its medium with the numbers of that, its opacity, and its width for the brush. Without one shapes are ink and strokes are oil."
     )
     color3f[] line:volume:colors = [(0.045, 0.06, 0.11), (0.25, 0.29, 0.38), (0.8, 0.78, 0.72)] (
         displayName = "Colors"
@@ -327,6 +327,14 @@ class "LineVolumeAPI" (
     int line:volume:resolution = 256 (
         displayName = "Resolution"
         doc = "The most voxels along a side that are read of a file, up to 512. A finer one is read in larger steps."
+    )
+    float line:volume:strokes = 8 (
+        displayName = "Strokes"
+        doc = "How many strokes lie over each other, on average. With fewer more is seen of the flat shapes under them."
+    )
+    asset line:volume:places (
+        displayName = "Places"
+        doc = "A file for where the strokes of each frame begin. A host that renders frames in order writes it, and any frame can be drawn by itself then, as it was. Without it only a frame that follows another one goes on with its strokes."
     )
 }
 

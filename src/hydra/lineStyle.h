@@ -91,7 +91,10 @@ PXR_NAMESPACE_OPEN_SCOPE
     ((volumeSmooth, "volume:smooth"))       \
     ((volumeFrames, "volume:frames"))       \
     ((volumeResolution, "volume:resolution")) \
+    ((volumeStrokes, "volume:strokes"))     \
+    ((volumePlaces, "volume:places"))       \
     (shapes)                                \
+    (strokes)                               \
     (none)                                  \
     (lines)                                 \
     (multiples)                             \

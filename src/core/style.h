@@ -334,6 +334,13 @@ public:
     // A look with what a prim's style says about it. The width that says is the only one that is made to fit this
     // picture. The same look if there is no such style.
     LineStyle edited(const LineStyle& look, const pxr::SdfPath& style) const;
+    // Whether that says something about one of its parts.
+    template <class T>
+    bool says(const pxr::SdfPath& style, std::optional<T> StyleEdits::*part) const
+    {
+        const StyleEdits* const edits = _find(style);
+        return edits && (edits->*part).has_value();
+    }
     // Of what goes under a visible line.
     static int underOf(int visibleStyle) { return visibleStyle + kLineTypeCount; }
     // Of what hides a line of any style. Those in mirrors have none.

@@ -26,12 +26,13 @@ struct HdUlrVdbGrid
 struct HdUlrVdbSmoke
 {
     HdUlrVdbGrid density;
-    std::optional<HdUlrVdbGrid> heat;
+    std::optional<HdUlrVdbGrid> heat, velocity;
     int resolution = 0;  // the most voxels along a side: a finer grid is read in larger steps
 
     bool operator==(HdUlrVdbSmoke const& other) const
     {
-        return density == other.density && heat == other.heat && resolution == other.resolution;
+        return density == other.density && heat == other.heat && velocity == other.velocity &&
+               resolution == other.resolution;
     }
 };
 

@@ -665,7 +665,7 @@ bool rasterize(const Strokes& strokes, const StyleTable& styles, const GfRect2i&
                 // A line keeps its brush whether it is in a mirror as well or not.
                 if (first.mirror[0] >= 0)
                     key = scramble(key + 1u);
-                key += brushes[key]++ * 0x9e3779b9u;
+                key = stroke.brush ? scramble(key + stroke.brush) : key + brushes[key]++ * 0x9e3779b9u;
             }
             // The square ends that are close to the piece that begins at a point, but not its own.
             const auto widthOf = [&](size_t i) {

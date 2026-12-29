@@ -20,10 +20,11 @@ PXR_NAMESPACE_OPEN_SCOPE
 
 namespace {
 
-// The names under which a volume has its smoke, and what is hot in it, the first one that it has. They are those of
-// its relationships, `field:density` and so on, and not those of the grids.
+// The names under which a volume has its smoke, what is hot in it and how it moves, the first one that it has. They are
+// those of its relationships, `field:density` and so on, and not those of the grids.
 const char* const kDensity[] = {"density"};
 const char* const kHeat[] = {"temperature", "heat", "flame", "flames"};
+const char* const kVelocity[] = {"vel", "velocity", "v"};
 
 std::string FileOf(SdfAssetPath const& path)
 {
@@ -149,6 +150,9 @@ void HdUlrVolume::_ReadSmoke(HdSceneDelegate* sceneDelegate)
     if (!density && fields.size() == 1)
         density = &fields.front();
     HdVolumeFieldDescriptor const* const heat = FindField(fields, kHeat);
+    // Only strokes go with the smoke.
+    HdVolumeFieldDescriptor const* const velocity =
+        _placement.look.fill == ulr::VolumeLook::Fill::kStrokes ? FindField(fields, kVelocity) : nullptr;
 
     std::vector<HdUlrVdbSmoke> asked;
     for (float const time : {0.0f, -1.0f, 1.0f})
@@ -160,6 +164,7 @@ void HdUlrVolume::_ReadSmoke(HdSceneDelegate* sceneDelegate)
         {
             smoke.density = *grid;
             smoke.heat = ReadGrid(sceneDelegate->GetRenderIndex(), heat, time);
+            smoke.velocity = ReadGrid(sceneDelegate->GetRenderIndex(), velocity, time);
             smoke.resolution = _reading.resolution;
         }
         asked.push_back(std::move(smoke));
@@ -192,13 +197,19 @@ void HdUlrVolume::_ReadSmoke(HdSceneDelegate* sceneDelegate)
     _placement.after = _read.size() > 2 ? _read[2].volume : nullptr;
 }
 
-void HdUlrVolume::_Place(HdRenderParam* renderParam) const
+void HdUlrVolume::_Place(HdRenderParam* renderParam)
 {
-    ulr::Scene* const edits = static_cast<HdUlrRenderParam*>(renderParam)->EditScene();
-    if (!_read.empty() && _read.front().volume && !_placement.instances.empty())
+    auto* const param = static_cast<HdUlrRenderParam*>(renderParam);
+    ulr::Scene* const edits = param->EditScene();
+    const bool isThere = !_read.empty() && _read.front().volume && !_placement.instances.empty();
+    if (isThere)
         edits->setVolume(GetId(), _read.front().volume, _placement);
     else
         edits->removeVolume(GetId());
+    const bool isCarried = isThere && _placement.look.fill == ulr::VolumeLook::Fill::kStrokes;
+    if (isCarried != _isCarried)
+        param->AddCarried(isCarried ? 1 : -1);
+    _isCarried = isCarried;
 }
 
 void HdUlrVolume::UpdateRenderTag(HdSceneDelegate* sceneDelegate, HdRenderParam* renderParam)
@@ -213,7 +224,11 @@ void HdUlrVolume::UpdateRenderTag(HdSceneDelegate* sceneDelegate, HdRenderParam*
 
 void HdUlrVolume::Finalize(HdRenderParam* renderParam)
 {
-    static_cast<HdUlrRenderParam*>(renderParam)->EditScene()->removeVolume(GetId());
+    auto* const param = static_cast<HdUlrRenderParam*>(renderParam);
+    param->EditScene()->removeVolume(GetId());
+    if (_isCarried)
+        param->AddCarried(-1);
+    _isCarried = false;
 }
 
 PXR_NAMESPACE_CLOSE_SCOPE

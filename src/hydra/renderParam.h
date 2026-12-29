@@ -61,6 +61,10 @@ public:
     void CountReadMaterial() { ++_readMaterials; }
     int GetReadMaterials() const { return _readMaterials.load(); }
 
+    // How many volumes have strokes that go with the smoke. Those move with every frame, also if nothing else does.
+    void AddCarried(int count) { _carried += count; }
+    bool HasCarried() const { return _carried.load() > 0; }
+
     // The texture coordinates that a material asks its meshes for, or an empty name for none. True if meshes must be
     // read again, as one has asked for this material and got another answer.
     bool SetCoordinates(SdfPath const& material, TfToken const& name)
@@ -93,7 +97,7 @@ private:
     std::atomic<int> _sceneVersion{1};
     std::atomic<uint64_t> _sampling{0};
     std::atomic<bool> _materialsShown{false}, _materialsAsked{false};
-    std::atomic<int> _unreadMaterials{0}, _readMaterials{0};
+    std::atomic<int> _unreadMaterials{0}, _readMaterials{0}, _carried{0};
     std::mutex _coordinatesMutex;
     std::map<SdfPath, TfToken> _coordinates;  // by material
     std::set<SdfPath> _asked;                 // the materials that meshes have been read with
