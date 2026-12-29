@@ -266,6 +266,7 @@ jobs:
           cmake -S . -B build \
             -G Ninja \
             -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_CXX_FLAGS="${{ runner.os == 'Linux' && '-g' || '' }}" \
             -DCMAKE_PREFIX_PATH="$USD_INSTALL" \
             -DPython3_ROOT_DIR="$PYTHON_ROOT" \
             -DULR_PXR_ROOT="$USD_INSTALL"
@@ -288,9 +289,23 @@ jobs:
           cmake --install build --prefix "$env:RUNNER_TEMP\install"
           if ($LASTEXITCODE) { throw 'install failed' }
 
+      # For a test that crashes once in many runs. Which code Embree runs depends on the processor.
+      - name: Keep core files (Linux)
+        if: runner.os == 'Linux'
+        run: |
+          lscpu | grep 'Model name' || true
+          sudo mkdir -p -m 1777 /cores
+          sudo sysctl -w kernel.core_uses_pid=0 'kernel.core_pattern=/cores/core.%p.%E'
+
       # The delegate needs no GPU. Picking does, and is skipped but on macOS.
       - name: Test
-        run: ctest --test-dir build --output-on-failure -j 2
+        run: |
+          if [ "$RUNNER_OS" = Linux ]; then ulimit -c unlimited; fi
+          ctest --test-dir build --output-on-failure -j 2
+
+      - name: Print a backtrace of each test that crashed (Linux)
+        if: failure() && runner.os == 'Linux'
+        run: tools/ci/backtraces.sh /cores
 
       # The installed plugin, in OpenUSD's own plugin folder, as in usdcc.
       - name: Check the installed plugin (Windows)
