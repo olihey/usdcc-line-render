@@ -11,7 +11,6 @@
 #include <pxr/imaging/hd/primvarsSchema.h>
 #include <pxr/imaging/hd/tokens.h>
 #include <pxr/imaging/hd/xformSchema.h>
-#include <pxr/imaging/hdsi/extComputationPrimvarPruningSceneIndex.h>
 
 #include <algorithm>
 #include <cmath>
@@ -140,7 +139,7 @@ std::vector<GfVec3d> normalsOf(HdContainerDataSourceHandle const& prim, VtVec3fA
 }
 
 // How much each point of a mesh follows a joint or one below it, 0 to 1. Nothing if none does.
-std::vector<float> weightsOf(HdContainerDataSourceHandle const& prim, HdSceneIndexBaseRefPtr const& scene,
+std::vector<float> weightsOf(HdContainerDataSourceHandle const& prim, HdSceneIndexBase const& scene,
                              std::string const& name, size_t pointCount)
 {
     HdContainerDataSourceHandle const binding = HdContainerDataSource::Cast(prim->Get(_tokens->skelBinding));
@@ -151,7 +150,7 @@ std::vector<float> weightsOf(HdContainerDataSourceHandle const& prim, HdSceneInd
     if (order.empty())
     {
         const SdfPath path = valueOf(binding, _tokens->skeleton).GetWithDefault<SdfPath>();
-        HdContainerDataSourceHandle const bound = path.IsEmpty() ? nullptr : scene->GetPrim(path).dataSource;
+        HdContainerDataSourceHandle const bound = path.IsEmpty() ? nullptr : scene.GetPrim(path).dataSource;
         order = valueOf(bound ? HdContainerDataSource::Cast(bound->Get(_tokens->skeleton)) : nullptr, _tokens->joints)
                     .GetWithDefault<VtTokenArray>();
     }
@@ -224,9 +223,15 @@ UsdccSmear_Said UsdccSmear_SaidBy(HdContainerDataSourceHandle const& prim)
     return said;
 }
 
-UsdccSmear_Figures::UsdccSmear_Figures(HdSceneIndexBaseRefPtr const& input)
-    : _input(input), _computed(HdSiExtComputationPrimvarPruningSceneIndex::New(input))
+UsdccSmear_Figures::UsdccSmear_Figures(HdSceneIndexBasePtr const& input, HdSceneIndexBasePtr const& computed)
+    : _input(input), _computed(computed)
 {
+}
+
+HdContainerDataSourceHandle UsdccSmear_Figures::_given(SdfPath const& mesh) const
+{
+    HdSceneIndexBase const* const input = get_pointer(_input);
+    return input ? input->GetPrim(mesh).dataSource : nullptr;
 }
 
 std::map<SdfPath, UsdccSmear_Said>::const_iterator UsdccSmear_Figures::_nearest(SdfPath const& path) const
@@ -267,7 +272,8 @@ HdContainerDataSourceHandle UsdccSmear_Figures::posed(SdfPath const& mesh, HdCon
         return nullptr;
     if (!HdExtComputationPrimvarsSchema::GetFromParent(prim))
         return prim;
-    HdContainerDataSourceHandle const computed = _computed->GetPrim(mesh).dataSource;
+    HdSceneIndexBase const* const scene = get_pointer(_computed);
+    HdContainerDataSourceHandle const computed = scene ? scene->GetPrim(mesh).dataSource : nullptr;
     return computed ? computed : prim;
 }
 
@@ -295,7 +301,7 @@ std::optional<UsdccSmear_Points> UsdccSmear_Figures::pointsOf(SdfPath const& mes
         const std::lock_guard<std::mutex> lock(memory->smearedMutex);
         if (const auto known = memory->smeared.find(time); known != memory->smeared.end())
             return known->second;
-        HdContainerDataSourceHandle const prim = posed(mesh, _input->GetPrim(mesh).dataSource);
+        HdContainerDataSourceHandle const prim = posed(mesh, _given(mesh));
         if (!prim)
             return std::nullopt;
         UsdccSmear_Points smeared = _smear(mesh, figure, said, *memory, prim, time);
@@ -324,7 +330,7 @@ VtVec3fArray UsdccSmear_Figures::_givenOf(HdContainerDataSourceHandle const& pri
 // Where the points of a mesh are in the world. Several pieces ask for that, and the mesh itself, so it is kept.
 std::vector<GfVec3d> UsdccSmear_Figures::_placesOf(SdfPath const& mesh, UsdccSmear_Memory& memory, Time time) const
 {
-    HdContainerDataSourceHandle const prim = posed(mesh, _input->GetPrim(mesh).dataSource);
+    HdContainerDataSourceHandle const prim = posed(mesh, _given(mesh));
     if (!prim)
         return {};
     const VtVec3fArray points = _givenOf(prim, memory, time, true);
@@ -346,9 +352,12 @@ void UsdccSmear_Figures::_gather(SdfPath const& figure, Piece& piece) const
         for (SdfPath const& mesh : _hearing(figure))
             meshes.emplace_back(mesh, _meshes.at(mesh));
     }
+    HdSceneIndexBase const* const input = get_pointer(_input);
+    if (!input)
+        return;
     for (auto const& [mesh, memory] : meshes)
     {
-        HdContainerDataSourceHandle const given = _input->GetPrim(mesh).dataSource;
+        HdContainerDataSourceHandle const given = input->GetPrim(mesh).dataSource;
         if (!given || !given->Get(_tokens->skelBinding))
             continue;
         HdContainerDataSourceHandle const prim = posed(mesh, given);
@@ -356,7 +365,7 @@ void UsdccSmear_Figures::_gather(SdfPath const& figure, Piece& piece) const
             continue;
         Piece::Follower follower;
         follower.memory = memory;
-        follower.weights = weightsOf(given, _input, piece.joint, _givenOf(prim, *memory, 0.0f, true).size());
+        follower.weights = weightsOf(given, *input, piece.joint, _givenOf(prim, *memory, 0.0f, true).size());
         if (follower.weights.empty())
             continue;
         follower.isSolid = std::any_of(follower.weights.begin(), follower.weights.end(),
