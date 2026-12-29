@@ -11,13 +11,13 @@
 
 PXR_NAMESPACE_OPEN_SCOPE
 
-TF_DEFINE_PUBLIC_TOKENS(HdUlrShapeTokens, HDULR_SHAPE_TOKENS);
+TF_DEFINE_PUBLIC_TOKENS(HdUsdccNprShapeTokens, HDUSDCCNPR_SHAPE_TOKENS);
 
 TF_DEFINE_PRIVATE_TOKENS(_tokens,
-                         ((sceneIndexPluginName, "HdUlr_ImplicitSurfaceSceneIndexPlugin")));
+                         ((sceneIndexPluginName, "HdUsdccNpr_ImplicitSurfaceSceneIndexPlugin")));
 
 // Must match the renderer's displayName in plugInfo.json.
-static const char* const kRendererDisplayName = "usdcc Line";
+static const char* const kRendererDisplayName = "usdcc NPR";
 
 namespace {
 
@@ -45,7 +45,7 @@ public:
         if (prim.dataSource && IsRound(prim.primType))
             prim.dataSource = HdOverlayContainerDataSource::New(
                 HdRetainedContainerDataSource::New(
-                    HdUlrShapeTokens->roundShape,
+                    HdUsdccNprShapeTokens->roundShape,
                     HdRetainedContainerDataSource::New(prim.primType, prim.dataSource->Get(prim.primType))),
                 prim.dataSource);
         return prim;
@@ -87,7 +87,7 @@ private:
 
 TF_REGISTRY_FUNCTION(TfType)
 {
-    HdSceneIndexPluginRegistry::Define<HdUlr_ImplicitSurfaceSceneIndexPlugin>();
+    HdSceneIndexPluginRegistry::Define<HdUsdccNpr_ImplicitSurfaceSceneIndexPlugin>();
 }
 
 TF_REGISTRY_FUNCTION(HdSceneIndexPlugin)
@@ -98,11 +98,10 @@ TF_REGISTRY_FUNCTION(HdSceneIndexPlugin)
         HdSceneIndexPluginRegistry::InsertionOrderAtStart);
 }
 
-HdUlr_ImplicitSurfaceSceneIndexPlugin::HdUlr_ImplicitSurfaceSceneIndexPlugin() = default;
+HdUsdccNpr_ImplicitSurfaceSceneIndexPlugin::HdUsdccNpr_ImplicitSurfaceSceneIndexPlugin() = default;
 
-HdSceneIndexBaseRefPtr HdUlr_ImplicitSurfaceSceneIndexPlugin::_AppendSceneIndex(
-    const HdSceneIndexBaseRefPtr& inputScene,
-    const HdContainerDataSourceHandle&)
+HdSceneIndexBaseRefPtr HdUsdccNpr_ImplicitSurfaceSceneIndexPlugin::_AppendSceneIndex(
+    const HdSceneIndexBaseRefPtr& inputScene, const HdContainerDataSourceHandle&)
 {
     HdDataSourceBaseHandle const toMesh =
         HdRetainedTypedSampledDataSource<TfToken>::New(HdsiImplicitSurfaceSceneIndexTokens->toMesh);

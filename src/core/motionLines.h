@@ -9,7 +9,7 @@
 #include <functional>
 #include <vector>
 
-namespace ulr {
+namespace usdcc_npr {
 
 struct MotionStats
 {
@@ -26,4 +26,4 @@ struct MotionStats
 bool drawMotion(Scene& scene, const Frame& frame, const std::vector<int>& styleBases,
                 const std::function<bool()>& cancelled, StyleTable* styles, Strokes* strokes, MotionStats* stats);
 
-}  // namespace ulr
+}  // namespace usdcc_npr

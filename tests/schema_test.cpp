@@ -24,8 +24,8 @@
 namespace {
 
 // The delegate's tokens, which a plugin does not hand out.
-TF_DEFINE_PRIVATE_TOKENS(_style, HDULR_LINE_TOKENS);
-TF_DEFINE_PRIVATE_TOKENS(_settings, HDULR_SETTINGS_TOKENS);
+TF_DEFINE_PRIVATE_TOKENS(_style, HDUSDCCNPR_LINE_TOKENS);
+TF_DEFINE_PRIVATE_TOKENS(_settings, HDUSDCCNPR_SETTINGS_TOKENS);
 
 const SdfPath kCamera("/Camera");
 const std::string kInstance = "__INSTANCE_NAME__:";
@@ -71,7 +71,7 @@ std::string text(const VtValue& value) { return value.GetTypeName() + " " + TfSt
 void testGenerated()
 {
     std::printf("-- the generated files are those of schema.usda\n");
-    const SdfLayerRefPtr source = SdfLayer::FindOrOpen(ULR_SCHEMAS_DIR "/usdccLine/schema.usda");
+    const SdfLayerRefPtr source = SdfLayer::FindOrOpen(USDCC_NPR_SCHEMAS_DIR "/usdccNpr/schema.usda");
     check(bool(source), "schema.usda opens");
     if (!source)
         return;
@@ -95,7 +95,7 @@ void testGenerated()
               schema + " has its text");
         for (const SdfPropertySpecHandle& property : prim->GetProperties())
         {
-            const std::string name = (isMultiple ? "line:" + kInstance : "") + property->GetName();
+            const std::string name = (isMultiple ? "npr:" + kInstance : "") + property->GetName();
             const UsdPrimDefinition::Property own = d->GetPropertyDefinition(TfToken(name));
             bool same = declared.erase(name) == 1 && own && documentation(own) == property->GetDocumentation() &&
                         !documentation(own).empty() && own.GetSpecType() == property->GetSpecType();
@@ -123,50 +123,50 @@ void testNames()
     std::printf("-- the names\n");
     std::set<std::string> known, relationships;
     // What is no attribute of a style: names in Hydra, and the values of tokens.
-    const std::set<TfToken> other = {
-        _style->lineStyle, _style->line, _style->lineBinding, _style->motion, _style->motionJoints,
-        _style->motionFigure, _style->ink, _style->pencil, _style->oil, _style->watercolor, _style->pastel,
-        _style->crayon, _style->airbrush, _style->none, _style->lines, _style->multiples,
-        _style->smear, _style->shapes, _style->strokes};
+    const std::set<TfToken> other = {_style->lineStyle,    _style->npr,          _style->lineBinding, _style->motion,
+                                     _style->motionJoints, _style->motionFigure, _style->ink,         _style->pencil,
+                                     _style->oil,          _style->watercolor,   _style->pastel,      _style->crayon,
+                                     _style->airbrush,     _style->none,         _style->lines,       _style->multiples,
+                                     _style->smear,        _style->shapes,       _style->strokes};
     const auto isOfVolume = [](const TfToken& token) { return TfStringStartsWith(token.GetString(), "volume:"); };
     for (const TfToken& token : _style->allTokens)
         if (other.count(token) == 0 && !isOfVolume(token))
-            (TfStringEndsWith(token.GetString(), "style") ? relationships : known).insert("line:" + token.GetString());
+            (TfStringEndsWith(token.GetString(), "style") ? relationships : known).insert("npr:" + token.GetString());
     std::set<std::string> style = names("LineStyle");
     check(style == known, "of a style's attributes: " + std::to_string(style.size()) + " of " +
                               std::to_string(known.size()));
 
     std::vector<std::string> kinds = {"hidden", "under", "reflection", "through"};
-    for (int t = 0; t < ulr::kLineTypeCount; ++t)
+    for (int t = 0; t < usdcc_npr::kLineTypeCount; ++t)
     {
-        kinds.push_back(ulr::lineTypeName(ulr::LineType(t)));
-        relationships.insert("line:" + kinds.back() + ":style");
+        kinds.push_back(usdcc_npr::lineTypeName(usdcc_npr::LineType(t)));
+        relationships.insert("npr:" + kinds.back() + ":style");
     }
     check(names("LineStyleBindingAPI") == relationships, "of the relationships");
-    check(names("LineMotionAPI") == std::set<std::string>{"line:motion", "line:motion:joints", "line:motion:length",
-                                                          "line:motion:lead", "line:motion:smearThreshold"},
+    check(names("LineMotionAPI") == std::set<std::string>{"npr:motion", "npr:motion:joints", "npr:motion:length",
+                                                          "npr:motion:lead", "npr:motion:smearThreshold"},
           "of a prim's motion");
     std::set<std::string> volume;
     for (const TfToken& token : _style->allTokens)
         if (isOfVolume(token))
-            volume.insert("line:" + token.GetString());
+            volume.insert("npr:" + token.GetString());
     check(names("LineVolumeAPI") == volume, "of a volume: " + std::to_string(volume.size()));
 
     std::set<std::string> settings, declared;
     for (const TfToken& token : _settings->allTokens)
-        if (TfStringStartsWith(token.GetString(), "line:") && token != _settings->svgFile)
+        if (TfStringStartsWith(token.GetString(), "npr:") && token != _settings->svgFile)
             settings.insert(token.GetString());
     std::set<std::string> ofType;
     for (const std::string& name : style)
     {
         // One reference height goes for all the settings: no type has its own.
-        if (name == "line:referenceHeight")
+        if (name == "npr:referenceHeight")
             continue;
-        if (name != "line:show" && name != "line:width")
-            ofType.insert("line:" + kInstance + name.substr(5));
+        if (name != "npr:show" && name != "npr:width")
+            ofType.insert("npr:" + kInstance + name.substr(4));
         else
             for (const std::string& kind : kinds)
-                settings.insert("line:" + kind + name.substr(4));
+                settings.insert("npr:" + kind + name.substr(3));
     }
     for (const char* const schema : {"LineSettingsAPI", "LinePaperAPI", "LineMotionSettingsAPI"})
         for (const std::string& name : names(schema))
@@ -182,49 +182,72 @@ void testNames()
 void testDefaults()
 {
     std::printf("-- the defaults\n");
-    const ulr::LineStyle line;
+    const usdcc_npr::LineStyle line;
     const std::map<std::string, VtValue> own = {
-        {"show", VtValue(line.show)}, {"width", VtValue(line.width)},
-        {"referenceHeight", VtValue(ulr::StyleSettings().referenceHeight)}, {"color", VtValue(line.color)},
-        {"opacity", VtValue(line.opacity)}, {"dashes", VtValue(VtFloatArray())}, {"medium", VtValue(_style->ink)},
-        {"bleed", VtValue(line.bleed)}, {"taper", VtValue(line.taper)}, {"tip", VtValue(line.tip)},
-        {"gap", VtValue(line.gap)}, {"extend", VtValue(line.extend)}, {"breakAngle", VtValue(line.breakAngle)},
-        {"pressure", VtValue(line.pressure)}, {"wobble", VtValue(line.wobble)},
-        {"wobbleLength", VtValue(line.wobbleLength)}, {"nibAngle", VtValue(line.nibAngle)},
-        {"nibContrast", VtValue(line.nibContrast)}, {"distanceWeight", VtValue(line.distanceWeight)},
-        {"fullDistance", VtValue(line.fullDistance)}, {"shapeWeight", VtValue(line.shapeWeight)},
-        {"copies", VtValue(line.copies)}, {"seed", VtValue(line.seed)}, {"flatEnds", VtValue(line.flatEnds)},
-        {"buildup", VtValue(line.buildup)}, {"touch", VtValue(line.pencil.touch)},
-        {"darkness", VtValue(line.pencil.darkness)}, {"smudge", VtValue(line.smudge.amount)},
-        {"smudgeLength", VtValue(line.smudge.length)}, {"load", VtValue(line.oil.load)},
-        {"runOut", VtValue(line.oil.runOut)}, {"bristles", VtValue(line.oil.bristles)},
-        {"relief", VtValue(line.oil.relief)}, {"gloss", VtValue(line.oil.gloss)}, {"mix", VtValue(line.oil.mix)},
-        {"mixColor", VtValue(line.oil.mixColor)}, {"granulation", VtValue(line.watercolor.granulation)},
-        {"wetInWet", VtValue(line.watercolor.wetInWet)}, {"softness", VtValue(line.spray.softness)},
+        {"show", VtValue(line.show)},
+        {"width", VtValue(line.width)},
+        {"referenceHeight", VtValue(usdcc_npr::StyleSettings().referenceHeight)},
+        {"color", VtValue(line.color)},
+        {"opacity", VtValue(line.opacity)},
+        {"dashes", VtValue(VtFloatArray())},
+        {"medium", VtValue(_style->ink)},
+        {"bleed", VtValue(line.bleed)},
+        {"taper", VtValue(line.taper)},
+        {"tip", VtValue(line.tip)},
+        {"gap", VtValue(line.gap)},
+        {"extend", VtValue(line.extend)},
+        {"breakAngle", VtValue(line.breakAngle)},
+        {"pressure", VtValue(line.pressure)},
+        {"wobble", VtValue(line.wobble)},
+        {"wobbleLength", VtValue(line.wobbleLength)},
+        {"nibAngle", VtValue(line.nibAngle)},
+        {"nibContrast", VtValue(line.nibContrast)},
+        {"distanceWeight", VtValue(line.distanceWeight)},
+        {"fullDistance", VtValue(line.fullDistance)},
+        {"shapeWeight", VtValue(line.shapeWeight)},
+        {"copies", VtValue(line.copies)},
+        {"seed", VtValue(line.seed)},
+        {"flatEnds", VtValue(line.flatEnds)},
+        {"buildup", VtValue(line.buildup)},
+        {"touch", VtValue(line.pencil.touch)},
+        {"darkness", VtValue(line.pencil.darkness)},
+        {"smudge", VtValue(line.smudge.amount)},
+        {"smudgeLength", VtValue(line.smudge.length)},
+        {"load", VtValue(line.oil.load)},
+        {"runOut", VtValue(line.oil.runOut)},
+        {"bristles", VtValue(line.oil.bristles)},
+        {"relief", VtValue(line.oil.relief)},
+        {"gloss", VtValue(line.oil.gloss)},
+        {"mix", VtValue(line.oil.mix)},
+        {"mixColor", VtValue(line.oil.mixColor)},
+        {"granulation", VtValue(line.watercolor.granulation)},
+        {"wetInWet", VtValue(line.watercolor.wetInWet)},
+        {"softness", VtValue(line.spray.softness)},
         {"speckle", VtValue(line.spray.speckle)}};
     check(own.size() == names("LineStyle").size(), "of all attributes of a style");
     for (const auto& [name, value] : own)
     {
-        const VtValue said = fallback("LineStyle", "line:" + name);
-        check(said == value, "line:" + name + ": " + text(said) + ", and the renderer's " + text(value));
+        const VtValue said = fallback("LineStyle", "npr:" + name);
+        check(said == value, "npr:" + name + ": " + text(said) + ", and the renderer's " + text(value));
         if (name != "show" && name != "width" && name != "referenceHeight")
-            check(fallback("LineTypeAPI", "line:" + kInstance + name) == value, "  and of one type");
+            check(fallback("LineTypeAPI", "npr:" + kInstance + name) == value, "  and of one type");
     }
 
-    const ulr::VolumeLook look;
-    check(fallback("LineVolumeAPI", "line:volume:colors") ==
+    const usdcc_npr::VolumeLook look;
+    check(fallback("LineVolumeAPI", "npr:volume:colors") ==
                   VtValue(VtVec3fArray(look.colors.begin(), look.colors.end())) &&
-              fallback("LineVolumeAPI", "line:volume:cuts") == VtValue(VtFloatArray(look.cuts.begin(), look.cuts.end())) &&
-              fallback("LineVolumeAPI", "line:volume:hotColor") == VtValue(look.hotColor) &&
-              fallback("LineVolumeAPI", "line:volume:strength") == VtValue(float(look.strength)) &&
-              fallback("LineVolumeAPI", "line:volume:hottest") == VtValue(float(look.hottest)) &&
-              fallback("LineVolumeAPI", "line:volume:strokes") == VtValue(look.strokes) &&
-              fallback("LineVolumeAPI", "line:volume:smooth") == VtValue(look.smooth),
+              fallback("LineVolumeAPI", "npr:volume:cuts") ==
+                  VtValue(VtFloatArray(look.cuts.begin(), look.cuts.end())) &&
+              fallback("LineVolumeAPI", "npr:volume:hotColor") == VtValue(look.hotColor) &&
+              fallback("LineVolumeAPI", "npr:volume:strength") == VtValue(float(look.strength)) &&
+              fallback("LineVolumeAPI", "npr:volume:hottest") == VtValue(float(look.hottest)) &&
+              fallback("LineVolumeAPI", "npr:volume:strokes") == VtValue(look.strokes) &&
+              fallback("LineVolumeAPI", "npr:volume:smooth") == VtValue(look.smooth),
           "of a volume");
 
     // What the renderer tells a host. Colors are a text there, and tokens too.
     UsdImagingGLEngine engine(engineParameters());
-    engine.SetRendererPlugin(TfToken("HdUlrRendererPlugin"));
+    engine.SetRendererPlugin(TfToken("HdUsdccNprRendererPlugin"));
     std::map<std::string, VtValue> settings;
     for (const UsdImagingGLRendererSetting& setting : engine.GetRendererSettingsList())
         settings[setting.key.GetString()] = setting.defValue;
@@ -252,7 +275,7 @@ void testDefaults()
 UsdStageRefPtr panels()
 {
     const UsdStageRefPtr stage = newStage();
-    setPairs(addPanel(stage, "/World/Panel", 3.0f, 0.0f), "line:forcedEdges", {1, 4});
+    setPairs(addPanel(stage, "/World/Panel", 3.0f, 0.0f), "npr:forcedEdges", {1, 4});
     addPanel(stage, "/World/Behind", 1.5f, -1.0f);
     return stage;
 }
@@ -290,7 +313,7 @@ void testUnset()
     const UsdPrim thick = stage->DefinePrim(SdfPath("/Styles/Thick"), TfToken("LineStyle"));
     const UsdPrim red = stage->DefinePrim(SdfPath("/Styles/Red"), TfToken("LineStyle"));
     const UsdPrim settings = UsdRenderSettings::Define(stage, SdfPath("/Render")).GetPrim();
-    check(thick.GetAttribute(TfToken("line:width")).IsDefined(), "a LineStyle has its attributes");
+    check(thick.GetAttribute(TfToken("npr:width")).IsDefined(), "a LineStyle has its attributes");
     Viewport viewport(stage, kCamera);
     viewport.activate("/Render");
     const Result first = viewport.render();
@@ -309,31 +332,31 @@ void testUnset()
         check(settings.ApplyAPI(TfToken("LineTypeAPI"), TfToken(kind)), std::string("LineTypeAPI:") + kind);
     check(viewport.render().color == plain, "nor do those for the settings");
 
-    world.GetRelationship(TfToken("line:style")).SetTargets({SdfPath("/Styles/Thick")});
+    world.GetRelationship(TfToken("npr:style")).SetTargets({SdfPath("/Styles/Thick")});
     check(viewport.render().color == plain, "nor does an empty style");
-    thick.GetAttribute(TfToken("line:width")).Set(6.0f);
+    thick.GetAttribute(TfToken("npr:width")).Set(6.0f);
     const Result wide = viewport.render();
     check(sum(wide) > 3.0f * sum(first), "a width does");
     // A style for one type that says only a color keeps the width of the style for all.
-    red.GetAttribute(TfToken("line:color")).Set(GfVec3f(1, 0, 0));
-    world.GetRelationship(TfToken("line:border:style")).SetTargets({SdfPath("/Styles/Red")});
+    red.GetAttribute(TfToken("npr:color")).Set(GfVec3f(1, 0, 0));
+    world.GetRelationship(TfToken("npr:border:style")).SetTargets({SdfPath("/Styles/Red")});
     const Result both = viewport.render();
     check(reddest(both) > 0.99f && std::abs(sum(both) - sum(wide)) < 0.01f * sum(wide),
           "a style leaves its width to the one for all lines");
-    red.GetAttribute(TfToken("line:width")).Set(1.0f);
+    red.GetAttribute(TfToken("npr:width")).Set(1.0f);
     check(sum(viewport.render()) < 0.8f * sum(wide), "until it has one");
-    red.GetAttribute(TfToken("line:width")).Clear();
+    red.GetAttribute(TfToken("npr:width")).Clear();
     check(viewport.render().color == both.color, "and again when that is cleared");
-    red.GetAttribute(TfToken("line:width")).Block();
+    red.GetAttribute(TfToken("npr:width")).Block();
     check(viewport.render().color == both.color, "or blocked");
 
     // The settings, one after the other.
-    world.GetRelationship(TfToken("line:style")).ClearTargets(true);
-    world.GetRelationship(TfToken("line:border:style")).ClearTargets(true);
+    world.GetRelationship(TfToken("npr:style")).ClearTargets(true);
+    world.GetRelationship(TfToken("npr:border:style")).ClearTargets(true);
     check(viewport.render().color == plain, "without the styles it is as before");
-    settings.GetAttribute(TfToken("line:width")).Set(6.0f);
+    settings.GetAttribute(TfToken("npr:width")).Set(6.0f);
     check(viewport.render().color == wide.color, "a width among the settings does what the style's did");
-    settings.GetAttribute(TfToken("line:border:color")).Set(GfVec3f(1, 0, 0));
+    settings.GetAttribute(TfToken("npr:border:color")).Set(GfVec3f(1, 0, 0));
     check(viewport.render().color == both.color, "and a color of one type leaves it as it is");
 }
 
@@ -345,7 +368,7 @@ void testTypes()
         const UsdStageRefPtr stage = panels();
         const UsdPrim style = stage->DefinePrim(SdfPath("/Styles/One"), TfToken("LineStyle"));
         stage->GetPrimAtPath(SdfPath("/World/Panel"))
-            .CreateRelationship(TfToken("line:style"), true)
+            .CreateRelationship(TfToken("npr:style"), true)
             .SetTargets({style.GetPath()});
         const UsdPrim settings = UsdRenderSettings::Define(stage, SdfPath("/Render")).GetPrim();
         settings.ApplyAPI(TfToken("LineSettingsAPI"));
@@ -357,16 +380,16 @@ void testTypes()
     };
     const auto nothing = draw([](const UsdPrim&, const UsdPrim&) {});
     const auto expected = draw([](const UsdPrim& style, const UsdPrim& settings) {
-        author(style, "line:width", SdfValueTypeNames->Float, 4.0f);
-        author(style, "line:copies", SdfValueTypeNames->Int, 1);
-        author(settings, "line:border:dashes", SdfValueTypeNames->FloatArray, VtFloatArray{3, 2});
-        author(settings, "line:creaseAngle", SdfValueTypeNames->Float, 20.0f);
+        author(style, "npr:width", SdfValueTypeNames->Float, 4.0f);
+        author(style, "npr:copies", SdfValueTypeNames->Int, 1);
+        author(settings, "npr:border:dashes", SdfValueTypeNames->FloatArray, VtFloatArray{3, 2});
+        author(settings, "npr:creaseAngle", SdfValueTypeNames->Float, 20.0f);
     });
     const auto other = draw([](const UsdPrim& style, const UsdPrim& settings) {
-        author(style, "line:width", SdfValueTypeNames->Double, 4.0);
-        author(style, "line:copies", SdfValueTypeNames->Float, 1.0f);
-        author(settings, "line:border:dashes", SdfValueTypeNames->String, std::string("3 2"));
-        author(settings, "line:creaseAngle", SdfValueTypeNames->Int, 20);
+        author(style, "npr:width", SdfValueTypeNames->Double, 4.0);
+        author(style, "npr:copies", SdfValueTypeNames->Float, 1.0f);
+        author(settings, "npr:border:dashes", SdfValueTypeNames->String, std::string("3 2"));
+        author(settings, "npr:creaseAngle", SdfValueTypeNames->Int, 20);
     });
     check(expected != nothing, "the values show");
     check(other == expected, "and count in either type");
@@ -380,8 +403,8 @@ void testFrames()
     const UsdPrim style = stage->DefinePrim(SdfPath("/Styles/One"), TfToken("LineStyle"));
     const UsdPrim panel = stage->GetPrimAtPath(SdfPath("/World/Panel"));
     panel.ApplyAPI(TfToken("LineStyleBindingAPI"));
-    panel.GetRelationship(TfToken("line:style")).SetTargets({style.GetPath()});
-    const UsdAttribute width = style.GetAttribute(TfToken("line:width"));
+    panel.GetRelationship(TfToken("npr:style")).SetTargets({style.GetPath()});
+    const UsdAttribute width = style.GetAttribute(TfToken("npr:width"));
     width.Set(2.0f, UsdTimeCode(1));
     width.Set(6.0f, UsdTimeCode(2));
     width.Set(VtValue(SdfValueBlock()), UsdTimeCode(3));

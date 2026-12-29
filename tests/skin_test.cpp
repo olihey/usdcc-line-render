@@ -235,7 +235,7 @@ void testEdits()
 
     // Another line style by reference composes the mesh again, in the pose that it had.
     UsdReferences references = stage->GetPrimAtPath(SdfPath("/Arm")).GetReferences();
-    references.SetReferences({SdfReference(ULR_STYLES_DIR "/ink.usda", SdfPath("/BrushPen"))});
+    references.SetReferences({SdfReference(USDCC_NPR_STYLES_DIR "/ink.usda", SdfPath("/BrushPen"))});
     const Result styled = viewport.render();
     check(difference(styled, before) > 0.5f, "another style: shows");
     check(styled.built == 0, "another style: builds nothing: " + std::to_string(styled.built));

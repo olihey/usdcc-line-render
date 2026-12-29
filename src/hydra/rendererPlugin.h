@@ -6,11 +6,11 @@
 
 PXR_NAMESPACE_OPEN_SCOPE
 
-class HdUlrRendererPlugin final : public HdRendererPlugin
+class HdUsdccNprRendererPlugin final : public HdRendererPlugin
 {
 public:
-    HdUlrRendererPlugin() = default;
-    ~HdUlrRendererPlugin() override = default;
+    HdUsdccNprRendererPlugin() = default;
+    ~HdUsdccNprRendererPlugin() override = default;
 
     HdRenderDelegate* CreateRenderDelegate() override;
     HdRenderDelegate* CreateRenderDelegate(HdRenderSettingsMap const& settingsMap) override;

@@ -15,21 +15,21 @@ def "TechnicalPen" (
     doc = "Even lines, in the weights of a drafted drawing: the outline is the heaviest."
 )
 {
-    rel line:style = <LineStyles/Line>
-    rel line:outline:style = <LineStyles/Outline>
-    rel line:border:style = <LineStyles/Outline>
+    rel npr:style = <LineStyles/Line>
+    rel npr:outline:style = <LineStyles/Outline>
+    rel npr:border:style = <LineStyles/Outline>
 
     def Scope "LineStyles"
     {
         def LineStyle "Line"
         {
-            float line:width = 1
-            float line:referenceHeight = 1080
+            float npr:width = 1
+            float npr:referenceHeight = 1080
         }
         def LineStyle "Outline"
         {
-            float line:width = 2.5
-            float line:referenceHeight = 1080
+            float npr:width = 2.5
+            float npr:referenceHeight = 1080
         }
     }
 }
@@ -38,36 +38,36 @@ def "GPen" (
     doc = "The pen of manga: a strong outline, inner lines that run out into thin points, and less weight further away."
 )
 {
-    rel line:style = <LineStyles/Line>
-    rel line:outline:style = <LineStyles/Outline>
+    rel npr:style = <LineStyles/Line>
+    rel npr:outline:style = <LineStyles/Outline>
 
     def Scope "LineStyles"
     {
         def LineStyle "Line"
         {
-            float line:width = 2
-            float line:referenceHeight = 1080
-            float line:taper = 22
-            float line:tip = 0.1
-            float line:gap = 1.5
-            float line:pressure = 0.25
-            float line:wobble = 0.25
-            float line:wobbleLength = 60
-            float line:distanceWeight = 0.6
-            float line:shapeWeight = 0.3
+            float npr:width = 2
+            float npr:referenceHeight = 1080
+            float npr:taper = 22
+            float npr:tip = 0.1
+            float npr:gap = 1.5
+            float npr:pressure = 0.25
+            float npr:wobble = 0.25
+            float npr:wobbleLength = 60
+            float npr:distanceWeight = 0.6
+            float npr:shapeWeight = 0.3
         }
         def LineStyle "Outline" (
             inherits = <../Line>
         )
         {
-            float line:width = 3.5
-            float line:referenceHeight = 1080
-            float line:taper = 16
-            float line:gap = 0.8
-            float line:pressure = 0.4
-            float line:wobble = 0.15
-            float line:wobbleLength = 40
-            float line:shapeWeight = -0.25
+            float npr:width = 3.5
+            float npr:referenceHeight = 1080
+            float npr:taper = 16
+            float npr:gap = 0.8
+            float npr:pressure = 0.4
+            float npr:wobble = 0.15
+            float npr:wobbleLength = 40
+            float npr:shapeWeight = -0.25
         }
     }
 }
@@ -76,28 +76,28 @@ def "CalligraphyNib" (
     doc = "A flat nib held at 40 degrees: thin along its edge, wide across it."
 )
 {
-    rel line:style = <LineStyles/Line>
-    rel line:outline:style = <LineStyles/Outline>
+    rel npr:style = <LineStyles/Line>
+    rel npr:outline:style = <LineStyles/Outline>
 
     def Scope "LineStyles"
     {
         def LineStyle "Line"
         {
-            float line:width = 4
-            float line:referenceHeight = 1080
-            float line:nibAngle = 40
-            float line:nibContrast = 0.88
-            float line:breakAngle = 40
-            float line:gap = 0.6
-            float line:wobble = 0.12
-            float line:wobbleLength = 40
+            float npr:width = 4
+            float npr:referenceHeight = 1080
+            float npr:nibAngle = 40
+            float npr:nibContrast = 0.88
+            float npr:breakAngle = 40
+            float npr:gap = 0.6
+            float npr:wobble = 0.12
+            float npr:wobbleLength = 40
         }
         def LineStyle "Outline" (
             inherits = <../Line>
         )
         {
-            float line:width = 7
-            float line:referenceHeight = 1080
+            float npr:width = 7
+            float npr:referenceHeight = 1080
         }
     }
 }
@@ -106,37 +106,37 @@ def "BrushPen" (
     doc = "Strokes that swell and run out at every corner, and are much lighter further away."
 )
 {
-    rel line:style = <LineStyles/Line>
-    rel line:outline:style = <LineStyles/Outline>
+    rel npr:style = <LineStyles/Line>
+    rel npr:outline:style = <LineStyles/Outline>
 
     def Scope "LineStyles"
     {
         def LineStyle "Line"
         {
-            float line:width = 4
-            float line:referenceHeight = 1080
-            float line:taper = 14
-            float line:tip = 0.12
-            float line:gap = 0.6
-            float line:pressure = 0.5
-            float line:breakAngle = 45
-            float line:wobble = 0.35
-            float line:wobbleLength = 45
-            float line:distanceWeight = 0.8
-            float line:shapeWeight = 0.3
+            float npr:width = 4
+            float npr:referenceHeight = 1080
+            float npr:taper = 14
+            float npr:tip = 0.12
+            float npr:gap = 0.6
+            float npr:pressure = 0.5
+            float npr:breakAngle = 45
+            float npr:wobble = 0.35
+            float npr:wobbleLength = 45
+            float npr:distanceWeight = 0.8
+            float npr:shapeWeight = 0.3
         }
         def LineStyle "Outline" (
             inherits = <../Line>
         )
         {
-            float line:width = 7.5
-            float line:referenceHeight = 1080
-            float line:taper = 9
-            float line:tip = 0.3
-            float line:extend = 0.3
-            float line:wobble = 0.25
-            float line:wobbleLength = 30
-            float line:shapeWeight = -0.35
+            float npr:width = 7.5
+            float npr:referenceHeight = 1080
+            float npr:taper = 9
+            float npr:tip = 0.3
+            float npr:extend = 0.3
+            float npr:wobble = 0.25
+            float npr:wobbleLength = 30
+            float npr:shapeWeight = -0.35
         }
     }
 }
@@ -145,35 +145,35 @@ def "ArchitectSketch" (
     doc = "Loose lines, drawn twice, that cross at the corners."
 )
 {
-    rel line:style = <LineStyles/Line>
-    rel line:outline:style = <LineStyles/Outline>
+    rel npr:style = <LineStyles/Line>
+    rel npr:outline:style = <LineStyles/Outline>
 
     def Scope "LineStyles"
     {
         def LineStyle "Line"
         {
-            float line:width = 1.3
-            float line:referenceHeight = 1080
-            float line:opacity = 0.7
-            bool line:buildup = true
-            int line:copies = 2
-            float line:extend = 7
-            float line:breakAngle = 35
-            float line:taper = 14
-            float line:tip = 0.45
-            float line:pressure = 0.3
-            float line:wobble = 1.8
-            float line:wobbleLength = 130
+            float npr:width = 1.3
+            float npr:referenceHeight = 1080
+            float npr:opacity = 0.7
+            bool npr:buildup = true
+            int npr:copies = 2
+            float npr:extend = 7
+            float npr:breakAngle = 35
+            float npr:taper = 14
+            float npr:tip = 0.45
+            float npr:pressure = 0.3
+            float npr:wobble = 1.8
+            float npr:wobbleLength = 130
         }
         def LineStyle "Outline" (
             inherits = <../Line>
         )
         {
-            float line:width = 1.9
-            float line:referenceHeight = 1080
-            int line:copies = 3
-            float line:wobble = 1.4
-            float line:wobbleLength = 100
+            float npr:width = 1.9
+            float npr:referenceHeight = 1080
+            int npr:copies = 3
+            float npr:wobble = 1.4
+            float npr:wobbleLength = 100
         }
     }
 }
@@ -182,22 +182,22 @@ def "FeltMarker" (
     doc = "Broad, cut off square, and darker where two strokes overlap."
 )
 {
-    rel line:style = <LineStyles/Line>
+    rel npr:style = <LineStyles/Line>
 
     def Scope "LineStyles"
     {
         def LineStyle "Line"
         {
-            float line:width = 7
-            float line:referenceHeight = 1080
-            float line:opacity = 0.55
-            bool line:buildup = true
-            bool line:flatEnds = true
-            float line:extend = 0.5
-            float line:breakAngle = 40
-            float line:pressure = 0.08
-            float line:wobble = 0.12
-            float line:wobbleLength = 30
+            float npr:width = 7
+            float npr:referenceHeight = 1080
+            float npr:opacity = 0.55
+            bool npr:buildup = true
+            bool npr:flatEnds = true
+            float npr:extend = 0.5
+            float npr:breakAngle = 40
+            float npr:pressure = 0.08
+            float npr:wobble = 0.12
+            float npr:wobbleLength = 30
         }
     }
 }
@@ -206,31 +206,31 @@ def "BleedingInk" (
     doc = "A fountain pen on cheap paper that soaks up the ink: the borders fray."
 )
 {
-    rel line:style = <LineStyles/Line>
-    rel line:outline:style = <LineStyles/Outline>
+    rel npr:style = <LineStyles/Line>
+    rel npr:outline:style = <LineStyles/Outline>
 
     def Scope "LineStyles"
     {
         def LineStyle "Line"
         {
-            color3f line:color = (0.012, 0.012, 0.03)
-            float line:width = 3.2
-            float line:referenceHeight = 1080
-            float line:bleed = 1.6
-            float line:extend = 0.5
-            float line:breakAngle = 50
-            float line:taper = 3
-            float line:tip = 0.6
-            float line:pressure = 0.35
-            float line:wobble = 0.3
-            float line:wobbleLength = 40
+            color3f npr:color = (0.012, 0.012, 0.03)
+            float npr:width = 3.2
+            float npr:referenceHeight = 1080
+            float npr:bleed = 1.6
+            float npr:extend = 0.5
+            float npr:breakAngle = 50
+            float npr:taper = 3
+            float npr:tip = 0.6
+            float npr:pressure = 0.35
+            float npr:wobble = 0.3
+            float npr:wobbleLength = 40
         }
         def LineStyle "Outline" (
             inherits = <../Line>
         )
         {
-            float line:width = 5
-            float line:referenceHeight = 1080
+            float npr:width = 5
+            float npr:referenceHeight = 1080
         }
     }
 }

@@ -1,7 +1,7 @@
-# Builds and tests usdcc-line-render across all supported OS variants against olihey/usdcc's
+# Builds and tests usdcc-npr-render across all supported OS variants against olihey/usdcc's
 # pinned OpenUSD install. When a GitHub Release is published (or manually dispatched with
 # bump_usdcc=true), and ONLY after every OS build succeeds, opens a PR in olihey/usdcc
-# updating deps/usd-plugins/usdcc-line-render.json so the next usdcc release ships the new build.
+# updating deps/usd-plugins/usdcc-npr-render.json so the next usdcc release ships the new build.
 name: Release
 
 on:
@@ -134,7 +134,7 @@ jobs:
       MACOSX_DEPLOYMENT_TARGET: '14.0'
       CMAKE_POLICY_VERSION_MINIMUM: '3.5'
     steps:
-      - name: Checkout usdcc-line-render
+      - name: Checkout usdcc-npr-render
         uses: actions/checkout@v7
         with:
           ref: ${{ needs.resolve.outputs.commit }}
@@ -269,7 +269,7 @@ jobs:
             -DCMAKE_CXX_FLAGS="${{ runner.os == 'Linux' && '-g' || '' }}" \
             -DCMAKE_PREFIX_PATH="$USD_INSTALL" \
             -DPython3_ROOT_DIR="$PYTHON_ROOT" \
-            -DULR_PXR_ROOT="$USD_INSTALL"
+            -DUSDCC_NPR_PXR_ROOT="$USD_INSTALL"
           cmake --build build --parallel
           cmake --install build --prefix "$RUNNER_TEMP/install"
 
@@ -281,7 +281,7 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release `
             "-DCMAKE_PREFIX_PATH=$env:USD_INSTALL" `
             "-DPython3_ROOT_DIR=$env:PYTHON_ROOT" `
-            "-DULR_PXR_ROOT=$env:USD_INSTALL"
+            "-DUSDCC_NPR_PXR_ROOT=$env:USD_INSTALL"
           if ($LASTEXITCODE) { throw 'configure failed' }
           # Past the first error: a run shows them all.
           cmake --build build --parallel -- -k 0
@@ -313,7 +313,7 @@ jobs:
         shell: pwsh
         run: |
           $plugin = "$env:RUNNER_TEMP\install\plugin\usd"
-          foreach ($file in 'hdUlr.dll', 'hdUlr\resources\plugInfo.json', 'hdUlr\resources\rendererHints.json', 'hdUlr\resources\styles\ink.usda', 'usdccLine\resources\generatedSchema.usda', 'usdccSmear.dll', 'usdccSmear\resources\plugInfo.json') {
+          foreach ($file in 'hdUsdccNpr.dll', 'hdUsdccNpr\resources\plugInfo.json', 'hdUsdccNpr\resources\rendererHints.json', 'hdUsdccNpr\resources\styles\ink.usda', 'usdccNpr\resources\generatedSchema.usda', 'usdccSmear.dll', 'usdccSmear\resources\plugInfo.json') {
             if (-not (Test-Path "$plugin\$file")) { throw "The install has no $file" }
           }
           foreach ($file in 'usdcc-plugin.json', 'python\usdcc_line_styles\__init__.py') {
@@ -333,14 +333,14 @@ jobs:
         run: |
           extension=dylib
           if [ "$RUNNER_OS" = Linux ]; then extension=so; fi
-          test -f "$RUNNER_TEMP/install/plugin/usd/hdUlr.$extension"
+          test -f "$RUNNER_TEMP/install/plugin/usd/hdUsdccNpr.$extension"
           test -f "$RUNNER_TEMP/install/plugin/usd/usdccSmear.$extension"
           test -f "$RUNNER_TEMP/install/plugin/usd/usdccSmear/resources/plugInfo.json"
-          test -f "$RUNNER_TEMP/install/plugin/usd/hdUlr/resources/plugInfo.json"
-          test -f "$RUNNER_TEMP/install/plugin/usd/hdUlr/resources/rendererHints.json"
-          test -f "$RUNNER_TEMP/install/plugin/usd/hdUlr/resources/styles/ink.usda"
-          test -f "$RUNNER_TEMP/install/plugin/usd/hdUlr/resources/styles/pencil.usda"
-          test -f "$RUNNER_TEMP/install/plugin/usd/usdccLine/resources/generatedSchema.usda"
+          test -f "$RUNNER_TEMP/install/plugin/usd/hdUsdccNpr/resources/plugInfo.json"
+          test -f "$RUNNER_TEMP/install/plugin/usd/hdUsdccNpr/resources/rendererHints.json"
+          test -f "$RUNNER_TEMP/install/plugin/usd/hdUsdccNpr/resources/styles/ink.usda"
+          test -f "$RUNNER_TEMP/install/plugin/usd/hdUsdccNpr/resources/styles/pencil.usda"
+          test -f "$RUNNER_TEMP/install/plugin/usd/usdccNpr/resources/generatedSchema.usda"
           test -f "$RUNNER_TEMP/install/plugin/usdcc/line_styles/usdcc-plugin.json"
           test -f "$RUNNER_TEMP/install/plugin/usdcc/line_styles/python/usdcc_line_styles/__init__.py"
           cp -R "$RUNNER_TEMP/install/plugin/usd/." "$USD_INSTALL/plugin/usd/"
@@ -365,8 +365,8 @@ jobs:
           "$PYTHON_ROOT/bin/python3" -m unittest discover -s tests/usdcc -p "*_test.py" -v
 
   # Runs ONLY after every OS variant in `build` has succeeded. Creates a branch and PR
-  # in olihey/usdcc updating deps/usd-plugins/usdcc-line-render.json so the next usdcc release
-  # ships the new usdcc-line-render build.
+  # in olihey/usdcc updating deps/usd-plugins/usdcc-npr-render.json so the next usdcc release
+  # ships the new usdcc-npr-render build.
   bump-usdcc:
     needs: [resolve, build]
     if: needs.resolve.outputs.should_bump == 'true'
@@ -389,11 +389,11 @@ jobs:
             exit 1
           fi
 
-      - name: Checkout usdcc-line-render CI script
+      - name: Checkout usdcc-npr-render CI script
         uses: actions/checkout@v7
         with:
           ref: ${{ needs.resolve.outputs.commit }}
-          path: usdcc-line-render
+          path: usdcc-npr-render
           sparse-checkout: |
             tools/ci
 
@@ -405,11 +405,11 @@ jobs:
           token: ${{ secrets.USDCC_BUMP_TOKEN }}
           path: usdcc
 
-      - name: Update deps/usd-plugins/usdcc-line-render.json
+      - name: Update deps/usd-plugins/usdcc-npr-render.json
         id: bump
         run: |
-          python3 usdcc-line-render/tools/ci/bump_usdcc_pin.py \
-            --pin usdcc/deps/usd-plugins/usdcc-line-render.json \
+          python3 usdcc-npr-render/tools/ci/bump_usdcc_pin.py \
+            --pin usdcc/deps/usd-plugins/usdcc-npr-render.json \
             --commit "$TARGET_COMMIT" \
             --version "$TARGET_VERSION" \
             --github-output
@@ -426,22 +426,22 @@ jobs:
 
           git fetch origin "$TARGET_BRANCH" || true
           git checkout -B "$TARGET_BRANCH"
-          git add deps/usd-plugins/usdcc-line-render.json
-          git commit -m "USD plugins: update usdcc-line-render to $TARGET_VERSION"
+          git add deps/usd-plugins/usdcc-npr-render.json
+          git commit -m "USD plugins: update usdcc-npr-render to $TARGET_VERSION"
           git push --force-with-lease origin "HEAD:refs/heads/$TARGET_BRANCH"
 
-          title="USD plugins: update usdcc-line-render to $TARGET_VERSION"
+          title="USD plugins: update usdcc-npr-render to $TARGET_VERSION"
           release_line=""
           if [ -n "$RELEASE_URL" ]; then
             release_line=$'\n'"- **Release:** $RELEASE_URL"
           fi
-          body="Updates the pinned \`usdcc-line-render\` commit in \`deps/usd-plugins/usdcc-line-render.json\`.
+          body="Updates the pinned \`usdcc-npr-render\` commit in \`deps/usd-plugins/usdcc-npr-render.json\`.
 
           - **Version:** \`$OLD_VERSION\` → \`$TARGET_VERSION\`
           - **Commit:** \`$OLD_COMMIT\` → \`$TARGET_COMMIT\`${release_line}
           - **Verified by:** ${GITHUB_SERVER_URL}/${GITHUB_REPOSITORY}/actions/runs/${GITHUB_RUN_ID}
 
-          Once merged to \`master\`, \`.github/workflows/deps-usd-plugins.yml\` will automatically build and publish the new \`usdcc-line-render\` pack against the pinned OpenUSD release for the next \`usdcc\` release."
+          Once merged to \`master\`, \`.github/workflows/deps-usd-plugins.yml\` will automatically build and publish the new \`usdcc-npr-render\` pack against the pinned OpenUSD release for the next \`usdcc\` release."
 
           existing=$(gh pr list --repo olihey/usdcc --head "$TARGET_BRANCH" --state open --json url --jq '.[0].url // empty')
           if [ -n "$existing" ]; then
@@ -466,4 +466,4 @@ jobs:
       - name: Nothing to update
         if: steps.bump.outputs.changed != 'true'
         run: |
-          echo "::notice::olihey/usdcc already pins usdcc-line-render at $TARGET_VERSION ($TARGET_SHORT_COMMIT)."
+          echo "::notice::olihey/usdcc already pins usdcc-npr-render at $TARGET_VERSION ($TARGET_SHORT_COMMIT)."

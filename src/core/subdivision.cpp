@@ -14,7 +14,7 @@
 using namespace pxr;
 namespace Far = OpenSubdiv::Far;
 
-namespace ulr {
+namespace usdcc_npr {
 
 namespace {
 
@@ -748,4 +748,4 @@ MeshInput Subdivision::flatFaces() const
     return result;
 }
 
-}  // namespace ulr
+}  // namespace usdcc_npr

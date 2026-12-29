@@ -7,7 +7,7 @@
 
 using namespace pxr;
 
-namespace ulr {
+namespace usdcc_npr {
 
 namespace {
 
@@ -86,4 +86,4 @@ double reliefOf(const Oil& oil, double thick, double usual)
     return double(oil.relief) * thick * usual / kReliefWidth;
 }
 
-}  // namespace ulr
+}  // namespace usdcc_npr

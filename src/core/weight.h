@@ -5,11 +5,11 @@
 
 #include <vector>
 
-namespace ulr {
+namespace usdcc_npr {
 
 // Sets the width of each point of one stroke, whose distances count from 0, and adds points where the width
 // changes between them. `middle` is how far the camera is from the middle of the scene, or 0 where a distance
 // means nothing, as without a perspective.
 void weighLine(const LineStyle& style, double middle, bool isClosed, std::vector<StrokePoint>* points);
 
-}  // namespace ulr
+}  // namespace usdcc_npr

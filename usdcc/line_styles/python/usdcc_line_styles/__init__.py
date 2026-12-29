@@ -1,6 +1,6 @@
-"""Line Styles: a side panel for usdcc that sets what the lines of prims look like in usdcc Line.
+"""Line Styles: a side panel for usdcc that sets what the lines of prims look like in usdcc NPR.
 
-It comes with the usdcc Line pack. From a checkout it loads with
+It comes with the usdcc NPR pack. From a checkout it loads with
 
     usdcc --plugin-path <checkout>/usdcc
 
@@ -18,7 +18,7 @@ def styles_folder(plugin_folder):
     from pxr import Plug
 
     folders = []
-    renderer = Plug.Registry().GetPluginWithName("hdUlr")
+    renderer = Plug.Registry().GetPluginWithName("hdUsdccNpr")
     if renderer:
         folders.append(os.path.join(renderer.resourcePath, "styles"))
     folders.append(os.path.normpath(os.path.join(plugin_folder, "..", "..", "styles")))
@@ -34,13 +34,13 @@ def activate(plugin):
 
     folder = styles_folder(plugin.folder)
     if not folder:
-        plugin.log.warning("No presets: the styles of usdcc Line were not found.")
+        plugin.log.warning("No presets: the styles of usdcc NPR were not found.")
     side_panel = usdcc.ui.SidePanel("Line Styles")
     side_panel.setWidget(panel.StylePanel(styles.presets(folder), plugin.log))
     usdcc.app.add_side_panel(side_panel, "right", id=PANEL_ID)
     # The Attribute Editor's dialog for a target then offers styles only.
     usdcc.usd.set_relationship_targets(
-        "line:*style", types=[styles.STYLE_TYPE], single=True, reason="The lines are drawn as a LineStyle prim says.")
+        "npr:*style", types=[styles.STYLE_TYPE], single=True, reason="The lines are drawn as a LineStyle prim says.")
 
 
 def deactivate(plugin):

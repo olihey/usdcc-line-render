@@ -22,7 +22,7 @@
 #include <vector>
 
 using namespace pxr;
-using namespace ulr;
+using namespace usdcc_npr;
 
 namespace {
 
@@ -733,7 +733,7 @@ void testStrokes()
 void testPlaces()
 {
     const PlaceBook::Key smoke(SdfPath("/A/Smoke"), 0), second(SdfPath("/A/Smoke"), 1);
-    const std::string folder = ArchMakeTmpSubdir(ArchGetTmpDir(), "ulr_places");
+    const std::string folder = ArchMakeTmpSubdir(ArchGetTmpDir(), "usdcc_npr_places");
     const std::string file = folder + "/new/smoke.places";
     const auto placesOf = [](uint32_t first) {
         return StrokePlaces{{GfVec3f(float(first), 0, 0), GfVec2f(0, 1), first, 1},
@@ -785,8 +785,8 @@ void testPlaces()
         std::fwrite(all.data(), 1, all.size(), out);
         std::fclose(out);
     };
-    const size_t record = text.find("ulrPlac1", 1);
-    const std::string odd = text.substr(0, record) + "ulrPlac1 what is this" + text.substr(record);
+    const size_t record = text.find("nprPlac1", 1);
+    const std::string odd = text.substr(0, record) + "nprPlac1 what is this" + text.substr(record);
     write(odd.substr(0, odd.size() - 5));
     PlaceBook broken;
     check(broken.open(smoke, 2.0, 24.0, file).places == two.places &&

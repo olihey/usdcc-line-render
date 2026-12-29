@@ -243,7 +243,7 @@ def Scope "Render"
     def RenderSettings "Settings"
     {
         rel camera = </World/Camera>
-        bool line:through:show = 1
+        bool npr:through:show = 1
         uniform int2 resolution = (1200, 800)
     }
 

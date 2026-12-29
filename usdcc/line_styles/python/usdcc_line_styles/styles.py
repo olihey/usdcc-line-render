@@ -4,7 +4,7 @@ The renderer's rules are in the README under "Line styles". A prim asks for a Li
 with a relationship, one for each kind of line. That goes for everything below the prim, until
 a prim there has the same relationship. A relationship without a target asks for no style.
 
-Where the schemas of usdcc Line are installed, a style has every attribute with a default, and a
+Where the schemas of usdcc NPR are installed, a style has every attribute with a default, and a
 prim with LineStyleBindingAPI every relationship. As in the renderer, only what is authored counts.
 """
 
@@ -20,49 +20,49 @@ SCOPE_NAME = "LineStyles"
 
 # The relationships of a prim, in the order the panel shows them.
 SLOTS = (
-    ("line:style", "All lines"),
-    ("line:outline:style", "Outline"),
-    ("line:authored:style", "Authored edges"),
-    ("line:border:style", "Border"),
-    ("line:crease:style", "Crease"),
-    ("line:intersection:style", "Intersection"),
-    ("line:motion:style", "Motion"),
-    ("line:hidden:style", "Hidden lines"),
-    ("line:under:style", "Under the lines"),
-    ("line:reflection:style", "In mirrors"),
-    ("line:through:style", "Through glass"),
+    ("npr:style", "All lines"),
+    ("npr:outline:style", "Outline"),
+    ("npr:authored:style", "Authored edges"),
+    ("npr:border:style", "Border"),
+    ("npr:crease:style", "Crease"),
+    ("npr:intersection:style", "Intersection"),
+    ("npr:motion:style", "Motion"),
+    ("npr:hidden:style", "Hidden lines"),
+    ("npr:under:style", "Under the lines"),
+    ("npr:reflection:style", "In mirrors"),
+    ("npr:through:style", "Through glass"),
 )
 
 # The values the panel has fields for. A style has many more: the Attribute Editor shows them.
 FIELDS = {
-    "line:show": Sdf.ValueTypeNames.Bool,
-    "line:width": Sdf.ValueTypeNames.Float,
-    "line:color": Sdf.ValueTypeNames.Color3f,
-    "line:opacity": Sdf.ValueTypeNames.Float,
-    "line:dashes": Sdf.ValueTypeNames.FloatArray,
+    "npr:show": Sdf.ValueTypeNames.Bool,
+    "npr:width": Sdf.ValueTypeNames.Float,
+    "npr:color": Sdf.ValueTypeNames.Color3f,
+    "npr:opacity": Sdf.ValueTypeNames.Float,
+    "npr:dashes": Sdf.ValueTypeNames.FloatArray,
 }
 
 # What shows that a prim moves, as the panel names it. "none" is one too: it stops what the prims above say.
-MOTION = "line:motion"
+MOTION = "npr:motion"
 MOTIONS = (("lines", "Lines"), ("multiples", "Multiples"), ("smear", "Smear"))
-JOINTS = "line:motion:joints"
+JOINTS = "npr:motion:joints"
 
 # What goes with a motion. A smear reads all of it from the prim that says so, and from no other.
 MOTION_FIELDS = {
     JOINTS: Sdf.ValueTypeNames.TokenArray,
-    "line:motion:length": Sdf.ValueTypeNames.Float,
-    "line:motion:lead": Sdf.ValueTypeNames.Float,
-    "line:motion:smearThreshold": Sdf.ValueTypeNames.Float,
+    "npr:motion:length": Sdf.ValueTypeNames.Float,
+    "npr:motion:lead": Sdf.ValueTypeNames.Float,
+    "npr:motion:smearThreshold": Sdf.ValueTypeNames.Float,
 }
 
 # How smoke is painted. Each value goes for all volumes below the prim that says it, by itself.
 VOLUME_TYPE = "Volume"
-VOLUME = "line:volume:"
-FILL = "line:volume:fill"
+VOLUME = "npr:volume:"
+FILL = "npr:volume:fill"
 FILLS = (("none", "Only its lines"), ("shapes", "Flat shapes"), ("strokes", "Strokes"))
-FILL_STYLE = "line:volume:fill:style"
-COLORS, CUTS, HOT_COLOR = "line:volume:colors", "line:volume:cuts", "line:volume:hotColor"
-STRENGTH, HOTTEST = "line:volume:strength", "line:volume:hottest"
+FILL_STYLE = "npr:volume:fill:style"
+COLORS, CUTS, HOT_COLOR = "npr:volume:colors", "npr:volume:cuts", "npr:volume:hotColor"
+STRENGTH, HOTTEST = "npr:volume:strength", "npr:volume:hottest"
 # With what the renderer has where nobody says anything.
 VOLUME_FIELDS = {
     FILL: (Sdf.ValueTypeNames.Token, "none"),
@@ -73,7 +73,7 @@ VOLUME_FIELDS = {
     HOTTEST: (Sdf.ValueTypeNames.Float, 0.0),
 }
 # What is of the smoke and not of the look, so a preset leaves it.
-_OF_THE_SMOKE = {STRENGTH, HOTTEST, "line:volume:places", "line:volume:resolution"}
+_OF_THE_SMOKE = {STRENGTH, HOTTEST, "npr:volume:places", "npr:volume:resolution"}
 
 _TYPES = {**FIELDS, **MOTION_FIELDS, MOTION: Sdf.ValueTypeNames.Token,
           **{name: kind for name, (kind, _) in VOLUME_FIELDS.items()}}
@@ -274,7 +274,7 @@ def presets(folder: str) -> list[Preset]:
         if not layer:
             continue
         for prim in layer.rootPrims:
-            if SCOPE_NAME in prim.nameChildren and any(rel.name.startswith("line:") for rel in prim.relationships):
+            if SCOPE_NAME in prim.nameChildren and any(rel.name.startswith("npr:") for rel in prim.relationships):
                 found.append(Preset(prim.name, _GROUPS.get(stem, stem.capitalize()), layer.realPath, prim.documentation,
                                     any(attribute.name.startswith(VOLUME) for attribute in prim.attributes)))
     return found

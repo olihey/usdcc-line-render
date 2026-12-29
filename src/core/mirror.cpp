@@ -13,7 +13,7 @@
 
 using namespace pxr;
 
-namespace ulr {
+namespace usdcc_npr {
 
 namespace {
 
@@ -679,4 +679,4 @@ void Mirror::cover(const GfVec3d& a, const GfVec3d& b, std::vector<std::pair<dou
     parts->resize(count);
 }
 
-}  // namespace ulr
+}  // namespace usdcc_npr

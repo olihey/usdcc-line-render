@@ -14,7 +14,7 @@
 
 using namespace pxr;
 
-namespace ulr {
+namespace usdcc_npr {
 
 namespace {
 
@@ -26,7 +26,7 @@ namespace {
 //   uint32    how long the volume's path is, and the path
 //   uint32    how many places there are, and those as StrokePlace has them
 // all with the lowest byte first, as every machine has them that OpenUSD runs on.
-constexpr char kMark[8] = {'u', 'l', 'r', 'P', 'l', 'a', 'c', '1'};
+constexpr char kMark[8] = {'n', 'p', 'r', 'P', 'l', 'a', 'c', '1'};
 constexpr size_t kLeastBody = 8 + 4 + 4 + 4;
 constexpr size_t kMostBody = size_t(1) << 28;
 static_assert(std::is_trivially_copyable_v<StrokePlace> && sizeof(StrokePlace) == 28);
@@ -208,4 +208,4 @@ PlaceBook::File& PlaceBook::_read(const std::string& path)
     return known;
 }
 
-}  // namespace ulr
+}  // namespace usdcc_npr

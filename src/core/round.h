@@ -3,7 +3,7 @@
 
 #include "core/stroke.h"
 
-namespace ulr {
+namespace usdcc_npr {
 
 // Bends the pieces of each stroke between the points where it is Round, such as the rim of a cylinder with
 // a few sides. It gets more points between those it has, `tolerance` pixels from a curve at most. A rim follows an
@@ -15,4 +15,4 @@ namespace ulr {
 // straight, as it goes behind something there, ends at the curve.
 void roundLines(double tolerance, Strokes* strokes);
 
-}  // namespace ulr
+}  // namespace usdcc_npr

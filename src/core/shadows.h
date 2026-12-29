@@ -19,7 +19,7 @@
 #include <utility>
 #include <vector>
 
-namespace ulr {
+namespace usdcc_npr {
 
 // A part of a way, and what it is seen through.
 struct SightPart
@@ -94,4 +94,4 @@ private:
     bool _hasClear = false;
 };
 
-}  // namespace ulr
+}  // namespace usdcc_npr

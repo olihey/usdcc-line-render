@@ -15,26 +15,26 @@
 PXR_NAMESPACE_OPEN_SCOPE
 
 // The Hydra type of an OpenVDBAsset prim.
-TfToken const& HdUlrFieldType();
+TfToken const& HdUsdccNprFieldType();
 
-class HdUlrField final : public HdField
+class HdUsdccNprField final : public HdField
 {
 public:
-    explicit HdUlrField(SdfPath const& id) : HdField(id) {}
+    explicit HdUsdccNprField(SdfPath const& id) : HdField(id) {}
 
     HdDirtyBits GetInitialDirtyBitsMask() const override { return AllDirty; }
     void Sync(HdSceneDelegate* sceneDelegate, HdRenderParam* renderParam, HdDirtyBits* dirtyBits) override;
 
-    HdUlrVdbGrid const& GetGrid() const { return _grid; }
+    HdUsdccNprVdbGrid const& GetGrid() const { return _grid; }
 
 private:
-    HdUlrVdbGrid _grid;
+    HdUsdccNprVdbGrid _grid;
 };
 
-class HdUlrVolume final : public HdVolume
+class HdUsdccNprVolume final : public HdVolume
 {
 public:
-    explicit HdUlrVolume(SdfPath const& id) : HdVolume(id) {}
+    explicit HdUsdccNprVolume(SdfPath const& id) : HdVolume(id) {}
 
     HdDirtyBits GetInitialDirtyBitsMask() const override;
     void Sync(HdSceneDelegate* sceneDelegate, HdRenderParam* renderParam, HdDirtyBits* dirtyBits,
@@ -56,13 +56,13 @@ private:
     // What has been read, that of the frame itself first. In the next frame most of it is asked for again.
     struct Read
     {
-        HdUlrVdbSmoke smoke;
-        std::shared_ptr<const ulr::Volume> volume;  // null if there is none
+        HdUsdccNprVdbSmoke smoke;
+        std::shared_ptr<const usdcc_npr::Volume> volume;  // null if there is none
     };
     std::vector<Read> _read;
-    ulr::VolumePlacement _placement;
-    ulr::StyleBinding _styles;  // of this prim and those above it, not of its instances
-    HdUlrVolumeReading _reading;
+    usdcc_npr::VolumePlacement _placement;
+    usdcc_npr::StyleBinding _styles;  // of this prim and those above it, not of its instances
+    HdUsdccNprVolumeReading _reading;
     bool _isSynced = false;
     bool _isCarried = false;  // whether it is counted as one with strokes that go with the smoke
 };

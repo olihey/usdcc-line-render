@@ -16,7 +16,7 @@
 
 using namespace pxr;
 
-namespace ulr {
+namespace usdcc_npr {
 
 namespace {
 
@@ -584,4 +584,4 @@ void drawByHand(const StyleTable& styles, double pixel, double middle, Strokes* 
     *strokes = std::move(out);
 }
 
-}  // namespace ulr
+}  // namespace usdcc_npr

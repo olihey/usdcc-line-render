@@ -13,7 +13,7 @@
 #include <optional>
 #include <vector>
 
-namespace ulr {
+namespace usdcc_npr {
 
 enum class MotionKind
 {
@@ -86,4 +86,4 @@ struct Motion
     std::vector<std::vector<float>> parts;
 };
 
-}  // namespace ulr
+}  // namespace usdcc_npr

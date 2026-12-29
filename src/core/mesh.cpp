@@ -13,7 +13,7 @@
 
 using namespace pxr;
 
-namespace ulr {
+namespace usdcc_npr {
 
 namespace {
 
@@ -420,4 +420,4 @@ void Geometry::_markPairs(const int* pairs, size_t count, const std::vector<int>
     }
 }
 
-}  // namespace ulr
+}  // namespace usdcc_npr

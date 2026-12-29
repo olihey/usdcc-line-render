@@ -7,7 +7,7 @@
 #include <cmath>
 #include <cstdint>
 
-namespace ulr {
+namespace usdcc_npr {
 
 // A number from 0 to 2^32 - 1 without any order.
 inline uint32_t scramble(uint32_t x)
@@ -71,4 +71,4 @@ inline double flatNoise(double x, double y, uint32_t key)
     return (a + (b - a) * tx) * (1.0 - ty) + (c + (d - c) * tx) * ty;
 }
 
-}  // namespace ulr
+}  // namespace usdcc_npr

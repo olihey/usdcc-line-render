@@ -18,13 +18,13 @@ PXR_NAMESPACE_OPEN_SCOPE
 namespace {
 
 // The lines of one of the AOVs that are colors, or null for any other AOV.
-std::vector<float> const* FindColor(TfToken const& name, ulr::Image const& image)
+std::vector<float> const* FindColor(TfToken const& name, usdcc_npr::Image const& image)
 {
     if (name == HdAovTokens->color)
         return &image.color;
-    if (name == HdUlrAovTokens->reflection)
+    if (name == HdUsdccNprAovTokens->reflection)
         return &image.reflected;
-    return name == HdUlrAovTokens->direct ? &image.direct : nullptr;
+    return name == HdUsdccNprAovTokens->direct ? &image.direct : nullptr;
 }
 
 GfVec4f ClearColor(VtValue const& value)
@@ -55,13 +55,13 @@ bool WriteFile(std::string const& path, std::string const& text)
         else if (file.Commit(&reason))
             return true;
     }
-    TF_WARN("usdcc Line: can't write '%s': %s", path.c_str(), reason.c_str());
+    TF_WARN("usdcc NPR: can't write '%s': %s", path.c_str(), reason.c_str());
     return false;
 }
 
 }  // namespace
 
-void HdUlrRenderJob::Run(HdRenderThread* renderThread)
+void HdUsdccNprRenderJob::Run(HdRenderThread* renderThread)
 {
     {
         std::lock_guard<std::mutex> lock(_stateMutex);
@@ -69,24 +69,24 @@ void HdUlrRenderJob::Run(HdRenderThread* renderThread)
     }
     const auto cancelled = [renderThread] { return renderThread->IsStopRequested(); };
     const auto draw = [&] {
-        ulr::RenderStats stats;
-        if (!ulr::render(*_scene, _frame, cancelled, &_image, &stats))
+        usdcc_npr::RenderStats stats;
+        if (!usdcc_npr::render(*_scene, _frame, cancelled, &_image, &stats))
             return false;
-        for (HdUlrSvgFile const& file : _files)
+        for (HdUsdccNprSvgFile const& file : _files)
         {
             std::string svg;
-            if (!ulr::renderSvg(*_scene, file.frame, cancelled, &svg))
+            if (!usdcc_npr::renderSvg(*_scene, file.frame, cancelled, &svg))
                 return false;
             WriteFile(file.path, svg);
         }
         _WriteAovs();
         // Once, and not for every frame.
         if (!stats.leftOutMirrors.empty() && stats.leftOutMirrors != _leftOutMirrors)
-            TF_WARN("usdcc Line: %s; '%s' sets how many do", stats.leftOutMirrors.c_str(),
-                    HdUlrSettingsTokens->mirrors.GetText());
+            TF_WARN("usdcc NPR: %s; '%s' sets how many do", stats.leftOutMirrors.c_str(),
+                    HdUsdccNprSettingsTokens->mirrors.GetText());
         _leftOutMirrors = stats.leftOutMirrors;
         if (!stats.volumes.problem.empty() && stats.volumes.problem != _volumeProblem)
-            TF_WARN("usdcc Line: %s", stats.volumes.problem.c_str());
+            TF_WARN("usdcc NPR: %s", stats.volumes.problem.c_str());
         _volumeProblem = stats.volumes.problem;
         std::lock_guard<std::mutex> lock(_statsMutex);
         _stats = stats;
@@ -101,7 +101,7 @@ void HdUlrRenderJob::Run(HdRenderThread* renderThread)
         _SetConverged();
 }
 
-bool HdUlrRenderJob::FinishBefore(ulr::Frame const& next)
+bool HdUsdccNprRenderJob::FinishBefore(usdcc_npr::Frame const& next)
 {
     std::lock_guard<std::mutex> lock(_stateMutex);
     // A whole frame that starts again shows nothing new, and its buffers say that they are done.
@@ -112,7 +112,7 @@ bool HdUlrRenderJob::FinishBefore(ulr::Frame const& next)
     return true;
 }
 
-void HdUlrRenderJob::KeepFrame()
+void HdUsdccNprRenderJob::KeepFrame()
 {
     std::lock_guard<std::mutex> lock(_stateMutex);
     if (!_next)
@@ -123,24 +123,24 @@ void HdUlrRenderJob::KeepFrame()
         _SetConverged();
 }
 
-bool HdUlrRenderJob::WriteSvg(std::string const& path)
+bool HdUsdccNprRenderJob::WriteSvg(std::string const& path)
 {
     if (_frame.width == 0)
     {
-        TF_WARN("usdcc Line: nothing has been rendered yet, so '%s' is not written", path.c_str());
+        TF_WARN("usdcc NPR: nothing has been rendered yet, so '%s' is not written", path.c_str());
         return false;
     }
     _scene->applyEdits();
     std::string svg;
-    return ulr::renderSvg(*_scene, _next ? *_next : _frame, [] { return false; }, &svg) && WriteFile(path, svg);
+    return usdcc_npr::renderSvg(*_scene, _next ? *_next : _frame, [] { return false; }, &svg) && WriteFile(path, svg);
 }
 
-void HdUlrRenderJob::_WriteAovs()
+void HdUsdccNprRenderJob::_WriteAovs()
 {
     const size_t pixels = _image.depth.size();
     for (HdRenderPassAovBinding const& binding : _aovBindings)
     {
-        auto* buffer = static_cast<HdUlrRenderBuffer*>(binding.renderBuffer);
+        auto* buffer = static_cast<HdUsdccNprRenderBuffer*>(binding.renderBuffer);
         if (!buffer)
             continue;
         if (size_t(buffer->GetWidth()) * buffer->GetHeight() == pixels)
@@ -172,11 +172,11 @@ void HdUlrRenderJob::_WriteAovs()
 }
 
 // Also an AOV that is not made here: a host would wait for it for ever.
-void HdUlrRenderJob::_SetConverged()
+void HdUsdccNprRenderJob::_SetConverged()
 {
     for (HdRenderPassAovBinding const& binding : _aovBindings)
         if (binding.renderBuffer)
-            static_cast<HdUlrRenderBuffer*>(binding.renderBuffer)->SetConverged(true);
+            static_cast<HdUsdccNprRenderBuffer*>(binding.renderBuffer)->SetConverged(true);
 }
 
 PXR_NAMESPACE_CLOSE_SCOPE

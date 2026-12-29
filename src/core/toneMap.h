@@ -12,7 +12,7 @@
 #include <functional>
 #include <vector>
 
-namespace ulr {
+namespace usdcc_npr {
 
 class Scene;
 
@@ -92,4 +92,4 @@ private:
     double _strength = 0.0, _hottest = 0.0;
 };
 
-}  // namespace ulr
+}  // namespace usdcc_npr

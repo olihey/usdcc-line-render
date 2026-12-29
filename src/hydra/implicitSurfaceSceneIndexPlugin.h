@@ -9,14 +9,14 @@
 PXR_NAMESPACE_OPEN_SCOPE
 
 // The container of a mesh that was a round shape: the shape's own schema is in it.
-#define HDULR_SHAPE_TOKENS (roundShape)
+#define HDUSDCCNPR_SHAPE_TOKENS (roundShape)
 
-TF_DECLARE_PUBLIC_TOKENS(HdUlrShapeTokens, HDULR_SHAPE_TOKENS);
+TF_DECLARE_PUBLIC_TOKENS(HdUsdccNprShapeTokens, HDUSDCCNPR_SHAPE_TOKENS);
 
-class HdUlr_ImplicitSurfaceSceneIndexPlugin : public HdSceneIndexPlugin
+class HdUsdccNpr_ImplicitSurfaceSceneIndexPlugin : public HdSceneIndexPlugin
 {
 public:
-    HdUlr_ImplicitSurfaceSceneIndexPlugin();
+    HdUsdccNpr_ImplicitSurfaceSceneIndexPlugin();
 
 protected:
     HdSceneIndexBaseRefPtr _AppendSceneIndex(const HdSceneIndexBaseRefPtr& inputScene,

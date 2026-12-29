@@ -42,14 +42,14 @@ HdVolumeFieldDescriptor const* FindField(HdVolumeFieldDescriptorVector const& fi
 }
 
 // What a field says at a time, in frames from this one. Nothing if there is no file, or it is no OpenVDB field.
-std::optional<HdUlrVdbGrid> ReadGrid(HdRenderIndex const& index, HdVolumeFieldDescriptor const* field, float time)
+std::optional<HdUsdccNprVdbGrid> ReadGrid(HdRenderIndex const& index, HdVolumeFieldDescriptor const* field, float time)
 {
-    if (!field || field->fieldPrimType != HdUlrFieldType())
+    if (!field || field->fieldPrimType != HdUsdccNprFieldType())
         return std::nullopt;
     if (time == 0.0f)
     {
-        auto const* const own = static_cast<HdUlrField*>(index.GetBprim(field->fieldPrimType, field->fieldId));
-        return own && !own->GetGrid().file.empty() ? std::optional<HdUlrVdbGrid>(own->GetGrid()) : std::nullopt;
+        auto const* const own = static_cast<HdUsdccNprField*>(index.GetBprim(field->fieldPrimType, field->fieldId));
+        return own && !own->GetGrid().file.empty() ? std::optional<HdUsdccNprVdbGrid>(own->GetGrid()) : std::nullopt;
     }
     // Hydra has this frame only, and the scene itself has any.
     HdSceneIndexBaseRefPtr const scene = index.GetTerminalSceneIndex();
@@ -58,24 +58,24 @@ std::optional<HdUlrVdbGrid> ReadGrid(HdRenderIndex const& index, HdVolumeFieldDe
     HdAssetPathDataSourceHandle const path = said ? said.GetFilePath() : nullptr;
     if (!path)
         return std::nullopt;
-    HdUlrVdbGrid grid;
+    HdUsdccNprVdbGrid grid;
     grid.file = FileOf(path->GetTypedValue(time));
     if (HdTokenDataSourceHandle const name = said.GetFieldName())
         grid.name = name->GetTypedValue(time).GetString();
     if (HdIntDataSourceHandle const number = said.GetFieldIndex())
         grid.index = number->GetTypedValue(time);
-    return grid.file.empty() ? std::nullopt : std::optional<HdUlrVdbGrid>(grid);
+    return grid.file.empty() ? std::nullopt : std::optional<HdUsdccNprVdbGrid>(grid);
 }
 
 }  // namespace
 
-TfToken const& HdUlrFieldType()
+TfToken const& HdUsdccNprFieldType()
 {
     static const TfToken type("openvdbAsset");
     return type;
 }
 
-void HdUlrField::Sync(HdSceneDelegate* sceneDelegate, HdRenderParam*, HdDirtyBits* dirtyBits)
+void HdUsdccNprField::Sync(HdSceneDelegate* sceneDelegate, HdRenderParam*, HdDirtyBits* dirtyBits)
 {
     // Volumes sync after all fields, and hear of a change from a scene index (see lineStyleSceneIndexPlugin.cpp).
     static const TfToken fieldIndex("fieldIndex");
@@ -88,24 +88,24 @@ void HdUlrField::Sync(HdSceneDelegate* sceneDelegate, HdRenderParam*, HdDirtyBit
     *dirtyBits = Clean;
 }
 
-HdDirtyBits HdUlrVolume::GetInitialDirtyBitsMask() const
+HdDirtyBits HdUsdccNprVolume::GetInitialDirtyBitsMask() const
 {
     return HdChangeTracker::InitRepr | HdChangeTracker::DirtyPrimID | HdChangeTracker::DirtyRenderTag |
            HdChangeTracker::DirtyTransform | HdChangeTracker::DirtyVisibility | HdChangeTracker::DirtyPrimvar |
            HdChangeTracker::DirtyInstancer | HdChangeTracker::DirtyInstanceIndex | HdChangeTracker::DirtyVolumeField;
 }
 
-void HdUlrVolume::Sync(HdSceneDelegate* sceneDelegate, HdRenderParam* renderParam, HdDirtyBits* dirtyBits,
-                       TfToken const&)
+void HdUsdccNprVolume::Sync(HdSceneDelegate* sceneDelegate, HdRenderParam* renderParam, HdDirtyBits* dirtyBits,
+                            TfToken const&)
 {
     SdfPath const& id = GetId();
     HdRenderIndex& index = sceneDelegate->GetRenderIndex();
     // The scene index reports a change of the styles, and of what the smoke looks like, as one of a primvar.
-    const bool isStyled = HdChangeTracker::IsPrimvarDirty(*dirtyBits, id, HdUlrLineTokens->lineBinding);
+    const bool isStyled = HdChangeTracker::IsPrimvarDirty(*dirtyBits, id, HdUsdccNprLineTokens->lineBinding);
     if (isStyled)
     {
-        _styles = HdUlrReadBinding(index, id);
-        _placement.look = HdUlrReadVolumeLook(index, id, &_reading);
+        _styles = HdUsdccNprReadBinding(index, id);
+        _placement.look = HdUsdccNprReadVolumeLook(index, id, &_reading);
     }
     _UpdateVisibility(sceneDelegate, dirtyBits);
     _UpdateInstancer(sceneDelegate, dirtyBits);
@@ -125,12 +125,12 @@ void HdUlrVolume::Sync(HdSceneDelegate* sceneDelegate, HdRenderParam* renderPara
         _placement.instanceStyles.push_back(0);
     }
     else if (IsVisible())
-        if (auto const* const instancer = static_cast<HdUlrInstancer*>(index.GetInstancer(GetInstancerId())))
+        if (auto const* const instancer = static_cast<HdUsdccNprInstancer*>(index.GetInstancer(GetInstancerId())))
         {
-            HdUlrInstances instances = instancer->ComputeInstances(id);
+            HdUsdccNprInstances instances = instancer->ComputeInstances(id);
             for (GfMatrix4d const& instance : instances.transforms)
                 _placement.instances.push_back(transform * instance);
-            for (ulr::StyleBinding const& above : instances.styles)
+            for (usdcc_npr::StyleBinding const& above : instances.styles)
                 _placement.styles.push_back(_styles.over(above));
             _placement.instanceStyles = std::move(instances.instanceStyles);
         }
@@ -142,7 +142,7 @@ void HdUlrVolume::Sync(HdSceneDelegate* sceneDelegate, HdRenderParam* renderPara
     *dirtyBits &= HdChangeTracker::Varying;
 }
 
-void HdUlrVolume::_ReadSmoke(HdSceneDelegate* sceneDelegate)
+void HdUsdccNprVolume::_ReadSmoke(HdSceneDelegate* sceneDelegate)
 {
     HdVolumeFieldDescriptorVector const fields = sceneDelegate->GetVolumeFieldDescriptors(GetId());
     HdVolumeFieldDescriptor const* density = FindField(fields, kDensity);
@@ -152,15 +152,15 @@ void HdUlrVolume::_ReadSmoke(HdSceneDelegate* sceneDelegate)
     HdVolumeFieldDescriptor const* const heat = FindField(fields, kHeat);
     // Only strokes go with the smoke.
     HdVolumeFieldDescriptor const* const velocity =
-        _placement.look.fill == ulr::VolumeLook::Fill::kStrokes ? FindField(fields, kVelocity) : nullptr;
+        _placement.look.fill == usdcc_npr::VolumeLook::Fill::kStrokes ? FindField(fields, kVelocity) : nullptr;
 
-    std::vector<HdUlrVdbSmoke> asked;
+    std::vector<HdUsdccNprVdbSmoke> asked;
     for (float const time : {0.0f, -1.0f, 1.0f})
     {
         if (time != 0.0f && !_reading.isOverTime)
             break;
-        HdUlrVdbSmoke smoke;
-        if (std::optional<HdUlrVdbGrid> const grid = ReadGrid(sceneDelegate->GetRenderIndex(), density, time))
+        HdUsdccNprVdbSmoke smoke;
+        if (std::optional<HdUsdccNprVdbGrid> const grid = ReadGrid(sceneDelegate->GetRenderIndex(), density, time))
         {
             smoke.density = *grid;
             smoke.heat = ReadGrid(sceneDelegate->GetRenderIndex(), heat, time);
@@ -171,19 +171,19 @@ void HdUlrVolume::_ReadSmoke(HdSceneDelegate* sceneDelegate)
     }
 
     std::vector<Read> read;
-    for (HdUlrVdbSmoke const& smoke : asked)
+    for (HdUsdccNprVdbSmoke const& smoke : asked)
     {
         const auto isSame = [&](Read const& other) { return other.smoke == smoke; };
         // Two frames may have the same file, too.
         auto found = std::find_if(_read.begin(), _read.end(), isSame);
         if (found == _read.end() && (found = std::find_if(read.begin(), read.end(), isSame)) == read.end())
         {
-            std::shared_ptr<const ulr::Volume> volume;
+            std::shared_ptr<const usdcc_npr::Volume> volume;
             std::string problem;
             if (!smoke.density.file.empty())
-                volume = HdUlrReadVdb(smoke, &problem);
+                volume = HdUsdccNprReadVdb(smoke, &problem);
             if (!problem.empty())
-                TF_WARN("usdcc Line: <%s>: %s", GetId().GetText(), problem.c_str());
+                TF_WARN("usdcc NPR: <%s>: %s", GetId().GetText(), problem.c_str());
             read.push_back({smoke, std::move(volume)});
         }
         else
@@ -197,22 +197,22 @@ void HdUlrVolume::_ReadSmoke(HdSceneDelegate* sceneDelegate)
     _placement.after = _read.size() > 2 ? _read[2].volume : nullptr;
 }
 
-void HdUlrVolume::_Place(HdRenderParam* renderParam)
+void HdUsdccNprVolume::_Place(HdRenderParam* renderParam)
 {
-    auto* const param = static_cast<HdUlrRenderParam*>(renderParam);
-    ulr::Scene* const edits = param->EditScene();
+    auto* const param = static_cast<HdUsdccNprRenderParam*>(renderParam);
+    usdcc_npr::Scene* const edits = param->EditScene();
     const bool isThere = !_read.empty() && _read.front().volume && !_placement.instances.empty();
     if (isThere)
         edits->setVolume(GetId(), _read.front().volume, _placement);
     else
         edits->removeVolume(GetId());
-    const bool isCarried = isThere && _placement.look.fill == ulr::VolumeLook::Fill::kStrokes;
+    const bool isCarried = isThere && _placement.look.fill == usdcc_npr::VolumeLook::Fill::kStrokes;
     if (isCarried != _isCarried)
         param->AddCarried(isCarried ? 1 : -1);
     _isCarried = isCarried;
 }
 
-void HdUlrVolume::UpdateRenderTag(HdSceneDelegate* sceneDelegate, HdRenderParam* renderParam)
+void HdUsdccNprVolume::UpdateRenderTag(HdSceneDelegate* sceneDelegate, HdRenderParam* renderParam)
 {
     HdRprim::UpdateRenderTag(sceneDelegate, renderParam);
     // The first Sync() reads it too.
@@ -222,9 +222,9 @@ void HdUlrVolume::UpdateRenderTag(HdSceneDelegate* sceneDelegate, HdRenderParam*
     _Place(renderParam);
 }
 
-void HdUlrVolume::Finalize(HdRenderParam* renderParam)
+void HdUsdccNprVolume::Finalize(HdRenderParam* renderParam)
 {
-    auto* const param = static_cast<HdUlrRenderParam*>(renderParam);
+    auto* const param = static_cast<HdUsdccNprRenderParam*>(renderParam);
     param->EditScene()->removeVolume(GetId());
     if (_isCarried)
         param->AddCarried(-1);

@@ -18,7 +18,7 @@
 
 using namespace pxr;
 
-namespace ulr {
+namespace usdcc_npr {
 
 namespace {
 
@@ -854,4 +854,4 @@ void laySheet(const Paper& paper, const GfRect2i& window, Image* image)
     });
 }
 
-}  // namespace ulr
+}  // namespace usdcc_npr

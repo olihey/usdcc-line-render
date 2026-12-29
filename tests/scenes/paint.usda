@@ -19,8 +19,8 @@ def Scope "Render"
 {
     def RenderSettings "Settings"
     {
-        token line:paper:kind = "canvas"
-        float line:grain:size = 6
-        bool line:paper:show = 1
+        token npr:paper:kind = "canvas"
+        float npr:grain:size = 6
+        bool npr:paper:show = 1
     }
 }

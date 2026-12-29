@@ -27,12 +27,12 @@ void testPane()
     for (const bool isParallel : {false, true})
     {
         std::printf("-- a pane%s\n", isParallel ? ", parallel" : "");
-        ulr::Frame frame = front(isParallel);
+        usdcc_npr::Frame frame = front(isParallel);
         const Object pane = object("Pane", sheet(-1, 1, 0.2, 1.8, -1));
         const Box image = imageOf(frame, -1, 1, 0.2, 1.8, -1);
-        const std::vector<ulr::Segment> alone = linesOf({kThing}, frame);
-        const std::vector<ulr::Segment> opaque = linesOf({kThing, pane}, frame);
-        const std::vector<ulr::Segment> half = linesOf({kThing, clear(pane, 0.5f)}, frame);
+        const std::vector<usdcc_npr::Segment> alone = linesOf({kThing}, frame);
+        const std::vector<usdcc_npr::Segment> opaque = linesOf({kThing, pane}, frame);
+        const std::vector<usdcc_npr::Segment> half = linesOf({kThing, clear(pane, 0.5f)}, frame);
         const double tolerance = method == "clip" ? 0.02 : 0.1;
 
         checkLevels("it hides what is behind it", of(opaque, 0), within(image, kAny, 0));
@@ -42,21 +42,21 @@ void testPane()
         checkSame("the pane has its own lines", of(half, 1), of(opaque, 1), 1e-9);
         checkLevels("which nothing is before", of(half, 1), [](const GfVec2d&) { return 0; });
 
-        const std::vector<ulr::Segment> quarter = linesOf({kThing, clear(pane, 0.25f)}, frame);
+        const std::vector<usdcc_npr::Segment> quarter = linesOf({kThing, clear(pane, 0.25f)}, frame);
         checkLevels("a darker one, a quarter", of(quarter, 0), within(image, 2, 0));
-        const std::vector<ulr::Segment> open = linesOf({kThing, clear(pane, 1.0f)}, frame);
+        const std::vector<usdcc_npr::Segment> open = linesOf({kThing, clear(pane, 1.0f)}, frame);
         checkLevels("one that holds back nothing still counts", of(open, 0), within(image, 8, 0));
-        const std::vector<ulr::Segment> dark = linesOf({kThing, clear(pane, 0.05f)}, frame);
+        const std::vector<usdcc_npr::Segment> dark = linesOf({kThing, clear(pane, 0.05f)}, frame);
         checkSame("too little to see is hidden", dark, opaque, 1e-9);
 
-        ulr::Frame hidden = frame;
+        usdcc_npr::Frame hidden = frame;
         hidden.settings.styles.hidden.show = true;
         checkLevels("and hidden lines are drawn as such", of(linesOf({kThing, clear(pane, 0.05f)}, hidden), 0),
                     within(image, kHidden, kAny));
 
-        ulr::Frame off = frame;
+        usdcc_npr::Frame off = frame;
         off.settings.styles.through.show = false;
-        const std::vector<ulr::Segment> unasked = linesOf({kThing, clear(pane, 0.5f)}, off);
+        const std::vector<usdcc_npr::Segment> unasked = linesOf({kThing, clear(pane, 0.5f)}, off);
         bool isSame = unasked.size() == opaque.size();
         for (size_t i = 0; i < unasked.size() && isSame; ++i)
             isSame = unasked[i].p[0] == opaque[i].p[0] && unasked[i].p[1] == opaque[i].p[1] &&
@@ -69,7 +69,8 @@ void testPane()
         const Box column = imageOf(frame, -0.1, 0.1, 0, 2, -2.2);
         for (const bool isBefore : {true, false})
         {
-            const std::vector<ulr::Segment> lines = linesOf({kThing, clear(pane, 0.5f), isBefore ? post : wall}, frame);
+            const std::vector<usdcc_npr::Segment> lines =
+                linesOf({kThing, clear(pane, 0.5f), isBefore ? post : wall}, frame);
             check(distanceTo(of(lines, 0), (column.low + column.high) * 0.5) > 5.0,
                   "what is not clear hides, " + std::string(isBefore ? "before" : "behind") + " the pane");
         }
@@ -82,13 +83,13 @@ void testLevels()
     for (const bool isParallel : {false, true})
     {
         std::printf("-- two panes%s\n", isParallel ? ", parallel" : "");
-        const ulr::Frame frame = front(isParallel);
+        const usdcc_npr::Frame frame = front(isParallel);
         const Object bar = object("Bar", box(GfVec3d(-2.4, 1.0, 0.8), GfVec3d(2.4, 1.6, 1.2)),
                                   GfMatrix4d().SetRotate(GfRotation(GfVec3d(1, 0, 0), 20)));
         const Object farPane = clear(object("Far", sheet(-1.5, 0.5, 0.3, 1.9, -1)), 0.5f);
         const Object nearPane = clear(object("Near", sheet(-0.5, 1.5, 0.1, 1.7, -2)), 0.75f);
         const Box farImage = imageOf(frame, -1.5, 0.5, 0.3, 1.9, -1), nearImage = imageOf(frame, -0.5, 1.5, 0.1, 1.7, -2);
-        const std::vector<ulr::Segment> lines = linesOf({bar, farPane, nearPane}, frame);
+        const std::vector<usdcc_npr::Segment> lines = linesOf({bar, farPane, nearPane}, frame);
         const auto expected = [&](const GfVec2d& p) {
             const double inFar = farImage.depthOf(p), inNear = nearImage.depthOf(p);
             if (std::abs(inFar) < kBorder || std::abs(inNear) < kBorder)
@@ -109,21 +110,21 @@ void testSeams()
     for (const bool isParallel : {false, true})
     {
         std::printf("-- seams%s\n", isParallel ? ", parallel" : "");
-        const ulr::Frame frame = front(isParallel);
+        const usdcc_npr::Frame frame = front(isParallel);
         const Object pane = clear(object("Pane", sheet(-1, 1, 0, 2, -1, 4)), 0.5f);
         const Box image = imageOf(frame, -1, 1, 0, 2, -1);
         // Its sides are behind the seams at x = 0 and z = 1 as a parallel camera sees them, and its diagonal is
         // behind theirs.
-        ulr::MeshInput corner;
+        usdcc_npr::MeshInput corner;
         addQuad(&corner, GfVec3d(0, 0.5, 1), GfVec3d(0.5, 0.5, 1), GfVec3d(0.5, 0.5, 1.5), GfVec3d(0, 0.5, 1.5));
         corner.forcedPairs = {0, 2};
-        const std::vector<ulr::Segment> straight = linesOf({object("Corner", corner), pane}, frame);
+        const std::vector<usdcc_npr::Segment> straight = linesOf({object("Corner", corner), pane}, frame);
         checkLevels("along them it is one pane", of(straight, 0), within(image, 4, 0));
         check(of(straight, 0).size() == 5, "and each line is in one piece: " + std::to_string(of(straight, 0).size()));
 
         const Object small = object("Small", box(GfVec3d(-0.5, -0.2, -0.3), GfVec3d(0.5, 0.2, 0.3)),
                                     turned(GfVec3d(0.2, 0.3, 1), 25, GfVec3d(0.1, 1.0, 1.0)));
-        const std::vector<ulr::Segment> across = linesOf({small, pane}, frame);
+        const std::vector<usdcc_npr::Segment> across = linesOf({small, pane}, frame);
         checkLevels("across them too", of(across, 0), within(image, 4, 0));
         check(of(across, 0).size() == 9, "nine lines of a box: " + std::to_string(of(across, 0).size()));
     }
@@ -133,18 +134,18 @@ void testSeams()
 void testSolid()
 {
     std::printf("-- a box of glass\n");
-    const ulr::Frame frame = frameFrom(GfVec3d(3, -6, 3.5), GfVec3d(0, 0, 1), false);
+    const usdcc_npr::Frame frame = frameFrom(GfVec3d(3, -6, 3.5), GfVec3d(0, 0, 1), false);
     const Object glass = clear(object("Glass", box(GfVec3d(-1, -1, 0.2), GfVec3d(1, 0, 1.8))), 0.5f);
-    const std::vector<ulr::Segment> alone = linesOf({glass}, frame);
+    const std::vector<usdcc_npr::Segment> alone = linesOf({glass}, frame);
     check(alone.size() == 12 && levelsOf(alone) == "9 at 0, 3 at 4",
           "its far edges are seen through one side: " + levelsOf(alone));
 
     const Object inside = object("Inside", box(GfVec3d(-0.4, -0.7, 0.6), GfVec3d(0.4, -0.3, 1.2)));
-    const std::vector<ulr::Segment> filled = linesOf({glass, inside}, frame);
+    const std::vector<usdcc_npr::Segment> filled = linesOf({glass, inside}, frame);
     check(levelsOf(of(filled, 1)) == "9 at 4", "what is in it too: " + levelsOf(of(filled, 1)));
 
     const Object behind = object("Behind", box(GfVec3d(-0.9, 1.0, 0.4), GfVec3d(-0.3, 1.4, 0.8)));
-    const std::vector<ulr::Segment> both = linesOf({glass, behind}, frame);
+    const std::vector<usdcc_npr::Segment> both = linesOf({glass, behind}, frame);
     check(levelsOf(of(both, 1)) == "9 at 2", "what is behind it, through two: " + levelsOf(of(both, 1)));
 }
 
@@ -154,20 +155,21 @@ void testBall()
     for (const bool isParallel : {false, true})
     {
         std::printf("-- a ball of glass%s\n", isParallel ? ", parallel" : "");
-        ulr::Frame frame = front(isParallel);
+        usdcc_npr::Frame frame = front(isParallel);
         frame.settings.curveTolerance = 0.02f;
         const double radius = 0.8;
         const Object glass = clear(ball("Ball", radius, GfVec3d(0, 0, 1)), 0.5f);
         const Object bar = object("Bar", box(GfVec3d(-2.0, 2.0, 0.7), GfVec3d(2.0, 2.6, 1.3)),
                                   GfMatrix4d().SetRotate(GfRotation(GfVec3d(1, 0, 0), 12)));
-        const std::vector<ulr::Segment> lines = linesOf({glass, bar}, frame);
-        const std::vector<ulr::Segment> outline = of(lines, 0);
+        const std::vector<usdcc_npr::Segment> lines = linesOf({glass, bar}, frame);
+        const std::vector<usdcc_npr::Segment> outline = of(lines, 0);
         check(!outline.empty() && levelsOf(outline) == std::to_string(outline.size()) + " at 0",
               "nothing is before its outline: " + levelsOf(outline));
         // The outline is a circle around the middle of the picture.
         const GfVec2d middle(0.5 * kPixels);
         double size = 0.0;
-        walk(outline, [&](const GfVec2d& p, const ulr::Segment&) { size = std::max(size, (p - middle).GetLength()); });
+        walk(outline,
+             [&](const GfVec2d& p, const usdcc_npr::Segment&) { size = std::max(size, (p - middle).GetLength()); });
         const double expected =
             isParallel ? radius / 6.0 * kPixels
                        : std::tan(std::asin(radius / 6.0)) / std::tan(GfDegreesToRadians(20.0)) * 0.5 * kPixels;
@@ -180,9 +182,9 @@ void testBall()
     }
 }
 
-ulr::StyleEdits shown(bool show)
+usdcc_npr::StyleEdits shown(bool show)
 {
-    ulr::StyleEdits edits;
+    usdcc_npr::StyleEdits edits;
     edits.show = show;
     return edits;
 }
@@ -191,7 +193,7 @@ ulr::StyleEdits shown(bool show)
 void testBindings()
 {
     std::printf("-- styles of objects\n");
-    ulr::Frame frame = front(false);
+    usdcc_npr::Frame frame = front(false);
     const Object pane = clear(object("Pane", sheet(-1, 1, 0.2, 1.8, -1)), 0.5f);
     const Box image = imageOf(frame, -1, 1, 0.2, 1.8, -1);
     const Styles looks = {{"/None", shown(false)}, {"/Some", shown(true)}};
@@ -199,7 +201,7 @@ void testBindings()
     none.binding.through = SdfPath("/None");
     some.binding.through = SdfPath("/Some");
 
-    const std::vector<ulr::Segment> without = linesOf({none, pane}, frame, looks);
+    const std::vector<usdcc_npr::Segment> without = linesOf({none, pane}, frame, looks);
     checkLevels("one that wants none there is hidden", of(without, 0), within(image, kAny, 0));
     check(distanceTo(of(without, 0), (image.low + image.high) * 0.5) > 50.0, "and nothing is left of it");
     frame.settings.styles.hidden.show = true;
@@ -210,7 +212,7 @@ void testBindings()
     checkLevels("one that asks for it is seen without the setting", of(linesOf({some, pane}, frame, looks), 0),
                 within(image, 4, 0));
     const Object other = object("Other", box(GfVec3d(-0.4, 1.2, 0.8), GfVec3d(0.4, 1.6, 1.2)));
-    const std::vector<ulr::Segment> two = linesOf({some, pane, other}, frame, looks);
+    const std::vector<usdcc_npr::Segment> two = linesOf({some, pane, other}, frame, looks);
     check(of(two, 2).empty() && !linesOf({other}, frame).empty(),
           "and another one behind the pane is not: " + levelsOf(of(two, 2)));
 }
@@ -219,22 +221,22 @@ void testBindings()
 void testMirror()
 {
     std::printf("-- in a mirror\n");
-    ulr::Frame frame = frameFrom(GfVec3d(0.5, -6, 3), GfVec3d(0, 0, 0.5), false);
+    usdcc_npr::Frame frame = frameFrom(GfVec3d(0.5, -6, 3), GfVec3d(0, 0, 0.5), false);
     frame.settings.styles.reflection.show = true;
-    ulr::MeshInput ground;
+    usdcc_npr::MeshInput ground;
     addQuad(&ground, GfVec3d(-3, -3, 0), GfVec3d(3, -3, 0), GfVec3d(3, 3, 0), GfVec3d(-3, 3, 0));
     Object floor = object("Floor", ground);
     floor.isMirror = true;
     const Object pane = clear(object("Pane", sheet(-1, 1, 0.01, 1.8, -1)), 0.5f);
-    const auto reflected = [&](const std::vector<ulr::Segment>& lines) {
-        std::vector<ulr::Segment> result;
-        for (const ulr::Segment& segment : of(lines, 1))
-            if (ulr::StyleTable::isReflection(segment.style))
+    const auto reflected = [&](const std::vector<usdcc_npr::Segment>& lines) {
+        std::vector<usdcc_npr::Segment> result;
+        for (const usdcc_npr::Segment& segment : of(lines, 1))
+            if (usdcc_npr::StyleTable::isReflection(segment.style))
                 result.push_back(segment);
         return result;
     };
-    const std::vector<ulr::Segment> with = reflected(linesOf({floor, kThing, pane}, frame));
-    const std::vector<ulr::Segment> without = reflected(linesOf({floor, kThing}, frame));
+    const std::vector<usdcc_npr::Segment> with = reflected(linesOf({floor, kThing, pane}, frame));
+    const std::vector<usdcc_npr::Segment> without = reflected(linesOf({floor, kThing}, frame));
     checkSame("its lines are all there", with, without, method == "clip" ? 0.02 : 0.1);
 }
 
@@ -242,47 +244,50 @@ void testMirror()
 void testTable()
 {
     std::printf("-- styles\n");
-    ulr::StyleSettings settings;
+    usdcc_npr::StyleSettings settings;
     settings.line.opacity = 0.8f;
     settings.through.show = true;
     settings.through.width = 3.0f;
     const auto none = [](const SdfPath&) { return nullptr; };
-    const int outline = ulr::StyleTable::index(ulr::kLineOutline, false);
+    const int outline = usdcc_npr::StyleTable::index(usdcc_npr::kLineOutline, false);
     {
-        ulr::StyleTable table(settings, none);
+        usdcc_npr::StyleTable table(settings, none);
         table.add({});
         bool isRight = true, isInOrder = true;
-        for (int level = 1; level <= ulr::kThroughLevels; ++level)
+        for (int level = 1; level <= usdcc_npr::kThroughLevels; ++level)
         {
-            const int style = ulr::StyleTable::throughOf(outline, level);
-            const ulr::LineStyle& look = table.styles()[size_t(style)];
-            isRight = isRight && std::abs(look.opacity - 0.8f * float(level) / ulr::kThroughLevels) < 1e-6f &&
-                      look.width == 3.0f && ulr::StyleTable::isThrough(style) && ulr::StyleTable::levelOf(style) == level &&
-                      ulr::StyleTable::typeOf(style) == ulr::kLineOutline && table.draws(style);
-            const int below = level == 1 ? ulr::StyleTable::reflectionOf(outline)
-                                         : ulr::StyleTable::throughOf(outline, level - 1);
-            isInOrder = isInOrder && ulr::StyleTable::drawOrder(below) < ulr::StyleTable::drawOrder(style);
+            const int style = usdcc_npr::StyleTable::throughOf(outline, level);
+            const usdcc_npr::LineStyle& look = table.styles()[size_t(style)];
+            isRight = isRight && std::abs(look.opacity - 0.8f * float(level) / usdcc_npr::kThroughLevels) < 1e-6f &&
+                      look.width == 3.0f && usdcc_npr::StyleTable::isThrough(style) &&
+                      usdcc_npr::StyleTable::levelOf(style) == level &&
+                      usdcc_npr::StyleTable::typeOf(style) == usdcc_npr::kLineOutline && table.draws(style);
+            const int below = level == 1 ? usdcc_npr::StyleTable::reflectionOf(outline)
+                                         : usdcc_npr::StyleTable::throughOf(outline, level - 1);
+            isInOrder = isInOrder && usdcc_npr::StyleTable::drawOrder(below) < usdcc_npr::StyleTable::drawOrder(style);
         }
         check(isRight, "each level has its part of the opacity, and what the settings say");
-        const int top = ulr::StyleTable::throughOf(outline, ulr::kThroughLevels);
-        check(isInOrder && ulr::StyleTable::drawOrder(top) < ulr::StyleTable::drawOrder(ulr::StyleTable::underOf(outline)) &&
-                  ulr::StyleTable::drawOrder(ulr::StyleTable::index(ulr::kLineOutline, true)) <
-                      ulr::StyleTable::drawOrder(ulr::StyleTable::reflectionOf(outline)),
+        const int top = usdcc_npr::StyleTable::throughOf(outline, usdcc_npr::kThroughLevels);
+        check(isInOrder &&
+                  usdcc_npr::StyleTable::drawOrder(top) <
+                      usdcc_npr::StyleTable::drawOrder(usdcc_npr::StyleTable::underOf(outline)) &&
+                  usdcc_npr::StyleTable::drawOrder(usdcc_npr::StyleTable::index(usdcc_npr::kLineOutline, true)) <
+                      usdcc_npr::StyleTable::drawOrder(usdcc_npr::StyleTable::reflectionOf(outline)),
               "the palest is drawn first, after hidden lines and before all visible ones");
-        check(table.drawsThrough() && table.drawsThrough(outline) && !ulr::StyleTable::isThrough(outline) &&
-                  ulr::StyleTable::levelOf(outline) == 0,
+        check(table.drawsThrough() && table.drawsThrough(outline) && !usdcc_npr::StyleTable::isThrough(outline) &&
+                  usdcc_npr::StyleTable::levelOf(outline) == 0,
               "and a visible one is none of them");
     }
     settings.throughFade = 0.0f;
     {
-        ulr::StyleTable table(settings, none);
+        usdcc_npr::StyleTable table(settings, none);
         table.add({});
-        check(table.styles()[size_t(ulr::StyleTable::throughOf(outline, 1))].opacity == 0.8f,
+        check(table.styles()[size_t(usdcc_npr::StyleTable::throughOf(outline, 1))].opacity == 0.8f,
               "without fading all are as strong as the line");
     }
     settings.through.show = false;
     {
-        ulr::StyleTable table(settings, none);
+        usdcc_npr::StyleTable table(settings, none);
         table.add({});
         check(!table.drawsThrough() && !table.drawsThrough(outline), "and without the setting there are none");
     }
@@ -306,11 +311,11 @@ struct Stage
     static void setTransmission(const UsdPrim& prim, float transmission)
     {
         UsdGeomPrimvarsAPI(prim)
-            .CreatePrimvar(TfToken("line:transmission"), SdfValueTypeNames->Float, UsdGeomTokens->constant)
+            .CreatePrimvar(TfToken("npr:transmission"), SdfValueTypeNames->Float, UsdGeomTokens->constant)
             .Set(transmission);
     }
 
-    void bind(const UsdPrim& prim, const char* style, const char* relationship = "line:through:style")
+    void bind(const UsdPrim& prim, const char* style, const char* relationship = "npr:through:style")
     {
         prim.CreateRelationship(TfToken(relationship), false).SetTargets({SdfPath(style)});
     }
@@ -318,7 +323,7 @@ struct Stage
     UsdPrim style(const char* path) { return stage->DefinePrim(SdfPath(path), TfToken("LineStyle")); }
 };
 
-const char* const kShow = "line:through:show";
+const char* const kShow = "npr:through:show";
 
 // The strongest pixel of the card's upper border, under the pane or beside it.
 double strengthOf(const Result& result, bool isUnder)
@@ -335,7 +340,7 @@ void testPicture()
     Stage scene;
     Viewport viewport(scene.stage, SdfPath("/Camera"));
     // So wide that some pixels are all line.
-    viewport.set("line:width", VtValue(3.0f));
+    viewport.set("npr:width", VtValue(3.0f));
     viewport.set(kShow, VtValue(true));
     const Result opaque = viewport.render();
     check(strengthOf(opaque, true) == 0.0 && strengthOf(opaque, false) > 0.99, "a pane hides what is under it");
@@ -354,21 +359,22 @@ void testPicture()
     viewport.set(kShow, VtValue(false));
     check(viewport.render().color == opaque.color, "without the setting it hides as before");
     viewport.set(kShow, VtValue(true));
-    viewport.set("line:through:fade", VtValue(0.0f));
+    viewport.set("npr:through:fade", VtValue(0.0f));
     check(strengthOf(viewport.render(), true) > 0.99, "no fading");
-    viewport.set("line:through:fade", VtValue(0.5f));
+    viewport.set("npr:through:fade", VtValue(0.5f));
     check(std::abs(strengthOf(viewport.render(), true) - 0.75) < 0.01, "half of it");
-    viewport.set("line:through:fade", VtValue(1.0f));
-    viewport.set("line:through:opacity", VtValue(0.5f));
+    viewport.set("npr:through:fade", VtValue(1.0f));
+    viewport.set("npr:through:opacity", VtValue(0.5f));
     check(std::abs(strengthOf(viewport.render(), true) - 0.25) < 0.01, "an opacity of its own");
-    viewport.set("line:through:opacity", VtValue());
-    viewport.set("line:through:color", VtValue(GfVec3f(1, 0, 0)));
+    viewport.set("npr:through:opacity", VtValue());
+    viewport.set("npr:through:color", VtValue(GfVec3f(1, 0, 0)));
     const Result red = viewport.render();
     check(std::abs(double(red.color[4 * at(130, 120)]) - 0.5) < 0.01 && red.color[4 * at(150, 120)] < 0.01f,
           "a color of its own");
 
     std::printf("-- a file\n");
-    const std::filesystem::path file = std::filesystem::temp_directory_path() / ("ulr_through_" + method + ".svg");
+    const std::filesystem::path file =
+        std::filesystem::temp_directory_path() / ("usdcc_npr_through_" + method + ".svg");
     check(viewport.invoke("writeSvg", {{"file", VtValue(file.string())}}), "is written");
     std::ifstream stream(file);
     std::stringstream content;
@@ -385,10 +391,10 @@ void testStyles()
     Stage scene;
     Stage::setTransmission(scene.pane.GetPrim(), 0.5f);
     Viewport viewport(scene.stage, SdfPath("/Camera"));
-    viewport.set("line:width", VtValue(3.0f));
+    viewport.set("npr:width", VtValue(3.0f));
     const UsdPrim thin = scene.style("/Thin"), none = scene.style("/None");
-    thin.CreateAttribute(TfToken("line:color"), SdfValueTypeNames->Color3f).Set(GfVec3f(0, 0, 1));
-    none.CreateAttribute(TfToken("line:show"), SdfValueTypeNames->Bool).Set(false);
+    thin.CreateAttribute(TfToken("npr:color"), SdfValueTypeNames->Color3f).Set(GfVec3f(0, 0, 1));
+    none.CreateAttribute(TfToken("npr:show"), SdfValueTypeNames->Bool).Set(false);
     check(strengthOf(viewport.render(), true) == 0.0, "nothing by itself");
     scene.bind(scene.card.GetPrim(), "/Thin");
     const Result one = viewport.render();
@@ -397,7 +403,7 @@ void testStyles()
     scene.bind(scene.card.GetPrim(), "/None");
     viewport.set(kShow, VtValue(true));
     check(strengthOf(viewport.render(), true) == 0.0, "or wants none");
-    scene.card.GetPrim().RemoveProperty(TfToken("line:through:style"));
+    scene.card.GetPrim().RemoveProperty(TfToken("npr:through:style"));
     check(std::abs(strengthOf(viewport.render(), true) - 0.5) < 0.01, "or what the setting says");
     scene.bind(scene.stage->GetPrimAtPath(SdfPath("/World")), "/None");
     check(strengthOf(viewport.render(), true) == 0.0, "and so do the prims below one");
@@ -467,7 +473,7 @@ void testMaterials()
     };
     Stage scene;
     Viewport viewport(scene.stage, SdfPath("/Camera"));
-    viewport.set("line:width", VtValue(3.0f));
+    viewport.set("npr:width", VtValue(3.0f));
     viewport.set(kShow, VtValue(true));
     const auto binding = UsdShadeMaterialBindingAPI::Apply(scene.pane.GetPrim());
     check(strengthOf(viewport.render(), true) == 0.0, "no material hides");
@@ -495,7 +501,7 @@ void testMaterials()
     check(strengthOf(viewport.render(), true) == 0.0, "a mesh can hide whatever its material is");
     Stage::setTransmission(scene.pane.GetPrim(), 0.25f);
     check(std::abs(strengthOf(viewport.render(), true) - 0.25) < 0.01, "or be clear");
-    scene.pane.GetPrim().RemoveProperty(TfToken("primvars:line:transmission"));
+    scene.pane.GetPrim().RemoveProperty(TfToken("primvars:npr:transmission"));
     check(std::abs(strengthOf(viewport.render(), true) - 0.5) < 0.01, "or be what its material says");
 
     std::printf("-- a part of a mesh\n");
@@ -520,7 +526,7 @@ void testUnread()
     {
         Stage scene;
         Viewport viewport(scene.stage, SdfPath("/Camera"));
-        viewport.set("line:width", VtValue(3.0f));
+        viewport.set("npr:width", VtValue(3.0f));
         const auto binding = UsdShadeMaterialBindingAPI::Apply(scene.pane.GetPrim());
         binding.Bind(addMaterial(scene.stage, "/Looks/Glass", glass));
         for (int i = 0; i < 20; ++i)
@@ -550,7 +556,7 @@ void testUnread()
     std::printf("-- a style asks\n");
     Stage scene;
     Viewport viewport(scene.stage, SdfPath("/Camera"));
-    viewport.set("line:width", VtValue(3.0f));
+    viewport.set("npr:width", VtValue(3.0f));
     UsdShadeMaterialBindingAPI::Apply(scene.pane.GetPrim()).Bind(addMaterial(scene.stage, "/Looks/Glass", glass));
     check(strengthOf(viewport.render(), true) == 0.0 && readOf(viewport) == 0, "nothing is read by itself");
     scene.style("/Thin");

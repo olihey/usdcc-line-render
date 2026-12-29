@@ -8,7 +8,7 @@
 
 #include <string>
 
-namespace ulr {
+namespace usdcc_npr {
 
 // The part of the picture that `window` covers, one unit a pixel, with nothing behind the lines. It
 // looks like what rasterize() draws of the same strokes: the same order, ends and corners, and where
@@ -25,4 +25,4 @@ namespace ulr {
 std::string toSvg(const Strokes& strokes, const StyleTable& styles, const pxr::GfRect2i& window,
                   double tolerance);
 
-}  // namespace ulr
+}  // namespace usdcc_npr

@@ -12,7 +12,7 @@
 
 using namespace pxr;
 
-namespace ulr {
+namespace usdcc_npr {
 
 namespace {
 
@@ -455,4 +455,4 @@ void cutDashes(const StyleTable& styles, Strokes* strokes)
     *strokes = std::move(out);
 }
 
-}  // namespace ulr
+}  // namespace usdcc_npr

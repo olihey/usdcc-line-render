@@ -7,7 +7,7 @@
 
 using namespace pxr;
 
-namespace ulr {
+namespace usdcc_npr {
 
 namespace {
 
@@ -80,4 +80,4 @@ void spread(Dust* dust)
     }
 }
 
-}  // namespace ulr
+}  // namespace usdcc_npr

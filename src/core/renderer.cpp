@@ -21,7 +21,7 @@
 
 using namespace pxr;
 
-namespace ulr {
+namespace usdcc_npr {
 
 namespace {
 
@@ -361,4 +361,4 @@ bool renderSvg(Scene& scene, const Frame& frame, const std::function<bool()>& ca
     return true;
 }
 
-}  // namespace ulr
+}  // namespace usdcc_npr

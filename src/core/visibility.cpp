@@ -19,7 +19,7 @@
 
 using namespace pxr;
 
-namespace ulr {
+namespace usdcc_npr {
 
 namespace {
 
@@ -1687,4 +1687,4 @@ bool findSegments(const Scene& scene, const Frame& frame, const StyleTable& styl
     return true;
 }
 
-}  // namespace ulr
+}  // namespace usdcc_npr

@@ -18,13 +18,13 @@
 
 PXR_NAMESPACE_OPEN_SCOPE
 
-// lineStyle is the Hydra type of a LineStyle prim, whose attributes are in its container `line`.
+// lineStyle is the Hydra type of a LineStyle prim, whose attributes are in its container `npr`.
 // Any prim may have a container `lineBinding` with the paths of the styles it asks for, each by the
-// name of the relationship without its "line:". What a prim says about its motion is there too: `motion`,
+// name of the relationship without its "npr:". What a prim says about its motion is there too: `motion`,
 // `motion:joints`, and as `motion:figure` the path of the prim that says it. So is how smoke is painted, as `volume:*`.
-#define HDULR_LINE_TOKENS                   \
+#define HDUSDCCNPR_LINE_TOKENS              \
     (lineStyle)                             \
-    (line)                                  \
+    (npr)                                   \
     (lineBinding)                           \
     (style)                                 \
     ((hiddenStyle, "hidden:style"))         \
@@ -100,51 +100,52 @@ PXR_NAMESPACE_OPEN_SCOPE
     (multiples)                             \
     (smear)
 
-TF_DECLARE_PUBLIC_TOKENS(HdUlrLineTokens, HDULR_LINE_TOKENS);
+TF_DECLARE_PUBLIC_TOKENS(HdUsdccNprLineTokens, HDUSDCCNPR_LINE_TOKENS);
 
 // A color as three numbers, or as a text of them: a host's UI may have no other way.
-std::optional<GfVec3f> HdUlrReadColor(VtValue const& value);
+std::optional<GfVec3f> HdUsdccNprReadColor(VtValue const& value);
 
 // The parts of a style that `get` has a value for, asked for by the names above. Dashes are an array
 // of numbers or a string of them.
-ulr::StyleEdits HdUlrReadStyle(std::function<VtValue(TfToken const&)> const& get);
+usdcc_npr::StyleEdits HdUsdccNprReadStyle(std::function<VtValue(TfToken const&)> const& get);
 
 // The styles that a prim or one of its parents asks for. A native instance's parents end at the root
 // of what is instanced.
-ulr::StyleBinding HdUlrReadBinding(HdRenderIndex const& index, SdfPath const& id);
+usdcc_npr::StyleBinding HdUsdccNprReadBinding(HdRenderIndex const& index, SdfPath const& id);
 
 // What a prim or one of its parents says about its motion.
-struct HdUlrMotion
+struct HdUsdccNprMotion
 {
-    std::optional<ulr::MotionKind> kind;
+    std::optional<usdcc_npr::MotionKind> kind;
     VtTokenArray joints;  // the parts of a skeleton that are drawn again
     SdfPath figure;       // the prim that says so, for all below it
 };
 
 // "none", "lines" or "multiples", and "smear", which is none for this renderer. Nothing for anything else, with a
 // warning unless it is empty.
-std::optional<ulr::MotionKind> HdUlrReadMotionKind(VtValue const& value);
+std::optional<usdcc_npr::MotionKind> HdUsdccNprReadMotionKind(VtValue const& value);
 
-HdUlrMotion HdUlrReadMotion(HdRenderIndex const& index, SdfPath const& id);
+HdUsdccNprMotion HdUsdccNprReadMotion(HdRenderIndex const& index, SdfPath const& id);
 
 // What a prim or one of its parents says about how a volume is read.
-struct HdUlrVolumeReading
+struct HdUsdccNprVolumeReading
 {
     int resolution = 256;     // the most voxels along a side
     bool isOverTime = false;  // whether its tones are those of the frames beside it too
 };
 
 // The same about how smoke is painted.
-ulr::VolumeLook HdUlrReadVolumeLook(HdRenderIndex const& index, SdfPath const& id, HdUlrVolumeReading* reading);
+usdcc_npr::VolumeLook HdUsdccNprReadVolumeLook(HdRenderIndex const& index, SdfPath const& id,
+                                               HdUsdccNprVolumeReading* reading);
 
 // Makes every mesh read again where it is and was, before the next frame. For settings that change which
 // times that is: nothing else tells a mesh.
-void HdUlrDirtyPlacements(HdRenderIndex const& index);
+void HdUsdccNprDirtyPlacements(HdRenderIndex const& index);
 
-class HdUlrLineStyle final : public HdSprim
+class HdUsdccNprLineStyle final : public HdSprim
 {
 public:
-    explicit HdUlrLineStyle(SdfPath const& id) : HdSprim(id) {}
+    explicit HdUsdccNprLineStyle(SdfPath const& id) : HdSprim(id) {}
 
     HdDirtyBits GetInitialDirtyBitsMask() const override { return HdChangeTracker::AllDirty; }
     void Sync(HdSceneDelegate* sceneDelegate, HdRenderParam* renderParam, HdDirtyBits* dirtyBits) override;

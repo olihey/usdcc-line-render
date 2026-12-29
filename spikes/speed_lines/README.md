@@ -5,9 +5,9 @@ is at the frame and at some times before it? Yes, for objects that keep their sh
 The lines are strokes like any other, so they are hidden by what is before them and go into an SVG file.
 
 The renderer has since got this itself: motion lines and multiples, without the smear. See
-[Motion](../../README.md#motion) for how it is set there. Some names differ from the ones here: `line:motion:copies`
-is `line:motion:count`, the option `gap` is `line:motion:spacing`, and there is no `smear` and no
-`line:motion:lead`. The stage in this folder keeps the names of the spike.
+[Motion](../../README.md#motion) for how it is set there. Some names differ from the ones here: `npr:motion:copies`
+is `npr:motion:count`, the option `gap` is `npr:motion:spacing`, and there is no `smear` and no
+`npr:motion:lead`. The stage in this folder keeps the names of the spike.
 
 ## How it works
 
@@ -30,12 +30,12 @@ lines of the frame with the renderer's own stages. Then, for each object that mo
 
 ## Motion as a setting
 
-What moves is drawn in one of four ways, and `line:motion` says which: `none`, `lines`, `smear` or `multiples`.
+What moves is drawn in one of four ways, and `npr:motion` says which: `none`, `lines`, `smear` or `multiples`.
 
-- **On the render settings**, for the whole picture, with the numbers beside it: `line:motion:length`,
-  `line:motion:subframes` and the others of the table below. They are read at the frame, so a key turns motion
+- **On the render settings**, for the whole picture, with the numbers beside it: `npr:motion:length`,
+  `npr:motion:subframes` and the others of the table below. They are read at the frame, so a key turns motion
   off for some frames, or makes the lines longer for a hit.
-- **On a prim**, for it and what is below it: `token line:motion = "smear"` on a hand, `"none"` on a flag.
+- **On a prim**, for it and what is below it: `token npr:motion = "smear"` on a hand, `"none"` on a flag.
 - **A smear** is no line: the body itself is drawn long. Each of its points that faces back along its way lags
   behind on that way, by up to `length` frames, and each that faces forward runs ahead by up to `lead` frames, on
   the way the body takes after the frame. The lines are found on that shape. The cage of a subdivided mesh is
@@ -49,7 +49,7 @@ What moves is drawn in one of four ways, and `line:motion` says which: `none`, `
   more for the copies of each time.
 - **Chosen prims.** On the concert only the skin and the sleeves are smeared or drawn again, and the mouth, the
   hair and the clothes stay as they are.
-- **Chosen joints.** `token[] line:motion:joints` on a prim names joints of a skeleton, for it and what is below
+- **Chosen joints.** `token[] npr:motion:joints` on a prim names joints of a skeleton, for it and what is below
   it. Then a smear and multiples are of what follows those joints or joints below them, and of nothing else:
   each point as much as its mesh's skin weights say, read from `primvars:skel:jointIndices` and
   `primvars:skel:jointWeights`. What follows one named joint is one part.
@@ -61,14 +61,14 @@ What moves is drawn in one of four ways, and `line:motion` says which: `none`, `
 
 ## The style of the lines
 
-Motion lines are a type of line as outlines and creases are. `line:motion:style` on a prim names a line style for
-them, and what that leaves out comes from the prim's `line:style` and then from the settings: so they have the
+Motion lines are a type of line as outlines and creases are. `npr:motion:style` on a prim names a line style for
+them, and what that leaves out comes from the prim's `npr:style` and then from the settings: so they have the
 color, width, opacity, dashes and hand of any line, and go through `drawByHand()` and `cutDashes()` with the
 rest. A style that does not show turns them off. Along its length a line keeps its own swell and point, and the
 style's width is the one where it starts, times `weight`.
 
 Here the type is put on with a second binding for each body, whose style for every type is the motion style. In
-the renderer it would be one more `LineType`, which brings `line:motion:width`, `:color` and the others on the
+the renderer it would be one more `LineType`, which brings `npr:motion:width`, `:color` and the others on the
 render settings and a group of its own in an SVG file.
 
 Of a stage it reads meshes, cubes and spheres, skeletons and blend shapes, subdivision, face subsets, the crease
@@ -115,8 +115,8 @@ A name that ends in `.svg` gets an SVG file.
 | `scale` | 1 | Of all line widths |
 | `look` | plain | `pen` draws lines by hand |
 
-From `motion` to `whole` these are also attributes of the stage's render settings, as `line:motion` and
-`line:motion:<name>`. What the command line says comes over those.
+From `motion` to `whole` these are also attributes of the stage's render settings, as `npr:motion` and
+`npr:motion:<name>`. What the command line says comes over those.
 
 ## What it showed
 

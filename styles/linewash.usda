@@ -8,58 +8,58 @@ lines it is for:
     )
 
 All lengths but the width are multiples of the width of the line or the wash they belong to. The paper is one for the
-whole picture: cold pressed with bumps 5 to 6 pixels apart suits these (the settings line:paper:kind and
-line:grain:size), and line:paper:show draws it too."""
+whole picture: cold pressed with bumps 5 to 6 pixels apart suits these (the settings npr:paper:kind and
+npr:grain:size), and npr:paper:show draws it too."""
 )
 
 def "LineAndWash" (
     doc = "A thin pen over loose watercolor."
 )
 {
-    rel line:style = <LineStyles/Line>
-    rel line:outline:style = <LineStyles/Outline>
-    rel line:under:style = <LineStyles/Wash>
+    rel npr:style = <LineStyles/Line>
+    rel npr:outline:style = <LineStyles/Outline>
+    rel npr:under:style = <LineStyles/Wash>
 
     def Scope "LineStyles"
     {
         def LineStyle "Line"
         {
-            color3f line:color = (0.015, 0.013, 0.02)
-            float line:width = 2.2
-            float line:referenceHeight = 1080
-            float line:extend = 2
-            float line:breakAngle = 40
-            float line:taper = 8
-            float line:tip = 0.4
-            float line:pressure = 0.35
-            float line:wobble = 0.5
-            float line:wobbleLength = 40
+            color3f npr:color = (0.015, 0.013, 0.02)
+            float npr:width = 2.2
+            float npr:referenceHeight = 1080
+            float npr:extend = 2
+            float npr:breakAngle = 40
+            float npr:taper = 8
+            float npr:tip = 0.4
+            float npr:pressure = 0.35
+            float npr:wobble = 0.5
+            float npr:wobbleLength = 40
         }
         def LineStyle "Outline" (
             inherits = <../Line>
         )
         {
-            float line:width = 3.4
-            float line:referenceHeight = 1080
+            float npr:width = 3.4
+            float npr:referenceHeight = 1080
         }
         def LineStyle "Wash"
         {
-            token line:medium = "watercolor"
-            color3f line:color = (0.3, 0.52, 0.62)
-            float line:opacity = 0.55
-            float line:width = 34
-            float line:referenceHeight = 1080
-            float line:granulation = 0.5
-            float line:extend = 0.2
-            float line:breakAngle = 60
-            float line:taper = 0.8
-            float line:tip = 0.7
-            float line:pressure = 0.4
-            float line:wobble = 0.18
-            float line:wobbleLength = 9
-            int line:copies = 1
-            float line:distanceWeight = 0
-            float line:shapeWeight = 0
+            token npr:medium = "watercolor"
+            color3f npr:color = (0.3, 0.52, 0.62)
+            float npr:opacity = 0.55
+            float npr:width = 34
+            float npr:referenceHeight = 1080
+            float npr:granulation = 0.5
+            float npr:extend = 0.2
+            float npr:breakAngle = 60
+            float npr:taper = 0.8
+            float npr:tip = 0.7
+            float npr:pressure = 0.4
+            float npr:wobble = 0.18
+            float npr:wobbleLength = 9
+            int npr:copies = 1
+            float npr:distanceWeight = 0
+            float npr:shapeWeight = 0
         }
     }
 }
@@ -68,54 +68,54 @@ def "PencilAndWash" (
     doc = "A soft pencil over a pale, warm wash."
 )
 {
-    rel line:style = <LineStyles/Line>
-    rel line:outline:style = <LineStyles/Outline>
-    rel line:under:style = <LineStyles/Wash>
+    rel npr:style = <LineStyles/Line>
+    rel npr:outline:style = <LineStyles/Outline>
+    rel npr:under:style = <LineStyles/Wash>
 
     def Scope "LineStyles"
     {
         def LineStyle "Line"
         {
-            token line:medium = "pencil"
-            color3f line:color = (0.03, 0.028, 0.03)
-            float line:width = 4
-            float line:referenceHeight = 1080
-            float line:touch = 0.75
-            float line:darkness = 0.95
-            float line:extend = 1.5
-            float line:breakAngle = 40
-            float line:taper = 9
-            float line:tip = 0.4
-            float line:pressure = 0.35
-            float line:wobble = 0.4
-            float line:wobbleLength = 40
+            token npr:medium = "pencil"
+            color3f npr:color = (0.03, 0.028, 0.03)
+            float npr:width = 4
+            float npr:referenceHeight = 1080
+            float npr:touch = 0.75
+            float npr:darkness = 0.95
+            float npr:extend = 1.5
+            float npr:breakAngle = 40
+            float npr:taper = 9
+            float npr:tip = 0.4
+            float npr:pressure = 0.35
+            float npr:wobble = 0.4
+            float npr:wobbleLength = 40
         }
         def LineStyle "Outline" (
             inherits = <../Line>
         )
         {
-            float line:width = 5.5
-            float line:referenceHeight = 1080
-            int line:copies = 2
+            float npr:width = 5.5
+            float npr:referenceHeight = 1080
+            int npr:copies = 2
         }
         def LineStyle "Wash"
         {
-            token line:medium = "watercolor"
-            color3f line:color = (0.78, 0.5, 0.25)
-            float line:opacity = 0.5
-            float line:width = 36
-            float line:referenceHeight = 1080
-            float line:granulation = 0.5
-            float line:extend = 0.2
-            float line:breakAngle = 60
-            float line:taper = 0.8
-            float line:tip = 0.7
-            float line:pressure = 0.4
-            float line:wobble = 0.18
-            float line:wobbleLength = 9
-            int line:copies = 1
-            float line:distanceWeight = 0
-            float line:shapeWeight = 0
+            token npr:medium = "watercolor"
+            color3f npr:color = (0.78, 0.5, 0.25)
+            float npr:opacity = 0.5
+            float npr:width = 36
+            float npr:referenceHeight = 1080
+            float npr:granulation = 0.5
+            float npr:extend = 0.2
+            float npr:breakAngle = 60
+            float npr:taper = 0.8
+            float npr:tip = 0.7
+            float npr:pressure = 0.4
+            float npr:wobble = 0.18
+            float npr:wobbleLength = 9
+            int npr:copies = 1
+            float npr:distanceWeight = 0
+            float npr:shapeWeight = 0
         }
     }
 }

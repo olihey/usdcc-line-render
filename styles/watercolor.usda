@@ -8,41 +8,41 @@
 
 All lengths but the width are multiples of the width, so the width alone scales a look. A wash shows what it does
 from about 10 pixels of width on. The paper is one for the whole picture: cold pressed with bumps 5 to 8 pixels
-apart suits these (the settings line:paper:kind and line:grain:size), and line:paper:show draws it too."""
+apart suits these (the settings npr:paper:kind and npr:grain:size), and npr:paper:show draws it too."""
 )
 
 def "Watercolor" (
     doc = "A wet brush: one stroke for each edge, darker along its borders, with pigment in the paper's hollows."
 )
 {
-    rel line:style = <LineStyles/Line>
-    rel line:outline:style = <LineStyles/Outline>
+    rel npr:style = <LineStyles/Line>
+    rel npr:outline:style = <LineStyles/Outline>
 
     def Scope "LineStyles"
     {
         def LineStyle "Line"
         {
-            token line:medium = "watercolor"
-            color3f line:color = (0.42, 0.2, 0.1)
-            float line:width = 13
-            float line:referenceHeight = 1080
-            float line:granulation = 0.6
-            float line:extend = 0.4
-            float line:breakAngle = 50
-            float line:taper = 1.5
-            float line:tip = 0.5
-            float line:pressure = 0.25
-            float line:wobble = 0.12
-            float line:wobbleLength = 14
+            token npr:medium = "watercolor"
+            color3f npr:color = (0.42, 0.2, 0.1)
+            float npr:width = 13
+            float npr:referenceHeight = 1080
+            float npr:granulation = 0.6
+            float npr:extend = 0.4
+            float npr:breakAngle = 50
+            float npr:taper = 1.5
+            float npr:tip = 0.5
+            float npr:pressure = 0.25
+            float npr:wobble = 0.12
+            float npr:wobbleLength = 14
         }
         def LineStyle "Outline" (
             inherits = <../Line>
         )
         {
-            color3f line:color = (0.1, 0.16, 0.5)
-            float line:width = 19
-            float line:referenceHeight = 1080
-            float line:granulation = 0.8
+            color3f npr:color = (0.1, 0.16, 0.5)
+            float npr:width = 19
+            float npr:referenceHeight = 1080
+            float npr:granulation = 0.8
         }
     }
 }
@@ -51,34 +51,34 @@ def "WatercolorWet" (
     doc = "Two colors laid while both are wet: where their strokes meet they run into each other."
 )
 {
-    rel line:style = <LineStyles/Line>
-    rel line:outline:style = <LineStyles/Outline>
+    rel npr:style = <LineStyles/Line>
+    rel npr:outline:style = <LineStyles/Outline>
 
     def Scope "LineStyles"
     {
         def LineStyle "Line"
         {
-            token line:medium = "watercolor"
-            color3f line:color = (0.55, 0.08, 0.16)
-            float line:width = 16
-            float line:referenceHeight = 1080
-            float line:granulation = 0.3
-            float line:extend = 0.5
-            float line:breakAngle = 50
-            float line:taper = 1.5
-            float line:tip = 0.6
-            float line:pressure = 0.25
-            float line:wobble = 0.12
-            float line:wobbleLength = 14
+            token npr:medium = "watercolor"
+            color3f npr:color = (0.55, 0.08, 0.16)
+            float npr:width = 16
+            float npr:referenceHeight = 1080
+            float npr:granulation = 0.3
+            float npr:extend = 0.5
+            float npr:breakAngle = 50
+            float npr:taper = 1.5
+            float npr:tip = 0.6
+            float npr:pressure = 0.25
+            float npr:wobble = 0.12
+            float npr:wobbleLength = 14
         }
         def LineStyle "Outline" (
             inherits = <../Line>
         )
         {
-            color3f line:color = (0.08, 0.2, 0.55)
-            float line:width = 22
-            float line:referenceHeight = 1080
-            bool line:wetInWet = 1
+            color3f npr:color = (0.08, 0.2, 0.55)
+            float npr:width = 22
+            float npr:referenceHeight = 1080
+            bool npr:wetInWet = 1
         }
     }
 }
@@ -87,36 +87,36 @@ def "WatercolorDryBrush" (
     doc = "A brush that is nearly dry, in a pale wash: it skips the hollows of the paper and gives out along a stroke."
 )
 {
-    rel line:style = <LineStyles/Line>
-    rel line:outline:style = <LineStyles/Outline>
+    rel npr:style = <LineStyles/Line>
+    rel npr:outline:style = <LineStyles/Outline>
 
     def Scope "LineStyles"
     {
         def LineStyle "Line"
         {
-            token line:medium = "watercolor"
-            color3f line:color = (0.12, 0.1, 0.09)
-            float line:opacity = 0.6
-            float line:width = 14
-            float line:referenceHeight = 1080
-            float line:load = 0.75
-            float line:runOut = 0.5
-            float line:granulation = 0.7
-            float line:extend = 0.6
-            float line:breakAngle = 50
-            float line:taper = 1
-            float line:tip = 0.7
-            float line:pressure = 0.25
-            float line:wobble = 0.15
-            float line:wobbleLength = 12
+            token npr:medium = "watercolor"
+            color3f npr:color = (0.12, 0.1, 0.09)
+            float npr:opacity = 0.6
+            float npr:width = 14
+            float npr:referenceHeight = 1080
+            float npr:load = 0.75
+            float npr:runOut = 0.5
+            float npr:granulation = 0.7
+            float npr:extend = 0.6
+            float npr:breakAngle = 50
+            float npr:taper = 1
+            float npr:tip = 0.7
+            float npr:pressure = 0.25
+            float npr:wobble = 0.15
+            float npr:wobbleLength = 12
         }
         def LineStyle "Outline" (
             inherits = <../Line>
         )
         {
-            float line:width = 20
-            float line:referenceHeight = 1080
-            float line:load = 0.85
+            float npr:width = 20
+            float npr:referenceHeight = 1080
+            float npr:load = 0.85
         }
     }
 }
@@ -125,37 +125,37 @@ def "InkWash" (
     doc = "Black ink with water in it, from a pointed brush: strokes swell, run dry and end in a tip."
 )
 {
-    rel line:style = <LineStyles/Line>
-    rel line:outline:style = <LineStyles/Outline>
+    rel npr:style = <LineStyles/Line>
+    rel npr:outline:style = <LineStyles/Outline>
 
     def Scope "LineStyles"
     {
         def LineStyle "Line"
         {
-            token line:medium = "watercolor"
-            color3f line:color = (0.02, 0.02, 0.025)
-            float line:opacity = 0.45
-            float line:width = 18
-            float line:referenceHeight = 1080
-            float line:runOut = 0.35
-            float line:granulation = 0.15
-            float line:extend = 0.8
-            float line:breakAngle = 45
-            float line:taper = 6
-            float line:tip = 0.15
-            float line:pressure = 0.4
-            float line:wobble = 0.15
-            float line:wobbleLength = 14
+            token npr:medium = "watercolor"
+            color3f npr:color = (0.02, 0.02, 0.025)
+            float npr:opacity = 0.45
+            float npr:width = 18
+            float npr:referenceHeight = 1080
+            float npr:runOut = 0.35
+            float npr:granulation = 0.15
+            float npr:extend = 0.8
+            float npr:breakAngle = 45
+            float npr:taper = 6
+            float npr:tip = 0.15
+            float npr:pressure = 0.4
+            float npr:wobble = 0.15
+            float npr:wobbleLength = 14
         }
         def LineStyle "Outline" (
             inherits = <../Line>
         )
         {
-            float line:width = 30
-            float line:referenceHeight = 1080
-            float line:opacity = 0.9
-            float line:load = 0.95
-            bool line:wetInWet = 1
+            float npr:width = 30
+            float npr:referenceHeight = 1080
+            float npr:opacity = 0.9
+            float npr:load = 0.95
+            bool npr:wetInWet = 1
         }
     }
 }
@@ -164,40 +164,40 @@ def "SumiE" (
     doc = "Black ink from a round brush that gets dry on the way: its hairs part and leave streaks of bare paper."
 )
 {
-    rel line:style = <LineStyles/Line>
-    rel line:outline:style = <LineStyles/Outline>
+    rel npr:style = <LineStyles/Line>
+    rel npr:outline:style = <LineStyles/Outline>
 
     def Scope "LineStyles"
     {
         def LineStyle "Line"
         {
-            token line:medium = "watercolor"
-            color3f line:color = (0.02, 0.02, 0.024)
-            float line:opacity = 0.5
-            float line:width = 13
-            float line:referenceHeight = 1080
-            float line:load = 0.9
-            float line:runOut = 0.5
-            float line:bristles = 0.5
-            float line:granulation = 0.1
-            float line:extend = 0.7
-            float line:breakAngle = 40
-            float line:taper = 5
-            float line:tip = 0.12
-            float line:pressure = 0.6
-            float line:wobble = 0.16
-            float line:wobbleLength = 12
+            token npr:medium = "watercolor"
+            color3f npr:color = (0.02, 0.02, 0.024)
+            float npr:opacity = 0.5
+            float npr:width = 13
+            float npr:referenceHeight = 1080
+            float npr:load = 0.9
+            float npr:runOut = 0.5
+            float npr:bristles = 0.5
+            float npr:granulation = 0.1
+            float npr:extend = 0.7
+            float npr:breakAngle = 40
+            float npr:taper = 5
+            float npr:tip = 0.12
+            float npr:pressure = 0.6
+            float npr:wobble = 0.16
+            float npr:wobbleLength = 12
         }
         def LineStyle "Outline" (
             inherits = <../Line>
         )
         {
-            float line:width = 30
-            float line:referenceHeight = 1080
-            float line:opacity = 1
-            float line:load = 1.05
-            float line:runOut = 0.75
-            float line:bristles = 0.75
+            float npr:width = 30
+            float npr:referenceHeight = 1080
+            float npr:opacity = 1
+            float npr:load = 1.05
+            float npr:runOut = 0.75
+            float npr:bristles = 0.75
         }
     }
 }

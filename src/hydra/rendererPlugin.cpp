@@ -8,25 +8,25 @@ PXR_NAMESPACE_OPEN_SCOPE
 
 TF_REGISTRY_FUNCTION(TfType)
 {
-    HdRendererPluginRegistry::Define<HdUlrRendererPlugin>();
+    HdRendererPluginRegistry::Define<HdUsdccNprRendererPlugin>();
 }
 
-HdRenderDelegate* HdUlrRendererPlugin::CreateRenderDelegate()
+HdRenderDelegate* HdUsdccNprRendererPlugin::CreateRenderDelegate()
 {
-    return new HdUlrRenderDelegate();
+    return new HdUsdccNprRenderDelegate();
 }
 
-HdRenderDelegate* HdUlrRendererPlugin::CreateRenderDelegate(HdRenderSettingsMap const& settingsMap)
+HdRenderDelegate* HdUsdccNprRendererPlugin::CreateRenderDelegate(HdRenderSettingsMap const& settingsMap)
 {
-    return new HdUlrRenderDelegate(settingsMap);
+    return new HdUsdccNprRenderDelegate(settingsMap);
 }
 
-void HdUlrRendererPlugin::DeleteRenderDelegate(HdRenderDelegate* renderDelegate)
+void HdUsdccNprRendererPlugin::DeleteRenderDelegate(HdRenderDelegate* renderDelegate)
 {
     delete renderDelegate;
 }
 
-bool HdUlrRendererPlugin::IsSupported(HdRendererCreateArgsSchema const&, std::string*) const
+bool HdUsdccNprRendererPlugin::IsSupported(HdRendererCreateArgsSchema const&, std::string*) const
 {
     return true;
 }

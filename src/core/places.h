@@ -16,7 +16,7 @@
 #include <utility>
 #include <vector>
 
-namespace ulr {
+namespace usdcc_npr {
 
 // A place in the smoke with a stroke on it.
 struct StrokePlace
@@ -93,4 +93,4 @@ private:
     std::map<std::string, File> _files;
 };
 
-}  // namespace ulr
+}  // namespace usdcc_npr

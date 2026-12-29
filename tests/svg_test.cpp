@@ -58,14 +58,14 @@ struct Drawing
     struct Mark
     {
         float opacity = 1.0f;
-        ulr::Strokes strokes;
+        usdcc_npr::Strokes strokes;
         std::vector<Border> borders;
     };
     struct Group
     {
         std::string id;
         float width = 0.0f;
-        ulr::Strokes strokes;
+        usdcc_npr::Strokes strokes;
         std::vector<Border> borders;
         std::vector<Mark> marks;  // all paths once more
     };
@@ -110,10 +110,10 @@ GfVec3f toLinear(const std::string& hex)
 }
 
 // False when the data has something the writer does not write.
-bool addPath(const std::string& data, bool flat, int height, float width, ulr::Strokes* strokes)
+bool addPath(const std::string& data, bool flat, int height, float width, usdcc_npr::Strokes* strokes)
 {
     const char* at = data.c_str();
-    const auto point = [&](ulr::StrokePoint* p) {
+    const auto point = [&](usdcc_npr::StrokePoint* p) {
         char* end = nullptr;
         const float x = std::strtof(at, &end);
         if (end == at)
@@ -130,9 +130,14 @@ bool addPath(const std::string& data, bool flat, int height, float width, ulr::S
     {
         if (*at++ != 'M')
             return false;
-        ulr::Stroke stroke{strokes->points.size(), 0, ulr::StyleTable::index(ulr::kLineCrease, false),
-                           strokes->strokes.size(), false, flat, flat};
-        ulr::StrokePoint p;
+        usdcc_npr::Stroke stroke{strokes->points.size(),
+                                 0,
+                                 usdcc_npr::StyleTable::index(usdcc_npr::kLineCrease, false),
+                                 strokes->strokes.size(),
+                                 false,
+                                 flat,
+                                 flat};
+        usdcc_npr::StrokePoint p;
         if (!point(&p))
             return false;
         strokes->points.push_back(p);
@@ -148,7 +153,7 @@ bool addPath(const std::string& data, bool flat, int height, float width, ulr::S
             {
                 if (*at == 'L' || *at == 'C')
                     letter = *at++;
-                ulr::StrokePoint q[4] = {strokes->points.back()};
+                usdcc_npr::StrokePoint q[4] = {strokes->points.back()};
                 for (int i = letter == 'C' ? 1 : 3; i < 4; ++i)
                     if (!point(&q[i]))
                         return false;
@@ -227,14 +232,14 @@ Drawing parse(const std::string& svg)
             if (open.size() == 3)
                 group.marks.push_back({opacityOf(tag), {}, {}});
             const std::string data = attribute(tag, "d");
-            ulr::Strokes paths;
+            usdcc_npr::Strokes paths;
             const bool isFlat = attribute(tag, "stroke-linecap") == "butt";
             drawing.isGood = drawing.isGood && addPath(data, isFlat, drawing.height, group.width, &paths);
             if (attribute(tag, "stroke") == "none")
             {
                 Drawing::Border border;
                 border.color = attribute(tag, "fill");
-                for (const ulr::Stroke& stroke : paths.strokes)
+                for (const usdcc_npr::Stroke& stroke : paths.strokes)
                 {
                     border.polygons.emplace_back();
                     for (size_t i = stroke.begin; i < stroke.end; ++i)
@@ -257,13 +262,13 @@ Drawing parse(const std::string& svg)
     return drawing;
 }
 
-ulr::StyleTable table(const std::vector<float>& dashes, float width, float opacity = 1.0f)
+usdcc_npr::StyleTable table(const std::vector<float>& dashes, float width, float opacity = 1.0f)
 {
-    ulr::StyleSettings settings;
+    usdcc_npr::StyleSettings settings;
     settings.line.width = width;
     settings.line.dashes = dashes;
     settings.line.opacity = opacity;
-    ulr::StyleTable styles(settings, [](const SdfPath&) { return nullptr; });
+    usdcc_npr::StyleTable styles(settings, [](const SdfPath&) { return nullptr; });
     styles.add({});
     return styles;
 }
@@ -308,11 +313,11 @@ void fill(const Drawing::Border& border, int width, int height, std::vector<floa
 std::vector<float> draw(const Drawing& drawing)
 {
     std::vector<float> color(size_t(drawing.width) * size_t(drawing.height) * 4, 0.0f);
-    const auto add = [&](const ulr::Strokes& strokes, const std::vector<Drawing::Border>& borders, float width,
+    const auto add = [&](const usdcc_npr::Strokes& strokes, const std::vector<Drawing::Border>& borders, float width,
                          std::vector<float>* coverage) {
-        ulr::Image image;
+        usdcc_npr::Image image;
         image.reset(drawing.width, drawing.height);
-        ulr::rasterize(strokes, table({}, width), GfRect2i(GfVec2i(0), drawing.width, drawing.height), &image);
+        usdcc_npr::rasterize(strokes, table({}, width), GfRect2i(GfVec2i(0), drawing.width, drawing.height), &image);
         for (size_t p = 0; p < coverage->size(); ++p)
             (*coverage)[p] = std::max((*coverage)[p], image.color[4 * p + 3]);
         for (const Drawing::Border& border : borders)
@@ -373,15 +378,20 @@ float compare(const std::vector<float>& a, const std::vector<float>& b)
     return largest;
 }
 
-ulr::Strokes strokesOf(const std::vector<std::vector<GfVec2f>>& lines, const ulr::StyleTable& styles,
-                       ulr::LineType type = ulr::kLineCrease, bool hidden = false)
+usdcc_npr::Strokes strokesOf(const std::vector<std::vector<GfVec2f>>& lines, const usdcc_npr::StyleTable& styles,
+                             usdcc_npr::LineType type = usdcc_npr::kLineCrease, bool hidden = false)
 {
-    ulr::Strokes strokes;
-    const int style = ulr::StyleTable::index(type, hidden);
+    usdcc_npr::Strokes strokes;
+    const int style = usdcc_npr::StyleTable::index(type, hidden);
     for (const std::vector<GfVec2f>& line : lines)
     {
-        ulr::Stroke stroke{strokes.points.size(), 0, style, strokes.strokes.size(),
-                           line.size() > 2 && line.front() == line.back(), false, false};
+        usdcc_npr::Stroke stroke{strokes.points.size(),
+                                 0,
+                                 style,
+                                 strokes.strokes.size(),
+                                 line.size() > 2 && line.front() == line.back(),
+                                 false,
+                                 false};
         float distance = 0.0f;
         for (size_t i = 0; i < line.size(); ++i)
         {
@@ -397,8 +407,8 @@ ulr::Strokes strokesOf(const std::vector<std::vector<GfVec2f>>& lines, const ulr
 void testWriter()
 {
     const GfRect2i window(GfVec2i(0), 100, 50);
-    const auto write = [&](const std::vector<std::vector<GfVec2f>>& lines, const ulr::StyleTable& styles) {
-        return ulr::toSvg(strokesOf(lines, styles), styles, window, 0.1);
+    const auto write = [&](const std::vector<std::vector<GfVec2f>>& lines, const usdcc_npr::StyleTable& styles) {
+        return usdcc_npr::toSvg(strokesOf(lines, styles), styles, window, 0.1);
     };
     const auto has = [](const std::string& text, const std::string& what) {
         const bool found = text.find(what) != std::string::npos;
@@ -407,7 +417,7 @@ void testWriter()
             std::printf("%s\n", text.c_str());
     };
 
-    const ulr::StyleTable solid = table({}, 2.0f);
+    const usdcc_npr::StyleTable solid = table({}, 2.0f);
     const std::string line = write({{GfVec2f(10, 10), GfVec2f(20.5f, 10), GfVec2f(20.5f, 30.1239f)}}, solid);
     has(line, "width=\"100\" height=\"50\" viewBox=\"0 0 100 50\"");
     has(line, "<g stroke=\"#000000\">");
@@ -447,35 +457,37 @@ void testWriter()
     const Drawing dashes = parse(write({circle(GfVec2f(50, 25))}, table({3, 1}, 2.0f)));
     double off = 0.0;
     size_t count = 0;
-    for (const ulr::Stroke& stroke : dashes.layers.at(0).groups.at(0).strokes.strokes)
+    for (const usdcc_npr::Stroke& stroke : dashes.layers.at(0).groups.at(0).strokes.strokes)
         count += stroke.flatStart;
-    for (const ulr::StrokePoint& p : dashes.layers[0].groups[0].strokes.points)
+    for (const usdcc_npr::StrokePoint& p : dashes.layers[0].groups[0].strokes.points)
         off = std::max(off, std::abs(double((p.p - GfVec2f(50, 25)).GetLength()) - 20.0));
     check(dashes.isGood && count == 16 && off < 0.05, "and dashes that follow it: " + std::to_string(off) + " off");
     const std::string part = write({circle(GfVec2f(100, 25))}, solid);
     check(countOf(part, "M") == 1 && countOf(part, "Z") == 0 && countOf(part, "L") == 0, "a half one in one piece");
 
     // The window need not start at the picture's corner.
-    has(ulr::toSvg(strokesOf({{GfVec2f(10, 10), GfVec2f(20, 10)}}, solid), solid, GfRect2i(GfVec2i(5, 6), 40, 30), 0.1),
+    has(usdcc_npr::toSvg(strokesOf({{GfVec2f(10, 10), GfVec2f(20, 10)}}, solid), solid, GfRect2i(GfVec2i(5, 6), 40, 30),
+                         0.1),
         "d=\"M5 26L15 26\"");
 
     // Two styles that look different and are of one type: each group has a name of its own.
-    ulr::StyleEdits red;
+    usdcc_npr::StyleEdits red;
     red.color = GfVec3f(1.0f, 0.0f, 0.2f);
-    ulr::StyleSettings settings;
+    usdcc_npr::StyleSettings settings;
     settings.hidden.show = true;
-    ulr::StyleTable two(settings, [&](const SdfPath&) { return &red; });
+    usdcc_npr::StyleTable two(settings, [&](const SdfPath&) { return &red; });
     two.add({});
-    ulr::StyleBinding binding;
+    usdcc_npr::StyleBinding binding;
     binding.all = SdfPath("/Red");
     const int base = two.add(binding);
-    ulr::Strokes strokes = strokesOf({{GfVec2f(10, 10), GfVec2f(20, 10)}, {GfVec2f(10, 20), GfVec2f(20, 20)}}, two);
+    usdcc_npr::Strokes strokes =
+        strokesOf({{GfVec2f(10, 10), GfVec2f(20, 10)}, {GfVec2f(10, 20), GfVec2f(20, 20)}}, two);
     strokes.strokes[1].style += base;
-    ulr::Stroke hidden = strokes.strokes[0];
-    hidden.style = ulr::StyleTable::index(ulr::kLineCrease, true);
+    usdcc_npr::Stroke hidden = strokes.strokes[0];
+    hidden.style = usdcc_npr::StyleTable::index(usdcc_npr::kLineCrease, true);
     hidden.line = 2;
     strokes.strokes.push_back(hidden);
-    const std::string names = ulr::toSvg(strokes, two, window, 0.1);
+    const std::string names = usdcc_npr::toSvg(strokes, two, window, 0.1);
     const size_t first = names.find("id=\"hidden-crease\""), second = names.find("id=\"crease\""),
                  third = names.find("id=\"crease-2\"");
     check(first < second && second < third && third != std::string::npos, "hidden lines first, and no name twice");
@@ -506,11 +518,11 @@ void testPicture()
                 Viewport viewport(stage, camera);
                 if (dashes)
                 {
-                    viewport.set("line:hidden:show", VtValue(true));
-                    viewport.set("line:hidden:opacity", VtValue(0.5f));
-                    viewport.set("line:outline:width", VtValue(3.0f));
-                    viewport.set("line:outline:color", VtValue(GfVec3f(0.6f, 0.1f, 0.0f)));
-                    viewport.set("line:crease:dashes", VtValue(std::string("5 3 0 3")));
+                    viewport.set("npr:hidden:show", VtValue(true));
+                    viewport.set("npr:hidden:opacity", VtValue(0.5f));
+                    viewport.set("npr:outline:width", VtValue(3.0f));
+                    viewport.set("npr:outline:color", VtValue(GfVec3f(0.6f, 0.1f, 0.0f)));
+                    viewport.set("npr:crease:dashes", VtValue(std::string("5 3 0 3")));
                 }
                 viewport.render();
                 fs::remove(file);
@@ -522,7 +534,7 @@ void testPicture()
                 check(drawing.isGood && drawing.width == kSize && drawing.height == kSize, "is as the reader knows it");
                 check(drawing.lineCount() > 0, "has lines: " + std::to_string(drawing.lineCount()));
                 // The file has curves where the picture has straight pieces, so those must be tiny here.
-                viewport.set("line:curveTolerance", VtValue(0.01f));
+                viewport.set("npr:curveTolerance", VtValue(0.01f));
                 const Result picture = viewport.render();
                 // A color has 8 bits in the file. Of two lines closer than the tolerance for curves the
                 // file has one, which can leave as much of a pixel empty. And when the last dash of a line is shorter than half
@@ -537,8 +549,8 @@ void testPicture()
                 {
                     // In the file dashes run on from one object to the next, and those of two lines do
                     // not fill each other's gaps. So they are elsewhere, but nowhere beside a line.
-                    viewport.set("line:crease:dashes", VtValue(std::string("1 0")));
-                    viewport.set("line:hidden:dashes", VtValue(std::string("1 0")));
+                    viewport.set("npr:crease:dashes", VtValue(std::string("1 0")));
+                    viewport.set("npr:hidden:dashes", VtValue(std::string("1 0")));
                     const Result lines = viewport.render();
                     difference = 0.0f;
                     others = 0;
@@ -572,20 +584,21 @@ void testInk()
             const UsdPrim world = stage->OverridePrim(SdfPath("/World"));
             const bool isWeight = std::string(name) == "Weight";
             if (!isWeight)
-                check(world.GetReferences().AddReference(ULR_STYLES_DIR "/ink.usda", SdfPath("/" + std::string(name))),
+                check(world.GetReferences().AddReference(USDCC_NPR_STYLES_DIR "/ink.usda",
+                                                         SdfPath("/" + std::string(name))),
                       "has the style");
             method = "clip";
             Viewport viewport(stage, SdfPath("/Camera"));
             if (isWeight)
             {
-                viewport.set("line:width", VtValue(4.0f));
-                viewport.set("line:distanceWeight", VtValue(1.0f));
-                viewport.set("line:shapeWeight", VtValue(-0.7f));
-                viewport.set("line:crease:shapeWeight", VtValue(0.7f));
+                viewport.set("npr:width", VtValue(4.0f));
+                viewport.set("npr:distanceWeight", VtValue(1.0f));
+                viewport.set("npr:shapeWeight", VtValue(-0.7f));
+                viewport.set("npr:crease:shapeWeight", VtValue(0.7f));
             }
             if (dashes)
-                viewport.set("line:hidden:show", VtValue(true));
-            viewport.set("line:curveTolerance", VtValue(0.03f));
+                viewport.set("npr:hidden:show", VtValue(true));
+            viewport.set("npr:curveTolerance", VtValue(0.03f));
             const Result picture = viewport.render();
             const std::string file = (folder / (std::string(name) + ".svg")).string();
             check(viewport.invoke("writeSvg", {{"file", VtValue(file)}}), "writes a file");
@@ -616,7 +629,7 @@ double inkOf(const std::string& svg)
     double length = 0.0;
     for (const Drawing::Layer& layer : drawing.layers)
         for (const Drawing::Group& group : layer.groups)
-            for (const ulr::Stroke& stroke : group.strokes.strokes)
+            for (const usdcc_npr::Stroke& stroke : group.strokes.strokes)
                 for (size_t p = stroke.begin; p + 1 < stroke.end; ++p)
                     length += (group.strokes.points[p + 1].p - group.strokes.points[p].p).GetLength();
     return length;
@@ -688,11 +701,11 @@ void testShared()
     UsdGeomXformCommonAPI(right).SetTranslate(GfVec3d(1, 0, 0));
     addPanel(stage, "/Front", 3.0f, 1.0f);
     Viewport behind(stage, SdfPath("/Camera"));
-    behind.set("line:hidden:show", VtValue(true));
+    behind.set("npr:hidden:show", VtValue(true));
     const std::string dashed = write(behind);
     check(countOf(dashed, "id=\"hidden-border\"") == 1, "has hidden lines");
     const double ink = inkOf(dashed) - 480.0;
-    behind.set("line:hidden:dashes", VtValue(std::string("1 0")));
+    behind.set("npr:hidden:dashes", VtValue(std::string("1 0")));
     expect("solid ones", inkOf(write(behind)) - 480.0, 280.0, 0.5);
     check(ink > 140.0 && ink < 250.0, "the dashes of two lines do not fill the gaps: " + std::to_string(ink));
 }
@@ -739,7 +752,7 @@ void testRepeat()
                          ? "A"
                          : "B";
         Viewport viewport(stage, SdfPath("/Camera"));
-        viewport.set("line:hidden:show", VtValue(true));
+        viewport.set("npr:hidden:show", VtValue(true));
         viewport.render();
         fs::remove(file);
         check(viewport.invoke("writeSvg", {{"file", VtValue(file)}}), "writes a file");
@@ -783,7 +796,7 @@ void testRound()
     const std::string file = (folder / "round.svg").string();
     Viewport viewport(stage, SdfPath("/Camera"));
     const auto write = [&](float crease) {
-        viewport.set("line:creaseAngle", VtValue(crease));
+        viewport.set("npr:creaseAngle", VtValue(crease));
         viewport.render();
         fs::remove(file);
         check(viewport.invoke("writeSvg", {{"file", VtValue(file)}}), "writes a file");
@@ -804,13 +817,13 @@ void testRound()
     check(countOf(angular, "C") == 0, "has none if the sides have creases between them");
 
     // Only the file has them unless the setting says so.
-    viewport.set("line:creaseAngle", VtValue(30.0f));
+    viewport.set("npr:creaseAngle", VtValue(30.0f));
     std::vector<float> plain;
     for (const char* const where : {"", "svg", "never", "always", "maybe"})
     {
         const std::string name = where;
         if (!name.empty())
-            viewport.set("line:roundMeshes", VtValue(TfToken(name)));
+            viewport.set("npr:roundMeshes", VtValue(TfToken(name)));
         const Result picture = viewport.render();
         fs::remove(file);
         check(viewport.invoke("writeSvg", {{"file", VtValue(file)}}), "writes a file");
@@ -832,9 +845,7 @@ UsdRenderProduct addProduct(const UsdStageRefPtr& stage, const char* path, const
 {
     UsdRenderProduct product = UsdRenderProduct::Define(stage, SdfPath(path));
     product.CreateProductNameAttr().Set(TfToken(file));
-    product.GetPrim()
-        .CreateAttribute(TfToken("line:productType"), SdfValueTypeNames->Token, true)
-        .Set(TfToken("svg"));
+    product.GetPrim().CreateAttribute(TfToken("npr:productType"), SdfValueTypeNames->Token, true).Set(TfToken("svg"));
     UsdRenderSettings(stage->GetPrimAtPath(SdfPath("/Render"))).GetProductsRel().AddTarget(SdfPath(path));
     return product;
 }
@@ -867,7 +878,7 @@ void testProducts()
     addProduct(stage, "/Render/Deep", deep);
     // Not for this renderer.
     UsdRenderProduct image = addProduct(stage, "/Render/Raster", raster);
-    image.GetPrim().RemoveProperty(TfToken("line:productType"));
+    image.GetPrim().RemoveProperty(TfToken("npr:productType"));
 
     const auto clear = [&] {
         for (const std::string& file : {plain, other, part, wide, raster, deep})
@@ -880,7 +891,7 @@ void testProducts()
         GfRange2f range;
         for (const Drawing::Layer& layer : drawing.layers)
             for (const Drawing::Group& group : layer.groups)
-                for (const ulr::StrokePoint& p : group.strokes.points)
+                for (const usdcc_npr::StrokePoint& p : group.strokes.points)
                     range.UnionWith(GfVec2f(p.p[0], float(height) - p.p[1]));
         const GfVec4f found(range.GetMin()[0], range.GetMin()[1], range.GetMax()[0], range.GetMax()[1]);
         check((found - expected).GetLength() < 0.01f, "lines at " + TfStringify(found));
@@ -918,13 +929,13 @@ void testProducts()
     viewport.render();
     check(fs::exists(renamed), "follows the name of a product");
 
-    settings.GetPrim().CreateAttribute(TfToken("line:width"), SdfValueTypeNames->Float, true).Set(3.0f);
+    settings.GetPrim().CreateAttribute(TfToken("npr:width"), SdfValueTypeNames->Float, true).Set(3.0f);
     viewport.render();
     const Drawing thick = parse(read(plain));
     check(thick.layers.size() == 1 && thick.layers[0].groups[0].width == 3.0f, "has the settings of the prim");
 
     // Each product has a height of its own: 400 pixels, 200, and a part of 400.
-    viewport.set("line:referenceHeight", VtValue(200.0f));
+    viewport.set("npr:referenceHeight", VtValue(200.0f));
     viewport.render();
     const auto widthIn = [&](const std::string& file) {
         const Drawing drawing = parse(read(file));
@@ -932,7 +943,7 @@ void testProducts()
     };
     check(widthIn(plain) == 6.0f && widthIn(wide) == 3.0f && widthIn(part) == 6.0f,
           "widths go by the reference height and the height of the product's whole picture");
-    viewport.set("line:referenceHeight", VtValue(0.0f));
+    viewport.set("npr:referenceHeight", VtValue(0.0f));
     viewport.render();
 
     std::printf("-- a file that can't be written\n");
@@ -953,7 +964,7 @@ void testCommand()
     viewport.render();
     check(!viewport.invoke("writeSvg"), "needs a file");
     check(!viewport.invoke("paint"), "knows no other command");
-    viewport.set("line:svgFile", VtValue(file));
+    viewport.set("npr:svgFile", VtValue(file));
     check(viewport.invoke("writeSvg") && parse(read(file)).isGood, "writes to the file in the settings");
     check(viewport.invoke("writeSvg", {{"file", VtValue(other)}}) && read(other) == read(file), "or to another one");
     check(!viewport.invoke("writeSvg", {{"file", VtValue(file + "/x.svg")}}), "says when it can't write");
@@ -962,14 +973,14 @@ void testCommand()
     const Result before = viewport.render();
     for (int i = 0; i < 20; ++i)
     {
-        viewport.set("line:width", VtValue(2.0f + float(i % 2)));
+        viewport.set("npr:width", VtValue(2.0f + float(i % 2)));
         viewport.step();
         check(viewport.invoke("writeSvg"), "writes during a render");
         const Drawing drawing = parse(read(file));
         check(drawing.isGood && drawing.layers.size() == 1 && drawing.layers[0].groups[0].width == 2.0f + float(i % 2),
               "has the new width");
     }
-    viewport.set("line:width", VtValue(1.5f));
+    viewport.set("npr:width", VtValue(1.5f));
     check(viewport.render().color == before.color, "the picture is as before");
 }
 

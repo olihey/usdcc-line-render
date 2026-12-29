@@ -13,7 +13,7 @@
 
 using namespace pxr;
 
-namespace ulr {
+namespace usdcc_npr {
 
 namespace {
 
@@ -313,4 +313,4 @@ bool Smoke::look(const Frame& frame, const Scene* scene, const std::function<boo
     return !isStopped;
 }
 
-}  // namespace ulr
+}  // namespace usdcc_npr

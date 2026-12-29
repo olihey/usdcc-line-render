@@ -86,7 +86,7 @@ void say(const UsdPrim& prim, const char* name, const SdfValueTypeName& type, co
     prim.CreateAttribute(TfToken(name), type, true).Set(value);
 }
 
-void fill(const UsdPrim& prim) { say(prim, "line:volume:fill", SdfValueTypeNames->Token, TfToken("shapes")); }
+void fill(const UsdPrim& prim) { say(prim, "npr:volume:fill", SdfValueTypeNames->Token, TfToken("shapes")); }
 
 // The largest opacity within some pixels of a place that is given in units of the scene.
 float around(const Result& result, double x, double y, int reach = 3)
@@ -160,28 +160,28 @@ void testShapes()
 
     // One color, two and four, with cuts and without.
     const GfVec3f red(1, 0, 0), green(0, 1, 0), blue(0, 0, 1), white(1, 1, 1);
-    say(prim, "line:volume:colors", SdfValueTypeNames->Color3fArray, VtVec3fArray{red});
+    say(prim, "npr:volume:colors", SdfValueTypeNames->Color3fArray, VtVec3fArray{red});
     check(GfIsClose(colorAt(viewport.render(), 0.0, 0.0), red, 1e-3), "in one color");
-    say(prim, "line:volume:colors", SdfValueTypeNames->Color3fArray, VtVec3fArray{red, green});
+    say(prim, "npr:volume:colors", SdfValueTypeNames->Color3fArray, VtVec3fArray{red, green});
     const Result two = viewport.render();
     check(GfIsClose(colorAt(two, 1.4, -1.4), red, 1e-3) && GfIsClose(colorAt(two, -1.4, 1.4), green, 1e-3), "in two");
-    say(prim, "line:volume:cuts", SdfValueTypeNames->FloatArray, VtFloatArray{0.0001f});
+    say(prim, "npr:volume:cuts", SdfValueTypeNames->FloatArray, VtFloatArray{0.0001f});
     check(GfIsClose(colorAt(viewport.render(), 0.0, 0.0), green, 1e-3), "all of it lighter than the cut");
-    say(prim, "line:volume:cuts", SdfValueTypeNames->FloatArray, VtFloatArray{1.0f});
+    say(prim, "npr:volume:cuts", SdfValueTypeNames->FloatArray, VtFloatArray{1.0f});
     check(GfIsClose(colorAt(viewport.render(), -1.4, 1.4), red, 1e-3), "and darker");
-    prim.RemoveProperty(TfToken("line:volume:cuts"));
-    say(prim, "line:volume:colors", SdfValueTypeNames->Color3fArray, VtVec3fArray{red, green, blue, white});
+    prim.RemoveProperty(TfToken("npr:volume:cuts"));
+    say(prim, "npr:volume:colors", SdfValueTypeNames->Color3fArray, VtVec3fArray{red, green, blue, white});
     const Result four = viewport.render();
     check(GfIsClose(colorAt(four, -1.4, 1.4), white, 1e-3) && GfIsClose(colorAt(four, 1.6, -1.6), red, 1e-3),
           "and in four, with cuts of their own");
 
     // The paint is that of a style.
     const UsdPrim paint = stage->DefinePrim(SdfPath("/Styles/Paint"), TfToken("LineStyle"));
-    say(paint, "line:opacity", SdfValueTypeNames->Float, 0.5f);
-    prim.CreateRelationship(TfToken("line:volume:fill:style"), true).SetTargets({paint.GetPath()});
+    say(paint, "npr:opacity", SdfValueTypeNames->Float, 0.5f);
+    prim.CreateRelationship(TfToken("npr:volume:fill:style"), true).SetTargets({paint.GetPath()});
     const float thin = around(viewport.render(), 0.0, 0.0, 0);
     check(thin > 0.4f && thin < 0.95f, "in paint that shows what is behind it: " + std::to_string(thin));
-    say(paint, "line:opacity", SdfValueTypeNames->Float, 1.0f);
+    say(paint, "npr:opacity", SdfValueTypeNames->Float, 1.0f);
     check(around(viewport.render(), 0.0, 0.0, 0) > 0.99f, "until its style changes");
 }
 
@@ -202,20 +202,20 @@ void testInheritance()
 
     fill(world);
     const GfVec3f red(1, 0, 0), green(0, 1, 0);
-    say(world, "line:volume:colors", SdfValueTypeNames->Color3fArray, VtVec3fArray{red});
+    say(world, "npr:volume:colors", SdfValueTypeNames->Color3fArray, VtVec3fArray{red});
     Result result = viewport.render();
     check(GfIsClose(colorAt(result, -2.5, 0), red, 1e-3) && GfIsClose(colorAt(result, 2.5, 0), red, 1e-3),
           "what a parent says goes for all below it");
-    say(b, "line:volume:colors", SdfValueTypeNames->Color3fArray, VtVec3fArray{green});
+    say(b, "npr:volume:colors", SdfValueTypeNames->Color3fArray, VtVec3fArray{green});
     result = viewport.render();
     check(GfIsClose(colorAt(result, -2.5, 0), red, 1e-3) && GfIsClose(colorAt(result, 2.5, 0), green, 1e-3),
           "unless one says otherwise");
 
     // Its lines have styles as those of meshes do.
     const UsdPrim thick = stage->DefinePrim(SdfPath("/Styles/Blue"), TfToken("LineStyle"));
-    say(thick, "line:color", SdfValueTypeNames->Color3f, GfVec3f(0, 0, 1));
-    say(thick, "line:width", SdfValueTypeNames->Float, 6.0f);
-    world.CreateRelationship(TfToken("line:outline:style"), true).SetTargets({thick.GetPath()});
+    say(thick, "npr:color", SdfValueTypeNames->Color3f, GfVec3f(0, 0, 1));
+    say(thick, "npr:width", SdfValueTypeNames->Float, 6.0f);
+    world.CreateRelationship(TfToken("npr:outline:style"), true).SetTargets({thick.GetPath()});
     result = viewport.render();
     bool isBlue = false;
     for (double x = 3.4; x < 4.2; x += 1.0 / kUnit)
@@ -229,9 +229,9 @@ void testHeat()
     const std::string file = write("fire.vdb", {ballGrid("density", 3.0), ballGrid("burn", 2.0, 900.0f)});
     const UsdVolVolume volume = addSmoke(stage, file);
     fill(volume.GetPrim());
-    say(volume.GetPrim(), "line:volume:hotColor", SdfValueTypeNames->Color3f, GfVec3f(1, 0, 1));
+    say(volume.GetPrim(), "npr:volume:hotColor", SdfValueTypeNames->Color3f, GfVec3f(1, 0, 1));
     // Thin enough to see into the middle.
-    say(volume.GetPrim(), "line:volume:strength", SdfValueTypeNames->Float, 0.4f);
+    say(volume.GetPrim(), "npr:volume:strength", SdfValueTypeNames->Float, 0.4f);
     Viewport viewport(stage, kCamera);
     const Result cold = viewport.render();
     check(!GfIsClose(colorAt(cold, 0, 0), GfVec3f(1, 0, 1), 1e-3), "nothing is hot without a field for it");
@@ -252,7 +252,7 @@ void testHiding()
     const UsdVolVolume volume = addSmoke(stage, write("ball.vdb", {ballGrid("density", 3.0)}));
     // Its middle edge is a line that runs through the picture.
     const UsdGeomMesh panel = addPanel(stage, "/World/Panel", 4.5f, 0.0f);
-    setPairs(panel, "line:forcedEdges", VtIntArray{1, 4});
+    setPairs(panel, "npr:forcedEdges", VtIntArray{1, 4});
     UsdGeomXformCommonAPI(panel).SetTranslate(GfVec3d(0, 0, -5));
     Viewport viewport(stage, kCamera);
     const Result behind = viewport.render();
@@ -262,9 +262,9 @@ void testHiding()
     check(around(before, 0.0, 0.0) > 0.7f && around(before, 2.8, 0.0, 6) < 0.05f, "and a surface hides smoke");
 
     UsdGeomXformCommonAPI(panel).SetTranslate(GfVec3d(0, 0, -5));
-    say(volume.GetPrim(), "line:volume:strength", SdfValueTypeNames->Float, 1e-4f);
+    say(volume.GetPrim(), "npr:volume:strength", SdfValueTypeNames->Float, 1e-4f);
     check(around(viewport.render(), 0.0, 0.0) > 0.7f, "thin smoke hides nothing");
-    volume.GetPrim().RemoveProperty(TfToken("line:volume:strength"));
+    volume.GetPrim().RemoveProperty(TfToken("npr:volume:strength"));
 
     // The number that a picture found for itself makes the same one.
     const Result found = viewport.render();
@@ -272,7 +272,7 @@ void testHiding()
     const VtDictionary strengths = VtDictionaryGet<VtDictionary>(stats, "volumeStrengths", VtDefault = VtDictionary());
     const double strength = VtDictionaryGet<double>(strengths, kSmoke.GetString(), VtDefault = 0.0);
     check(strength > 0.0, "the renderer says how much its smoke hides: " + std::to_string(strength));
-    say(volume.GetPrim(), "line:volume:strength", SdfValueTypeNames->Float, float(strength));
+    say(volume.GetPrim(), "npr:volume:strength", SdfValueTypeNames->Float, float(strength));
     const Result held = viewport.render();
     float most = 0.0f;
     for (size_t i = 0; i < held.color.size(); ++i)
@@ -330,7 +330,7 @@ void testFrames()
             field.GetFilePathAttr().Set(SdfAssetPath(frame == 3 ? more : ball), double(frame));
     const UsdPrim prim = volume.GetPrim();
     fill(prim);
-    say(prim, "line:volume:strength", SdfValueTypeNames->Float, 2.0f);
+    say(prim, "npr:volume:strength", SdfValueTypeNames->Float, 2.0f);
     Viewport viewport(stage, kCamera);
     viewport.setFrame(3.0);
     check(around(viewport.render(), 3.5, 0.0, 0) > 0.9f, "a frame by itself has all of its smoke");
@@ -357,11 +357,11 @@ void testFrames()
     check(!viewport.invoke("writeVolumes"), "which it needs the name of");
     check(!viewport.invoke("writeVolumes", {{"file", VtValue((numbers / "x.json").generic_string())}}),
           "and says when it can't");
-    say(prim, "line:volume:hottest", SdfValueTypeNames->Float, 100.0f);
+    say(prim, "npr:volume:hottest", SdfValueTypeNames->Float, 100.0f);
     viewport.render();
     check(hottest() == 100.0, "or takes the number it is given");
 
-    say(prim, "line:volume:frames", SdfValueTypeNames->Int, 3);
+    say(prim, "npr:volume:frames", SdfValueTypeNames->Int, 3);
     const Result third = viewport.render();
     check(around(third, 3.5, 0.0, 0) == 0.0f && around(third, 0.0, 0.0, 0) > 0.99f,
           "with those beside it what is there once is gone");
@@ -394,10 +394,10 @@ void testStrokes()
         if (flows)
             addField(volume, "vel", file, "vel");
         const UsdPrim prim = volume.GetPrim();
-        say(prim, "line:volume:fill", SdfValueTypeNames->Token, TfToken("strokes"));
-        say(prim, "line:volume:strength", SdfValueTypeNames->Float, 2.0f);
+        say(prim, "npr:volume:fill", SdfValueTypeNames->Token, TfToken("strokes"));
+        say(prim, "npr:volume:strength", SdfValueTypeNames->Float, 2.0f);
         if (keeps)
-            say(prim, "line:volume:places", SdfValueTypeNames->Asset, SdfAssetPath("./kept/stream.places"));
+            say(prim, "npr:volume:places", SdfValueTypeNames->Asset, SdfAssetPath("./kept/stream.places"));
         const char* const own = flows ? (keeps ? "both.usda" : "flows.usda") : (keeps ? "keeps.usda" : "none.usda");
         const std::string name = (folder / own).generic_string();
         stage->GetRootLayer()->Export(name);
@@ -487,10 +487,10 @@ void testGrids()
     check(other > 2.9 && other < 3.6, "and the second one: " + std::to_string(other));
 
     // In larger steps it is nearly the same.
-    say(volume.GetPrim(), "line:volume:resolution", SdfValueTypeNames->Int, 24);
+    say(volume.GetPrim(), "npr:volume:resolution", SdfValueTypeNames->Int, 24);
     const double coarse = radiusOf(viewport.render());
     check(isNear(coarse, other, 0.25), "a coarser one is as large: " + std::to_string(coarse));
-    volume.GetPrim().RemoveProperty(TfToken("line:volume:resolution"));
+    volume.GetPrim().RemoveProperty(TfToken("npr:volume:resolution"));
 
     // A distance to a surface instead of smoke.
     const openvdb::FloatGrid::Ptr ball =

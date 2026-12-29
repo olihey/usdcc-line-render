@@ -37,33 +37,30 @@ void StoreComponent(uint8_t* dst, HdFormat componentFormat, float value)
 
 }  // namespace
 
-HdUlrRenderBuffer::HdUlrRenderBuffer(SdfPath const& id)
-    : HdRenderBuffer(id)
-{
-}
+HdUsdccNprRenderBuffer::HdUsdccNprRenderBuffer(SdfPath const& id) : HdRenderBuffer(id) {}
 
-HdUlrRenderBuffer::~HdUlrRenderBuffer() = default;
+HdUsdccNprRenderBuffer::~HdUsdccNprRenderBuffer() = default;
 
-void HdUlrRenderBuffer::Sync(HdSceneDelegate* sceneDelegate, HdRenderParam* renderParam, HdDirtyBits* dirtyBits)
+void HdUsdccNprRenderBuffer::Sync(HdSceneDelegate* sceneDelegate, HdRenderParam* renderParam, HdDirtyBits* dirtyBits)
 {
     if (*dirtyBits & DirtyDescription)
-        static_cast<HdUlrRenderParam*>(renderParam)->StopRender();
+        static_cast<HdUsdccNprRenderParam*>(renderParam)->StopRender();
     HdRenderBuffer::Sync(sceneDelegate, renderParam, dirtyBits);
 }
 
-void HdUlrRenderBuffer::Finalize(HdRenderParam* renderParam)
+void HdUsdccNprRenderBuffer::Finalize(HdRenderParam* renderParam)
 {
-    static_cast<HdUlrRenderParam*>(renderParam)->StopRender();
+    static_cast<HdUsdccNprRenderParam*>(renderParam)->StopRender();
     HdRenderBuffer::Finalize(renderParam);
 }
 
-bool HdUlrRenderBuffer::Allocate(GfVec3i const& dimensions, HdFormat format, bool multiSampled)
+bool HdUsdccNprRenderBuffer::Allocate(GfVec3i const& dimensions, HdFormat format, bool multiSampled)
 {
     _Deallocate();
     if (dimensions[2] != 1)
     {
-        TF_WARN("usdcc Line: render buffer %s asks for depth %d; only 2D buffers are supported",
-                GetId().GetText(), dimensions[2]);
+        TF_WARN("usdcc NPR: render buffer %s asks for depth %d; only 2D buffers are supported", GetId().GetText(),
+                dimensions[2]);
         return false;
     }
     _width = unsigned(std::max(dimensions[0], 0));
@@ -74,7 +71,7 @@ bool HdUlrRenderBuffer::Allocate(GfVec3i const& dimensions, HdFormat format, boo
     return true;
 }
 
-void HdUlrRenderBuffer::_Deallocate()
+void HdUsdccNprRenderBuffer::_Deallocate()
 {
     _width = 0;
     _height = 0;
@@ -88,7 +85,7 @@ void HdUlrRenderBuffer::_Deallocate()
     _converged.store(false);
 }
 
-void HdUlrRenderBuffer::WriteFloats(const float* source, int components)
+void HdUsdccNprRenderBuffer::WriteFloats(const float* source, int components)
 {
     const HdFormat componentFormat = HdGetComponentFormat(_format);
     const size_t componentCount = HdGetComponentCount(_format);
@@ -104,11 +101,11 @@ void HdUlrRenderBuffer::WriteFloats(const float* source, int components)
     _Give(&data);
 }
 
-void HdUlrRenderBuffer::WriteInts(const int32_t* source)
+void HdUsdccNprRenderBuffer::WriteInts(const int32_t* source)
 {
     if (_format != HdFormatInt32)
     {
-        TF_WARN("usdcc Line: id buffer %s is not Int32", GetId().GetText());
+        TF_WARN("usdcc NPR: id buffer %s is not Int32", GetId().GetText());
         return;
     }
     const auto* bytes = reinterpret_cast<const uint8_t*>(source);
@@ -116,7 +113,7 @@ void HdUlrRenderBuffer::WriteInts(const int32_t* source)
     _Give(&data);
 }
 
-void HdUlrRenderBuffer::_Give(std::vector<uint8_t>* data)
+void HdUsdccNprRenderBuffer::_Give(std::vector<uint8_t>* data)
 {
     std::lock_guard<std::mutex> lock(_mutex);
     _written.swap(*data);

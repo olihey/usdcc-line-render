@@ -22,7 +22,7 @@
 #include <optional>
 #include <vector>
 
-namespace ulr {
+namespace usdcc_npr {
 
 // Why an edge may be drawn. An edge has every kind that applies.
 enum EdgeKind : uint32_t
@@ -204,4 +204,4 @@ private:
     double _tolerance = 0.0;
 };
 
-}  // namespace ulr
+}  // namespace usdcc_npr

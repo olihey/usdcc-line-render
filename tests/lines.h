@@ -22,8 +22,8 @@ inline std::string text(double value) { return std::to_string(value); }
 inline const auto kGoOn = [] { return false; };
 
 // `across`: how many squares each way, with a seam between any two.
-inline void addQuad(ulr::MeshInput* input, const GfVec3d& a, const GfVec3d& b, const GfVec3d& c, const GfVec3d& d,
-             int across = 1)
+inline void addQuad(usdcc_npr::MeshInput* input, const GfVec3d& a, const GfVec3d& b, const GfVec3d& c, const GfVec3d& d,
+                    int across = 1)
 {
     const auto at = [&](int i, int k) {
         const double u = double(i) / across, v = double(k) / across;
@@ -43,9 +43,9 @@ inline void addQuad(ulr::MeshInput* input, const GfVec3d& a, const GfVec3d& b, c
         }
 }
 
-inline ulr::MeshInput box(const GfVec3d& low, const GfVec3d& high)
+inline usdcc_npr::MeshInput box(const GfVec3d& low, const GfVec3d& high)
 {
-    ulr::MeshInput input;
+    usdcc_npr::MeshInput input;
     const auto at = [&](int x, int y, int z) {
         return GfVec3d(x ? high[0] : low[0], y ? high[1] : low[1], z ? high[2] : low[2]);
     };
@@ -59,9 +59,9 @@ inline ulr::MeshInput box(const GfVec3d& low, const GfVec3d& high)
 }
 
 // A sheet that faces the camera of frameFrom(), at a distance `y`.
-inline ulr::MeshInput sheet(double x0, double x1, double z0, double z1, double y, int across = 1)
+inline usdcc_npr::MeshInput sheet(double x0, double x1, double z0, double z1, double y, int across = 1)
 {
-    ulr::MeshInput input;
+    usdcc_npr::MeshInput input;
     addQuad(&input, GfVec3d(x0, y, z0), GfVec3d(x1, y, z0), GfVec3d(x1, y, z1), GfVec3d(x0, y, z1), across);
     return input;
 }
@@ -69,27 +69,27 @@ inline ulr::MeshInput sheet(double x0, double x1, double z0, double z1, double y
 struct Object
 {
     std::string name;
-    std::function<void(ulr::Mesh*)> build;
+    std::function<void(usdcc_npr::Mesh*)> build;
     GfMatrix4d transform{1.0};
     std::optional<float> transmission;
-    ulr::StyleBinding binding;
+    usdcc_npr::StyleBinding binding;
     bool isMirror = false;
     // What says how clear it is from place to place, by its coordinates named "st".
-    std::shared_ptr<const ulr::ClearMap> map;
+    std::shared_ptr<const usdcc_npr::ClearMap> map;
 };
 
-inline Object object(const std::string& name, const ulr::MeshInput& input,
+inline Object object(const std::string& name, const usdcc_npr::MeshInput& input,
                      const GfMatrix4d& transform = GfMatrix4d(1.0))
 {
-    return {name, [input](ulr::Mesh* mesh) { mesh->build(input); }, transform};
+    return {name, [input](usdcc_npr::Mesh* mesh) { mesh->build(input); }, transform};
 }
 
 inline Object ball(const std::string& name, double radius, const GfVec3d& place)
 {
     return {name,
-            [radius](ulr::Mesh* mesh) {
-                mesh->setSurface(std::make_shared<ulr::RoundShape>(ulr::RoundShape::Kind::kSphere, 2, 2.0 * radius,
-                                                                   radius, radius));
+            [radius](usdcc_npr::Mesh* mesh) {
+                mesh->setSurface(std::make_shared<usdcc_npr::RoundShape>(usdcc_npr::RoundShape::Kind::kSphere, 2,
+                                                                         2.0 * radius, radius, radius));
             },
             GfMatrix4d().SetTranslate(place)};
 }
@@ -112,18 +112,18 @@ std::vector<T> operator+(std::vector<T> a, const std::vector<T>& b)
     return a;
 }
 
-using Styles = std::map<std::string, ulr::StyleEdits>;
+using Styles = std::map<std::string, usdcc_npr::StyleEdits>;
 
 // All lines of a scene. An object's are those with its place in the list as their prim.
-inline std::vector<ulr::Segment> linesOf(const std::vector<Object>& objects, const ulr::Frame& frame,
-                                         const Styles& looks = {})
+inline std::vector<usdcc_npr::Segment> linesOf(const std::vector<Object>& objects, const usdcc_npr::Frame& frame,
+                                               const Styles& looks = {})
 {
-    ulr::Scene scene;
+    usdcc_npr::Scene scene;
     for (size_t i = 0; i < objects.size(); ++i)
     {
-        const auto mesh = std::make_shared<ulr::Mesh>();
+        const auto mesh = std::make_shared<usdcc_npr::Mesh>();
         objects[i].build(mesh.get());
-        ulr::Placement placement;
+        usdcc_npr::Placement placement;
         placement.instances = {objects[i].transform};
         placement.styles = {objects[i].binding};
         placement.instanceStyles = {0};
@@ -142,24 +142,24 @@ inline std::vector<ulr::Segment> linesOf(const std::vector<Object>& objects, con
     for (const auto& [path, look] : looks)
         scene.setStyle(SdfPath(path), look);
     scene.applyEdits();
-    std::vector<ulr::Segment> segments;
+    std::vector<usdcc_npr::Segment> segments;
     if (!scene.commit(frame, kGoOn))
         return segments;
-    ulr::StyleTable styles(frame.settings.styles, [&](const SdfPath& id) { return scene.findStyle(id); });
+    usdcc_npr::StyleTable styles(frame.settings.styles, [&](const SdfPath& id) { return scene.findStyle(id); });
     std::vector<int> bases;
-    for (const ulr::Instance& instance : scene.instances())
+    for (const usdcc_npr::Instance& instance : scene.instances())
         bases.push_back(styles.add(instance.mesh->placement.styles[size_t(instance.styles)]));
     scene.intersect(std::vector<char>(bases.size(), 1), kGoOn);
-    ulr::findSegments(scene, frame, styles, bases, kGoOn, &segments);
+    usdcc_npr::findSegments(scene, frame, styles, bases, kGoOn, &segments);
     return segments;
 }
 
 inline constexpr int kPixels = 800;
 
 // From the front, at the height of 1, with z up: a sheet() is a rectangle in the picture.
-inline ulr::Frame frameFrom(const GfVec3d& eye, const GfVec3d& center, bool isParallel)
+inline usdcc_npr::Frame frameFrom(const GfVec3d& eye, const GfVec3d& center, bool isParallel)
 {
-    ulr::Frame frame;
+    usdcc_npr::Frame frame;
     frame.width = frame.height = kPixels;
     frame.window = GfRect2i(GfVec2i(0), kPixels, kPixels);
     GfFrustum frustum;
@@ -169,14 +169,14 @@ inline ulr::Frame frameFrom(const GfVec3d& eye, const GfVec3d& center, bool isPa
         frustum.SetPerspective(40.0, 1.0, 0.1, 40.0);
     frame.projection = frustum.ComputeProjectionMatrix();
     frame.view.SetLookAt(eye, center, GfVec3d(0, 0, 1));
-    frame.settings.visibility = method == "clip" ? ulr::Visibility::kClip : ulr::Visibility::kRounding;
+    frame.settings.visibility = method == "clip" ? usdcc_npr::Visibility::kClip : usdcc_npr::Visibility::kRounding;
     frame.settings.styles.through.show = true;
     return frame;
 }
 
-inline ulr::Frame front(bool isParallel) { return frameFrom(GfVec3d(0, -6, 1), GfVec3d(0, 0, 1), isParallel); }
+inline usdcc_npr::Frame front(bool isParallel) { return frameFrom(GfVec3d(0, -6, 1), GfVec3d(0, 0, 1), isParallel); }
 
-inline GfVec2d pixelOf(const ulr::Frame& frame, const GfVec3d& point)
+inline GfVec2d pixelOf(const usdcc_npr::Frame& frame, const GfVec3d& point)
 {
     const GfVec4d clip = GfVec4d(point[0], point[1], point[2], 1.0) * (frame.view * frame.projection);
     return GfVec2d((clip[0] / clip[3] * 0.5 + 0.5) * kPixels, (clip[1] / clip[3] * 0.5 + 0.5) * kPixels);
@@ -195,15 +195,15 @@ struct Box
 };
 
 // Where a sheet() is in the picture.
-inline Box imageOf(const ulr::Frame& frame, double x0, double x1, double z0, double z1, double y)
+inline Box imageOf(const usdcc_npr::Frame& frame, double x0, double x1, double z0, double z1, double y)
 {
     return {pixelOf(frame, GfVec3d(x0, y, z0)), pixelOf(frame, GfVec3d(x1, y, z1))};
 }
 
-inline std::vector<ulr::Segment> of(const std::vector<ulr::Segment>& segments, int prim)
+inline std::vector<usdcc_npr::Segment> of(const std::vector<usdcc_npr::Segment>& segments, int prim)
 {
-    std::vector<ulr::Segment> result;
-    for (const ulr::Segment& segment : segments)
+    std::vector<usdcc_npr::Segment> result;
+    for (const usdcc_npr::Segment& segment : segments)
         if (segment.primId == prim)
             result.push_back(segment);
     return result;
@@ -212,15 +212,15 @@ inline std::vector<ulr::Segment> of(const std::vector<ulr::Segment>& segments, i
 // What a line is seen as: hidden, with nothing before it, or how much the clear surfaces before it let through.
 inline constexpr int kHidden = -1, kAny = -2;
 
-inline int levelOf(const ulr::Segment& segment)
+inline int levelOf(const usdcc_npr::Segment& segment)
 {
-    return ulr::StyleTable::isHidden(segment.style) ? kHidden : ulr::StyleTable::levelOf(segment.style);
+    return usdcc_npr::StyleTable::isHidden(segment.style) ? kHidden : usdcc_npr::StyleTable::levelOf(segment.style);
 }
 
-inline std::string levelsOf(const std::vector<ulr::Segment>& segments)
+inline std::string levelsOf(const std::vector<usdcc_npr::Segment>& segments)
 {
     std::map<int, int> counts;
-    for (const ulr::Segment& segment : segments)
+    for (const usdcc_npr::Segment& segment : segments)
         ++counts[levelOf(segment)];
     std::string all;
     for (const auto& [level, count] : counts)
@@ -228,10 +228,10 @@ inline std::string levelsOf(const std::vector<ulr::Segment>& segments)
     return all.empty() ? "none" : all;
 }
 
-inline double distanceTo(const std::vector<ulr::Segment>& segments, const GfVec2d& p)
+inline double distanceTo(const std::vector<usdcc_npr::Segment>& segments, const GfVec2d& p)
 {
     double least = HUGE_VAL;
-    for (const ulr::Segment& segment : segments)
+    for (const usdcc_npr::Segment& segment : segments)
     {
         const GfVec2d a(segment.p[0]), along = GfVec2d(segment.p[1]) - a;
         const double square = along.GetLengthSq();
@@ -242,10 +242,10 @@ inline double distanceTo(const std::vector<ulr::Segment>& segments, const GfVec2
 }
 
 // Pixels a fifth apart, and both ends.
-inline void walk(const std::vector<ulr::Segment>& segments,
-          const std::function<void(const GfVec2d&, const ulr::Segment&)>& use)
+inline void walk(const std::vector<usdcc_npr::Segment>& segments,
+                 const std::function<void(const GfVec2d&, const usdcc_npr::Segment&)>& use)
 {
-    for (const ulr::Segment& segment : segments)
+    for (const usdcc_npr::Segment& segment : segments)
     {
         const GfVec2d a(segment.p[0]), b(segment.p[1]);
         const int count = int((b - a).GetLength() * 5.0) + 1;
@@ -255,13 +255,13 @@ inline void walk(const std::vector<ulr::Segment>& segments,
 }
 
 // Whether two sets of lines cover each other.
-inline void checkSame(const std::string& what, const std::vector<ulr::Segment>& a, const std::vector<ulr::Segment>& b,
-               double tolerance)
+inline void checkSame(const std::string& what, const std::vector<usdcc_npr::Segment>& a,
+                      const std::vector<usdcc_npr::Segment>& b, double tolerance)
 {
     size_t total = 0, off = 0;
     double worst = 0.0;
     for (const bool isBack : {false, true})
-        walk(isBack ? b : a, [&](const GfVec2d& p, const ulr::Segment&) {
+        walk(isBack ? b : a, [&](const GfVec2d& p, const usdcc_npr::Segment&) {
             const double distance = distanceTo(isBack ? a : b, p);
             ++total;
             off += distance > tolerance ? 1 : 0;
@@ -272,12 +272,12 @@ inline void checkSame(const std::string& what, const std::vector<ulr::Segment>& 
 }
 
 // Whether each place of some lines is seen as `expected` says, which may say kAny.
-inline void checkLevels(const std::string& what, const std::vector<ulr::Segment>& segments,
-                 const std::function<int(const GfVec2d&)>& expected, size_t least = 200)
+inline void checkLevels(const std::string& what, const std::vector<usdcc_npr::Segment>& segments,
+                        const std::function<int(const GfVec2d&)>& expected, size_t least = 200)
 {
     size_t total = 0, wrong = 0;
     std::set<int> found;
-    walk(segments, [&](const GfVec2d& p, const ulr::Segment& segment) {
+    walk(segments, [&](const GfVec2d& p, const usdcc_npr::Segment& segment) {
         const int level = expected(p);
         if (level == kAny)
             return;

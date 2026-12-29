@@ -1,5 +1,5 @@
 // Brings what a prim says about a smear from a USD stage to Hydra. usdImaging runs this adapter for every
-// prim, as it is registered without a schema. The line renderer has an adapter for line:motion too, in a
+// prim, as it is registered without a schema. The line renderer has an adapter for npr:motion too, in a
 // library that a machine may not have, so this one reads the stage itself and shares only the names.
 //
 // Scene indices downstream keep a prim's container across edits. So the data sources here read the stage each
@@ -28,11 +28,11 @@ namespace {
 std::array<std::pair<TfToken, TfToken>, 5> const& Attributes()
 {
     static const std::array<std::pair<TfToken, TfToken>, 5> attributes = {{
-        {UsdccSmearTokens->motion, TfToken("line:motion")},
-        {UsdccSmearTokens->joints, TfToken("line:motion:joints")},
-        {UsdccSmearTokens->length, TfToken("line:motion:length")},
-        {UsdccSmearTokens->lead, TfToken("line:motion:lead")},
-        {UsdccSmearTokens->threshold, TfToken("line:motion:smearThreshold")},
+        {UsdccSmearTokens->motion, TfToken("npr:motion")},
+        {UsdccSmearTokens->joints, TfToken("npr:motion:joints")},
+        {UsdccSmearTokens->length, TfToken("npr:motion:length")},
+        {UsdccSmearTokens->lead, TfToken("npr:motion:lead")},
+        {UsdccSmearTokens->threshold, TfToken("npr:motion:smearThreshold")},
     }};
     return attributes;
 }

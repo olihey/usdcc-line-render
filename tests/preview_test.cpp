@@ -1,4 +1,4 @@
-// line:preview: pictures with coarser curves and without depth of field, and files as they always are.
+// npr:preview: pictures with coarser curves and without depth of field, and files as they always are.
 #include "viewport.h"
 
 #include <pxr/usd/usd/prim.h>
@@ -33,7 +33,7 @@ UsdStageRefPtr sphereStage()
     UsdGeomXformCommonAPI(addPanel(stage, "/World/Panel", 3.5f, 0.0f)).SetRotate(GfVec3f(50, 20, 0));
     addPanel(stage, "/World/Far", 8.0f, -10.0f);
     const UsdPrim settings = UsdRenderSettings::Define(stage, SdfPath("/Render/Settings")).GetPrim();
-    settings.CreateAttribute(TfToken("line:depthOfField"), SdfValueTypeNames->Bool, true).Set(true);
+    settings.CreateAttribute(TfToken("npr:depthOfField"), SdfValueTypeNames->Bool, true).Set(true);
     return stage;
 }
 
@@ -51,11 +51,11 @@ bool isSame(const Result& a, const Result& b)
 Result coarse(float tolerance, bool intersections = true)
 {
     UsdStageRefPtr stage = sphereStage();
-    settingOf(stage, "line:depthOfField", SdfValueTypeNames->Bool).Set(false);
+    settingOf(stage, "npr:depthOfField", SdfValueTypeNames->Bool).Set(false);
     Viewport viewport(stage, kCamera);
     viewport.activate("/Render/Settings");
-    viewport.set("line:curveTolerance", VtValue(tolerance));
-    viewport.set("line:intersection:show", VtValue(intersections));
+    viewport.set("npr:curveTolerance", VtValue(tolerance));
+    viewport.set("npr:intersection:show", VtValue(intersections));
     return viewport.render();
 }
 
@@ -65,7 +65,7 @@ void testPicture()
     Viewport viewport(stage, kCamera);
     viewport.activate("/Render/Settings");
     const Result full = viewport.render();
-    viewport.set("line:preview", VtValue(true));
+    viewport.set("npr:preview", VtValue(true));
     const Result preview = viewport.render();
     check(2 * preview.segments < full.segments, "it has fewer pieces: " + std::to_string(preview.segments) + " of " +
                                                     std::to_string(full.segments));
@@ -73,12 +73,12 @@ void testPicture()
     check(!isSame(preview, coarse(1.0f, false)), "lines where surfaces meet are there");
     check(!isSame(coarse(1.0f), coarse(0.1f)), "the tolerance is to be seen here");
 
-    viewport.set("line:curveTolerance", VtValue(4.0f));
+    viewport.set("npr:curveTolerance", VtValue(4.0f));
     check(isSame(viewport.render(), coarse(4.0f)), "a tolerance that is larger stays");
-    viewport.set("line:curveTolerance", VtValue(0.01f));
+    viewport.set("npr:curveTolerance", VtValue(0.01f));
     check(isSame(viewport.render(), preview), "a smaller one does not");
-    viewport.set("line:curveTolerance", VtValue(0.1f));
-    viewport.set("line:preview", VtValue(false));
+    viewport.set("npr:curveTolerance", VtValue(0.1f));
+    viewport.set("npr:preview", VtValue(false));
     check(isSame(viewport.render(), full), "without it the picture is as before");
 }
 
@@ -88,18 +88,18 @@ void testStage()
     Viewport viewport(stage, kCamera);
     viewport.activate("/Render/Settings");
     const Result full = viewport.render();
-    const UsdAttribute isOn = settingOf(stage, "line:preview", SdfValueTypeNames->Bool);
+    const UsdAttribute isOn = settingOf(stage, "npr:preview", SdfValueTypeNames->Bool);
     isOn.Set(true);
     check(isSame(viewport.render(), coarse(1.0f)), "a stage can ask for it");
     isOn.Set(false);
     check(isSame(viewport.render(), full), "and take it back");
-    viewport.set("line:preview", VtValue(true));
+    viewport.set("npr:preview", VtValue(true));
     check(isSame(viewport.render(), coarse(1.0f)), "a host turns it on whatever the stage says");
 }
 
 std::string svgOf(Viewport& viewport)
 {
-    const std::string file = (fs::temp_directory_path() / ("ulr_preview_" + method + ".svg")).string();
+    const std::string file = (fs::temp_directory_path() / ("usdcc_npr_preview_" + method + ".svg")).string();
     fs::remove(file);
     check(viewport.invoke("writeSvg", {{"file", VtValue(file)}}), "writes a file");
     std::ostringstream text;
@@ -115,16 +115,16 @@ void testFiles()
     viewport.activate("/Render/Settings");
     viewport.render();
     const std::string full = svgOf(viewport);
-    viewport.set("line:preview", VtValue(true));
+    viewport.set("npr:preview", VtValue(true));
     const Result preview = viewport.render();
     check(!full.empty() && svgOf(viewport) == full, "a file is the same with it");
     // The file had finer surfaces made.
-    viewport.set("line:width", VtValue(3.0f));
+    viewport.set("npr:width", VtValue(3.0f));
     viewport.render();
-    viewport.set("line:width", VtValue(1.5f));
+    viewport.set("npr:width", VtValue(1.5f));
     check(isSame(viewport.render(), preview), "and the picture after it is still a preview");
-    viewport.set("line:preview", VtValue(false));
-    viewport.set("line:curveTolerance", VtValue(1.0f));
+    viewport.set("npr:preview", VtValue(false));
+    viewport.set("npr:curveTolerance", VtValue(1.0f));
     viewport.render();
     check(svgOf(viewport) != full, "which a coarser file would not be");
 }

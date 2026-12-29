@@ -7,7 +7,7 @@
 #include <cstddef>
 #include <vector>
 
-namespace ulr {
+namespace usdcc_npr {
 
 // A cubic Bézier curve, or a straight line from the first point to the last.
 struct Bezier
@@ -73,4 +73,4 @@ private:
     std::vector<Range> _ranges;  // of each piece
 };
 
-}  // namespace ulr
+}  // namespace usdcc_npr

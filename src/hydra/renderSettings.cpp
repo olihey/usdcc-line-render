@@ -12,15 +12,15 @@
 
 PXR_NAMESPACE_OPEN_SCOPE
 
-TF_DEFINE_PUBLIC_TOKENS(HdUlrSettingsTokens, HDULR_SETTINGS_TOKENS);
-TF_DEFINE_PUBLIC_TOKENS(HdUlrAovTokens, HDULR_AOV_TOKENS);
+TF_DEFINE_PUBLIC_TOKENS(HdUsdccNprSettingsTokens, HDUSDCCNPR_SETTINGS_TOKENS);
+TF_DEFINE_PUBLIC_TOKENS(HdUsdccNprAovTokens, HDUSDCCNPR_AOV_TOKENS);
 
 namespace {
 
-// "line:width", or for one kind of line "line:outline:width".
+// "npr:width", or for one kind of line "npr:outline:width".
 TfToken StyleSetting(std::string const& kind, TfToken const& name)
 {
-    return TfToken("line:" + (kind.empty() ? "" : kind + ":") + name.GetString());
+    return TfToken("npr:" + (kind.empty() ? "" : kind + ":") + name.GetString());
 }
 
 // The active RenderSettings prim's data, or nothing.
@@ -65,7 +65,7 @@ public:
         const VtValue value = find(key);
         const VtValue cast = VtValue::Cast<T>(value);
         if (!value.IsEmpty() && cast.IsEmpty())
-            TF_WARN("usdcc Line: '%s' can't be a %s; it is ignored", key.GetText(), value.GetTypeName().c_str());
+            TF_WARN("usdcc NPR: '%s' can't be a %s; it is ignored", key.GetText(), value.GetTypeName().c_str());
         return cast.GetWithDefault<T>(fallback);
     }
 
@@ -81,7 +81,7 @@ private:
     {
         if (host.IsEmpty() || _isEmptyText(host))
             return false;
-        static const HdRenderSettingDescriptorList descriptors = HdUlrSettingDescriptors();
+        static const HdRenderSettingDescriptorList descriptors = HdUsdccNprSettingDescriptors();
         for (HdRenderSettingDescriptor const& descriptor : descriptors)
             if (descriptor.key == key)
                 return VtValue::CastToTypeOf(host, descriptor.defaultValue) != descriptor.defaultValue;
@@ -92,10 +92,10 @@ private:
     VtDictionary const& _stageSettings;
 };
 
-ulr::StyleEdits ReadStyle(SettingFinder const& settings, std::string const& kind)
+usdcc_npr::StyleEdits ReadStyle(SettingFinder const& settings, std::string const& kind)
 {
-    ulr::StyleEdits style =
-        HdUlrReadStyle([&](TfToken const& name) { return settings.find(StyleSetting(kind, name)); });
+    usdcc_npr::StyleEdits style =
+        HdUsdccNprReadStyle([&](TfToken const& name) { return settings.find(StyleSetting(kind, name)); });
     // But for the line itself, a width of 0 stands for one that is left out.
     if (!kind.empty() && style.width && !(*style.width > 0.0f))
         style.width.reset();
@@ -106,30 +106,32 @@ ulr::StyleEdits ReadStyle(SettingFinder const& settings, std::string const& kind
 }
 
 // What the settings say about motion: all of it, or only what says when a mesh is asked where it was.
-ulr::MotionSettings ReadMotion(SettingFinder const& finder, bool all)
+usdcc_npr::MotionSettings ReadMotion(SettingFinder const& finder, bool all)
 {
-    ulr::MotionSettings motion;
-    if (const std::optional<ulr::MotionKind> kind = HdUlrReadMotionKind(finder.find(HdUlrSettingsTokens->motion)))
+    usdcc_npr::MotionSettings motion;
+    if (const std::optional<usdcc_npr::MotionKind> kind =
+            HdUsdccNprReadMotionKind(finder.find(HdUsdccNprSettingsTokens->motion)))
         motion.kind = *kind;
     const auto number = [&](TfToken const& key, float fallback, float low, float high) {
         const float value = finder.find(key, fallback);
         return std::isfinite(value) ? std::clamp(value, low, high) : fallback;
     };
-    motion.length = number(HdUlrSettingsTokens->motionLength, motion.length, 0.0f, 100.0f);
-    motion.subframes = std::clamp(finder.find(HdUlrSettingsTokens->motionSubframes, motion.subframes), 1, 16);
+    motion.length = number(HdUsdccNprSettingsTokens->motionLength, motion.length, 0.0f, 100.0f);
+    motion.subframes = std::clamp(finder.find(HdUsdccNprSettingsTokens->motionSubframes, motion.subframes), 1, 16);
     if (!all)
         return motion;
-    motion.count = std::clamp(finder.find(HdUlrSettingsTokens->motionCount, motion.count), 1, 16);
-    motion.threshold = number(HdUlrSettingsTokens->motionThreshold, motion.threshold, 0.0f, 1e6f);
-    motion.spacing = number(HdUlrSettingsTokens->motionSpacing, motion.spacing, 0.5f, 1e5f);
-    motion.spacingDisarray = number(HdUlrSettingsTokens->motionSpacingDisarray, motion.spacingDisarray, 0.0f, 1.0f);
-    motion.group = std::clamp(finder.find(HdUlrSettingsTokens->motionGroup, motion.group), 1, 100);
-    motion.groupSpacing = number(HdUlrSettingsTokens->motionGroupSpacing, motion.groupSpacing, 0.0f, 1e3f);
-    motion.lengthDisarray = number(HdUlrSettingsTokens->motionLengthDisarray, motion.lengthDisarray, 0.0f, 1.0f);
-    motion.offset = number(HdUlrSettingsTokens->motionOffset, motion.offset, 0.0f, 1e5f);
-    motion.widthDisarray = number(HdUlrSettingsTokens->motionWidthDisarray, motion.widthDisarray, 0.0f, 1.0f);
-    motion.replace = finder.find(HdUlrSettingsTokens->motionReplace, motion.replace);
-    motion.whole = finder.find(HdUlrSettingsTokens->motionWhole, motion.whole);
+    motion.count = std::clamp(finder.find(HdUsdccNprSettingsTokens->motionCount, motion.count), 1, 16);
+    motion.threshold = number(HdUsdccNprSettingsTokens->motionThreshold, motion.threshold, 0.0f, 1e6f);
+    motion.spacing = number(HdUsdccNprSettingsTokens->motionSpacing, motion.spacing, 0.5f, 1e5f);
+    motion.spacingDisarray =
+        number(HdUsdccNprSettingsTokens->motionSpacingDisarray, motion.spacingDisarray, 0.0f, 1.0f);
+    motion.group = std::clamp(finder.find(HdUsdccNprSettingsTokens->motionGroup, motion.group), 1, 100);
+    motion.groupSpacing = number(HdUsdccNprSettingsTokens->motionGroupSpacing, motion.groupSpacing, 0.0f, 1e3f);
+    motion.lengthDisarray = number(HdUsdccNprSettingsTokens->motionLengthDisarray, motion.lengthDisarray, 0.0f, 1.0f);
+    motion.offset = number(HdUsdccNprSettingsTokens->motionOffset, motion.offset, 0.0f, 1e5f);
+    motion.widthDisarray = number(HdUsdccNprSettingsTokens->motionWidthDisarray, motion.widthDisarray, 0.0f, 1.0f);
+    motion.replace = finder.find(HdUsdccNprSettingsTokens->motionReplace, motion.replace);
+    motion.whole = finder.find(HdUsdccNprSettingsTokens->motionWhole, motion.whole);
     return motion;
 }
 
@@ -139,202 +141,207 @@ const std::string kReflection = "reflection";
 const std::string kThrough = "through";
 // More mirrors than this take too long.
 constexpr int kMostMirrors = 64;
-// The color of ulr::Paper, as a text.
+// The color of usdcc_npr::Paper, as a text.
 const std::string kPaperColor = "0.93 0.92 0.87";
 
 }  // namespace
 
-HdRenderSettingDescriptorList HdUlrSettingDescriptors()
+HdRenderSettingDescriptorList HdUsdccNprSettingDescriptors()
 {
-    const ulr::Settings defaults;
-    const ulr::LineStyle& line = defaults.styles.line;
+    const usdcc_npr::Settings defaults;
+    const usdcc_npr::LineStyle& line = defaults.styles.line;
     const std::string solid;
     // A text: OpenUSD's engine shows a host no settings of any other type but numbers and flags.
     const std::string black = "0 0 0";
     HdRenderSettingDescriptorList list = {
-        {"Line Width", StyleSetting("", HdUlrLineTokens->width), VtValue(line.width)},
+        {"Line Width", StyleSetting("", HdUsdccNprLineTokens->width), VtValue(line.width)},
         {"Reference Height (of the picture in which widths are pixels; 0: of any)",
-         StyleSetting("", HdUlrLineTokens->referenceHeight), VtValue(defaults.styles.referenceHeight)},
-        {"Line Color (linear red, green, blue)", StyleSetting("", HdUlrLineTokens->color), VtValue(black)},
-        {"Line Opacity", StyleSetting("", HdUlrLineTokens->opacity), VtValue(line.opacity)},
-        {"Line Dashes", StyleSetting("", HdUlrLineTokens->dashes), VtValue(solid)},
+         StyleSetting("", HdUsdccNprLineTokens->referenceHeight), VtValue(defaults.styles.referenceHeight)},
+        {"Line Color (linear red, green, blue)", StyleSetting("", HdUsdccNprLineTokens->color), VtValue(black)},
+        {"Line Opacity", StyleSetting("", HdUsdccNprLineTokens->opacity), VtValue(line.opacity)},
+        {"Line Dashes", StyleSetting("", HdUsdccNprLineTokens->dashes), VtValue(solid)},
     };
-    const std::pair<const char*, ulr::LineType> types[] = {{"Motion", ulr::kLineMotion},
-                                                           {"Outline", ulr::kLineOutline},
-                                                           {"Crease", ulr::kLineCrease},
-                                                           {"Border", ulr::kLineBorder},
-                                                           {"Authored", ulr::kLineAuthored},
-                                                           {"Intersection", ulr::kLineIntersection}};
+    const std::pair<const char*, usdcc_npr::LineType> types[] = {
+        {"Motion", usdcc_npr::kLineMotion},     {"Outline", usdcc_npr::kLineOutline},
+        {"Crease", usdcc_npr::kLineCrease},     {"Border", usdcc_npr::kLineBorder},
+        {"Authored", usdcc_npr::kLineAuthored}, {"Intersection", usdcc_npr::kLineIntersection}};
     for (const auto& [label, type] : types)
     {
-        const std::string kind = ulr::lineTypeName(type);
-        list.push_back({std::string("Show ") + label + " Lines", StyleSetting(kind, HdUlrLineTokens->show),
-                        VtValue(true)});
-        list.push_back({std::string(label) + " Width (0: Line Width)", StyleSetting(kind, HdUlrLineTokens->width),
+        const std::string kind = usdcc_npr::lineTypeName(type);
+        list.push_back(
+            {std::string("Show ") + label + " Lines", StyleSetting(kind, HdUsdccNprLineTokens->show), VtValue(true)});
+        list.push_back({std::string(label) + " Width (0: Line Width)", StyleSetting(kind, HdUsdccNprLineTokens->width),
                         VtValue(0.0f)});
     }
-    list.push_back({"Show Hidden Lines", StyleSetting("hidden", HdUlrLineTokens->show), VtValue(false)});
-    list.push_back({"Hidden Width (0: half the Line Width)", StyleSetting("hidden", HdUlrLineTokens->width),
-                    VtValue(0.0f)});
-    list.push_back({"Show Lines in Mirrors", StyleSetting(kReflection, HdUlrLineTokens->show), VtValue(false)});
-    list.push_back({"Width in Mirrors (0: as outside)", StyleSetting(kReflection, HdUlrLineTokens->width),
-                    VtValue(0.0f)});
-    list.push_back({"Opacity in Mirrors", StyleSetting(kReflection, HdUlrLineTokens->opacity), VtValue(0.5f)});
-    list.push_back({"Most Mirrors", HdUlrSettingsTokens->mirrors, VtValue(defaults.mirrors)});
-    list.push_back({"Show Lines behind Clear Surfaces", StyleSetting(kThrough, HdUlrLineTokens->show), VtValue(false)});
-    list.push_back({"Width behind Clear Surfaces (0: as outside)", StyleSetting(kThrough, HdUlrLineTokens->width),
+    list.push_back({"Show Hidden Lines", StyleSetting("hidden", HdUsdccNprLineTokens->show), VtValue(false)});
+    list.push_back(
+        {"Hidden Width (0: half the Line Width)", StyleSetting("hidden", HdUsdccNprLineTokens->width), VtValue(0.0f)});
+    list.push_back({"Show Lines in Mirrors", StyleSetting(kReflection, HdUsdccNprLineTokens->show), VtValue(false)});
+    list.push_back(
+        {"Width in Mirrors (0: as outside)", StyleSetting(kReflection, HdUsdccNprLineTokens->width), VtValue(0.0f)});
+    list.push_back({"Opacity in Mirrors", StyleSetting(kReflection, HdUsdccNprLineTokens->opacity), VtValue(0.5f)});
+    list.push_back({"Most Mirrors", HdUsdccNprSettingsTokens->mirrors, VtValue(defaults.mirrors)});
+    list.push_back(
+        {"Show Lines behind Clear Surfaces", StyleSetting(kThrough, HdUsdccNprLineTokens->show), VtValue(false)});
+    list.push_back({"Width behind Clear Surfaces (0: as outside)", StyleSetting(kThrough, HdUsdccNprLineTokens->width),
                     VtValue(0.0f)});
     list.push_back({"Fade behind Clear Surfaces (0: not at all, 1: by what they hold back)",
-                    HdUlrSettingsTokens->throughFade, VtValue(defaults.styles.throughFade)});
-    list.push_back({"Paper Grain (pixels at the reference height)", HdUlrSettingsTokens->grainSize, VtValue(defaults.styles.paper.grain)});
-    list.push_back({"Grain Stays On (paper, line)", HdUlrSettingsTokens->grainAnchor,
-                    VtValue(HdUlrSettingsTokens->paper)});
-    list.push_back({"Paper (plain, coldPressed, rough, laid, canvas)", HdUlrSettingsTokens->paperKind,
-                    VtValue(HdUlrSettingsTokens->plain)});
-    list.push_back({"Show Paper", HdUlrSettingsTokens->paperShow, VtValue(defaults.styles.paper.show)});
-    list.push_back({"Paper Color (linear red, green, blue)", HdUlrSettingsTokens->paperColor, VtValue(kPaperColor)});
-    list.push_back({"Crease Angle", HdUlrSettingsTokens->creaseAngle, VtValue(defaults.creaseAngle)});
-    list.push_back({"Curve Tolerance (pixels of the picture)", HdUlrSettingsTokens->curveTolerance, VtValue(defaults.curveTolerance)});
-    list.push_back({"Round Coarse Meshes (svg, always, never)", HdUlrSettingsTokens->roundMeshes,
-                    VtValue(HdUlrSettingsTokens->svg)});
-    list.push_back({"Hide Occluded Lines", HdUlrSettingsTokens->hideOccluded, VtValue(defaults.hideOccluded)});
-    list.push_back({"Visibility (rounding, clip)", HdUlrSettingsTokens->visibility,
-                    VtValue(HdUlrSettingsTokens->rounding)});
-    list.push_back({"Depth of Field (as the camera's f-stop and focus distance)", HdUlrSettingsTokens->depthOfField,
-                    VtValue(defaults.depthOfField)});
-    list.push_back({"Preview (faster: coarser curves, no depth of field)", HdUlrSettingsTokens->preview,
+                    HdUsdccNprSettingsTokens->throughFade, VtValue(defaults.styles.throughFade)});
+    list.push_back({"Paper Grain (pixels at the reference height)", HdUsdccNprSettingsTokens->grainSize,
+                    VtValue(defaults.styles.paper.grain)});
+    list.push_back({"Grain Stays On (paper, line)", HdUsdccNprSettingsTokens->grainAnchor,
+                    VtValue(HdUsdccNprSettingsTokens->paper)});
+    list.push_back({"Paper (plain, coldPressed, rough, laid, canvas)", HdUsdccNprSettingsTokens->paperKind,
+                    VtValue(HdUsdccNprSettingsTokens->plain)});
+    list.push_back({"Show Paper", HdUsdccNprSettingsTokens->paperShow, VtValue(defaults.styles.paper.show)});
+    list.push_back(
+        {"Paper Color (linear red, green, blue)", HdUsdccNprSettingsTokens->paperColor, VtValue(kPaperColor)});
+    list.push_back({"Crease Angle", HdUsdccNprSettingsTokens->creaseAngle, VtValue(defaults.creaseAngle)});
+    list.push_back({"Curve Tolerance (pixels of the picture)", HdUsdccNprSettingsTokens->curveTolerance,
+                    VtValue(defaults.curveTolerance)});
+    list.push_back({"Round Coarse Meshes (svg, always, never)", HdUsdccNprSettingsTokens->roundMeshes,
+                    VtValue(HdUsdccNprSettingsTokens->svg)});
+    list.push_back({"Hide Occluded Lines", HdUsdccNprSettingsTokens->hideOccluded, VtValue(defaults.hideOccluded)});
+    list.push_back({"Visibility (rounding, clip)", HdUsdccNprSettingsTokens->visibility,
+                    VtValue(HdUsdccNprSettingsTokens->rounding)});
+    list.push_back({"Depth of Field (as the camera's f-stop and focus distance)",
+                    HdUsdccNprSettingsTokens->depthOfField, VtValue(defaults.depthOfField)});
+    list.push_back({"Preview (faster: coarser curves, no depth of field)", HdUsdccNprSettingsTokens->preview,
                     VtValue(defaults.preview)});
     // On, unlike in the core: a host's viewport is where someone clicks.
     list.push_back({"Pick Surfaces (in a viewport: ids and depth between the lines too)",
-                    HdUlrSettingsTokens->pickSurfaces, VtValue(true)});
-    const ulr::MotionSettings& motion = defaults.motion;
-    list.push_back({"Motion (none, lines, multiples)", HdUlrSettingsTokens->motion, VtValue(HdUlrLineTokens->none)});
-    list.push_back({"Motion Length (frames)", HdUlrSettingsTokens->motionLength, VtValue(motion.length)});
-    list.push_back({"Motion Subframes", HdUlrSettingsTokens->motionSubframes, VtValue(motion.subframes)});
-    list.push_back({"Motion Threshold (pixels a frame, at the reference height)", HdUlrSettingsTokens->motionThreshold,
-                    VtValue(motion.threshold)});
-    list.push_back({"Motion Line Spacing (pixels at the reference height)", HdUlrSettingsTokens->motionSpacing, VtValue(motion.spacing)});
-    list.push_back({"Motion Lines Replace the Rear Outline", HdUlrSettingsTokens->motionReplace,
-                    VtValue(motion.replace)});
-    list.push_back({"Motion of Whole Figures", HdUlrSettingsTokens->motionWhole, VtValue(motion.whole)});
-    list.push_back({"Multiples", HdUlrSettingsTokens->motionCount, VtValue(motion.count)});
-    list.push_back({"File for Write SVG", HdUlrSettingsTokens->svgFile, VtValue(std::string())});
+                    HdUsdccNprSettingsTokens->pickSurfaces, VtValue(true)});
+    const usdcc_npr::MotionSettings& motion = defaults.motion;
+    list.push_back(
+        {"Motion (none, lines, multiples)", HdUsdccNprSettingsTokens->motion, VtValue(HdUsdccNprLineTokens->none)});
+    list.push_back({"Motion Length (frames)", HdUsdccNprSettingsTokens->motionLength, VtValue(motion.length)});
+    list.push_back({"Motion Subframes", HdUsdccNprSettingsTokens->motionSubframes, VtValue(motion.subframes)});
+    list.push_back({"Motion Threshold (pixels a frame, at the reference height)",
+                    HdUsdccNprSettingsTokens->motionThreshold, VtValue(motion.threshold)});
+    list.push_back({"Motion Line Spacing (pixels at the reference height)", HdUsdccNprSettingsTokens->motionSpacing,
+                    VtValue(motion.spacing)});
+    list.push_back(
+        {"Motion Lines Replace the Rear Outline", HdUsdccNprSettingsTokens->motionReplace, VtValue(motion.replace)});
+    list.push_back({"Motion of Whole Figures", HdUsdccNprSettingsTokens->motionWhole, VtValue(motion.whole)});
+    list.push_back({"Multiples", HdUsdccNprSettingsTokens->motionCount, VtValue(motion.count)});
+    list.push_back({"File for Write SVG", HdUsdccNprSettingsTokens->svgFile, VtValue(std::string())});
     return list;
 }
 
-HdRenderSettingsSchema HdUlrFindRenderSettings(HdRenderIndex const& index)
+HdRenderSettingsSchema HdUsdccNprFindRenderSettings(HdRenderIndex const& index)
 {
     HdContainerDataSourceHandle const prim = FindActivePrim(index);
     return prim ? HdRenderSettingsSchema::GetFromParent(prim) : HdRenderSettingsSchema(nullptr);
 }
 
-VtDictionary HdUlrReadStageSettings(HdRenderIndex const& index)
+VtDictionary HdUsdccNprReadStageSettings(HdRenderIndex const& index)
 {
     VtDictionary settings;
     HdContainerDataSourceHandle const prim = FindActivePrim(index);
     // The delegate's own adapter puts them there. Hydra has them too, but says 0 for one without a value.
-    auto const all = prim ? HdContainerDataSource::Cast(prim->Get(HdUlrLineTokens->line)) : nullptr;
+    auto const all = prim ? HdContainerDataSource::Cast(prim->Get(HdUsdccNprLineTokens->npr)) : nullptr;
     if (!all)
         return settings;
     for (TfToken const& name : all->GetNames())
         if (auto const source = HdSampledDataSource::Cast(all->Get(name)))
-            settings["line:" + name.GetString()] = source->GetValue(0.0f);
+            settings["npr:" + name.GetString()] = source->GetValue(0.0f);
     return settings;
 }
 
-ulr::Lens HdUlrReadLens(HdCamera const* camera, HdRenderIndex const& index)
+usdcc_npr::Lens HdUsdccNprReadLens(HdCamera const* camera, HdRenderIndex const& index)
 {
     // UsdGeomCamera: an f-stop of 0 is no defocusing. Of the lengths, Hydra has all in the scene's unit.
     const auto isSet = [](float value) { return std::isfinite(value) && value > 0.0f; };
     if (!camera || camera->GetProjection() != HdCamera::Perspective || !isSet(camera->GetFStop()) ||
         !isSet(camera->GetFocusDistance()) || !isSet(camera->GetFocalLength()))
         return {};
-    if (HdRenderSettingsSchema const settings = HdUlrFindRenderSettings(index))
+    if (HdRenderSettingsSchema const settings = HdUsdccNprFindRenderSettings(index))
         if (auto const disabled = settings.GetDisableDepthOfField(); disabled && disabled->GetTypedValue(0.0f))
             return {};
     return {0.5 * double(camera->GetFocalLength()) / double(camera->GetFStop()), double(camera->GetFocusDistance())};
 }
 
-ulr::Settings HdUlrReadSettings(HdRenderDelegate const& delegate, VtDictionary const& stageSettings)
+usdcc_npr::Settings HdUsdccNprReadSettings(HdRenderDelegate const& delegate, VtDictionary const& stageSettings)
 {
     const SettingFinder finder(delegate, stageSettings);
-    ulr::Settings settings;
-    const ulr::StyleEdits line = ReadStyle(finder, "");
+    usdcc_npr::Settings settings;
+    const usdcc_npr::StyleEdits line = ReadStyle(finder, "");
     line.apply(&settings.styles.line);
     if (line.referenceHeight)
         settings.styles.referenceHeight = *line.referenceHeight;
-    for (int t = 0; t < ulr::kLineTypeCount; ++t)
-        settings.styles.types[size_t(t)] = ReadStyle(finder, ulr::lineTypeName(ulr::LineType(t)));
+    for (int t = 0; t < usdcc_npr::kLineTypeCount; ++t)
+        settings.styles.types[size_t(t)] = ReadStyle(finder, usdcc_npr::lineTypeName(usdcc_npr::LineType(t)));
     settings.styles.hidden = ReadStyle(finder, "hidden");
     settings.styles.under = ReadStyle(finder, "under");
     settings.styles.reflection = ReadStyle(finder, kReflection);
     // The default is for a line over a picture only.
-    if (!finder.isGiven(StyleSetting(kReflection, HdUlrLineTokens->opacity)))
+    if (!finder.isGiven(StyleSetting(kReflection, HdUsdccNprLineTokens->opacity)))
         settings.styles.reflection.opacity.reset();
-    settings.mirrors = std::clamp(finder.find(HdUlrSettingsTokens->mirrors, settings.mirrors), 0, kMostMirrors);
+    settings.mirrors = std::clamp(finder.find(HdUsdccNprSettingsTokens->mirrors, settings.mirrors), 0, kMostMirrors);
     settings.styles.through = ReadStyle(finder, kThrough);
-    if (const float fade = finder.find(HdUlrSettingsTokens->throughFade, settings.styles.throughFade);
+    if (const float fade = finder.find(HdUsdccNprSettingsTokens->throughFade, settings.styles.throughFade);
         std::isfinite(fade))
         settings.styles.throughFade = std::clamp(fade, 0.0f, 1.0f);
-    ulr::Paper& paper = settings.styles.paper;
-    const float grain = finder.find(HdUlrSettingsTokens->grainSize, paper.grain);
+    usdcc_npr::Paper& paper = settings.styles.paper;
+    const float grain = finder.find(HdUsdccNprSettingsTokens->grainSize, paper.grain);
     if (std::isfinite(grain))
         paper.grain = std::clamp(grain, 0.1f, 100.0f);
-    paper.seed = finder.find(HdUlrSettingsTokens->grainSeed, paper.seed);
-    const TfToken anchor = finder.find(HdUlrSettingsTokens->grainAnchor, HdUlrSettingsTokens->paper);
-    paper.isOnLines = anchor == HdUlrSettingsTokens->line;
-    if (!paper.isOnLines && anchor != HdUlrSettingsTokens->paper)
-        TF_WARN("usdcc Line: grain can't stay on '%s'; using 'paper'", anchor.GetText());
-    const TfToken kind = finder.find(HdUlrSettingsTokens->paperKind, HdUlrSettingsTokens->plain);
-    const std::pair<TfToken, ulr::PaperKind> kinds[] = {{HdUlrSettingsTokens->plain, ulr::PaperKind::kPlain},
-                                                        {HdUlrSettingsTokens->coldPressed, ulr::PaperKind::kColdPressed},
-                                                        {HdUlrSettingsTokens->rough, ulr::PaperKind::kRough},
-                                                        {HdUlrSettingsTokens->laid, ulr::PaperKind::kLaid},
-                                                        {HdUlrSettingsTokens->canvas, ulr::PaperKind::kCanvas}};
+    paper.seed = finder.find(HdUsdccNprSettingsTokens->grainSeed, paper.seed);
+    const TfToken anchor = finder.find(HdUsdccNprSettingsTokens->grainAnchor, HdUsdccNprSettingsTokens->paper);
+    paper.isOnLines = anchor == HdUsdccNprSettingsTokens->line;
+    if (!paper.isOnLines && anchor != HdUsdccNprSettingsTokens->paper)
+        TF_WARN("usdcc NPR: grain can't stay on '%s'; using 'paper'", anchor.GetText());
+    const TfToken kind = finder.find(HdUsdccNprSettingsTokens->paperKind, HdUsdccNprSettingsTokens->plain);
+    const std::pair<TfToken, usdcc_npr::PaperKind> kinds[] = {
+        {HdUsdccNprSettingsTokens->plain, usdcc_npr::PaperKind::kPlain},
+        {HdUsdccNprSettingsTokens->coldPressed, usdcc_npr::PaperKind::kColdPressed},
+        {HdUsdccNprSettingsTokens->rough, usdcc_npr::PaperKind::kRough},
+        {HdUsdccNprSettingsTokens->laid, usdcc_npr::PaperKind::kLaid},
+        {HdUsdccNprSettingsTokens->canvas, usdcc_npr::PaperKind::kCanvas}};
     const auto found =
         std::find_if(std::begin(kinds), std::end(kinds), [&](auto const& k) { return k.first == kind; });
     if (found != std::end(kinds))
         paper.kind = found->second;
     else
-        TF_WARN("usdcc Line: no paper '%s'; using 'plain'", kind.GetText());
-    paper.show = finder.find(HdUlrSettingsTokens->paperShow, paper.show);
-    if (const std::optional<GfVec3f> color = HdUlrReadColor(finder.find(HdUlrSettingsTokens->paperColor)))
+        TF_WARN("usdcc NPR: no paper '%s'; using 'plain'", kind.GetText());
+    paper.show = finder.find(HdUsdccNprSettingsTokens->paperShow, paper.show);
+    if (const std::optional<GfVec3f> color = HdUsdccNprReadColor(finder.find(HdUsdccNprSettingsTokens->paperColor)))
         if (std::isfinite((*color)[0]) && std::isfinite((*color)[1]) && std::isfinite((*color)[2]))
             paper.color = GfVec3f(std::clamp((*color)[0], 0.0f, 1.0f), std::clamp((*color)[1], 0.0f, 1.0f),
                                   std::clamp((*color)[2], 0.0f, 1.0f));
     settings.creaseAngle =
-        std::clamp(finder.find(HdUlrSettingsTokens->creaseAngle, settings.creaseAngle), 0.0f, 180.0f);
+        std::clamp(finder.find(HdUsdccNprSettingsTokens->creaseAngle, settings.creaseAngle), 0.0f, 180.0f);
     // Finer than this is not to be seen, and takes a long time.
     settings.curveTolerance =
-        std::max(finder.find(HdUlrSettingsTokens->curveTolerance, settings.curveTolerance), 0.001f);
-    const TfToken round = finder.find(HdUlrSettingsTokens->roundMeshes, HdUlrSettingsTokens->svg);
-    if (round == HdUlrSettingsTokens->always)
-        settings.roundMeshes = ulr::RoundMeshes::kAlways;
-    else if (round == HdUlrSettingsTokens->never)
-        settings.roundMeshes = ulr::RoundMeshes::kNever;
-    else if (round != HdUlrSettingsTokens->svg)
-        TF_WARN("usdcc Line: no way '%s' to round meshes; using 'svg'", round.GetText());
-    settings.hideOccluded = finder.find(HdUlrSettingsTokens->hideOccluded, settings.hideOccluded);
-    settings.depthOfField = finder.find(HdUlrSettingsTokens->depthOfField, settings.depthOfField);
-    settings.preview = finder.find(HdUlrSettingsTokens->preview, settings.preview);
-    settings.pickSurfaces = finder.find(HdUlrSettingsTokens->pickSurfaces, true);
-    const TfToken method = finder.find(HdUlrSettingsTokens->visibility, HdUlrSettingsTokens->rounding);
-    if (method == HdUlrSettingsTokens->clip)
-        settings.visibility = ulr::Visibility::kClip;
-    else if (method != HdUlrSettingsTokens->rounding)
-        TF_WARN("usdcc Line: no visibility method '%s'; using 'rounding'", method.GetText());
+        std::max(finder.find(HdUsdccNprSettingsTokens->curveTolerance, settings.curveTolerance), 0.001f);
+    const TfToken round = finder.find(HdUsdccNprSettingsTokens->roundMeshes, HdUsdccNprSettingsTokens->svg);
+    if (round == HdUsdccNprSettingsTokens->always)
+        settings.roundMeshes = usdcc_npr::RoundMeshes::kAlways;
+    else if (round == HdUsdccNprSettingsTokens->never)
+        settings.roundMeshes = usdcc_npr::RoundMeshes::kNever;
+    else if (round != HdUsdccNprSettingsTokens->svg)
+        TF_WARN("usdcc NPR: no way '%s' to round meshes; using 'svg'", round.GetText());
+    settings.hideOccluded = finder.find(HdUsdccNprSettingsTokens->hideOccluded, settings.hideOccluded);
+    settings.depthOfField = finder.find(HdUsdccNprSettingsTokens->depthOfField, settings.depthOfField);
+    settings.preview = finder.find(HdUsdccNprSettingsTokens->preview, settings.preview);
+    settings.pickSurfaces = finder.find(HdUsdccNprSettingsTokens->pickSurfaces, true);
+    const TfToken method = finder.find(HdUsdccNprSettingsTokens->visibility, HdUsdccNprSettingsTokens->rounding);
+    if (method == HdUsdccNprSettingsTokens->clip)
+        settings.visibility = usdcc_npr::Visibility::kClip;
+    else if (method != HdUsdccNprSettingsTokens->rounding)
+        TF_WARN("usdcc NPR: no visibility method '%s'; using 'rounding'", method.GetText());
     settings.motion = ReadMotion(finder, true);
     return settings;
 }
 
-ulr::MotionSettings HdUlrReadMotionSampling(HdRenderDelegate const& delegate, HdRenderIndex const& index)
+usdcc_npr::MotionSettings HdUsdccNprReadMotionSampling(HdRenderDelegate const& delegate, HdRenderIndex const& index)
 {
     VtDictionary stage;
     HdContainerDataSourceHandle const prim = FindActivePrim(index);
-    if (auto const all = prim ? HdContainerDataSource::Cast(prim->Get(HdUlrLineTokens->line)) : nullptr)
-        for (TfToken const& key : {HdUlrSettingsTokens->motion, HdUlrSettingsTokens->motionLength,
-                                   HdUlrSettingsTokens->motionSubframes})
-            if (auto const source = HdSampledDataSource::Cast(all->Get(TfToken(key.GetString().substr(5)))))
+    if (auto const all = prim ? HdContainerDataSource::Cast(prim->Get(HdUsdccNprLineTokens->npr)) : nullptr)
+        for (TfToken const& key : {HdUsdccNprSettingsTokens->motion, HdUsdccNprSettingsTokens->motionLength,
+                                   HdUsdccNprSettingsTokens->motionSubframes})
+            if (auto const source = HdSampledDataSource::Cast(all->Get(TfToken(key.GetString().substr(4)))))
                 stage[key.GetString()] = source->GetValue(0.0f);
     return ReadMotion(SettingFinder(delegate, stage), false);
 }

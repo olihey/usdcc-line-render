@@ -27,7 +27,7 @@ where no line is visible (extra). More than one pixel of either fails.
 
 ## The methods
 
-`line:visibility` chooses how the renderer hides lines.
+`npr:visibility` chooses how the renderer hides lines.
 
 - `rounding`, the default: rays from points 3 pixels apart. A hit is ignored only when the point lies in
   the plane of the triangle, as far as the rounding of floats lets one tell, so that a line can lie on

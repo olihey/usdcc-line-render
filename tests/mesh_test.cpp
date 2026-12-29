@@ -22,7 +22,7 @@ void checkFace(const char* name, const std::vector<GfVec2f>& outline, double are
 {
     // On a slanted plane, so that nothing depends on an axis.
     const GfVec3f u(0.36f, 0.48f, -0.8f), v(-0.8f, 0.6f, 0.0f);
-    ulr::Polygons polygons;
+    usdcc_npr::Polygons polygons;
     VtVec3fArray points;
     for (const GfVec2f& p : outline)
     {
@@ -33,7 +33,7 @@ void checkFace(const char* name, const std::vector<GfVec2f>& outline, double are
     polygons.leftHanded = leftHanded;
     VtVec3iArray triangles;
     std::vector<int> faces;
-    ulr::triangulate(polygons, points, &triangles, &faces);
+    usdcc_npr::triangulate(polygons, points, &triangles, &faces);
 
     const GfVec3d normal = GfVec3d(GfCross(u, v)) * (leftHanded ? -1.0 : 1.0);
     double sum = 0.0, smallest = HUGE_VAL;
@@ -83,12 +83,12 @@ void testPolygons()
     checkFace("gear", gear, area);
 
     // What makes no sense must not do harm.
-    ulr::Polygons broken;
+    usdcc_npr::Polygons broken;
     broken.counts = {2, 5, 4, -1, 3};
     broken.indices = {0, 1, 0, 1, 2, 99, -3, 0, 0, 0, 0, 1, 2};
     VtVec3iArray triangles;
     std::vector<int> faces;
-    ulr::triangulate(broken, {{0, 0, 0}, {1, 0, 0}, {0, 1, 0}}, &triangles, &faces);
+    usdcc_npr::triangulate(broken, {{0, 0, 0}, {1, 0, 0}, {0, 1, 0}}, &triangles, &faces);
     check(triangles.size() == faces.size(), "broken faces do no harm");
 }
 
@@ -97,7 +97,7 @@ void testWelding()
     std::printf("-- welding\n");
     // A tube whose last points come from an angle of 2 pi.
     const int n = 32;
-    ulr::MeshInput input;
+    usdcc_npr::MeshInput input;
     for (int i = 0; i <= n; ++i)
         for (const float z : {0.0f, 1.0f})
         {
@@ -111,10 +111,10 @@ void testWelding()
             input.triangleFaces.push_back(i);
         }
     const auto borders = [&] {
-        ulr::Mesh mesh;
+        usdcc_npr::Mesh mesh;
         mesh.build(input);
         return std::count_if(mesh.edges().begin(), mesh.edges().end(),
-                             [](const ulr::Edge& edge) { return edge.kinds & ulr::kEdgeBorder; });
+                             [](const usdcc_npr::Edge& edge) { return edge.kinds & usdcc_npr::kEdgeBorder; });
     };
     check(input.points[1] != input.points[size_t(2 * n + 1)], "the ends of the circle differ");
     check(borders() == 2 * n, "a tube has no border along its seam: " + std::to_string(borders()));
@@ -126,10 +126,10 @@ void testWelding()
     std::vector<GfVec3f> points;
     for (int i = 0; i < 10; ++i)
         points.push_back(GfVec3f(100000.0f + float(i) * 0.0625f, 0, 0));
-    const std::vector<int> weld = ulr::weldPoints(points.data(), points.size());
+    const std::vector<int> weld = usdcc_npr::weldPoints(points.data(), points.size());
     check(std::set<int>(weld.begin(), weld.end()).size() == 10, "a small mesh far away keeps its points");
     const std::vector<GfVec3f> same(5, GfVec3f(0));
-    check(ulr::weldPoints(same.data(), 5) == std::vector<int>(5, 0), "points at the origin are one");
+    check(usdcc_npr::weldPoints(same.data(), 5) == std::vector<int>(5, 0), "points at the origin are one");
 }
 
 void testPicture()

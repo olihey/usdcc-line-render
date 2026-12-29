@@ -14,10 +14,10 @@ PXR_NAMESPACE_OPEN_SCOPE
 
 class HdRenderIndex;
 
-class HdUlrMaterial final : public HdMaterial
+class HdUsdccNprMaterial final : public HdMaterial
 {
 public:
-    explicit HdUlrMaterial(SdfPath const& id) : HdMaterial(id) {}
+    explicit HdUsdccNprMaterial(SdfPath const& id) : HdMaterial(id) {}
 
     HdDirtyBits GetInitialDirtyBitsMask() const override { return AllDirty; }
     void Sync(HdSceneDelegate* sceneDelegate, HdRenderParam* renderParam, HdDirtyBits* dirtyBits) override;
@@ -27,11 +27,11 @@ public:
     struct Told
     {
         bool isMirror = false;
-        ulr::ClearMaterial clear;
+        usdcc_npr::ClearMaterial clear;
     };
 
 private:
-    friend void HdUlrDirtyUnreadMaterials(HdRenderIndex& index);
+    friend void HdUsdccNprDirtyUnreadMaterials(HdRenderIndex& index);
 
     // Reads this one and all others that are to be read in this round, on all threads: Hydra asks one after the other.
     void _ReadAhead(HdRenderIndex& index);
@@ -42,6 +42,6 @@ private:
 };
 
 // Has those materials read in the next round that have not been, now that a frame asks for them.
-void HdUlrDirtyUnreadMaterials(HdRenderIndex& index);
+void HdUsdccNprDirtyUnreadMaterials(HdRenderIndex& index);
 
 PXR_NAMESPACE_CLOSE_SCOPE

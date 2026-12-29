@@ -14,35 +14,35 @@ def "Airbrush" (
     doc = "A fine jet: smooth, with soft borders."
 )
 {
-    rel line:style = <LineStyles/Line>
-    rel line:outline:style = <LineStyles/Outline>
+    rel npr:style = <LineStyles/Line>
+    rel npr:outline:style = <LineStyles/Outline>
 
     def Scope "LineStyles"
     {
         def LineStyle "Line"
         {
-            token line:medium = "airbrush"
-            color3f line:color = (0.55, 0.06, 0.2)
-            float line:width = 20
-            float line:referenceHeight = 1080
-            float line:load = 1.1
-            float line:softness = 0.95
-            float line:speckle = 0.06
-            float line:extend = 0.3
-            float line:breakAngle = 60
-            float line:taper = 2
-            float line:tip = 0.5
-            float line:pressure = 0.3
-            float line:wobble = 0.06
-            float line:wobbleLength = 14
+            token npr:medium = "airbrush"
+            color3f npr:color = (0.55, 0.06, 0.2)
+            float npr:width = 20
+            float npr:referenceHeight = 1080
+            float npr:load = 1.1
+            float npr:softness = 0.95
+            float npr:speckle = 0.06
+            float npr:extend = 0.3
+            float npr:breakAngle = 60
+            float npr:taper = 2
+            float npr:tip = 0.5
+            float npr:pressure = 0.3
+            float npr:wobble = 0.06
+            float npr:wobbleLength = 14
         }
         def LineStyle "Outline" (
             inherits = <../Line>
         )
         {
-            color3f line:color = (0.02, 0.12, 0.35)
-            float line:width = 34
-            float line:referenceHeight = 1080
+            color3f npr:color = (0.02, 0.12, 0.35)
+            float npr:width = 34
+            float npr:referenceHeight = 1080
         }
     }
 }
@@ -51,35 +51,35 @@ def "SprayCan" (
     doc = "A can held close to a wall: dense in the middle, with drops all around."
 )
 {
-    rel line:style = <LineStyles/Line>
-    rel line:outline:style = <LineStyles/Outline>
+    rel npr:style = <LineStyles/Line>
+    rel npr:outline:style = <LineStyles/Outline>
 
     def Scope "LineStyles"
     {
         def LineStyle "Line"
         {
-            token line:medium = "airbrush"
-            color3f line:color = (0.8, 0.25, 0.01)
-            float line:width = 26
-            float line:referenceHeight = 1080
-            float line:load = 2
-            float line:softness = 0.6
-            float line:speckle = 0.7
-            float line:extend = 0.3
-            float line:breakAngle = 60
-            float line:taper = 0.8
-            float line:tip = 0.9
-            float line:pressure = 0.15
-            float line:wobble = 0.1
-            float line:wobbleLength = 16
+            token npr:medium = "airbrush"
+            color3f npr:color = (0.8, 0.25, 0.01)
+            float npr:width = 26
+            float npr:referenceHeight = 1080
+            float npr:load = 2
+            float npr:softness = 0.6
+            float npr:speckle = 0.7
+            float npr:extend = 0.3
+            float npr:breakAngle = 60
+            float npr:taper = 0.8
+            float npr:tip = 0.9
+            float npr:pressure = 0.15
+            float npr:wobble = 0.1
+            float npr:wobbleLength = 16
         }
         def LineStyle "Outline" (
             inherits = <../Line>
         )
         {
-            color3f line:color = (0.01, 0.01, 0.012)
-            float line:width = 40
-            float line:referenceHeight = 1080
+            color3f npr:color = (0.01, 0.01, 0.012)
+            float npr:width = 40
+            float npr:referenceHeight = 1080
         }
     }
 }

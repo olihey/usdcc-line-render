@@ -24,9 +24,10 @@ std::string text(double value) { return std::to_string(value); }
 
 // A grid of quads around two circles, or from pole to pole: `place` gets two numbers from 0 to 1. Each quad
 // is two triangles, whose diagonal changes sides at random for `isMixed`.
-ulr::MeshInput grid(int columns, int rows, const std::function<GfVec3d(double, double)>& place, bool isMixed = false)
+usdcc_npr::MeshInput grid(int columns, int rows, const std::function<GfVec3d(double, double)>& place,
+                          bool isMixed = false)
 {
-    ulr::MeshInput input;
+    usdcc_npr::MeshInput input;
     unsigned random = 1;
     for (int row = 0; row <= rows; ++row)
         for (int column = 0; column < columns; ++column)
@@ -56,9 +57,9 @@ GfVec3d onBall(double u, double v)
 
 // The camera looks down -z from `distance` before the origin, or without a perspective, and 1 unit at the
 // origin is 100 pixels.
-ulr::Frame frameAt(double distance, bool isParallel)
+usdcc_npr::Frame frameAt(double distance, bool isParallel)
 {
-    ulr::Frame frame;
+    usdcc_npr::Frame frame;
     frame.width = frame.height = 800;
     frame.window = GfRect2i(GfVec2i(0, 0), GfVec2i(799, 799));
     GfFrustum frustum;
@@ -72,13 +73,13 @@ ulr::Frame frameAt(double distance, bool isParallel)
     return frame;
 }
 
-std::vector<ulr::Segment> linesOf(const std::function<void(ulr::Mesh*)>& build, const GfMatrix4d& transform,
-                                  const ulr::Frame& frame)
+std::vector<usdcc_npr::Segment> linesOf(const std::function<void(usdcc_npr::Mesh*)>& build, const GfMatrix4d& transform,
+                                        const usdcc_npr::Frame& frame)
 {
-    ulr::Scene scene;
-    const auto mesh = std::make_shared<ulr::Mesh>();
+    usdcc_npr::Scene scene;
+    const auto mesh = std::make_shared<usdcc_npr::Mesh>();
     build(mesh.get());
-    ulr::Placement placement;
+    usdcc_npr::Placement placement;
     placement.instances = {transform};
     placement.styles = {{}};
     placement.instanceStyles = {0};
@@ -86,21 +87,21 @@ std::vector<ulr::Segment> linesOf(const std::function<void(ulr::Mesh*)>& build, 
     scene.applyEdits();
     const auto goOn = [] { return false; };
     scene.commit(frame, goOn);
-    ulr::StyleTable styles(frame.settings.styles, [](const SdfPath&) { return nullptr; });
+    usdcc_npr::StyleTable styles(frame.settings.styles, [](const SdfPath&) { return nullptr; });
     styles.add({});
-    std::vector<ulr::Segment> segments;
-    ulr::findSegments(scene, frame, styles, {0}, goOn, &segments);
+    std::vector<usdcc_npr::Segment> segments;
+    usdcc_npr::findSegments(scene, frame, styles, {0}, goOn, &segments);
     return segments;
 }
 
 // How far the radius at an outline is from what it should be there, as a part of it: on average and at worst.
-void checkRadius(const std::string& what, const std::vector<ulr::Segment>& segments,
+void checkRadius(const std::string& what, const std::vector<usdcc_npr::Segment>& segments,
                  const std::function<double(const GfVec2d&)>& expected, double tolerance)
 {
     double worst = 0.0, sum = 0.0, length = 0.0;
-    for (const ulr::Segment& segment : segments)
+    for (const usdcc_npr::Segment& segment : segments)
     {
-        if (segment.style != ulr::StyleTable::index(ulr::kLineOutline, false))
+        if (segment.style != usdcc_npr::StyleTable::index(usdcc_npr::kLineOutline, false))
             continue;
         const GfVec2d middle = (GfVec2d(segment.p[0]) + GfVec2d(segment.p[1])) * 0.5 - GfVec2d(400);
         const double wanted = expected(middle / 100.0);
@@ -118,14 +119,16 @@ void checkRadius(const std::string& what, const std::vector<ulr::Segment>& segme
 void testRadius()
 {
     std::printf("-- the radius of a surface at its outline\n");
-    const auto round = [](ulr::RoundShape::Kind kind, int axis, double height, double bottom, double top) {
-        return [=](ulr::Mesh* mesh) {
-            mesh->setSurface(std::make_shared<ulr::RoundShape>(kind, axis, height, bottom, top));
+    const auto round = [](usdcc_npr::RoundShape::Kind kind, int axis, double height, double bottom, double top) {
+        return [=](usdcc_npr::Mesh* mesh) {
+            mesh->setSurface(std::make_shared<usdcc_npr::RoundShape>(kind, axis, height, bottom, top));
         };
     };
-    const auto of = [](const ulr::MeshInput& input) { return [=](ulr::Mesh* mesh) { mesh->build(input); }; };
+    const auto of = [](const usdcc_npr::MeshInput& input) {
+        return [=](usdcc_npr::Mesh* mesh) { mesh->build(input); };
+    };
     const auto always = [](double radius) { return [=](const GfVec2d&) { return radius; }; };
-    using Kind = ulr::RoundShape::Kind;
+    using Kind = usdcc_npr::RoundShape::Kind;
     const GfMatrix4d still(1.0);
     for (const double radius : {0.1, 1.0, 3.0})
         checkRadius("a ball of " + text(radius), linesOf(round(Kind::kSphere, 2, 0, radius, radius), still, frameAt(50, true)),
@@ -171,13 +174,13 @@ void testRadius()
     const auto sharpnessOf = [&](double degrees) {
         // A roof, seen from above.
         const double slope = std::tan(degrees * kTurn / 720.0);
-        ulr::MeshInput roof;
+        usdcc_npr::MeshInput roof;
         roof.points = {GfVec3f(-1, -1, float(-slope)), GfVec3f(0, -1, 0), GfVec3f(1, -1, float(-slope)),
                        GfVec3f(-1, 1, float(-slope)), GfVec3f(0, 1, 0), GfVec3f(1, 1, float(-slope))};
         roof.triangles = {GfVec3i(0, 1, 4), GfVec3i(0, 4, 3), GfVec3i(1, 2, 5), GfVec3i(1, 5, 4)};
         roof.triangleFaces = {0, 0, 1, 1};
-        for (const ulr::Segment& segment : linesOf(of(roof), still, frameAt(50, true)))
-            if (segment.style == ulr::StyleTable::index(ulr::kLineCrease, false))
+        for (const usdcc_npr::Segment& segment : linesOf(of(roof), still, frameAt(50, true)))
+            if (segment.style == usdcc_npr::StyleTable::index(usdcc_npr::kLineCrease, false))
                 return segment.turn.radius == 0.0f ? double(segment.turn.sharpness) : -1.0;
         return -2.0;
     };
@@ -187,9 +190,9 @@ void testRadius()
           "a crease is as sharp as its angle");
 }
 
-ulr::StrokePoint point(double x, double distance, const ulr::Turn& turn = {})
+usdcc_npr::StrokePoint point(double x, double distance, const usdcc_npr::Turn& turn = {})
 {
-    ulr::StrokePoint p{};
+    usdcc_npr::StrokePoint p{};
     p.p = GfVec2f(float(x), 0);
     p.distance = float(x);
     p.place = GfVec4d(0, 0, 0, 1) / distance;
@@ -197,7 +200,7 @@ ulr::StrokePoint point(double x, double distance, const ulr::Turn& turn = {})
     return p;
 }
 
-double widthAt(const std::vector<ulr::StrokePoint>& line, double x)
+double widthAt(const std::vector<usdcc_npr::StrokePoint>& line, double x)
 {
     for (size_t i = 0; i + 1 < line.size(); ++i)
         if (x <= line[i + 1].distance && line[i + 1].distance > line[i].distance)
@@ -208,15 +211,15 @@ double widthAt(const std::vector<ulr::StrokePoint>& line, double x)
 void testWidths()
 {
     std::printf("-- by distance\n");
-    ulr::LineStyle style;
+    usdcc_npr::LineStyle style;
     style.width = 4;
-    const auto weigh = [&](std::vector<ulr::StrokePoint> line, double middle = 10.0, bool isClosed = false) {
-        ulr::weighLine(style, middle, isClosed, &line);
+    const auto weigh = [&](std::vector<usdcc_npr::StrokePoint> line, double middle = 10.0, bool isClosed = false) {
+        usdcc_npr::weighLine(style, middle, isClosed, &line);
         return line;
     };
     check(weigh({point(0, 10), point(100, 20)}).size() == 2, "nothing without being asked for");
     style.distanceWeight = 1.0f;
-    std::vector<ulr::StrokePoint> line = weigh({point(0, 10), point(100, 40)});
+    std::vector<usdcc_npr::StrokePoint> line = weigh({point(0, 10), point(100, 40)});
     check(isNear(widthAt(line, 0), 4, 1e-4) && isNear(widthAt(line, 100), 1, 1e-4), "as things get smaller");
     check(isNear(widthAt(line, 50), 4 * 10 * 0.5 * (1.0 / 10 + 1.0 / 40), 1e-3), "all along a line");
     line = weigh({point(0, 1), point(100, 1)});
@@ -233,8 +236,8 @@ void testWidths()
     style.distanceWeight = 0.0f;
 
     std::printf("-- by shape\n");
-    const ulr::Turn half{32.0f, 1.0f}, gentle{1e9f, 1.0f}, tight{1e-3f, 1.0f}, flat{0.0f, 0.0f}, square;
-    const auto widthOf = [&](float strength, const ulr::Turn& turn) {
+    const usdcc_npr::Turn half{32.0f, 1.0f}, gentle{1e9f, 1.0f}, tight{1e-3f, 1.0f}, flat{0.0f, 0.0f}, square;
+    const auto widthOf = [&](float strength, const usdcc_npr::Turn& turn) {
         style.shapeWeight = strength;
         const double width = widthAt(weigh({point(0, 1, turn), point(100, 1, turn)}), 50) / 4;
         return std::round(width * 1000) / 1000;
@@ -246,7 +249,7 @@ void testWidths()
 
     std::printf("-- from one shape to the next\n");
     style.shapeWeight = 1.0f;
-    const std::vector<ulr::StrokePoint> two = {point(0, 1, tight), point(100, 1, gentle), point(200, 1, gentle)};
+    const std::vector<usdcc_npr::StrokePoint> two = {point(0, 1, tight), point(100, 1, gentle), point(200, 1, gentle)};
     line = weigh(two);
     double steepest = 0.0;
     for (int x = 1; x <= 200; ++x)
@@ -256,9 +259,9 @@ void testWidths()
           "bit by bit: " + text(steepest));
     line = weigh(two, 10.0, true);
     check(isNear(widthAt(line, 0), 2, 0.01) && line.front().width == line.back().width, "also where a ring closes");
-    std::vector<ulr::StrokePoint> steps;
+    std::vector<usdcc_npr::StrokePoint> steps;
     for (int i = 0; i <= 400; ++i)
-        steps.push_back(point(i * 0.5, 1, i % 2 ? ulr::Turn{20, 1} : ulr::Turn{50, 1}));
+        steps.push_back(point(i * 0.5, 1, i % 2 ? usdcc_npr::Turn{20, 1} : usdcc_npr::Turn{50, 1}));
     line = weigh(steps);
     double low = 1e9, high = 0.0;
     for (int x = 0; x <= 200; ++x)
@@ -301,8 +304,10 @@ void testPicture()
         style.CreateAttribute(TfToken(name), SdfValueTypeNames->Float, true).Set(value);
     };
     for (const char* const path : {"/Near", "/Far"})
-        stage->GetPrimAtPath(SdfPath(path)).CreateRelationship(TfToken("line:style"), true).SetTargets({SdfPath("/Style")});
-    set("line:width", 4.0f);
+        stage->GetPrimAtPath(SdfPath(path))
+            .CreateRelationship(TfToken("npr:style"), true)
+            .SetTargets({SdfPath("/Style")});
+    set("npr:width", 4.0f);
 
     std::printf("-- the distance\n");
     Viewport viewport(stage, SdfPath("/Camera"));
@@ -312,23 +317,23 @@ void testPicture()
     const Result plain = viewport.render();
     check(isNear(nearWidth(plain), 4, 0.1) && isNear(farWidth(plain), 4, 0.1),
           "none unless asked for: " + text(nearWidth(plain)) + " and " + text(farWidth(plain)));
-    set("line:distanceWeight", 1.0f);
+    set("npr:distanceWeight", 1.0f);
     const Result own = viewport.render();
     check(isNear(nearWidth(own) / farWidth(own), 2, 0.1) && nearWidth(own) > 4 && farWidth(own) < 4,
           "a line twice as far is half as wide: " + text(nearWidth(own)) + " and " + text(farWidth(own)));
-    set("line:fullDistance", 10.0f);
+    set("npr:fullDistance", 10.0f);
     Result result = viewport.render();
     check(isNear(nearWidth(result), 4, 0.1) && isNear(farWidth(result), 2, 0.1), "from a distance of one's own");
-    set("line:distanceWeight", 0.5f);
+    set("npr:distanceWeight", 0.5f);
     result = viewport.render();
     check(isNear(nearWidth(result), 4, 0.1) && isNear(farWidth(result), 4 / std::sqrt(2.0), 0.1), "half as much");
-    set("line:distanceWeight", 1.0f);
-    set("line:fullDistance", 1.0f);
+    set("npr:distanceWeight", 1.0f);
+    set("npr:fullDistance", 1.0f);
     result = viewport.render();
     check(result.linePixels() > 0 && nearWidth(result) < 1, "far beyond it lines are faint");
-    set("line:fullDistance", 1000.0f);
+    set("npr:fullDistance", 1000.0f);
     check(isNear(nearWidth(viewport.render()), 8, 0.1), "and at most twice as wide before it");
-    set("line:distanceWeight", 0.0f);
+    set("npr:distanceWeight", 0.0f);
     check(viewport.render().color == plain.color, "and back");
 
     std::printf("-- the shape\n");
@@ -341,44 +346,44 @@ void testPicture()
     cube.CreateSizeAttr().Set(2.0);
     UsdGeomXformCommonAPI(cube).SetTranslate(GfVec3d(2.5, 0, 0));
     Viewport shapes(flat, SdfPath("/Camera"));
-    shapes.set("line:width", VtValue(4.0f));
+    shapes.set("npr:width", VtValue(4.0f));
     const auto ballWidth = [&](const Result& r) { return double(across(r, 0, 20, 100)); };
     const auto cubeWidth = [&](const Result& r) { return double(across(r, 160, 180, 100)); };
     const Result even = shapes.render();
     check(isNear(ballWidth(even), 4, 0.1) && isNear(cubeWidth(even), 4, 0.1), "none unless asked for");
     // Half of the effect is at 8 widths, so a ball of 40 pixels is 40 / 72 of the way.
     const double gentle = 40.0 / 72.0;
-    shapes.set("line:shapeWeight", VtValue(0.9f));
+    shapes.set("npr:shapeWeight", VtValue(0.9f));
     result = shapes.render();
     check(isNear(ballWidth(result), 4 * (1 - 0.9 * gentle), 0.1) && isNear(cubeWidth(result), 4, 0.1),
           "a round one is thinner than a sharp one: " + text(ballWidth(result)));
-    shapes.set("line:shapeWeight", VtValue(-0.9f));
+    shapes.set("npr:shapeWeight", VtValue(-0.9f));
     result = shapes.render();
     check(isNear(ballWidth(result), 4 * (1 - 0.9 * (1 - gentle)), 0.1) && isNear(cubeWidth(result), 4, 0.1),
           "thin where it turns sharply: " + text(ballWidth(result)));
     ball.CreateRadiusAttr().Set(0.5);
     const double little = across(shapes.render(), 30, 45, 100);
     check(little < ballWidth(result) - 0.3, "and thinner for a small ball: " + text(little));
-    shapes.set("line:shapeWeight", VtValue(0.0f));
+    shapes.set("npr:shapeWeight", VtValue(0.0f));
     ball.CreateRadiusAttr().Set(2.0);
     check(shapes.render().color == even.color, "and back");
     // Only what lies under the line has it.
-    shapes.set("line:under:show", VtValue(true));
-    shapes.set("line:under:width", VtValue(12.0f));
-    shapes.set("line:under:shapeWeight", VtValue(0.9f));
+    shapes.set("npr:under:show", VtValue(true));
+    shapes.set("npr:under:width", VtValue(12.0f));
+    shapes.set("npr:under:shapeWeight", VtValue(0.9f));
     result = shapes.render();
     const double ballUnder = across(result, 0, 25, 100), cubeUnder = across(result, 155, 185, 100);
     check(ballUnder < cubeUnder - 1.0 && isNear(cubeUnder, 12, 0.1),
           "for a line under a line alone: " + text(ballUnder) + ", " + text(cubeUnder));
-    shapes.set("line:under:show", VtValue(false));
-    shapes.set("line:distanceWeight", VtValue(1.0f));
+    shapes.set("npr:under:show", VtValue(false));
+    shapes.set("npr:distanceWeight", VtValue(1.0f));
     check(shapes.render().color == even.color, "no distance without a perspective");
 
     std::printf("-- values that make no sense\n");
     const float nan = std::numeric_limits<float>::quiet_NaN(), infinite = std::numeric_limits<float>::infinity();
     for (const float value : {nan, infinite, -infinite, -1e30f, 1e30f})
     {
-        for (const char* const name : {"line:distanceWeight", "line:fullDistance", "line:shapeWeight"})
+        for (const char* const name : {"npr:distanceWeight", "npr:fullDistance", "npr:shapeWeight"})
             set(name, value);
         const Result picture = viewport.render();
         check(std::all_of(picture.color.begin(), picture.color.end(), [](float c) { return std::isfinite(c); }),

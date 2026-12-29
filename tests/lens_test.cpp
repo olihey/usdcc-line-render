@@ -18,9 +18,9 @@ bool isNear(double a, double b, double tolerance) { return std::abs(a - b) <= to
 std::string text(double value) { return std::to_string(value); }
 
 // 1 unit at a distance of 10 is 20 pixels, and the lens spreads what is infinitely far away by 10.
-ulr::Frame lensFrame(int size = kSize)
+usdcc_npr::Frame lensFrame(int size = kSize)
 {
-    ulr::Frame frame;
+    usdcc_npr::Frame frame;
     GfFrustum frustum;
     frustum.SetPerspective(2.0 * GfRadiansToDegrees(std::atan(0.5)), true, 1.0, 1.0, 101.0);
     frame.projection = frustum.ComputeProjectionMatrix();
@@ -28,21 +28,21 @@ ulr::Frame lensFrame(int size = kSize)
     frame.window = GfRect2i(GfVec2i(0), size, size);
     frame.settings.depthOfField = true;
     frame.lens.focus = 10.0;
-    frame.lens.radius = 100.0 * ulr::pixelSize(frame);
+    frame.lens.radius = 100.0 * usdcc_npr::pixelSize(frame);
     return frame;
 }
 
 // The depth buffer's number for a distance.
-float depthAt(const ulr::Frame& frame, double distance)
+float depthAt(const usdcc_npr::Frame& frame, double distance)
 {
     return float(frame.projection.Transform(GfVec3d(0.0, 0.0, -distance))[2] * 0.5 + 0.5);
 }
 
 using Paint = std::function<bool(int x, int y, GfVec4f* color, double* distance)>;
 
-ulr::Image paint(const ulr::Frame& frame, const Paint& at)
+usdcc_npr::Image paint(const usdcc_npr::Frame& frame, const Paint& at)
 {
-    ulr::Image image;
+    usdcc_npr::Image image;
     image.reset(frame.width, frame.height);
     for (int y = 0; y < frame.height; ++y)
         for (int x = 0; x < frame.width; ++x)
@@ -59,12 +59,12 @@ ulr::Image paint(const ulr::Frame& frame, const Paint& at)
     return image;
 }
 
-float alphaAt(const ulr::Image& image, int x, int y)
+float alphaAt(const usdcc_npr::Image& image, int x, int y)
 {
     return image.color[(size_t(y) * size_t(image.width) + size_t(x)) * 4 + 3];
 }
 
-double sumOf(const ulr::Image& image)
+double sumOf(const usdcc_npr::Image& image)
 {
     double sum = 0.0;
     for (size_t i = 3; i < image.color.size(); i += 4)
@@ -72,25 +72,25 @@ double sumOf(const ulr::Image& image)
     return sum;
 }
 
-void blur(const ulr::Frame& frame, ulr::Image* image, const char* what)
+void blur(const usdcc_npr::Frame& frame, usdcc_npr::Image* image, const char* what)
 {
-    check(ulr::blurLines(frame, nullptr, {}, image), std::string("is not stopped: ") + what);
+    check(usdcc_npr::blurLines(frame, nullptr, {}, image), std::string("is not stopped: ") + what);
 }
 
 void testPoints()
 {
-    const ulr::Frame frame = lensFrame();
-    check(isNear(ulr::blurAt(frame, 10.0), 0.0, 1e-9), "what is in focus is sharp");
-    check(isNear(ulr::blurAt(frame, 20.0), 5.0, 1e-6), "twice as far is spread by half of the most");
-    check(isNear(ulr::blurAt(frame, 5.0), 10.0, 1e-6), "half as far by as much as what is infinitely far");
+    const usdcc_npr::Frame frame = lensFrame();
+    check(isNear(usdcc_npr::blurAt(frame, 10.0), 0.0, 1e-9), "what is in focus is sharp");
+    check(isNear(usdcc_npr::blurAt(frame, 20.0), 5.0, 1e-6), "twice as far is spread by half of the most");
+    check(isNear(usdcc_npr::blurAt(frame, 5.0), 10.0, 1e-6), "half as far by as much as what is infinitely far");
 
     for (const double distance : {20.0, 5.0, 12.0})
     {
         const Paint point = [&](int x, int y, GfVec4f*, double* d) { return *d = distance, x == 100 && y == 90; };
-        ulr::Image image = paint(frame, point);
+        usdcc_npr::Image image = paint(frame, point);
         const std::vector<float> depth = image.depth;
         blur(frame, &image, "a point");
-        const double radius = ulr::blurAt(frame, distance) + 0.5;
+        const double radius = usdcc_npr::blurAt(frame, distance) + 0.5;
         check(isNear(sumOf(image), 1.0, 1e-3), "a point keeps all of its color: " + text(sumOf(image)));
         double worst = 0.0, moment = 0.0;
         for (int y = 0; y < kSize; ++y)
@@ -113,13 +113,13 @@ void testPoints()
     const Paint line = [](int x, int, GfVec4f* c, double* d) {
         return *c = GfVec4f(.2f, .1f, 0, .5f), *d = 10.0, x == 50;
     };
-    ulr::Image image = paint(frame, line);
+    usdcc_npr::Image image = paint(frame, line);
     const std::vector<float> before = image.color;
     blur(frame, &image, "in focus");
     check(image.color == before, "a line in focus stays as it is");
     for (int i = 0; i < 4; ++i)
     {
-        ulr::Frame other = frame;
+        usdcc_npr::Frame other = frame;
         const char* const names[] = {"the setting", "a radius", "a focus", "a perspective"};
         if (i == 0)
             other.settings.depthOfField = false;
@@ -129,17 +129,18 @@ void testPoints()
             other.lens.focus = 0.0;
         else
             other.projection[3][3] = 1.0;
-        check(!ulr::hasBlur(other), std::string("no blur without ") + names[i]);
+        check(!usdcc_npr::hasBlur(other), std::string("no blur without ") + names[i]);
     }
     image = paint(frame, [](int x, int y, GfVec4f*, double* d) { return *d = 30.0, x == y; });
-    check(!ulr::blurLines(frame, nullptr, [] { return true; }, &image), "can be stopped");
+    check(!usdcc_npr::blurLines(frame, nullptr, [] { return true; }, &image), "can be stopped");
 }
 
 void testLines()
 {
-    const ulr::Frame frame = lensFrame();
+    const usdcc_npr::Frame frame = lensFrame();
     // A line of 4 pixels, all of it at 20: it is spread by 5.
-    ulr::Image image = paint(frame, [](int x, int, GfVec4f*, double* d) { return *d = 20.0, x >= 98 && x < 102; });
+    usdcc_npr::Image image =
+        paint(frame, [](int x, int, GfVec4f*, double* d) { return *d = 20.0, x >= 98 && x < 102; });
     blur(frame, &image, "a line");
     double least = 1e9, most = 0.0;
     for (int y = 0; y < kSize; ++y)
@@ -197,16 +198,17 @@ void testLines()
     image = paint(frame, [](int x, int, GfVec4f*, double* d) {
         return *d = x == 100 ? 20.0 : 0.0, x >= 97 && x < 104;
     });
-    ulr::Image whole = paint(frame, [](int x, int, GfVec4f*, double* d) { return *d = 20.0, x >= 97 && x < 104; });
+    usdcc_npr::Image whole =
+        paint(frame, [](int x, int, GfVec4f*, double* d) { return *d = 20.0, x >= 97 && x < 104; });
     blur(frame, &image, "a haze");
     blur(frame, &whole, "a wide line");
     check(image.color == whole.color, "what has no depth takes it from beside it");
 
     // One picture, whatever is around it.
-    ulr::Frame part = lensFrame();
+    usdcc_npr::Frame part = lensFrame();
     part.width = part.height = kSize + 40;
     part.window = GfRect2i(GfVec2i(15, 25), kSize, kSize);
-    ulr::Image larger;
+    usdcc_npr::Image larger;
     larger.reset(part.width, part.height);
     image = paint(frame, [](int x, int y, GfVec4f*, double* d) { return *d = 20.0, (x + 2 * y) % 41 < 3; });
     for (int y = 0; y < kSize; ++y)
@@ -273,12 +275,12 @@ void testPicture()
 {
     UsdStageRefPtr stage = panelStage();
     Viewport viewport(stage, kCamera);
-    viewport.set("line:width", VtValue(4.0f));
+    viewport.set("npr:width", VtValue(4.0f));
     const Result sharp = viewport.render();
     check(widest(sharp, 30, 50, 100) > 0.99f && isNear(across(sharp, 30, 50, 100), 4.0, 0.05),
           "without the setting all lines are sharp");
 
-    viewport.set("line:depthOfField", VtValue(true));
+    viewport.set("npr:depthOfField", VtValue(true));
     const Result blurred = viewport.render();
     check(widest(blurred, 55, 65, 100) > 0.99f && isNear(across(blurred, 58, 62, 100), 4.0, 0.05),
           "the line in focus is sharp");
@@ -300,7 +302,7 @@ void testPicture()
     check(viewport.render().color == sharp.color, "nor does a focus distance of 0");
     camera.GetFocusDistanceAttr().Set(10.0f);
     check(viewport.render().color == blurred.color, "the same lens gives the same picture again");
-    viewport.set("line:depthOfField", VtValue(false));
+    viewport.set("npr:depthOfField", VtValue(false));
     check(viewport.render().color == sharp.color, "and the setting turns it off");
 }
 
@@ -311,9 +313,9 @@ void testCovered()
     addPanel(stage, "/World/Near", 2.0f, 0.0f);
     const UsdGeomMesh back = addPanel(stage, "/World/Far", 4.3f, -10.0f);
     Viewport viewport(stage, kCamera);
-    viewport.set("line:width", VtValue(4.0f));
-    viewport.set("line:outline:show", VtValue(true));
-    viewport.set("line:depthOfField", VtValue(true));
+    viewport.set("npr:width", VtValue(4.0f));
+    viewport.set("npr:outline:show", VtValue(true));
+    viewport.set("npr:depthOfField", VtValue(true));
     // The far line is at 143, and the near one covers 138 to 142.
     const Result result = viewport.render();
     check(widest(result, 100, 137, 100) < 0.01f,
@@ -321,19 +323,19 @@ void testCovered()
     check(alpha(result, 146, 100) > 0.05f, "but it shows beside it");
 
     // Hidden line removal off: the surface is not there.
-    viewport.set("line:hideOccluded", VtValue(false));
+    viewport.set("npr:hideOccluded", VtValue(false));
     // Two of its columns lie under the near one, so what gets here is little.
     const float through = alpha(viewport.render(), 137, 100);
     check(through > 0.03f, "unless surfaces hide nothing: " + text(through));
-    viewport.set("line:hideOccluded", VtValue(true));
+    viewport.set("npr:hideOccluded", VtValue(true));
 
     // Hidden lines are behind something, and must not vanish.
     back.GetPointsAttr().Set(VtVec3fArray{GfVec3f(-2, -2, -10), GfVec3f(0, -2, -10), GfVec3f(2, -2, -10),
                                          GfVec3f(-2, 2, -10), GfVec3f(0, 2, -10), GfVec3f(2, 2, -10)});
     check(widest(viewport.render(), 70, 130, 100) < 0.01f, "a hidden line is not drawn");
-    viewport.set("line:hidden:show", VtValue(true));
-    viewport.set("line:hidden:width", VtValue(4.0f));
-    viewport.set("line:hidden:dashes", VtValue(std::string("1000 0")));
+    viewport.set("npr:hidden:show", VtValue(true));
+    viewport.set("npr:hidden:width", VtValue(4.0f));
+    viewport.set("npr:hidden:dashes", VtValue(std::string("1000 0")));
     const float hidden = across(viewport.render(), 100, 134, 100);
     check(isNear(hidden, 4.0, 0.05), "a hidden line is blurred and stays: " + text(hidden));
 }
@@ -345,11 +347,11 @@ void testUnlined()
     const UsdGeomMesh front = addPanel(stage, "/World/Near", 2.0f, 0.0f);
     addPanel(stage, "/World/Far", 4.3f, -10.0f);
     const UsdPrim style = stage->DefinePrim(SdfPath("/None"), TfToken("LineStyle"));
-    style.CreateAttribute(TfToken("line:show"), SdfValueTypeNames->Bool, true).Set(false);
-    front.GetPrim().CreateRelationship(TfToken("line:style"), true).SetTargets({style.GetPath()});
+    style.CreateAttribute(TfToken("npr:show"), SdfValueTypeNames->Bool, true).Set(false);
+    front.GetPrim().CreateRelationship(TfToken("npr:style"), true).SetTargets({style.GetPath()});
     Viewport viewport(stage, kCamera);
-    viewport.set("line:width", VtValue(4.0f));
-    viewport.set("line:depthOfField", VtValue(true));
+    viewport.set("npr:width", VtValue(4.0f));
+    viewport.set("npr:depthOfField", VtValue(true));
     const Result covered = viewport.render();
     front.GetPrim().SetActive(false);
     const Result open = viewport.render();
@@ -368,12 +370,12 @@ void testPaper()
 {
     UsdStageRefPtr stage = panelStage();
     Viewport viewport(stage, kCamera);
-    viewport.set("line:width", VtValue(4.0f));
-    viewport.set("line:paper:show", VtValue(true));
-    viewport.set("line:paper:kind", VtValue(TfToken("rough")));
-    viewport.set("line:grain:size", VtValue(4.0f));
+    viewport.set("npr:width", VtValue(4.0f));
+    viewport.set("npr:paper:show", VtValue(true));
+    viewport.set("npr:paper:kind", VtValue(TfToken("rough")));
+    viewport.set("npr:grain:size", VtValue(4.0f));
     const Result sharp = viewport.render();
-    viewport.set("line:depthOfField", VtValue(true));
+    viewport.set("npr:depthOfField", VtValue(true));
     const Result blurred = viewport.render();
     bool isOpaque = true, isSheetSame = true;
     for (int y = 0; y < kSize; ++y)
@@ -390,14 +392,14 @@ void testPaper()
     check(blurred.color != sharp.color, "while the lines on it do not");
 
     // All media go through the lens.
-    viewport.set("line:paper:show", VtValue(false));
+    viewport.set("npr:paper:show", VtValue(false));
     for (const char* medium : {"pencil", "pastel", "crayon", "oil", "watercolor", "airbrush"})
     {
-        viewport.set("line:medium", VtValue(TfToken(medium)));
-        viewport.set("line:width", VtValue(10.0f));
-        viewport.set("line:depthOfField", VtValue(false));
+        viewport.set("npr:medium", VtValue(TfToken(medium)));
+        viewport.set("npr:width", VtValue(10.0f));
+        viewport.set("npr:depthOfField", VtValue(false));
         const Result before = viewport.render();
-        viewport.set("line:depthOfField", VtValue(true));
+        viewport.set("npr:depthOfField", VtValue(true));
         const Result after = viewport.render();
         const auto sum = [](const Result& result) {
             float all = 0.0f;
@@ -422,9 +424,9 @@ void testStage()
 {
     UsdStageRefPtr stage = panelStage();
     const UsdRenderSettings settings = UsdRenderSettings::Define(stage, SdfPath("/Render/Settings"));
-    settings.GetPrim().CreateAttribute(TfToken("line:width"), SdfValueTypeNames->Float, true).Set(4.0f);
+    settings.GetPrim().CreateAttribute(TfToken("npr:width"), SdfValueTypeNames->Float, true).Set(4.0f);
     const UsdAttribute isOn =
-        settings.GetPrim().CreateAttribute(TfToken("line:depthOfField"), SdfValueTypeNames->Bool, true);
+        settings.GetPrim().CreateAttribute(TfToken("npr:depthOfField"), SdfValueTypeNames->Bool, true);
     isOn.Set(true);
     Viewport viewport(stage, kCamera);
     viewport.activate("/Render/Settings");
@@ -443,7 +445,7 @@ void testParallel()
     UsdGeomCamera::Get(stage, kCamera).GetProjectionAttr().Set(UsdGeomTokens->orthographic);
     Viewport viewport(stage, kCamera);
     const Result sharp = viewport.render();
-    viewport.set("line:depthOfField", VtValue(true));
+    viewport.set("npr:depthOfField", VtValue(true));
     check(viewport.render().color == sharp.color, "without a perspective nothing is blurred");
 }
 

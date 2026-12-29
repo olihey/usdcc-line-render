@@ -32,13 +32,13 @@ PXR_NAMESPACE_OPEN_SCOPE
 
 // Authored edges, each a list of pairs of points.
 TF_DEFINE_PRIVATE_TOKENS(_tokens,
-                         ((forcedEdges, "line:forcedEdges"))
-                         ((conditionalEdges, "line:conditionalEdges"))
-                         ((suppressedEdges, "line:suppressedEdges"))
+                         ((forcedEdges, "npr:forcedEdges"))
+                         ((conditionalEdges, "npr:conditionalEdges"))
+                         ((suppressedEdges, "npr:suppressedEdges"))
                          // Whether its flat faces are mirrors, whatever its materials are.
-                         ((mirror, "line:mirror"))
+                         ((mirror, "npr:mirror"))
                          // How much of what is behind it shows through, from 0 to 1, whatever its materials are.
-                         ((transmission, "line:transmission")));
+                         ((transmission, "npr:transmission")));
 
 namespace {
 
@@ -75,13 +75,13 @@ double Read(HdDoubleDataSourceHandle const& source, double fallback)
 }
 
 // The sphere, cylinder, cone or capsule a prim is, or null.
-std::shared_ptr<const ulr::RoundShape> ReadRoundShape(HdRenderIndex const& index, SdfPath const& id)
+std::shared_ptr<const usdcc_npr::RoundShape> ReadRoundShape(HdRenderIndex const& index, SdfPath const& id)
 {
-    using Shape = ulr::RoundShape;
+    using Shape = usdcc_npr::RoundShape;
     const HdSceneIndexBaseRefPtr scene = index.GetTerminalSceneIndex();
     HdContainerDataSourceHandle const prim = scene ? scene->GetPrim(id).dataSource : nullptr;
     HdContainerDataSourceHandle const parent =
-        prim ? HdContainerDataSource::Cast(prim->Get(HdUlrShapeTokens->roundShape)) : nullptr;
+        prim ? HdContainerDataSource::Cast(prim->Get(HdUsdccNprShapeTokens->roundShape)) : nullptr;
     if (!parent)
         return nullptr;
     const auto axis = [](HdTokenDataSourceHandle const& source) {
@@ -235,12 +235,9 @@ std::vector<std::vector<float>> ReadParts(HdSceneDelegate* sceneDelegate, SdfPat
 
 }  // namespace
 
-HdUlrMesh::HdUlrMesh(SdfPath const& id)
-    : HdMesh(id)
-{
-}
+HdUsdccNprMesh::HdUsdccNprMesh(SdfPath const& id) : HdMesh(id) {}
 
-HdDirtyBits HdUlrMesh::GetInitialDirtyBitsMask() const
+HdDirtyBits HdUsdccNprMesh::GetInitialDirtyBitsMask() const
 {
     return HdChangeTracker::Clean | HdChangeTracker::InitRepr | HdChangeTracker::DirtyPoints |
            HdChangeTracker::DirtyTopology | HdChangeTracker::DirtyTransform | HdChangeTracker::DirtyVisibility |
@@ -249,14 +246,14 @@ HdDirtyBits HdUlrMesh::GetInitialDirtyBitsMask() const
            HdChangeTracker::DirtyMaterialId | HdChangeTracker::DirtyDoubleSided;
 }
 
-void HdUlrMesh::_InitRepr(TfToken const&, HdDirtyBits*) {}
+void HdUsdccNprMesh::_InitRepr(TfToken const&, HdDirtyBits*) {}
 
-HdDirtyBits HdUlrMesh::_PropagateDirtyBits(HdDirtyBits bits) const
+HdDirtyBits HdUsdccNprMesh::_PropagateDirtyBits(HdDirtyBits bits) const
 {
     return bits;
 }
 
-bool HdUlrMesh::_SetTopology(HdSceneDelegate* sceneDelegate)
+bool HdUsdccNprMesh::_SetTopology(HdSceneDelegate* sceneDelegate)
 {
     HdMeshTopology topology = GetMeshTopology(sceneDelegate);
     topology.SetSubdivTags(GetSubdivTags(sceneDelegate));
@@ -303,13 +300,13 @@ bool HdUlrMesh::_SetTopology(HdSceneDelegate* sceneDelegate)
 
 // A scene of many parts has the same part many times, and often as meshes of their own, not as instances. Those
 // have one geometry between them, and so one of all that is made for it.
-struct HdUlrMesh::Shared
+struct HdUsdccNprMesh::Shared
 {
     // All that the geometry of a mesh of flat faces is made from.
     struct Source
     {
         VtVec3fArray points;
-        ulr::Polygons polygons;
+        usdcc_npr::Polygons polygons;
         std::vector<int> faceParts, sharpPairs;
         VtIntArray forcedPairs, conditionalPairs, suppressedPairs;
         bool smooth = false;
@@ -352,7 +349,7 @@ struct HdUlrMesh::Shared
 
     Source source;
     std::once_flag once;  // for the first mesh, which makes what follows
-    std::shared_ptr<const ulr::Geometry> geometry;
+    std::shared_ptr<const usdcc_npr::Geometry> geometry;
     VtVec3iArray triangles;
     std::vector<int> triangleFaces;
 
@@ -400,10 +397,10 @@ struct HdUlrMesh::Shared
     }
 };
 
-void HdUlrMesh::_Build(bool sameTopology)
+void HdUsdccNprMesh::_Build(bool sameTopology)
 {
     // The one before may be at work in a frame that is still being drawn.
-    _mesh = std::make_shared<ulr::Mesh>();
+    _mesh = std::make_shared<usdcc_npr::Mesh>();
     _shared = nullptr;
     if (_shape)
     {
@@ -416,19 +413,19 @@ void HdUlrMesh::_Build(bool sameTopology)
     const auto triangulate = [this] {
         // Not by HdMeshUtil: it makes fans, which cover the bays of a face and lose sides on a line.
         std::vector<GfVec3i> corners;
-        ulr::triangulate(_polygons, _input.points, &_input.triangles, &_input.triangleFaces,
-                         _coordinates.empty() ? nullptr : &corners);
+        usdcc_npr::triangulate(_polygons, _input.points, &_input.triangles, &_input.triangleFaces,
+                               _coordinates.empty() ? nullptr : &corners);
         _PlaceCoordinates(corners);
     };
     if (_input.smooth)
     {
         triangulate();
         if (!_subdivision && !_input.points.empty())
-            _subdivision = ulr::SubdivisionTopology::create(_topology.GetPxOsdMeshTopology(), _input);
+            _subdivision = usdcc_npr::SubdivisionTopology::create(_topology.GetPxOsdMeshTopology(), _input);
         // A surface has triangles of its own for each frame that looks at it from elsewhere.
         if (_subdivision && _subdivision->pointCount() <= _input.points.size())
         {
-            _mesh->setSurface(std::make_shared<ulr::Subdivision>(_subdivision, _input));
+            _mesh->setSurface(std::make_shared<usdcc_npr::Subdivision>(_subdivision, _input));
             return;
         }
     }
@@ -439,7 +436,7 @@ void HdUlrMesh::_Build(bool sameTopology)
         isFirst = true;
         if (!_input.smooth)
             triangulate();
-        _shared->geometry = std::make_shared<const ulr::Geometry>(_input);
+        _shared->geometry = std::make_shared<const usdcc_npr::Geometry>(_input);
         _shared->triangles = _input.triangles;
         _shared->triangleFaces = _input.triangleFaces;
     });
@@ -455,10 +452,10 @@ void HdUlrMesh::_Build(bool sameTopology)
     _input.coordinates.clear();
 }
 
-bool HdUlrMesh::_SyncCoordinates(HdSceneDelegate* sceneDelegate, HdRenderParam* renderParam, HdDirtyBits dirtyBits)
+bool HdUsdccNprMesh::_SyncCoordinates(HdSceneDelegate* sceneDelegate, HdRenderParam* renderParam, HdDirtyBits dirtyBits)
 {
     SdfPath const& id = GetId();
-    HdUlrRenderParam* const param = static_cast<HdUlrRenderParam*>(renderParam);
+    HdUsdccNprRenderParam* const param = static_cast<HdUsdccNprRenderParam*>(renderParam);
     std::vector<TfToken> names;
     const auto ask = [&](SdfPath const& material) {
         TfToken const name = param->GetCoordinates(material);
@@ -504,12 +501,12 @@ bool HdUlrMesh::_SyncCoordinates(HdSceneDelegate* sceneDelegate, HdRenderParam* 
     return !isEqual;
 }
 
-void HdUlrMesh::_PlaceCoordinates(std::vector<GfVec3i> const& corners)
+void HdUsdccNprMesh::_PlaceCoordinates(std::vector<GfVec3i> const& corners)
 {
     _input.coordinates.clear();
     for (Coordinates const& from : _coordinates)
     {
-        ulr::TextureCoordinates to;
+        usdcc_npr::TextureCoordinates to;
         to.name = from.name;
         const auto valueOf = [&](int corner, int point, int face) {
             const int at = from.interpolation == HdInterpolationFaceVarying ? corner
@@ -547,7 +544,7 @@ void HdUlrMesh::_PlaceCoordinates(std::vector<GfVec3i> const& corners)
 
 // Hydra marks all of a prim as dirty when anything above it is composed again, such as for a reference
 // to another line style. Building the geometry takes far longer than comparing it.
-void HdUlrMesh::_SyncGeometry(HdSceneDelegate* sceneDelegate, HdRenderParam* renderParam, HdDirtyBits dirtyBits)
+void HdUsdccNprMesh::_SyncGeometry(HdSceneDelegate* sceneDelegate, HdRenderParam* renderParam, HdDirtyBits dirtyBits)
 {
     SdfPath const& id = GetId();
     const bool isTopologyDirty =
@@ -581,7 +578,7 @@ void HdUlrMesh::_SyncGeometry(HdSceneDelegate* sceneDelegate, HdRenderParam* ren
     if (isTopologyDirty || arePointsDirty)
     {
         // A scene index made a mesh of what was a round shape, with few sides. The shape is still there.
-        const std::shared_ptr<const ulr::RoundShape> shape = ReadRoundShape(sceneDelegate->GetRenderIndex(), id);
+        const std::shared_ptr<const usdcc_npr::RoundShape> shape = ReadRoundShape(sceneDelegate->GetRenderIndex(), id);
         if (bool(shape) != bool(_shape) || (shape && !(*shape == *_shape)))
             hasChanged = true;
         _shape = shape;
@@ -594,17 +591,18 @@ void HdUlrMesh::_SyncGeometry(HdSceneDelegate* sceneDelegate, HdRenderParam* ren
     _isBuilt = true;
 }
 
-std::shared_ptr<const ulr::Motion> HdUlrMesh::_ReadMotion(HdSceneDelegate* sceneDelegate, HdRenderParam* renderParam,
-                                                          GfMatrix4d const& transform,
-                                                          std::vector<GfMatrix4d> const* instances)
+std::shared_ptr<const usdcc_npr::Motion> HdUsdccNprMesh::_ReadMotion(HdSceneDelegate* sceneDelegate,
+                                                                     HdRenderParam* renderParam,
+                                                                     GfMatrix4d const& transform,
+                                                                     std::vector<GfMatrix4d> const* instances)
 {
     SdfPath const& id = GetId();
     HdRenderIndex& index = sceneDelegate->GetRenderIndex();
-    const ulr::MotionSettings settings = HdUlrReadMotionSampling(*index.GetRenderDelegate(), index);
-    static_cast<HdUlrRenderParam*>(renderParam)->SetSampling(HdUlrRenderParam::SamplingOf(settings));
-    if (_motion.kind.value_or(settings.kind) == ulr::MotionKind::kNone)
+    const usdcc_npr::MotionSettings settings = HdUsdccNprReadMotionSampling(*index.GetRenderDelegate(), index);
+    static_cast<HdUsdccNprRenderParam*>(renderParam)->SetSampling(HdUsdccNprRenderParam::SamplingOf(settings));
+    if (_motion.kind.value_or(settings.kind) == usdcc_npr::MotionKind::kNone)
         return nullptr;
-    const std::shared_ptr<ulr::Motion> motion = std::make_shared<ulr::Motion>();
+    const std::shared_ptr<usdcc_npr::Motion> motion = std::make_shared<usdcc_npr::Motion>();
     motion->kind = _motion.kind;
     motion->figure = _motion.figure;
     motion->step = settings.step();
@@ -665,7 +663,7 @@ std::shared_ptr<const ulr::Motion> HdUlrMesh::_ReadMotion(HdSceneDelegate* scene
     return motion;
 }
 
-void HdUlrMesh::_SyncMirror(HdSceneDelegate* sceneDelegate, HdDirtyBits dirtyBits)
+void HdUsdccNprMesh::_SyncMirror(HdSceneDelegate* sceneDelegate, HdDirtyBits dirtyBits)
 {
     SdfPath const& id = GetId();
     if (HdChangeTracker::IsDoubleSidedDirty(dirtyBits, id))
@@ -681,8 +679,8 @@ void HdUlrMesh::_SyncMirror(HdSceneDelegate* sceneDelegate, HdDirtyBits dirtyBit
     _mirror.isMirror = value.IsHolding<bool>() ? std::optional<bool>(value.UncheckedGet<bool>()) : std::nullopt;
 }
 
-void HdUlrMesh::Sync(HdSceneDelegate* sceneDelegate, HdRenderParam* renderParam, HdDirtyBits* dirtyBits,
-                     TfToken const&)
+void HdUsdccNprMesh::Sync(HdSceneDelegate* sceneDelegate, HdRenderParam* renderParam, HdDirtyBits* dirtyBits,
+                          TfToken const&)
 {
     SdfPath const& id = GetId();
     if (*dirtyBits & HdChangeTracker::DirtyMaterialId)
@@ -695,10 +693,10 @@ void HdUlrMesh::Sync(HdSceneDelegate* sceneDelegate, HdRenderParam* renderParam,
     HdInstancer::_SyncInstancerAndParents(sceneDelegate->GetRenderIndex(), GetInstancerId());
     const GfMatrix4d transform = sceneDelegate->GetTransform(id);
     // The scene index reports a change of the styles as one of a primvar.
-    if (HdChangeTracker::IsPrimvarDirty(*dirtyBits, id, HdUlrLineTokens->lineBinding))
+    if (HdChangeTracker::IsPrimvarDirty(*dirtyBits, id, HdUsdccNprLineTokens->lineBinding))
     {
-        _styles = HdUlrReadBinding(sceneDelegate->GetRenderIndex(), id);
-        _motion = HdUlrReadMotion(sceneDelegate->GetRenderIndex(), id);
+        _styles = HdUsdccNprReadBinding(sceneDelegate->GetRenderIndex(), id);
+        _motion = HdUsdccNprReadMotion(sceneDelegate->GetRenderIndex(), id);
     }
     _placement = {};
     if (IsVisible())
@@ -710,45 +708,45 @@ void HdUlrMesh::Sync(HdSceneDelegate* sceneDelegate, HdRenderParam* renderParam,
             _placement.instanceStyles.push_back(0);
             _placement.motion = _ReadMotion(sceneDelegate, renderParam, transform, nullptr);
         }
-        else if (const auto* instancer = static_cast<HdUlrInstancer*>(
-                     sceneDelegate->GetRenderIndex().GetInstancer(GetInstancerId())))
+        else if (const auto* instancer =
+                     static_cast<HdUsdccNprInstancer*>(sceneDelegate->GetRenderIndex().GetInstancer(GetInstancerId())))
         {
-            HdUlrInstances instances = instancer->ComputeInstances(id);
+            HdUsdccNprInstances instances = instancer->ComputeInstances(id);
             _placement.motion = _ReadMotion(sceneDelegate, renderParam, transform, &instances.transforms);
             for (GfMatrix4d const& instance : instances.transforms)
                 _placement.instances.push_back(transform * instance);
-            for (ulr::StyleBinding const& above : instances.styles)
+            for (usdcc_npr::StyleBinding const& above : instances.styles)
                 _placement.styles.push_back(_styles.over(above));
             _placement.instanceStyles = std::move(instances.instanceStyles);
             _placement.order = instancer->ComputeOrder(id);
         }
     }
     // As the scene asks: a style for lines in mirrors or behind clear surfaces has them drawn, whatever the settings say.
-    for (ulr::StyleBinding const& binding : _placement.styles)
+    for (usdcc_npr::StyleBinding const& binding : _placement.styles)
         if (!binding.reflection.IsEmpty() || !binding.through.IsEmpty())
-            static_cast<HdUlrRenderParam*>(renderParam)->AskForMaterials();
+            static_cast<HdUsdccNprRenderParam*>(renderParam)->AskForMaterials();
     _placement.primId = GetPrimId();
     _placement.renderTag = GetRenderTag();
     _placement.mirror = _mirror;
     _placement.transmission = _transmission;
-    static_cast<HdUlrRenderParam*>(renderParam)->EditScene()->setMesh(id, _mesh, _placement);
+    static_cast<HdUsdccNprRenderParam*>(renderParam)->EditScene()->setMesh(id, _mesh, _placement);
 
     *dirtyBits &= HdChangeTracker::Varying;
 }
 
-void HdUlrMesh::UpdateRenderTag(HdSceneDelegate* sceneDelegate, HdRenderParam* renderParam)
+void HdUsdccNprMesh::UpdateRenderTag(HdSceneDelegate* sceneDelegate, HdRenderParam* renderParam)
 {
     HdRprim::UpdateRenderTag(sceneDelegate, renderParam);
     // The first Sync() reads it too.
     if (!_isBuilt || GetRenderTag() == _placement.renderTag)
         return;
     _placement.renderTag = GetRenderTag();
-    static_cast<HdUlrRenderParam*>(renderParam)->EditScene()->setMesh(GetId(), _mesh, _placement);
+    static_cast<HdUsdccNprRenderParam*>(renderParam)->EditScene()->setMesh(GetId(), _mesh, _placement);
 }
 
-void HdUlrMesh::Finalize(HdRenderParam* renderParam)
+void HdUsdccNprMesh::Finalize(HdRenderParam* renderParam)
 {
-    static_cast<HdUlrRenderParam*>(renderParam)->EditScene()->removeMesh(GetId());
+    static_cast<HdUsdccNprRenderParam*>(renderParam)->EditScene()->removeMesh(GetId());
 }
 
 PXR_NAMESPACE_CLOSE_SCOPE

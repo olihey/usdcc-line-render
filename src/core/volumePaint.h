@@ -12,7 +12,7 @@
 #include <map>
 #include <string>
 
-namespace ulr {
+namespace usdcc_npr {
 
 struct VolumeStats
 {
@@ -36,4 +36,4 @@ struct VolumeStats
 bool addVolumes(Scene& scene, const Frame& frame, const std::function<bool()>& cancelled, StyleTable* styles,
                 Strokes* strokes, VolumeStats* stats);
 
-}  // namespace ulr
+}  // namespace usdcc_npr

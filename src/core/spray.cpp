@@ -5,7 +5,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace ulr {
+namespace usdcc_npr {
 
 namespace {
 
@@ -63,4 +63,4 @@ double sprayTone(const Spray& spray)
     return sum / (kSteps * kPlaces);
 }
 
-}  // namespace ulr
+}  // namespace usdcc_npr

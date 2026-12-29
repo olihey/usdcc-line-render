@@ -12,11 +12,11 @@
 
 PXR_NAMESPACE_OPEN_SCOPE
 
-class HdUlrRenderBuffer final : public HdRenderBuffer
+class HdUsdccNprRenderBuffer final : public HdRenderBuffer
 {
 public:
-    explicit HdUlrRenderBuffer(SdfPath const& id);
-    ~HdUlrRenderBuffer() override;
+    explicit HdUsdccNprRenderBuffer(SdfPath const& id);
+    ~HdUsdccNprRenderBuffer() override;
 
     // Both stop the render, which writes here.
     void Sync(HdSceneDelegate* sceneDelegate, HdRenderParam* renderParam, HdDirtyBits* dirtyBits) override;

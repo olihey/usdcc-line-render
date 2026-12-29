@@ -12,7 +12,7 @@
 
 using namespace pxr;
 
-namespace ulr {
+namespace usdcc_npr {
 
 namespace {
 
@@ -426,4 +426,4 @@ double pencilTone(const Pencil& pencil)
     return sum;
 }
 
-}  // namespace ulr
+}  // namespace usdcc_npr

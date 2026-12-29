@@ -14,7 +14,7 @@
 
 using namespace pxr;
 
-namespace ulr {
+namespace usdcc_npr {
 
 namespace {
 
@@ -804,4 +804,4 @@ bool Intersections::update(const std::vector<Instance>& instances, const std::ve
     return true;
 }
 
-}  // namespace ulr
+}  // namespace usdcc_npr

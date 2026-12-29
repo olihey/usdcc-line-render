@@ -14,7 +14,7 @@
 #include <utility>
 #include <vector>
 
-namespace ulr {
+namespace usdcc_npr {
 
 // Why a line is drawn. A line has one type; of several that apply, the last one here. That is also
 // the order lines are drawn in, so an outline lies over a crease.
@@ -412,4 +412,4 @@ private:
     std::map<int, float> _wholeReflections;  // the opacity of the visible line, by the style of a paler one
 };
 
-}  // namespace ulr
+}  // namespace usdcc_npr

@@ -6,7 +6,7 @@
 
 using namespace pxr;
 
-namespace ulr {
+namespace usdcc_npr {
 
 namespace {
 
@@ -208,4 +208,4 @@ void coverOutlines(const std::vector<OutlinePiece>& pieces, std::vector<Cover>* 
     }
 }
 
-}  // namespace ulr
+}  // namespace usdcc_npr

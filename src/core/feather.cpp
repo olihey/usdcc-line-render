@@ -5,7 +5,7 @@
 #include <algorithm>
 #include <cmath>
 
-namespace ulr {
+namespace usdcc_npr {
 
 double featherAt(const pxr::GfVec2f& border, double beyond, double reach, uint32_t key)
 {
@@ -30,4 +30,4 @@ double mostFeatherAt(double beyond, double reach)
     return fades * (1.0 - 0.6 * std::max(beyond, 0.0) / reach);
 }
 
-}  // namespace ulr
+}  // namespace usdcc_npr

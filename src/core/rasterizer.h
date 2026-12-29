@@ -6,7 +6,7 @@
 
 #include <functional>
 
-namespace ulr {
+namespace usdcc_npr {
 
 // Draws every stroke with round corners, and with round or square ends. Hidden lines are drawn
 // first, then one type after the other, each over what is there. Among lines that follow each other
@@ -25,4 +25,4 @@ bool rasterize(const Strokes& strokes, const StyleTable& styles, const pxr::GfRe
 // Lays the sheet of paper under a picture, lit as the paint is. The picture is opaque after that.
 void laySheet(const Paper& paper, const pxr::GfRect2i& window, Image* image);
 
-}  // namespace ulr
+}  // namespace usdcc_npr

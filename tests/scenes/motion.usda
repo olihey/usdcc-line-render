@@ -14,15 +14,15 @@
 # What moves has lines behind it, three frames long, but not from frame 18 to 20.
 def RenderSettings "Render"
 {
-    token line:motion.timeSamples = {
+    token npr:motion.timeSamples = {
         1: "lines",
         18: "none",
         21: "lines",
     }
-    float line:motion:length = 3
-    int line:motion:subframes = 1
+    float npr:motion:length = 3
+    int npr:motion:subframes = 1
     # Of multiples: how many.
-    int line:motion:count = 3
+    int npr:motion:count = 3
 }
 
 def Scope "Styles"
@@ -30,9 +30,9 @@ def Scope "Styles"
     # Motion lines are lines as outlines are: any attribute of a line style does.
     def LineStyle "Motion"
     {
-        color3f line:color = (0.02, 0.12, 0.55)
-        float line:width = 1.6
-        float line:wobble = 0
+        color3f npr:color = (0.02, 0.12, 0.55)
+        float npr:width = 1.6
+        float npr:wobble = 0
     }
 }
 
@@ -48,7 +48,7 @@ def Xform "World"
     # Thrown from left to right, behind the post.
     def Sphere "Ball"
     {
-        rel line:motion:style = </Styles/Motion>
+        rel npr:motion:style = </Styles/Motion>
         double radius = 0.6
         double3 xformOp:translate.timeSamples = {
             1: (-8, 2.2, 0),
@@ -75,7 +75,7 @@ def Xform "World"
     # Spins in place, 30 degrees a frame. Says for itself what shows that, at every frame.
     def Cube "Blade"
     {
-        token line:motion = "multiples"
+        token npr:motion = "multiples"
         double size = 2
         double3 xformOp:translate = (4.2, 2.4, -2.5)
         float xformOp:rotateZ.timeSamples = {

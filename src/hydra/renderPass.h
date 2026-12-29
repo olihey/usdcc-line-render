@@ -12,12 +12,12 @@
 
 PXR_NAMESPACE_OPEN_SCOPE
 
-class HdUlrRenderPass final : public HdRenderPass
+class HdUsdccNprRenderPass final : public HdRenderPass
 {
 public:
-    HdUlrRenderPass(HdRenderIndex* index, HdRprimCollection const& collection, HdUlrRenderParam* renderParam,
-                    HdRenderThread* renderThread, HdUlrRenderJob* job);
-    ~HdUlrRenderPass() override;
+    HdUsdccNprRenderPass(HdRenderIndex* index, HdRprimCollection const& collection, HdUsdccNprRenderParam* renderParam,
+                         HdRenderThread* renderThread, HdUsdccNprRenderJob* job);
+    ~HdUsdccNprRenderPass() override;
 
     bool IsConverged() const override;
 
@@ -25,9 +25,9 @@ protected:
     void _Execute(HdRenderPassStateSharedPtr const& renderPassState, TfTokenVector const& renderTags) override;
 
 private:
-    HdUlrRenderParam* _renderParam;
+    HdUsdccNprRenderParam* _renderParam;
     HdRenderThread* _renderThread;
-    HdUlrRenderJob* _job;
+    HdUsdccNprRenderJob* _job;
 
     // What the last render was started with.
     int _sceneVersion = 0;
@@ -39,9 +39,9 @@ private:
     int _width = 0, _height = 0;
     TfTokenVector _renderTags;
     std::optional<double> _time;  // if anything goes by it
-    ulr::Lens _lens;
+    usdcc_npr::Lens _lens;
     HdRenderPassAovBindingVector _aovBindings;
-    std::vector<HdUlrSvgFile> _files;
+    std::vector<HdUsdccNprSvgFile> _files;
     bool _isBehind = false;  // the camera or the scene has changed since, but that render is finished first
     bool _wasStale = false;  // the last pass drew nothing, for meshes to read again first
     bool _wasUnread = false;  // the same, for materials to be read first

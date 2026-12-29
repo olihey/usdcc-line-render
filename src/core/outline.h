@@ -11,7 +11,7 @@
 #include <functional>
 #include <vector>
 
-namespace ulr {
+namespace usdcc_npr {
 
 // A visible or hidden part of an edge that is an outline of a curved surface.
 struct OutlinePiece
@@ -51,4 +51,4 @@ struct Cover
 void coverOutlines(const std::vector<OutlinePiece>& pieces, std::vector<Cover>* covers, double most,
                    std::vector<Segment>* segments);
 
-}  // namespace ulr
+}  // namespace usdcc_npr

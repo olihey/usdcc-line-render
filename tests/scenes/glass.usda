@@ -111,7 +111,7 @@ def Xform "World"
     def Sphere "Ball"
     {
         double radius = 0.9
-        uniform float primvars:line:transmission = 0.6 (
+        uniform float primvars:npr:transmission = 0.6 (
             interpolation = "constant"
         )
         double3 xformOp:translate = (-0.3, 0.9, 3)
@@ -155,8 +155,8 @@ def Scope "Render"
     {
         rel camera = </World/Camera>
         uniform int2 resolution = (1200, 900)
-        float line:width = 2
-        bool line:through:show = true
+        float npr:width = 2
+        bool npr:through:show = true
     }
 
     # The same without them: clear surfaces hide as all others do.
@@ -164,6 +164,6 @@ def Scope "Render"
     {
         rel camera = </World/Camera>
         uniform int2 resolution = (1200, 900)
-        float line:width = 2
+        float npr:width = 2
     }
 }

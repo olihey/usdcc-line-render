@@ -6,7 +6,7 @@
 
 #include <cstdint>
 
-namespace ulr {
+namespace usdcc_npr {
 
 // How much of the mist arrives at some distance from the middle of a line that is 2 * `half` pixels wide: 1 where it
 // is densest.
@@ -20,4 +20,4 @@ double hiddenAt(const Spray& spray, double mist, int x, int y, double usual, uin
 // The mean opacity over the width of a line, for a file that can't have a soft border.
 double sprayTone(const Spray& spray);
 
-}  // namespace ulr
+}  // namespace usdcc_npr

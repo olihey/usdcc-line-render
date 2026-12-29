@@ -13,7 +13,7 @@
 #include <string>
 #include <vector>
 
-namespace ulr {
+namespace usdcc_npr {
 
 class ClearMap
 {
@@ -127,4 +127,4 @@ struct ClearMaterial
     pxr::TfToken coordinates;  // the name of those by which the map lies on a mesh
 };
 
-}  // namespace ulr
+}  // namespace usdcc_npr

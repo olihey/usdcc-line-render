@@ -39,39 +39,39 @@ def make_stage(default_prim=True):
 class BindingTest(unittest.TestCase):
     def test_nothing_set(self):
         stage = make_stage()
-        self.assertEqual(styles.binding(stage.GetPrimAtPath("/World/Box"), "line:style"), styles.Binding(None, None))
+        self.assertEqual(styles.binding(stage.GetPrimAtPath("/World/Box"), "npr:style"), styles.Binding(None, None))
 
     def test_own_and_inherited(self):
         stage = make_stage()
         thin = styles.create_style(stage, "Thin")
         thick = styles.create_style(stage, "Thick")
-        styles.set_style([stage.GetPrimAtPath("/World")], "line:style", thin)
-        styles.set_style([stage.GetPrimAtPath("/World/Group")], "line:style", thick)
+        styles.set_style([stage.GetPrimAtPath("/World")], "npr:style", thin)
+        styles.set_style([stage.GetPrimAtPath("/World/Group")], "npr:style", thick)
         ball = stage.GetPrimAtPath("/World/Group/Ball")
         box = stage.GetPrimAtPath("/World/Box")
-        self.assertEqual(styles.binding(ball, "line:style"), styles.Binding(thick, Sdf.Path("/World/Group")))
-        self.assertEqual(styles.binding(box, "line:style"), styles.Binding(thin, Sdf.Path("/World")))
+        self.assertEqual(styles.binding(ball, "npr:style"), styles.Binding(thick, Sdf.Path("/World/Group")))
+        self.assertEqual(styles.binding(box, "npr:style"), styles.Binding(thin, Sdf.Path("/World")))
         # Each kind of line by itself.
-        self.assertEqual(styles.binding(ball, "line:outline:style"), styles.Binding(None, None))
+        self.assertEqual(styles.binding(ball, "npr:outline:style"), styles.Binding(None, None))
 
     def test_no_style_stops_what_is_above(self):
         stage = make_stage()
         thin = styles.create_style(stage, "Thin")
-        styles.set_style([stage.GetPrimAtPath("/World")], "line:style", thin)
+        styles.set_style([stage.GetPrimAtPath("/World")], "npr:style", thin)
         box = stage.GetPrimAtPath("/World/Box")
-        styles.set_style([box], "line:style", None)
-        self.assertEqual(styles.binding(box, "line:style"), styles.Binding(None, box.GetPath()))
-        self.assertTrue(box.HasRelationship("line:style"))
+        styles.set_style([box], "npr:style", None)
+        self.assertEqual(styles.binding(box, "npr:style"), styles.Binding(None, box.GetPath()))
+        self.assertTrue(box.HasRelationship("npr:style"))
 
     def test_clear_gives_way_to_the_prim_above(self):
         stage = make_stage()
         thin = styles.create_style(stage, "Thin")
         box = stage.GetPrimAtPath("/World/Box")
-        styles.set_style([stage.GetPrimAtPath("/World")], "line:style", thin)
-        styles.set_style([box], "line:style", None)
-        styles.clear_style([box], "line:style")
-        self.assertFalse(box.HasRelationship("line:style"))
-        self.assertEqual(styles.binding(box, "line:style"), styles.Binding(thin, Sdf.Path("/World")))
+        styles.set_style([stage.GetPrimAtPath("/World")], "npr:style", thin)
+        styles.set_style([box], "npr:style", None)
+        styles.clear_style([box], "npr:style")
+        self.assertFalse(box.HasRelationship("npr:style"))
+        self.assertEqual(styles.binding(box, "npr:style"), styles.Binding(thin, Sdf.Path("/World")))
 
 
 class StylesTest(unittest.TestCase):
@@ -93,19 +93,19 @@ class StylesTest(unittest.TestCase):
     def test_values(self):
         stage = make_stage()
         style = stage.GetPrimAtPath(styles.create_style(stage))
-        self.assertIsNone(styles.value(style, "line:width"))
-        styles.set_value(style, "line:width", 2.5)
-        styles.set_value(style, "line:color", Gf.Vec3f(0.5, 0, 0))
-        styles.set_value(style, "line:dashes", [6, 4])
-        styles.set_value(style, "line:show", False)
-        self.assertEqual(styles.value(style, "line:width"), 2.5)
-        self.assertEqual(styles.value(style, "line:color"), Gf.Vec3f(0.5, 0, 0))
-        self.assertEqual(list(styles.value(style, "line:dashes")), [6, 4])
-        self.assertIs(styles.value(style, "line:show"), False)
-        self.assertEqual(style.GetAttribute("line:width").GetTypeName(), Sdf.ValueTypeNames.Float)
-        self.assertFalse(style.GetAttribute("line:width").IsCustom())
-        styles.clear_value(style, "line:width")
-        self.assertIsNone(styles.value(style, "line:width"))
+        self.assertIsNone(styles.value(style, "npr:width"))
+        styles.set_value(style, "npr:width", 2.5)
+        styles.set_value(style, "npr:color", Gf.Vec3f(0.5, 0, 0))
+        styles.set_value(style, "npr:dashes", [6, 4])
+        styles.set_value(style, "npr:show", False)
+        self.assertEqual(styles.value(style, "npr:width"), 2.5)
+        self.assertEqual(styles.value(style, "npr:color"), Gf.Vec3f(0.5, 0, 0))
+        self.assertEqual(list(styles.value(style, "npr:dashes")), [6, 4])
+        self.assertIs(styles.value(style, "npr:show"), False)
+        self.assertEqual(style.GetAttribute("npr:width").GetTypeName(), Sdf.ValueTypeNames.Float)
+        self.assertFalse(style.GetAttribute("npr:width").IsCustom())
+        styles.clear_value(style, "npr:width")
+        self.assertIsNone(styles.value(style, "npr:width"))
 
     def test_dashes_as_text(self):
         self.assertEqual(styles.parse_dashes("6 4"), [6, 4])
@@ -126,12 +126,12 @@ class StylesTest(unittest.TestCase):
     def test_animated_values(self):
         stage = make_stage()
         style = stage.GetPrimAtPath(styles.create_style(stage))
-        self.assertFalse(styles.is_animated(style, "line:width"))
-        styles.set_value(style, "line:width", 1.5)
-        self.assertFalse(styles.is_animated(style, "line:width"))
-        style.GetAttribute("line:width").Set(2.0, 10)
-        self.assertTrue(styles.is_animated(style, "line:width"))
-        self.assertEqual(styles.value(style, "line:width", 10), 2.0)
+        self.assertFalse(styles.is_animated(style, "npr:width"))
+        styles.set_value(style, "npr:width", 1.5)
+        self.assertFalse(styles.is_animated(style, "npr:width"))
+        style.GetAttribute("npr:width").Set(2.0, 10)
+        self.assertTrue(styles.is_animated(style, "npr:width"))
+        self.assertEqual(styles.value(style, "npr:width", 10), 2.0)
 
 
 class MotionTest(unittest.TestCase):
@@ -146,7 +146,7 @@ class MotionTest(unittest.TestCase):
         styles.set_motion([group], "none")
         self.assertEqual(styles.motion(box), styles.Motion("smear", world.GetPath()))
         self.assertEqual(styles.motion(ball), styles.Motion("none", group.GetPath()))
-        attribute = world.GetAttribute("line:motion")
+        attribute = world.GetAttribute("npr:motion")
         self.assertEqual(attribute.GetTypeName(), Sdf.ValueTypeNames.Token)
         self.assertFalse(attribute.IsCustom())
 
@@ -155,20 +155,20 @@ class MotionTest(unittest.TestCase):
         world, box = stage.GetPrimAtPath("/World"), stage.GetPrimAtPath("/World/Box")
         styles.set_motion([world], "lines")
         styles.set_motion([box], "smear")
-        styles.set_value(box, "line:motion:length", 2.0)
+        styles.set_value(box, "npr:motion:length", 2.0)
         styles.set_value(box, styles.JOINTS, ["LeftHand", "RightHand"])
-        self.assertEqual(styles.value(box, "line:motion:length"), 2.0)
+        self.assertEqual(styles.value(box, "npr:motion:length"), 2.0)
         self.assertEqual(list(styles.value(box, styles.JOINTS)), ["LeftHand", "RightHand"])
         styles.clear_motion([box])
-        self.assertEqual(box.GetAuthoredPropertiesInNamespace("line:motion"), [])
-        self.assertFalse(box.GetAttribute("line:motion").HasAuthoredValue())
+        self.assertEqual(box.GetAuthoredPropertiesInNamespace("npr:motion"), [])
+        self.assertFalse(box.GetAttribute("npr:motion").HasAuthoredValue())
         self.assertEqual(styles.motion(box), styles.Motion("lines", world.GetPath()))
 
     def test_it_may_change_with_the_frame(self):
         stage = make_stage()
         world, box = stage.GetPrimAtPath("/World"), stage.GetPrimAtPath("/World/Box")
         styles.set_motion([world], "none")
-        attribute = world.GetAttribute("line:motion")
+        attribute = world.GetAttribute("npr:motion")
         attribute.Set("smear", 1)
         attribute.Set("none", 18)
         self.assertTrue(styles.is_animated(world, styles.MOTION))
@@ -244,7 +244,7 @@ class VolumeTest(unittest.TestCase):
         self.assertEqual(styles.value(smoke, styles.FILL), "strokes")
         self.assertEqual(styles.binding(smoke, styles.FILL_STYLE).style, Sdf.Path("/World/LineStyles/OilSmoke/Paint"))
         for prim in (group, ball):
-            self.assertEqual(prim.GetAuthoredPropertyNames(lambda name: name.startswith("line:")), [])
+            self.assertEqual(prim.GetAuthoredPropertyNames(lambda name: name.startswith("npr:")), [])
         # What is of the smoke stays, and what is of the look before goes.
         self.assertEqual(styles.value(smoke, styles.STRENGTH), 8.75)
         self.assertIsNone(styles.value(smoke, styles.CUTS))
@@ -295,14 +295,14 @@ class SchemaTest(unittest.TestCase):
         stage = make_stage()
         thin = styles.create_style(stage, "Thin")
         world, box = stage.GetPrimAtPath("/World"), stage.GetPrimAtPath("/World/Box")
-        styles.set_style([world], "line:style", thin)
+        styles.set_style([world], "npr:style", thin)
         box.AddAppliedSchema("LineStyleBindingAPI")
-        self.assertTrue(box.HasRelationship("line:style"))
-        self.assertEqual(styles.binding(box, "line:style"), styles.Binding(thin, world.GetPath()))
-        styles.set_style([box], "line:style", None)
-        self.assertEqual(styles.binding(box, "line:style"), styles.Binding(None, box.GetPath()))
-        styles.clear_style([box], "line:style")
-        self.assertEqual(styles.binding(box, "line:style"), styles.Binding(thin, world.GetPath()))
+        self.assertTrue(box.HasRelationship("npr:style"))
+        self.assertEqual(styles.binding(box, "npr:style"), styles.Binding(thin, world.GetPath()))
+        styles.set_style([box], "npr:style", None)
+        self.assertEqual(styles.binding(box, "npr:style"), styles.Binding(None, box.GetPath()))
+        styles.clear_style([box], "npr:style")
+        self.assertEqual(styles.binding(box, "npr:style"), styles.Binding(thin, world.GetPath()))
 
     def test_the_panel_knows_what_the_schemas_have(self):
         registry = Usd.SchemaRegistry()
@@ -345,9 +345,9 @@ class SchemaTest(unittest.TestCase):
         world, box = stage.GetPrimAtPath("/World"), stage.GetPrimAtPath("/World/Box")
         styles.set_motion([world], "smear")
         box.AddAppliedSchema("LineMotionAPI")
-        self.assertTrue(box.HasAttribute("line:motion"))
+        self.assertTrue(box.HasAttribute("npr:motion"))
         self.assertEqual(styles.motion(box), styles.Motion("smear", world.GetPath()))
-        self.assertIsNone(styles.value(box, "line:motion:length"))
+        self.assertIsNone(styles.value(box, "npr:motion:length"))
 
 
 class PresetTest(unittest.TestCase):
@@ -398,10 +398,10 @@ class PresetTest(unittest.TestCase):
         stage = make_stage()
         box = stage.GetPrimAtPath("/World/Box")
         styles.apply_preset(stage, [box], found["LineAndWash"])
-        self.assertTrue(box.HasRelationship("line:under:style"))
+        self.assertTrue(box.HasRelationship("npr:under:style"))
         styles.apply_preset(stage, [box], found["TechnicalPen"])
-        self.assertFalse(box.HasRelationship("line:under:style"))
-        self.assertEqual(styles.binding(box, "line:style").style, Sdf.Path("/World/LineStyles/TechnicalPen/Line"))
+        self.assertFalse(box.HasRelationship("npr:under:style"))
+        self.assertEqual(styles.binding(box, "npr:style").style, Sdf.Path("/World/LineStyles/TechnicalPen/Line"))
 
     def test_a_preset_in_the_stage_keeps_its_changes(self):
         found = {preset.name: preset for preset in styles.presets(STYLES_DIR)}
@@ -409,10 +409,10 @@ class PresetTest(unittest.TestCase):
         box, ball = stage.GetPrimAtPath("/World/Box"), stage.GetPrimAtPath("/World/Group/Ball")
         styles.apply_preset(stage, [box], found["TechnicalPen"])
         line = stage.GetPrimAtPath("/World/LineStyles/TechnicalPen/Line")
-        styles.set_value(line, "line:width", 7)
+        styles.set_value(line, "npr:width", 7)
         styles.apply_preset(stage, [ball], found["TechnicalPen"])
-        self.assertEqual(styles.value(line, "line:width"), 7)
-        self.assertEqual(styles.binding(ball, "line:style").style, line.GetPath())
+        self.assertEqual(styles.value(line, "npr:width"), 7)
+        self.assertEqual(styles.binding(ball, "npr:style").style, line.GetPath())
 
     def test_the_stage_needs_no_other_file(self):
         found = {preset.name: preset for preset in styles.presets(STYLES_DIR)}

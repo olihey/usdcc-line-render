@@ -13,7 +13,7 @@
 
 PXR_NAMESPACE_OPEN_SCOPE
 
-TF_DEFINE_PRIVATE_TOKENS(_tokens, ((productType, "line:productType"))(svg));
+TF_DEFINE_PRIVATE_TOKENS(_tokens, ((productType, "npr:productType"))(svg));
 
 namespace {
 
@@ -40,7 +40,7 @@ void FindPixels(float low, float high, int count, int* first, int* last)
 }
 
 // False when there is nothing to draw.
-bool FrameProduct(HdRenderProductSchema product, HdCamera const& camera, ulr::Frame* frame)
+bool FrameProduct(HdRenderProductSchema product, HdCamera const& camera, usdcc_npr::Frame* frame)
 {
     GfVec2i size = Read(product.GetResolution(), GfVec2i(0));
     if (size[0] <= 0 || size[1] <= 0)
@@ -70,11 +70,11 @@ bool FrameProduct(HdRenderProductSchema product, HdCamera const& camera, ulr::Fr
 
 }  // namespace
 
-std::vector<HdUlrSvgFile> HdUlrFindSvgProducts(HdRenderIndex* index, HdRenderPassState const& passState,
-                                               ulr::Frame const& pass, std::string* problems)
+std::vector<HdUsdccNprSvgFile> HdUsdccNprFindSvgProducts(HdRenderIndex* index, HdRenderPassState const& passState,
+                                                         usdcc_npr::Frame const& pass, std::string* problems)
 {
-    std::vector<HdUlrSvgFile> files;
-    HdRenderSettingsSchema settings = HdUlrFindRenderSettings(*index);
+    std::vector<HdUsdccNprSvgFile> files;
+    HdRenderSettingsSchema settings = HdUsdccNprFindRenderSettings(*index);
     if (!settings)
         return files;
     HdRenderProductVectorSchema products = settings.GetRenderProducts();
@@ -86,7 +86,7 @@ std::vector<HdUlrSvgFile> HdUlrFindSvgProducts(HdRenderIndex* index, HdRenderPas
         const auto leaveOut = [&](std::string const& reason) {
             *problems += "<" + Read(product.GetPath(), SdfPath()).GetString() + "> is not written: " + reason + "\n";
         };
-        HdUlrSvgFile file{Read(product.GetName(), TfToken()).GetString(), pass};
+        HdUsdccNprSvgFile file{Read(product.GetName(), TfToken()).GetString(), pass};
         if (file.path.empty())
         {
             leaveOut("it has no productName");

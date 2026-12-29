@@ -4,7 +4,7 @@
 #include <cstddef>
 #include <vector>
 
-namespace ulr {
+namespace usdcc_npr {
 
 // What lies in a part of a picture before it is rubbed, and after.
 struct Dust
@@ -22,4 +22,4 @@ struct Dust
 // Spreads the dust of each pixel as far as it says. None is lost but beyond the borders.
 void spread(Dust* dust);
 
-}  // namespace ulr
+}  // namespace usdcc_npr

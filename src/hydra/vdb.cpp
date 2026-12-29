@@ -87,7 +87,7 @@ openvdb::GridPtrVecPtr ReadGrids(std::string const& file)
 
 // Of the grids in a file. The same rules as Storm's.
 template <class Grid = openvdb::FloatGrid>
-typename Grid::ConstPtr FindGrid(openvdb::GridPtrVec const& grids, HdUlrVdbGrid const& asked)
+typename Grid::ConstPtr FindGrid(openvdb::GridPtrVec const& grids, HdUsdccNprVdbGrid const& asked)
 {
     int index = 0;
     for (openvdb::GridBase::Ptr const& grid : grids)
@@ -129,7 +129,7 @@ struct Steps
 
 // A grid at the places of the volume's voxels, which `steps` has in the grid `from`.
 std::vector<float> Sample(openvdb::FloatGrid const& grid, openvdb::FloatGrid const& from, Steps const& steps,
-                          ulr::Volume const& volume)
+                          usdcc_npr::Volume const& volume)
 {
     std::vector<float> values(size_t(volume.size[0]) * size_t(volume.size[1]) * size_t(volume.size[2]));
     WorkParallelForN(size_t(volume.size[2]), [&](size_t begin, size_t end) {
@@ -149,10 +149,10 @@ std::vector<float> Sample(openvdb::FloatGrid const& grid, openvdb::FloatGrid con
 }
 
 // How smoke moves, around the places of the volume's voxels, which `steps` has in the grid `from`.
-ulr::Flow SampleFlow(openvdb::Vec3fGrid const& grid, openvdb::FloatGrid const& from, Steps const& steps,
-                     ulr::Volume const& volume)
+usdcc_npr::Flow SampleFlow(openvdb::Vec3fGrid const& grid, openvdb::FloatGrid const& from, Steps const& steps,
+                           usdcc_npr::Volume const& volume)
 {
-    ulr::Flow flow;
+    usdcc_npr::Flow flow;
     const int most = std::max({volume.size[0], volume.size[1], volume.size[2]});
     const int step = std::max(1, (most + kMostFlow - 2) / (kMostFlow - 1));
     flow.step = double(step);
@@ -188,7 +188,7 @@ ulr::Flow SampleFlow(openvdb::Vec3fGrid const& grid, openvdb::FloatGrid const& f
     return flow;
 }
 
-std::shared_ptr<const ulr::Volume> Read(HdUlrVdbSmoke const& smoke, std::string* problem)
+std::shared_ptr<const usdcc_npr::Volume> Read(HdUsdccNprVdbSmoke const& smoke, std::string* problem)
 {
     openvdb::initialize();
     openvdb::GridPtrVecPtr const grids = ReadGrids(smoke.density.file);
@@ -215,7 +215,7 @@ std::shared_ptr<const ulr::Volume> Read(HdUlrVdbSmoke const& smoke, std::string*
     if (box.empty())
         return nullptr;
 
-    auto volume = std::make_shared<ulr::Volume>();
+    auto volume = std::make_shared<usdcc_npr::Volume>();
     // Smoke fades beyond its last voxel, and is not cut off there. So there is one more on each side.
     const int most = std::max(smoke.resolution, 4) - 2;
     Steps steps;
@@ -273,7 +273,7 @@ std::shared_ptr<const ulr::Volume> Read(HdUlrVdbSmoke const& smoke, std::string*
 
 }  // namespace
 
-std::shared_ptr<const ulr::Volume> HdUlrReadVdb(HdUlrVdbSmoke const& smoke, std::string* problem)
+std::shared_ptr<const usdcc_npr::Volume> HdUsdccNprReadVdb(HdUsdccNprVdbSmoke const& smoke, std::string* problem)
 {
     // OpenVDB throws at a file that is none of its own, or a broken one.
     try

@@ -18,18 +18,19 @@
 
 PXR_NAMESPACE_OPEN_SCOPE
 
-HdUlrRenderPass::HdUlrRenderPass(HdRenderIndex* index, HdRprimCollection const& collection,
-                                 HdUlrRenderParam* renderParam, HdRenderThread* renderThread, HdUlrRenderJob* job)
+HdUsdccNprRenderPass::HdUsdccNprRenderPass(HdRenderIndex* index, HdRprimCollection const& collection,
+                                           HdUsdccNprRenderParam* renderParam, HdRenderThread* renderThread,
+                                           HdUsdccNprRenderJob* job)
     : HdRenderPass(index, collection), _renderParam(renderParam), _renderThread(renderThread), _job(job)
 {
 }
 
-HdUlrRenderPass::~HdUlrRenderPass()
+HdUsdccNprRenderPass::~HdUsdccNprRenderPass()
 {
     _renderThread->StopRender();
 }
 
-bool HdUlrRenderPass::IsConverged() const
+bool HdUsdccNprRenderPass::IsConverged() const
 {
     for (HdRenderPassAovBinding const& binding : _aovBindings)
         if (binding.renderBuffer && !binding.renderBuffer->IsConverged())
@@ -37,7 +38,7 @@ bool HdUlrRenderPass::IsConverged() const
     return true;
 }
 
-void HdUlrRenderPass::_Execute(HdRenderPassStateSharedPtr const& renderPassState, TfTokenVector const& renderTags)
+void HdUsdccNprRenderPass::_Execute(HdRenderPassStateSharedPtr const& renderPassState, TfTokenVector const& renderTags)
 {
     HdRenderPassAovBindingVector aovBindings = renderPassState->GetAovBindings();
     // A binding may name its buffer by path only.
@@ -61,7 +62,7 @@ void HdUlrRenderPass::_Execute(HdRenderPassStateSharedPtr const& renderPassState
     // The framing's rows count from the top, a buffer's from the bottom.
     GfRect2i window(GfVec2i(0), width, height);
     // The whole picture is what the camera sees: a host may draw a part of it, as a tile is, or more around it, and
-    // lengths in pixels go by its height (see ulr::StyleSettings::referenceHeight).
+    // lengths in pixels go by its height (see usdcc_npr::StyleSettings::referenceHeight).
     double fullHeight = double(height);
     const CameraUtilFraming& framing = renderPassState->GetFraming();
     if (framing.IsValid())
@@ -74,11 +75,11 @@ void HdUlrRenderPass::_Execute(HdRenderPassStateSharedPtr const& renderPassState
     const int sceneVersion = _renderParam->GetSceneVersion();
     const HdRenderDelegate* delegate = GetRenderIndex()->GetRenderDelegate();
     const int settingsVersion = int(delegate->GetRenderSettingsVersion());
-    const VtDictionary stageSettings = HdUlrReadStageSettings(*GetRenderIndex());
+    const VtDictionary stageSettings = HdUsdccNprReadStageSettings(*GetRenderIndex());
     const GfMatrix4d view = renderPassState->GetWorldToViewMatrix();
     const GfMatrix4d projection = renderPassState->GetProjectionMatrix();
 
-    ulr::Frame frame;
+    usdcc_npr::Frame frame;
     frame.view = view;
     frame.projection = projection;
     frame.width = width;
@@ -86,10 +87,10 @@ void HdUlrRenderPass::_Execute(HdRenderPassStateSharedPtr const& renderPassState
     frame.window = window;
     frame.fullHeight = fullHeight;
     frame.renderTags = renderTags;
-    frame.lens = HdUlrReadLens(renderPassState->GetCamera(), *GetRenderIndex());
+    frame.lens = HdUsdccNprReadLens(renderPassState->GetCamera(), *GetRenderIndex());
     for (HdRenderPassAovBinding const& binding : aovBindings)
-        frame.inParts = frame.inParts || binding.aovName == HdUlrAovTokens->reflection ||
-                        binding.aovName == HdUlrAovTokens->direct;
+        frame.inParts = frame.inParts || binding.aovName == HdUsdccNprAovTokens->reflection ||
+                        binding.aovName == HdUsdccNprAovTokens->direct;
 
     if (HdSceneGlobalsSchema const globals =
             HdSceneGlobalsSchema::GetFromSceneIndex(GetRenderIndex()->GetTerminalSceneIndex()))
@@ -107,15 +108,15 @@ void HdUlrRenderPass::_Execute(HdRenderPassStateSharedPtr const& renderPassState
 
     // A viewport must not write files while someone moves around in it. A host that renders for good
     // says so.
-    std::vector<HdUlrSvgFile> files;
+    std::vector<HdUsdccNprSvgFile> files;
     std::string problems;
     const bool isViewport = delegate->GetRenderSetting(HdRenderSettingsTokens->enableInteractive, true);
     frame.writesPlaces = !isViewport;
     if (!isViewport)
-        files = HdUlrFindSvgProducts(GetRenderIndex(), *renderPassState, frame, &problems);
+        files = HdUsdccNprFindSvgProducts(GetRenderIndex(), *renderPassState, frame, &problems);
     // Once, although a host comes here again and again until the image is whole.
     if (problems != _problems && !problems.empty())
-        TF_WARN("usdcc Line: %s", problems.c_str());
+        TF_WARN("usdcc NPR: %s", problems.c_str());
     _problems = problems;
 
     if (settingsVersion == _settingsVersion && stageSettings == _stageSettings && window == _window &&
@@ -155,48 +156,48 @@ void HdUlrRenderPass::_Execute(HdRenderPassStateSharedPtr const& renderPassState
     _files = files;
     _isBehind = false;
 
-    frame.settings = HdUlrReadSettings(*delegate, stageSettings);
+    frame.settings = HdUsdccNprReadSettings(*delegate, stageSettings);
     // A picture that is rendered for good has the depth and the ids of its lines alone, as a file of it says.
     frame.settings.pickSurfaces = frame.settings.pickSurfaces && isViewport;
     // A mesh has read where it was before these settings were known to have changed: without a new frame nothing
     // tells it. It reads again before the next pass, and that one draws: a picture of now would be a wrong one,
     // and could be taken for the finished one.
     const uint64_t asked = _renderParam->GetSampling();
-    const bool isStale = asked != 0 && asked != HdUlrRenderParam::SamplingOf(frame.settings.motion);
+    const bool isStale = asked != 0 && asked != HdUsdccNprRenderParam::SamplingOf(frame.settings.motion);
     if (isStale && !_wasStale)
     {
         _wasStale = true;
         _renderParam->SetSampling(0);
-        HdUlrDirtyPlacements(*GetRenderIndex());
+        HdUsdccNprDirtyPlacements(*GetRenderIndex());
         _sceneVersion = -1;  // no scene has this one, so the next pass starts over
         for (HdRenderPassAovBinding const& binding : aovBindings)
             if (binding.renderBuffer)
-                static_cast<HdUlrRenderBuffer*>(binding.renderBuffer)->SetConverged(false);
+                static_cast<HdUsdccNprRenderBuffer*>(binding.renderBuffer)->SetConverged(false);
         return;
     }
     _wasStale = false;
     // The same for materials, which are not read while no frame draws lines in mirrors or behind clear surfaces:
     // this one does, and some have been left out. They are read before the next pass.
-    const ulr::StyleSettings& styles = frame.settings.styles;
+    const usdcc_npr::StyleSettings& styles = frame.settings.styles;
     _renderParam->SetMaterialsShown(styles.reflection.show.value_or(false) || styles.through.show.value_or(false));
     const bool isUnread = _renderParam->WantsMaterials() && _renderParam->HasUnreadMaterials();
     if (isUnread && !_wasUnread)
     {
         _wasUnread = true;
-        HdUlrDirtyUnreadMaterials(*GetRenderIndex());
+        HdUsdccNprDirtyUnreadMaterials(*GetRenderIndex());
         _sceneVersion = -1;
         for (HdRenderPassAovBinding const& binding : aovBindings)
             if (binding.renderBuffer)
-                static_cast<HdUlrRenderBuffer*>(binding.renderBuffer)->SetConverged(false);
+                static_cast<HdUsdccNprRenderBuffer*>(binding.renderBuffer)->SetConverged(false);
         return;
     }
     _wasUnread = false;
-    for (HdUlrSvgFile& file : files)
+    for (HdUsdccNprSvgFile& file : files)
         file.frame.settings = frame.settings;
     _job->Set(frame, aovBindings, files);
     for (HdRenderPassAovBinding const& binding : aovBindings)
         if (binding.renderBuffer)
-            static_cast<HdUlrRenderBuffer*>(binding.renderBuffer)->SetConverged(false);
+            static_cast<HdUsdccNprRenderBuffer*>(binding.renderBuffer)->SetConverged(false);
     _renderThread->StartRender();
 }
 

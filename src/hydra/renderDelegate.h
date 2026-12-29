@@ -12,12 +12,12 @@
 
 PXR_NAMESPACE_OPEN_SCOPE
 
-class HdUlrRenderDelegate final : public HdRenderDelegate
+class HdUsdccNprRenderDelegate final : public HdRenderDelegate
 {
 public:
-    HdUlrRenderDelegate();
-    explicit HdUlrRenderDelegate(HdRenderSettingsMap const& settingsMap);
-    ~HdUlrRenderDelegate() override;
+    HdUsdccNprRenderDelegate();
+    explicit HdUsdccNprRenderDelegate(HdRenderSettingsMap const& settingsMap);
+    ~HdUsdccNprRenderDelegate() override;
 
     TfTokenVector const& GetSupportedRprimTypes() const override;
     TfTokenVector const& GetSupportedSprimTypes() const override;
@@ -29,7 +29,7 @@ public:
     HdAovDescriptor GetDefaultAovDescriptor(TfToken const& name) const override;
     VtDictionary GetRenderStats() const override;
 
-    // "writeSvg" writes what the viewport shows, to `file` or else to the setting line:svgFile. "writeVolumes" writes
+    // "writeSvg" writes what the viewport shows, to `file` or else to the setting npr:svgFile. "writeVolumes" writes
     // what the last picture has found for each volume to `file`, for a plugin of a host that can't see the stats:
     // {"volumes": {"/World/Smoke": {"strength": 8.8, "hottest": 1200}}}, the second if anything is hot.
     HdCommandDescriptors GetCommandDescriptors() const override;
@@ -57,10 +57,10 @@ private:
     bool _WriteVolumes(std::string const& file) const;
 
     HdResourceRegistrySharedPtr _resourceRegistry;
-    ulr::Scene _scene;
-    HdUlrRenderJob _job{&_scene};
+    usdcc_npr::Scene _scene;
+    HdUsdccNprRenderJob _job{&_scene};
     HdRenderThread _renderThread;
-    std::unique_ptr<HdUlrRenderParam> _renderParam;
+    std::unique_ptr<HdUsdccNprRenderParam> _renderParam;
 };
 
 PXR_NAMESPACE_CLOSE_SCOPE

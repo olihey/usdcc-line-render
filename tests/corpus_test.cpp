@@ -2,7 +2,7 @@
 // exact arithmetic says are visible.
 //
 // Usage: corpus_test <scene.usda> <method> <known_failures.txt> [folder for pictures]
-// The method is a value of line:visibility.
+// The method is a value of npr:visibility.
 //
 //        corpus_test <scene.usda> <method> --sweep <views> [folder for pictures]
 //
@@ -90,7 +90,7 @@ class Renderer
 public:
     Renderer(UsdStageRefPtr stage, const std::string& method) : _stage(std::move(stage))
     {
-        if (!_engine.SetRendererPlugin(TfToken("HdUlrRendererPlugin")))
+        if (!_engine.SetRendererPlugin(TfToken("HdUsdccNprRendererPlugin")))
         {
             // The engine would go on with another renderer.
             std::printf("FAIL the renderer does not load: is PXR_PLUGINPATH_NAME set?\n");
@@ -100,22 +100,22 @@ public:
         _engine.SetEnablePresentation(false);
         _engine.SetRenderViewport(GfVec4d(0, 0, kSize, kSize));
         _engine.SetRendererAov(HdAovTokens->color);
-        _engine.SetRendererSetting(TfToken("line:width"), VtValue(kWidth));
-        _engine.SetRendererSetting(TfToken("line:creaseAngle"), VtValue(float(kCreaseAngle)));
-        _engine.SetRendererSetting(TfToken("line:visibility"), VtValue(TfToken(method)));
+        _engine.SetRendererSetting(TfToken("npr:width"), VtValue(kWidth));
+        _engine.SetRendererSetting(TfToken("npr:creaseAngle"), VtValue(float(kCreaseAngle)));
+        _engine.SetRendererSetting(TfToken("npr:visibility"), VtValue(TfToken(method)));
         // The exact answer has the edges of the meshes, however coarse they are.
-        _engine.SetRendererSetting(TfToken("line:roundMeshes"), VtValue(TfToken("never")));
+        _engine.SetRendererSetting(TfToken("npr:roundMeshes"), VtValue(TfToken("never")));
         // The exact answer has no lines where solids run into each other. Where they only touch, the
         // renderer must find that there are none.
         const VtDictionary scene = _stage->GetRootLayer()->GetCustomLayerData();
-        _engine.SetRendererSetting(TfToken("line:intersection:show"),
+        _engine.SetRendererSetting(TfToken("npr:intersection:show"),
                                    VtValue(!VtDictionaryGet<bool>(scene, "corpus:crossings", VtDefault = false)));
     }
 
     // Coverage, a float a pixel, rows from the bottom.
     std::vector<float> render(const SdfPath& camera, bool hideOccluded)
     {
-        _engine.SetRendererSetting(TfToken("line:hideOccluded"), VtValue(hideOccluded));
+        _engine.SetRendererSetting(TfToken("npr:hideOccluded"), VtValue(hideOccluded));
         _engine.SetCameraPath(camera);
         const auto start = std::chrono::steady_clock::now();
         do

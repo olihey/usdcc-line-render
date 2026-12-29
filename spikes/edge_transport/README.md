@@ -2,6 +2,8 @@
 
 Run on OpenUSD 26.11.1, macOS arm64, 26 December 2026.
 
+The names here are those of the time: the renderer is usdcc NPR now and attributes start with `npr:`, not `line:`.
+
 The question was how forced edges, line sets and line styles authored in a USD stage get to
 a render delegate. It was answered in two parts.
 

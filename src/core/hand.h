@@ -3,7 +3,7 @@
 
 #include "core/stroke.h"
 
-namespace ulr {
+namespace usdcc_npr {
 
 // Draws the strokes whose style asks for it (see LineStyle) as a hand would: each becomes one stroke or
 // more, with points close enough to each other to follow the hand. The others stay as they are. This
@@ -16,4 +16,4 @@ namespace ulr {
 // weighLine().
 void drawByHand(const StyleTable& styles, double pixel, double middle, Strokes* strokes);
 
-}  // namespace ulr
+}  // namespace usdcc_npr

@@ -6,7 +6,7 @@
 
 using namespace pxr;
 
-namespace ulr {
+namespace usdcc_npr {
 
 namespace {
 
@@ -432,4 +432,4 @@ std::vector<StyleLayer> StyleTable::layers() const
     return layers;
 }
 
-}  // namespace ulr
+}  // namespace usdcc_npr
