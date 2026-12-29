@@ -989,6 +989,9 @@ a curve. For a large print, ask for a high resolution or a small tolerance.
 - Surfaces that only touch get no line for it: a box on a floor has its own edges there, but a ball has
   none. Two that lie nearly in one plane, by more than rounding, may cross many times, with a line for
   each.
+- Two objects that lie to each other as two others do, with the same meshes, are compared once. So are two that
+  move, turn or grow as one from picture to picture. For that the place of one is taken as seen from the other, in
+  steps finer than rounding, and what goes into each other by less than two and a half times the rounding only touches.
 - A mesh that changes its shape is compared with its neighbours and itself again for every picture. For
   one of half a million triangles that takes half as long again as without, and
   `line:intersection:show` turns it off.

@@ -1,6 +1,9 @@
 // Where surfaces run through each other: lines that no mesh has an edge for. They depend on the
 // scene alone, so they are kept until something moves.
 //
+// Two surfaces that lie to each other as two others do, with the same geometry, have the same lines. They are
+// found once, in the space of the first of the two, so a group that moves as one keeps them too.
+//
 // Surfaces that only touch have no such line. Whether they do is decided as for visibility: by how
 // far rounding can have moved the points.
 #pragma once
@@ -38,12 +41,13 @@ struct Crossings
     std::vector<Crossing> pieces;
 };
 
-// Two instances that run through each other. Or one that does so with itself: then both are the same
-// one, and the points are in the space of its mesh.
+// Two instances that run through each other. Or one that does so with itself: then both are the same one.
 struct Meeting
 {
     int instance[2];
     std::shared_ptr<const Crossings> crossings;  // never without a piece
+    // Whether the points are in the space of the first one's mesh, and not in the scene's.
+    bool isInMesh = false;
 };
 
 class Intersections
@@ -58,7 +62,9 @@ public:
     const std::vector<Meeting>& meetings() const { return _meetings; }
 
 private:
-    // One surface, or a pair of them. For one with itself both are the same, and not placed.
+    // One surface, or a pair of them. One with itself has no second, and is not placed. Of a pair the first is not
+    // placed and the second is where it is as seen from the first, in steps. Or both are where they are in the
+    // scene, if the first is placed in a way that keeps no distances.
     struct Key
     {
         uint64_t version[2];
