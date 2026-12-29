@@ -40,6 +40,7 @@ private:
     std::vector<HdUlrSvgFile> _files;
     bool _isBehind = false;  // the camera or the scene has changed since, but that render is finished first
     bool _wasStale = false;  // the last pass drew nothing, for meshes to read again first
+    bool _wasUnread = false;  // the same, for materials to be read first
 
     std::string _problems;  // that were reported last
 };

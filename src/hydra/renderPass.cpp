@@ -2,6 +2,7 @@
 
 #include "hydra/lineStyle.h"
 
+#include "hydra/material.h"
 #include "hydra/renderBuffer.h"
 #include "hydra/renderSettings.h"
 
@@ -145,6 +146,22 @@ void HdUlrRenderPass::_Execute(HdRenderPassStateSharedPtr const& renderPassState
         return;
     }
     _wasStale = false;
+    // The same for materials, which are not read while no frame draws lines in mirrors or behind clear surfaces:
+    // this one does, and some have been left out. They are read before the next pass.
+    const ulr::StyleSettings& styles = frame.settings.styles;
+    _renderParam->SetMaterialsShown(styles.reflection.show.value_or(false) || styles.through.show.value_or(false));
+    const bool isUnread = _renderParam->WantsMaterials() && _renderParam->HasUnreadMaterials();
+    if (isUnread && !_wasUnread)
+    {
+        _wasUnread = true;
+        HdUlrDirtyUnreadMaterials(*GetRenderIndex());
+        _sceneVersion = -1;
+        for (HdRenderPassAovBinding const& binding : aovBindings)
+            if (binding.renderBuffer)
+                static_cast<HdUlrRenderBuffer*>(binding.renderBuffer)->SetConverged(false);
+        return;
+    }
+    _wasUnread = false;
     for (HdUlrSvgFile& file : files)
         file.frame.settings = frame.settings;
     _job->Set(frame, aovBindings, files);

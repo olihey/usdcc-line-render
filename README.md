@@ -757,6 +757,9 @@ In usdcc, the [Line Styles panel](#styles-in-usdcc) sets all of this but the fra
 With `line:reflection:show`, flat mirrors show the lines of what they reflect. Those lines are where a renderer that
 traces rays has the reflection. They end at the border of the mirror, and go behind what stands in front of it.
 
+Materials are only read while a frame draws these lines or the [lines behind clear surfaces](#lines-behind-clear-surfaces),
+by a setting or by the style of an object. A stage with thousands of materials starts no slower for them.
+
 A flat part of a mesh is a mirror if its material makes it one:
 
 - Its roughness is at most 0.05.
