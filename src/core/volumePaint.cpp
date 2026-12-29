@@ -294,7 +294,8 @@ public:
 
     void addLines(const Shapes& shapes, Strokes* out)
     {
-        const int base = _styles.add(_instance.placement->styles);
+        const VolumePlacement& placement = *_instance.placement;
+        const int base = _styles.add(placement.styles[size_t(placement.instanceStyles[size_t(_instance.index)])]);
         const int crease = base + StyleTable::index(kLineCrease, false);
         const auto isAtRim = [&](const GfVec2f& p) {
             for (const GfVec2f& way : {GfVec2f(1, 0), GfVec2f(0, 1), GfVec2f(-1, 0), GfVec2f(0, -1)})
@@ -304,8 +305,12 @@ public:
         };
         if (_styles.draws(crease))
         {
+            // What is hot covers the borders of the tones.
+            const auto isCovered = [&](const GfVec2f& p) {
+                return isAtRim(p) || (shapes.hasHot && shapes.hot.sample(p) > 0.0f);
+            };
             for (const Field& tone : shapes.above)
-                _addBorders(tone, crease, isAtRim, kEndPoint, out);
+                _addBorders(tone, crease, isCovered, kEndPoint, out);
             if (shapes.hasHot)
                 _addBorders(shapes.hot, crease, isAtRim, kEndPoint, out);
         }
@@ -528,7 +533,7 @@ bool addVolumes(const Scene& scene, const Frame& frame, const std::function<bool
         const VolumePlacement& placement = *volumes[i].placement;
         smokes.push_back(std::make_unique<Smoke>(*volumes[i].volume, placement.instances[size_t(volumes[i].index)],
                                                  frame, placement.look.strength));
-        stats->strengths.push_back(smokes[i]->strength());
+        stats->strengths.emplace(*volumes[i].id, smokes[i]->strength());
         if (cancelled())
             return false;
         if (smokes[i]->strength() <= 0.0)

@@ -60,6 +60,23 @@ add_library(hdUlr SHARED
     hydra/texture.cpp
 )
 target_link_libraries(hdUlr PRIVATE ulr_core ar hd hdsi hf hio cameraUtil pxOsd plug usd usdImaging)
+# Volumes, if this OpenUSD was built with OpenVDB.
+if(TARGET hioOpenVDB)
+    find_library(ULR_OPENVDB_LIBRARY NAMES openvdb HINTS "${ULR_PXR_ROOT}/lib" REQUIRED)
+    message(STATUS "usdcc-line-render: OpenVDB from ${ULR_OPENVDB_LIBRARY}")
+    # The target has the paths of the machine that built OpenUSD, which need not be this one.
+    set_target_properties(hioOpenVDB PROPERTIES
+        INTERFACE_INCLUDE_DIRECTORIES "${ULR_PXR_ROOT}/include"
+        INTERFACE_SYSTEM_INCLUDE_DIRECTORIES "${ULR_PXR_ROOT}/include"
+        INTERFACE_LINK_LIBRARIES "ar;gf;hio;tf;usd;${ULR_OPENVDB_LIBRARY}"
+        INTERFACE_COMPILE_DEFINITIONS "$<$<PLATFORM_ID:Windows>:OPENVDB_DLL>"
+    )
+    target_sources(hdUlr PRIVATE hydra/vdb.cpp hydra/volume.cpp)
+    target_link_libraries(hdUlr PRIVATE hioOpenVDB work)
+    target_compile_definitions(hdUlr PRIVATE ULR_WITH_OPENVDB)
+else()
+    message(STATUS "usdcc-line-render: this OpenUSD has no OpenVDB, so volumes are not drawn")
+endif()
 # Installed in an OpenUSD install's plugin/usd, OpenUSD's libraries are in the install's lib. (On
 # macOS usdcc's pack writes the relative path itself.)
 set(_ulr_install_rpath "${ULR_PXR_ROOT}/lib")

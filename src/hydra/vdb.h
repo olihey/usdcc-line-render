@@ -1,0 +1,42 @@
+// Smoke from OpenVDB files. Nothing else in the delegate knows that library.
+#pragma once
+
+#include "core/volume.h"
+
+#include <pxr/pxr.h>
+
+#include <memory>
+#include <optional>
+#include <string>
+
+PXR_NAMESPACE_OPEN_SCOPE
+
+struct HdUlrVdbGrid
+{
+    std::string file;  // resolved
+    std::string name;  // empty for the first one that has a number for each voxel
+    int index = 0;     // among those of this name
+
+    bool operator==(HdUlrVdbGrid const& other) const
+    {
+        return file == other.file && name == other.name && index == other.index;
+    }
+};
+
+struct HdUlrVdbSmoke
+{
+    HdUlrVdbGrid density;
+    std::optional<HdUlrVdbGrid> heat;
+    int resolution = 0;  // the most voxels along a side: a finer grid is read in larger steps
+
+    bool operator==(HdUlrVdbSmoke const& other) const
+    {
+        return density == other.density && heat == other.heat && resolution == other.resolution;
+    }
+};
+
+// The density is that of the file, but for a level set, which has 1 inside. What is hot goes from 0 to 1, for the
+// hottest place there. Null if there is no smoke, and `problem` says why unless that is just how the file is.
+std::shared_ptr<const ulr::Volume> HdUlrReadVdb(HdUlrVdbSmoke const& smoke, std::string* problem);
+
+PXR_NAMESPACE_CLOSE_SCOPE

@@ -244,6 +244,8 @@ VolumePlacement placed(const GfVec3d& where, VolumeLook::Fill fill = VolumeLook:
 {
     VolumePlacement placement;
     placement.instances = {GfMatrix4d().SetTranslate(where)};
+    placement.styles = {{}};
+    placement.instanceStyles = {0};
     placement.primId = primId;
     placement.look.fill = fill;
     return placement;

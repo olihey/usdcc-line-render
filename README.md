@@ -1,9 +1,9 @@
 # usdcc Line
 
 A Hydra render delegate for OpenUSD that draws the lines of a stage and nothing else: technical
-drawings, building instructions, comics. Surfaces hide lines but are never drawn. The image is
-transparent everywhere else, so it can lie over the picture of another renderer, unless a
-[setting](#paper) asks for the sheet of paper too.
+drawings, building instructions, comics. Surfaces hide lines but are never drawn, and only
+[smoke](#volumes) can be filled. The image is transparent everywhere else, so it can lie over the
+picture of another renderer, unless a [setting](#paper) asks for the sheet of paper too.
 
 The renderer is young: every stage of the pipeline is there in a simple form. The design and the
 roadmap are in [the research report](reports/USD%20Hydra%20line%20render%20delegate.md).
@@ -43,6 +43,7 @@ These come with the renderer, in [styles](styles), and an object asks for one by
 - [Watercolor](#watercolor) that flows before it dries: dark borders, pigment in the hollows of the paper, and
   colors that run into each other, with three styles, and two for ink washes and sumi-e.
 - [An airbrush and a spray can](#airbrush), with soft borders and drops.
+- [Volumes](#volumes) from OpenVDB files: smoke as outlines, or painted in a few flat tones.
 - [Paper](#paper) of five kinds, canvas among them, that pencil and paint feel, and that can be drawn too.
 - Hidden line removal with Embree, and anti-aliased lines from a deterministic CPU rasterizer.
 - [Depth of field](#depth-of-field): lines as blurred as the camera's lens makes what they are on.
@@ -241,6 +242,7 @@ same with and without it.
 | `LineStyle` | a prim type | All attributes of a [style](#line-styles) |
 | `LineStyleBindingAPI` | any prim | `line:style`, `line:outline:style` and the other relationships |
 | `LineMotionAPI` | any prim | `line:motion`, `line:motion:joints` and the numbers of a [smear](#smear-frames) |
+| `LineVolumeAPI` | any prim | `line:volume:*` for the [volumes](#volumes) in it |
 | `LineSettingsAPI` | `RenderSettings` | Which lines there are, how wide each type is, and how they are found |
 | `LineLookAPI`, `LineHandAPI`, `LineDryMediaAPI`, `LinePaintAPI` | `RenderSettings` | The look of all lines. A `LineStyle` has these built in |
 | `LineTypeAPI:<type>` | `RenderSettings` | The look of one type: `outline`, `hidden`, `under` and so on |
@@ -644,6 +646,57 @@ A style of your own:
 - Picking finds a line in all of its width.
 - An [SVG file](#svg-files) has no soft border. A line has its mean tone there, in all of its width.
 
+## Volumes
+
+A `Volume` prim with an `OpenVDBAsset` is drawn as smoke is in a comic. By itself it gets lines: its border is an `outline`,
+and the borders between its light, its middle tone and its shadow are `crease`s. They have the [styles](#line-styles)
+of those. With `line:volume:fill = "shapes"` each tone is also an area of one color:
+
+```usda
+def Volume "Smoke" (prepend apiSchemas = ["LineVolumeAPI"])
+{
+    token line:volume:fill = "shapes"
+    rel line:volume:fill:style = </Styles/Gouache>
+    rel field:density = </Smoke/density>
+    rel field:temperature = </Smoke/temperature>
+    def OpenVDBAsset "density"
+    {
+        asset filePath = @smoke.vdb@
+        token fieldName = "density"
+    }
+    def OpenVDBAsset "temperature"
+    {
+        asset filePath = @smoke.vdb@
+        token fieldName = "temperature"
+    }
+}
+```
+
+| Attribute | Default | |
+|---|---|---|
+| `line:volume:fill` | `none` | `none` or `shapes` |
+| `line:volume:fill:style` | | A relationship to the `LineStyle` of the paint: its medium with the numbers of that, its opacity, and its width for the brush. Without one it is ink |
+| `line:volume:colors` | three | One for each tone, from shadow to light |
+| `line:volume:hotColor` | yellow | Of what is hot |
+| `line:volume:cuts` | 0.3, 0.5 | How lit smoke is, from 0 to 1, where one tone ends and the next one begins. Without them they are spread evenly |
+| `line:volume:strength` | 0 | How much smoke hides: all but exp(-strength) of what is behind it, for a density of 1 over one unit of the scene. With 0 each picture finds its own |
+| `line:volume:smooth` | 2.2 | Pixels at the [reference height](#picture-size) by which the tones are blurred before they are cut |
+| `line:volume:resolution` | 256 | The most voxels along a side that are read, up to 512. A finer file is read in larger steps |
+
+What a prim says goes for all volumes below it, unless one says otherwise.
+
+- The smoke is the field `density`, or the only one there is. What is hot is `temperature`, `heat` or `flame`, and the
+  hottest place of a file counts as 1. A level set is as good as smoke. Grids need one `float` for each voxel.
+- The light comes from the upper left, as it does for [paint](#paint). Lights of the stage do nothing.
+- Smoke hides a line where it hides more than half of it. Surfaces hide smoke, and get their own outline there.
+- Areas lie under all lines, those of the far volume first. [Watercolor](#watercolor) lies under everything, so smoke in
+  watercolor is under smoke in ink whichever is nearer.
+- For an animation, set `line:volume:strength`. Without it the shapes swell and shrink with what each picture finds. The
+  render stats have the number of each volume as `volumeStrengths`.
+- Volumes are not in [SVG files](#svg-files), and not seen in [mirrors](#lines-in-mirrors).
+- A material does nothing, and there are no Field3D files.
+- It needs an OpenUSD that was [built with OpenVDB](#build).
+
 ## Paper
 
 Ink does not feel what it lies on. A pencil, paint and watercolor do, and what that is are [settings](#settings),
@@ -1030,7 +1083,7 @@ resolution or a small tolerance.
 ## What is missing
 
 - No `LineSet` prims that choose lines by a collection.
-- No washes over faces: only lines are drawn, also in [watercolor](#watercolor).
+- No washes over faces: only lines are drawn, also in [watercolor](#watercolor), and the smoke of [volumes](#volumes).
 - A thin line is not cut back beside a thick one, only drawn below it. In a picture, dashed lines
   of two objects at the same place fill each other's gaps. In an SVG file they do not.
 - A `RenderProduct` has no line settings of its own: all products look like their `RenderSettings` prim
@@ -1066,7 +1119,7 @@ resolution or a small tolerance.
 ## Build
 
 Needs CMake 3.24, OpenUSD 26.11 or later with imaging, and Embree 4. `ULR_PXR_ROOT` is the folder
-that holds `pxrConfig.cmake`.
+that holds `pxrConfig.cmake`. If that OpenUSD was built with `--openvdb`, the renderer draws [volumes](#volumes).
 
 ```bash
 cmake -S . -B build -G Ninja -DULR_PXR_ROOT=$HOME/deps/usd-26.11
@@ -1151,9 +1204,9 @@ PYTHONPATH=$HOME/deps/usd-26.11/lib/python3.13/site-packages python3.13 -m unitt
   brush from `paint` and the water from `wash`. For a file, `overlap` makes one line of those that lie on each
   other or meet, `curve` makes them smooth and `svg` writes them.
   `volume` is smoke, `toneMap` finds how much of it a pixel sees and how lit that is, `shapes` finds the borders of
-  its tones, and `volumePaint` draws those and takes out the lines that smoke hides. The render delegate does not
-  read volumes yet.
-- `src/hydra`: the render delegate around it, with `rendererHints.json` for [usdcc](#in-usdcc).
+  its tones, and `volumePaint` draws those and takes out the lines that smoke hides.
+- `src/hydra`: the render delegate around it, with `rendererHints.json` for [usdcc](#in-usdcc). `vdb` reads OpenVDB
+  files, and nothing else knows that library.
 - `schemas`: the codeless [schemas](#schemas), and `tools/generate_schemas.py` for them.
 - `usdcc/line_styles`: the Line Styles panel for usdcc, in Python. `styles` is what it does to a stage,
   with OpenUSD alone, and `panel` is the window. `tests/usdcc` tests the first.

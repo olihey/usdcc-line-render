@@ -421,6 +421,72 @@ class "LineMotionAPI" (
     )
 }
 
+class "LineVolumeAPI" (
+    customData = {
+        string userDocBrief = "How the smoke of a Volume is painted, for itself and all volumes below it."
+    }
+    doc = "How the smoke of a Volume is painted, for itself and all volumes below it. Its border is an outline and those between its tones are creases, so its lines have the styles of those."
+)
+{
+    color3f[] line:volume:colors = [(0.045, 0.06, 0.11), (0.25, 0.29, 0.38), (0.8, 0.78, 0.72)] (
+        customData = {
+            string userDocBrief = "One for each tone, from shadow to light."
+        }
+        displayName = "Colors"
+        doc = "One for each tone, from shadow to light."
+    )
+    float[] line:volume:cuts = [0.3, 0.5] (
+        customData = {
+            string userDocBrief = "How lit smoke is, from 0 to 1, where one tone ends and the next one begins: one less than there are colors."
+        }
+        displayName = "Cuts"
+        doc = "How lit smoke is, from 0 to 1, where one tone ends and the next one begins: one less than there are colors. Without them they are spread evenly."
+    )
+    token line:volume:fill = "none" (
+        allowedTokens = ["none", "shapes"]
+        customData = {
+            string userDocBrief = "What is between its lines: nothing, or each of its tones as a shape of one color."
+        }
+        displayName = "Fill"
+        doc = "What is between its lines: nothing, or each of its tones as a shape of one color."
+    )
+    rel line:volume:fill:style (
+        customData = {
+            string userDocBrief = "The LineStyle of the paint: its medium with the numbers of that, its opacity, and its width for the brush."
+        }
+        displayName = "Fill Style"
+        doc = "The LineStyle of the paint: its medium with the numbers of that, its opacity, and its width for the brush. Without one it is ink."
+    )
+    color3f line:volume:hotColor = (1, 0.75, 0.35) (
+        customData = {
+            string userDocBrief = "Of what is hot, if the volume has a field temperature, heat or flame."
+        }
+        displayName = "Hot Color"
+        doc = "Of what is hot, if the volume has a field temperature, heat or flame."
+    )
+    int line:volume:resolution = 256 (
+        customData = {
+            string userDocBrief = "The most voxels along a side that are read of a file, up to 512."
+        }
+        displayName = "Resolution"
+        doc = "The most voxels along a side that are read of a file, up to 512. A finer one is read in larger steps."
+    )
+    float line:volume:smooth = 2.2 (
+        customData = {
+            string userDocBrief = "Pixels by which the tones are blurred before they are cut, in a picture as high as the reference height."
+        }
+        displayName = "Smooth"
+        doc = "Pixels by which the tones are blurred before they are cut, in a picture as high as the reference height."
+    )
+    float line:volume:strength = 0 (
+        customData = {
+            string userDocBrief = "How much smoke hides: all but exp(-strength) of what is behind it, for a density of 1 over one unit of the scene."
+        }
+        displayName = "Strength"
+        doc = "How much smoke hides: all but exp(-strength) of what is behind it, for a density of 1 over one unit of the scene. With 0 every picture finds its own, with which the body of the smoke just hides what is behind it. In an animation the shapes would swell and shrink with that."
+    )
+}
+
 class "LineSettingsAPI" (
     customData = {
         string userDocBrief = "Which lines there are, and how wide each type is."

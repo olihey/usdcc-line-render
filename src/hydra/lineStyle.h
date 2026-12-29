@@ -3,6 +3,7 @@
 
 #include "core/motion.h"
 #include "core/style.h"
+#include "core/volume.h"
 
 #include <pxr/pxr.h>
 #include <pxr/base/tf/staticTokens.h>
@@ -20,7 +21,7 @@ PXR_NAMESPACE_OPEN_SCOPE
 // lineStyle is the Hydra type of a LineStyle prim, whose attributes are in its container `line`.
 // Any prim may have a container `lineBinding` with the paths of the styles it asks for, each by the
 // name of the relationship without its "line:". What a prim says about its motion is there too: `motion`,
-// `motion:joints`, and as `motion:figure` the path of the prim that says it.
+// `motion:joints`, and as `motion:figure` the path of the prim that says it. So is how smoke is painted, as `volume:*`.
 #define HDULR_LINE_TOKENS                   \
     (lineStyle)                             \
     (line)                                  \
@@ -80,6 +81,15 @@ PXR_NAMESPACE_OPEN_SCOPE
     (motion)                                \
     ((motionJoints, "motion:joints"))       \
     ((motionFigure, "motion:figure"))       \
+    ((volumeFill, "volume:fill"))           \
+    ((volumeFillStyle, "volume:fill:style")) \
+    ((volumeColors, "volume:colors"))       \
+    ((volumeHotColor, "volume:hotColor"))   \
+    ((volumeCuts, "volume:cuts"))           \
+    ((volumeStrength, "volume:strength"))   \
+    ((volumeSmooth, "volume:smooth"))       \
+    ((volumeResolution, "volume:resolution")) \
+    (shapes)                                \
     (none)                                  \
     (lines)                                 \
     (multiples)                             \
@@ -111,6 +121,10 @@ struct HdUlrMotion
 std::optional<ulr::MotionKind> HdUlrReadMotionKind(VtValue const& value);
 
 HdUlrMotion HdUlrReadMotion(HdRenderIndex const& index, SdfPath const& id);
+
+// What a prim or one of its parents says about how smoke is painted, and how fine a volume is read: the most voxels
+// along a side.
+ulr::VolumeLook HdUlrReadVolumeLook(HdRenderIndex const& index, SdfPath const& id, int* resolution);
 
 // Makes every mesh read again where it is and was, before the next frame. For settings that change which
 // times that is: nothing else tells a mesh.

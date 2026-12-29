@@ -9,7 +9,7 @@
 #include <pxr/usd/sdf/path.h>
 
 #include <functional>
-#include <vector>
+#include <map>
 
 namespace ulr {
 
@@ -17,7 +17,8 @@ struct VolumeStats
 {
     size_t volumes = 0;             // in the picture
     size_t lines = 0, areas = 0;    // strokes for their outlines, and for their paint
-    std::vector<double> strengths;  // of each of the scene's volumes: see Smoke. 0 for one without smoke
+    // Of each of the scene's volumes, or of its first instance: see Smoke. 0 for one without smoke.
+    std::map<pxr::SdfPath, double> strengths;
 };
 
 // Takes out the parts of the strokes that the scene's volumes hide, or gives them the style of hidden lines, and adds

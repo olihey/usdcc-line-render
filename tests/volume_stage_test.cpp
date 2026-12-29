@@ -1,0 +1,459 @@
+// Volume prims with OpenVDB files: from a stage to a picture.
+#include "viewport.h"
+
+#include <pxr/usd/usd/prim.h>
+#include <pxr/usd/usd/relationship.h>
+#include <pxr/usd/usdGeom/pointInstancer.h>
+#include <pxr/usd/usdGeom/scope.h>
+#include <pxr/usd/usdGeom/xform.h>
+#include <pxr/usd/usdVol/openVDBAsset.h>
+#include <pxr/usd/usdVol/volume.h>
+
+#include <openvdb/openvdb.h>
+#include <openvdb/tools/LevelSetSphere.h>
+
+#include <filesystem>
+#include <fstream>
+#include <functional>
+#include <map>
+
+namespace {
+
+namespace fs = std::filesystem;
+
+const SdfPath kCamera("/Camera");
+const SdfPath kSmoke("/World/Smoke");
+fs::path folder;
+
+// Pixels for a unit of the scene.
+constexpr int kUnit = 20;
+constexpr int kMiddle = kSize / 2;
+
+// A ball of smoke around the middle that thins out to `radius`, in voxels of a tenth of a unit.
+openvdb::FloatGrid::Ptr ballGrid(const std::string& name, double radius, float most = 1.0f)
+{
+    const double voxel = 0.1;
+    const openvdb::FloatGrid::Ptr grid = openvdb::FloatGrid::create(0.0f);
+    grid->setName(name);
+    grid->setGridClass(openvdb::GRID_FOG_VOLUME);
+    grid->setTransform(openvdb::math::Transform::createLinearTransform(voxel));
+    openvdb::FloatGrid::Accessor accessor = grid->getAccessor();
+    const int reach = int(radius / voxel) + 1;
+    for (int z = -reach; z <= reach; ++z)
+        for (int y = -reach; y <= reach; ++y)
+            for (int x = -reach; x <= reach; ++x)
+            {
+                const double inside = (radius - voxel * std::sqrt(double(x * x + y * y + z * z))) / 0.4;
+                if (inside > 0.0)
+                    accessor.setValue(openvdb::Coord(x, y, z), most * float(std::min(inside, 1.0)));
+            }
+    return grid;
+}
+
+std::string write(const std::string& name, const openvdb::GridPtrVec& grids)
+{
+    const std::string path = (folder / name).generic_string();
+    openvdb::io::File file(path);
+    file.write(grids);
+    file.close();
+    return path;
+}
+
+UsdVolOpenVDBAsset addField(const UsdVolVolume& volume, const char* field, const std::string& file, const char* grid)
+{
+    const UsdVolOpenVDBAsset asset =
+        UsdVolOpenVDBAsset::Define(volume.GetPrim().GetStage(), volume.GetPath().AppendChild(TfToken(field)));
+    asset.CreateFilePathAttr().Set(SdfAssetPath(file));
+    if (*grid)
+        asset.CreateFieldNameAttr().Set(TfToken(grid));
+    volume.CreateFieldRelationship(TfToken(field), asset.GetPath());
+    return asset;
+}
+
+UsdVolVolume addSmoke(const UsdStageRefPtr& stage, const std::string& file, const SdfPath& path = kSmoke)
+{
+    const UsdVolVolume volume = UsdVolVolume::Define(stage, path);
+    addField(volume, "density", file, "density");
+    return volume;
+}
+
+template <class T>
+void say(const UsdPrim& prim, const char* name, const SdfValueTypeName& type, const T& value)
+{
+    prim.CreateAttribute(TfToken(name), type, true).Set(value);
+}
+
+void fill(const UsdPrim& prim) { say(prim, "line:volume:fill", SdfValueTypeNames->Token, TfToken("shapes")); }
+
+// The largest opacity within some pixels of a place that is given in units of the scene.
+float around(const Result& result, double x, double y, int reach = 3)
+{
+    float most = 0.0f;
+    const int cx = kMiddle + int(std::lround(x * kUnit)), cy = kMiddle + int(std::lround(y * kUnit));
+    for (int py = std::max(cy - reach, 0); py <= std::min(cy + reach, kSize - 1); ++py)
+        for (int px = std::max(cx - reach, 0); px <= std::min(cx + reach, kSize - 1); ++px)
+            most = std::max(most, result.color[4 * at(px, py) + 3]);
+    return most;
+}
+
+GfVec3f colorAt(const Result& result, double x, double y)
+{
+    const size_t i = 4 * at(kMiddle + int(std::lround(x * kUnit)), kMiddle + int(std::lround(y * kUnit)));
+    return GfVec3f(result.color[i], result.color[i + 1], result.color[i + 2]);
+}
+
+// How far from the middle its outline goes to the right, in units of the scene. 0 without one.
+double radiusOf(const Result& result, double y = 0.0)
+{
+    const int row = kMiddle + int(std::lround(y * kUnit));
+    for (int x = kSize - 1; x >= 0; --x)
+        if (result.color[4 * at(x, row) + 3] > 0.3f)
+            return double(x - kMiddle) / kUnit;
+    return 0.0;
+}
+
+bool isNear(double a, double b, double tolerance) { return std::abs(a - b) <= tolerance; }
+
+void testOutlines()
+{
+    const UsdStageRefPtr stage = newStage();
+    const UsdVolVolume volume = addSmoke(stage, write("ball.vdb", {ballGrid("density", 3.0)}));
+    Viewport viewport(stage, kCamera);
+    const Result plain = viewport.render();
+    check(viewport.stat("volumes") == 1, "there is a volume");
+    const double radius = radiusOf(plain);
+    check(radius > 2.4 && radius < 3.1, "its outline is where the smoke ends: " + std::to_string(radius));
+    check(around(plain, -radius, 0.0) > 0.3f && around(plain, 0.0, radius) > 0.3f && around(plain, 0.0, -radius) > 0.3f,
+          "on all sides");
+    check(around(plain, -4.0, 0.0) == 0.0f, "and nothing is beside it");
+    size_t open = 0;
+    for (size_t i = 3; i < plain.color.size(); i += 4)
+        open += plain.color[i] == 0.0f;
+    check(open > size_t(kSize) * kSize * 8 / 10, "it is not filled");
+    const size_t rim = at(kMiddle + int(std::lround(radius * kUnit)), kMiddle);
+    check(plain.primId[rim] >= 0 && plain.instanceId[rim] == 0 && plain.depth[rim] < 1.0f, "it has ids and a depth");
+
+    // Where it lies, and how large it is.
+    UsdGeomXformCommonAPI(volume).SetTranslate(GfVec3d(1.0, 0.0, 0.0));
+    check(isNear(radiusOf(viewport.render()), radius + 1.0, 0.11), "it moves");
+    UsdGeomXformCommonAPI(volume).SetTranslate(GfVec3d(0.0));
+    UsdGeomXformCommonAPI(volume).SetScale(GfVec3f(0.5f, 1.0f, 1.0f));
+    const Result narrow = viewport.render();
+    check(isNear(radiusOf(narrow), 0.5 * radius, 0.15) && around(narrow, 0.0, radius) > 0.3f, "and scales");
+}
+
+void testShapes()
+{
+    const UsdStageRefPtr stage = newStage();
+    const UsdVolVolume volume = addSmoke(stage, write("ball.vdb", {ballGrid("density", 3.0)}));
+    UsdPrim prim = volume.GetPrim();
+    fill(prim);
+    Viewport viewport(stage, kCamera);
+    const Result plain = viewport.render();
+    check(around(plain, 0.0, 0.0, 0) > 0.99f && around(plain, 1.5, 0.0, 0) > 0.99f, "it is filled");
+    check(around(plain, 4.0, 0.0) == 0.0f, "up to its border");
+    // The light is from the upper left.
+    check(colorAt(plain, -1.4, 1.4)[0] > 0.7f && colorAt(plain, 1.4, -1.4)[0] < 0.06f, "from light to dark");
+
+    // One color, two and four, with cuts and without.
+    const GfVec3f red(1, 0, 0), green(0, 1, 0), blue(0, 0, 1), white(1, 1, 1);
+    say(prim, "line:volume:colors", SdfValueTypeNames->Color3fArray, VtVec3fArray{red});
+    check(GfIsClose(colorAt(viewport.render(), 0.0, 0.0), red, 1e-3), "in one color");
+    say(prim, "line:volume:colors", SdfValueTypeNames->Color3fArray, VtVec3fArray{red, green});
+    const Result two = viewport.render();
+    check(GfIsClose(colorAt(two, 1.4, -1.4), red, 1e-3) && GfIsClose(colorAt(two, -1.4, 1.4), green, 1e-3), "in two");
+    say(prim, "line:volume:cuts", SdfValueTypeNames->FloatArray, VtFloatArray{0.0001f});
+    check(GfIsClose(colorAt(viewport.render(), 0.0, 0.0), green, 1e-3), "all of it lighter than the cut");
+    say(prim, "line:volume:cuts", SdfValueTypeNames->FloatArray, VtFloatArray{1.0f});
+    check(GfIsClose(colorAt(viewport.render(), -1.4, 1.4), red, 1e-3), "and darker");
+    prim.RemoveProperty(TfToken("line:volume:cuts"));
+    say(prim, "line:volume:colors", SdfValueTypeNames->Color3fArray, VtVec3fArray{red, green, blue, white});
+    const Result four = viewport.render();
+    check(GfIsClose(colorAt(four, -1.4, 1.4), white, 1e-3) && GfIsClose(colorAt(four, 1.6, -1.6), red, 1e-3),
+          "and in four, with cuts of their own");
+
+    // The paint is that of a style.
+    const UsdPrim paint = stage->DefinePrim(SdfPath("/Styles/Paint"), TfToken("LineStyle"));
+    say(paint, "line:opacity", SdfValueTypeNames->Float, 0.5f);
+    prim.CreateRelationship(TfToken("line:volume:fill:style"), true).SetTargets({paint.GetPath()});
+    const float thin = around(viewport.render(), 0.0, 0.0, 0);
+    check(thin > 0.4f && thin < 0.95f, "in paint that shows what is behind it: " + std::to_string(thin));
+    say(paint, "line:opacity", SdfValueTypeNames->Float, 1.0f);
+    check(around(viewport.render(), 0.0, 0.0, 0) > 0.99f, "until its style changes");
+}
+
+void testInheritance()
+{
+    const UsdStageRefPtr stage = newStage();
+    const std::string file = write("ball.vdb", {ballGrid("density", 1.5)});
+    const UsdPrim world = UsdGeomXform::Define(stage, SdfPath("/World")).GetPrim();
+    const UsdPrim a = addSmoke(stage, file, SdfPath("/World/A")).GetPrim();
+    const UsdPrim b = addSmoke(stage, file, SdfPath("/World/B")).GetPrim();
+    UsdGeomXformCommonAPI(a).SetTranslate(GfVec3d(-2.5, 0, 0));
+    UsdGeomXformCommonAPI(b).SetTranslate(GfVec3d(2.5, 0, 0));
+    Viewport viewport(stage, kCamera);
+    const std::vector<float> plain = viewport.render().color;
+    const TfToken api("LineVolumeAPI");
+    check(world.ApplyAPI(api) && a.ApplyAPI(api), "the schema can be applied");
+    check(viewport.render().color == plain, "which changes nothing");
+
+    fill(world);
+    const GfVec3f red(1, 0, 0), green(0, 1, 0);
+    say(world, "line:volume:colors", SdfValueTypeNames->Color3fArray, VtVec3fArray{red});
+    Result result = viewport.render();
+    check(GfIsClose(colorAt(result, -2.5, 0), red, 1e-3) && GfIsClose(colorAt(result, 2.5, 0), red, 1e-3),
+          "what a parent says goes for all below it");
+    say(b, "line:volume:colors", SdfValueTypeNames->Color3fArray, VtVec3fArray{green});
+    result = viewport.render();
+    check(GfIsClose(colorAt(result, -2.5, 0), red, 1e-3) && GfIsClose(colorAt(result, 2.5, 0), green, 1e-3),
+          "unless one says otherwise");
+
+    // Its lines have styles as those of meshes do.
+    const UsdPrim thick = stage->DefinePrim(SdfPath("/Styles/Blue"), TfToken("LineStyle"));
+    say(thick, "line:color", SdfValueTypeNames->Color3f, GfVec3f(0, 0, 1));
+    say(thick, "line:width", SdfValueTypeNames->Float, 6.0f);
+    world.CreateRelationship(TfToken("line:outline:style"), true).SetTargets({thick.GetPath()});
+    result = viewport.render();
+    bool isBlue = false;
+    for (double x = 3.4; x < 4.2; x += 1.0 / kUnit)
+        isBlue = isBlue || GfIsClose(colorAt(result, x, 0), GfVec3f(0, 0, 1), 1e-3);
+    check(isBlue, "and its outline has the style that they are given");
+}
+
+void testHeat()
+{
+    const UsdStageRefPtr stage = newStage();
+    const std::string file = write("fire.vdb", {ballGrid("density", 3.0), ballGrid("burn", 2.0, 900.0f)});
+    const UsdVolVolume volume = addSmoke(stage, file);
+    fill(volume.GetPrim());
+    say(volume.GetPrim(), "line:volume:hotColor", SdfValueTypeNames->Color3f, GfVec3f(1, 0, 1));
+    // Thin enough to see into the middle.
+    say(volume.GetPrim(), "line:volume:strength", SdfValueTypeNames->Float, 0.4f);
+    Viewport viewport(stage, kCamera);
+    const Result cold = viewport.render();
+    check(!GfIsClose(colorAt(cold, 0, 0), GfVec3f(1, 0, 1), 1e-3), "nothing is hot without a field for it");
+    addField(volume, "temperature", file, "burn");
+    const Result hot = viewport.render();
+    check(GfIsClose(colorAt(hot, 0, 0), GfVec3f(1, 0, 1), 1e-3), "it is hot in the middle");
+    bool isWhole = true;
+    for (double y = -1.0; y <= 1.0; y += 1.0 / kUnit)
+        for (double x = -1.0; x <= 1.0; x += 1.0 / kUnit)
+            isWhole = isWhole && (std::hypot(x, y) > 1.0 || GfIsClose(colorAt(hot, x, y), GfVec3f(1, 0, 1), 1e-3));
+    check(isWhole, "without the lines between light and shadow, which it covers");
+    check(!GfIsClose(colorAt(hot, 2.4, 0), GfVec3f(1, 0, 1), 1e-3), "and not farther out");
+}
+
+void testHiding()
+{
+    const UsdStageRefPtr stage = newStage();
+    const UsdVolVolume volume = addSmoke(stage, write("ball.vdb", {ballGrid("density", 3.0)}));
+    // Its middle edge is a line that runs through the picture.
+    const UsdGeomMesh panel = addPanel(stage, "/World/Panel", 4.5f, 0.0f);
+    setPairs(panel, "line:forcedEdges", VtIntArray{1, 4});
+    UsdGeomXformCommonAPI(panel).SetTranslate(GfVec3d(0, 0, -5));
+    Viewport viewport(stage, kCamera);
+    const Result behind = viewport.render();
+    check(around(behind, 0.0, 0.0) < 0.05f && around(behind, 0.0, 4.0) > 0.7f, "smoke hides the line behind it");
+    UsdGeomXformCommonAPI(panel).SetTranslate(GfVec3d(0, 0, 5));
+    const Result before = viewport.render();
+    check(around(before, 0.0, 0.0) > 0.7f && around(before, 2.8, 0.0, 6) < 0.05f, "and a surface hides smoke");
+
+    UsdGeomXformCommonAPI(panel).SetTranslate(GfVec3d(0, 0, -5));
+    say(volume.GetPrim(), "line:volume:strength", SdfValueTypeNames->Float, 1e-4f);
+    check(around(viewport.render(), 0.0, 0.0) > 0.7f, "thin smoke hides nothing");
+    volume.GetPrim().RemoveProperty(TfToken("line:volume:strength"));
+
+    // The number that a picture found for itself makes the same one.
+    const Result found = viewport.render();
+    const VtDictionary stats = viewport.stats();
+    const VtDictionary strengths = VtDictionaryGet<VtDictionary>(stats, "volumeStrengths", VtDefault = VtDictionary());
+    const double strength = VtDictionaryGet<double>(strengths, kSmoke.GetString(), VtDefault = 0.0);
+    check(strength > 0.0, "the renderer says how much its smoke hides: " + std::to_string(strength));
+    say(volume.GetPrim(), "line:volume:strength", SdfValueTypeNames->Float, float(strength));
+    const Result held = viewport.render();
+    float most = 0.0f;
+    for (size_t i = 0; i < held.color.size(); ++i)
+        most = std::max(most, std::abs(held.color[i] - found.color[i]));
+    check(most < 0.01f, "with that number the picture is the same: " + std::to_string(most));
+}
+
+void testFiles()
+{
+    const UsdStageRefPtr stage = newStage();
+    const UsdVolVolume volume = addSmoke(stage, write("small.vdb", {ballGrid("density", 1.5)}));
+    const std::string little = (folder / "small.vdb").generic_string();
+    const std::string big = write("large.vdb", {ballGrid("density", 3.5)});
+    const UsdAttribute path = UsdVolOpenVDBAsset(stage->GetPrimAtPath(kSmoke.AppendChild(TfToken("density"))))
+                                  .GetFilePathAttr();
+    Viewport viewport(stage, kCamera);
+    const double first = radiusOf(viewport.render());
+    path.Set(SdfAssetPath(big));
+    const double second = radiusOf(viewport.render());
+    check(first > 0.9 && second > first + 1.5, "another file is another picture");
+    // Another volume, and one that is gone.
+    addSmoke(stage, little, SdfPath("/World/Other"));
+    viewport.render();
+    check(viewport.stat("volumes") == 2, "another volume comes");
+    path.Set(SdfAssetPath(little));
+    check(isNear(radiusOf(viewport.render()), first, 1e-6), "and the first one changes again");
+    stage->RemovePrim(SdfPath("/World/Other"));
+    viewport.render();
+    check(viewport.stat("volumes") == 1, "one goes");
+
+    path.Set(SdfAssetPath(little), 1.0);
+    path.Set(SdfAssetPath(big), 2.0);
+    viewport.setFrame(1.0);
+    check(isNear(radiusOf(viewport.render()), first, 1e-6), "a sequence of files at one frame");
+    viewport.setFrame(2.0);
+    check(isNear(radiusOf(viewport.render()), second, 1e-6), "and at another");
+    viewport.setFrame(1.0);
+    check(isNear(radiusOf(viewport.render()), first, 1e-6), "and back");
+}
+
+void testGrids()
+{
+    const UsdStageRefPtr stage = newStage();
+    // The first is no number for each voxel. Two have the same name.
+    const openvdb::Vec3fGrid::Ptr flow = openvdb::Vec3fGrid::create();
+    flow->setName("vel");
+    flow->tree().setValue(openvdb::Coord(0, 0, 0), openvdb::Vec3f(1, 0, 0));
+    const std::string file =
+        write("many.vdb", {flow, ballGrid("a", 1.5), ballGrid("b", 2.5, 70.0f), ballGrid("a", 3.5)});
+    const UsdVolVolume volume = UsdVolVolume::Define(stage, kSmoke);
+    const UsdVolOpenVDBAsset field = addField(volume, "smoke", file, "b");
+    Viewport viewport(stage, kCamera);
+    const double b = radiusOf(viewport.render());
+    check(b > 1.9 && b < 2.6, "a field of any name is the smoke if it is the only one: " + std::to_string(b));
+    field.GetFieldNameAttr().Set(TfToken("a"));
+    const double a = radiusOf(viewport.render());
+    check(a > 0.9 && a < 1.6, "the first grid of a name: " + std::to_string(a));
+    field.CreateFieldIndexAttr().Set(1);
+    const double other = radiusOf(viewport.render());
+    check(other > 2.9 && other < 3.6, "and the second one: " + std::to_string(other));
+
+    // In larger steps it is nearly the same.
+    say(volume.GetPrim(), "line:volume:resolution", SdfValueTypeNames->Int, 24);
+    const double coarse = radiusOf(viewport.render());
+    check(isNear(coarse, other, 0.25), "a coarser one is as large: " + std::to_string(coarse));
+    volume.GetPrim().RemoveProperty(TfToken("line:volume:resolution"));
+
+    // A distance to a surface instead of smoke.
+    const openvdb::FloatGrid::Ptr ball =
+        openvdb::tools::createLevelSetSphere<openvdb::FloatGrid>(2.0f, openvdb::Vec3f(0.0f), 0.1f);
+    ball->setName("surface");
+    field.GetFilePathAttr().Set(SdfAssetPath(write("surface.vdb", {ball})));
+    field.GetFieldNameAttr().Set(TfToken("surface"));
+    field.GetFieldIndexAttr().Set(0);
+    const double surface = radiusOf(viewport.render());
+    check(isNear(surface, 2.0, 0.2), "a level set is as large as its surface: " + std::to_string(surface));
+}
+
+void testBroken()
+{
+    const UsdStageRefPtr stage = newStage();
+    const UsdVolVolume volume = addSmoke(stage, (folder / "missing.vdb").generic_string());
+    addPanel(stage, "/World/Panel", 4.0f, 0.0f);
+    const UsdVolOpenVDBAsset field(stage->GetPrimAtPath(kSmoke.AppendChild(TfToken("density"))));
+    Viewport viewport(stage, kCamera);
+    const std::vector<float> plain = viewport.render().color;
+    check(viewport.stat("volumes") == 0, "a missing file is no smoke");
+    const auto isNothing = [&](const std::string& file, const char* what) {
+        field.GetFilePathAttr().Set(SdfAssetPath(file));
+        check(viewport.render().color == plain && viewport.stat("volumes") == 0, what);
+    };
+    const std::string text = (folder / "text.vdb").generic_string();
+    std::ofstream(text) << "This is no volume, but a text that is long enough to be read as something.";
+    isNothing(text, "nor is a file of something else");
+    const std::string whole = write("whole.vdb", {ballGrid("density", 3.0)});
+    std::ifstream in(whole, std::ios::binary);
+    std::string bytes((std::istreambuf_iterator<char>(in)), std::istreambuf_iterator<char>());
+    const std::string half = (folder / "half.vdb").generic_string();
+    std::ofstream(half, std::ios::binary) << bytes.substr(0, bytes.size() / 2);
+    isNothing(half, "nor is half a file");
+    isNothing(write("other.vdb", {ballGrid("other", 3.0)}), "nor one without the grid");
+    const openvdb::FloatGrid::Ptr empty = openvdb::FloatGrid::create(0.0f);
+    empty->setName("density");
+    isNothing(write("empty.vdb", {empty}), "nor an empty grid");
+    isNothing("", "nor no file at all");
+    field.GetFilePathAttr().Set(SdfAssetPath(whole));
+    viewport.render();
+    check(viewport.stat("volumes") == 1, "and after all of them a whole one is there");
+    volume.GetPrim().GetRelationship(TfToken("field:density")).SetTargets({SdfPath("/World/Panel")});
+    check(viewport.render().color == plain, "a field that is none is no smoke");
+}
+
+void testInstances()
+{
+    const UsdStageRefPtr stage = newStage();
+    const std::string file = write("ball.vdb", {ballGrid("density", 1.0)});
+    const UsdGeomPointInstancer instancer = UsdGeomPointInstancer::Define(stage, SdfPath("/World/Many"));
+    const SdfPath prototype("/World/Many/Prototypes/Smoke");
+    fill(addSmoke(stage, file, prototype).GetPrim());
+    instancer.CreatePrototypesRel().SetTargets({prototype});
+    instancer.CreateProtoIndicesAttr().Set(VtIntArray{0, 0, 0});
+    instancer.CreatePositionsAttr().Set(VtVec3fArray{GfVec3f(-3, 0, 0), GfVec3f(0, 0, 0), GfVec3f(3, 0, 0)});
+    // And two native ones.
+    const UsdPrim source = stage->CreateClassPrim(SdfPath("/_Puff"));
+    fill(addSmoke(stage, file, SdfPath("/_Puff/Smoke")).GetPrim());
+    for (const char* const name : {"/World/Left", "/World/Right"})
+    {
+        const UsdGeomXform place = UsdGeomXform::Define(stage, SdfPath(name));
+        place.GetPrim().GetReferences().AddInternalReference(source.GetPath());
+        place.GetPrim().SetInstanceable(true);
+        UsdGeomXformCommonAPI(place).SetTranslate(GfVec3d(std::string(name) == "/World/Left" ? -3 : 3, 3, 0));
+    }
+    Viewport viewport(stage, kCamera);
+    const Result result = viewport.render();
+    check(viewport.stat("volumes") == 5, "there are five: " + std::to_string(viewport.stat("volumes")));
+    for (const GfVec2d& place : {GfVec2d(-3, 0), GfVec2d(0, 0), GfVec2d(3, 0), GfVec2d(-3, 3), GfVec2d(3, 3)})
+        check(around(result, place[0], place[1], 0) > 0.99f,
+              "one is at " + std::to_string(int(place[0])) + ", " + std::to_string(int(place[1])));
+    check(around(result, 0, 3) == 0.0f, "and none elsewhere");
+    check(result.instanceId[at(kMiddle, kMiddle)] == 1 && result.instanceId[at(kMiddle + 3 * kUnit, kMiddle)] == 2,
+          "each has its number");
+}
+
+void testEdits()
+{
+    const UsdStageRefPtr stage = newStage();
+    const UsdVolVolume volume = addSmoke(stage, write("ball.vdb", {ballGrid("density", 3.0)}));
+    Viewport viewport(stage, kCamera);
+    const std::vector<float> plain = viewport.render().color;
+    volume.CreateVisibilityAttr().Set(UsdGeomTokens->invisible);
+    check(around(viewport.render(), 0, 0, 90) == 0.0f, "one that is not visible is not drawn");
+    volume.GetVisibilityAttr().Set(UsdGeomTokens->inherited);
+    check(viewport.render().color == plain, "until it is again");
+    volume.CreatePurposeAttr().Set(UsdGeomTokens->guide);
+    check(around(viewport.render(), 0, 0, 90) == 0.0f, "nor is a guide");
+    volume.GetPurposeAttr().Set(UsdGeomTokens->default_);
+    check(viewport.render().color == plain, "but anything else is");
+    stage->RemovePrim(volume.GetPath());
+    check(around(viewport.render(), 0, 0, 90) == 0.0f, "one that is removed is gone");
+}
+
+}  // namespace
+
+int main(int argc, char** argv)
+{
+    if (argc < 4)
+        return 2;
+    const std::string name = argv[1];
+    method = argv[2];
+    folder = argv[3];
+    fs::create_directories(folder);
+    openvdb::initialize();
+    const std::map<std::string, std::function<void()>> cases = {
+        {"outlines", testOutlines}, {"shapes", testShapes},       {"inheritance", testInheritance},
+        {"heat", testHeat},         {"hiding", testHiding},       {"files", testFiles},
+        {"grids", testGrids},       {"broken", testBroken},       {"instances", testInstances},
+        {"edits", testEdits}};
+    const auto found = cases.find(name);
+    if (found == cases.end())
+    {
+        std::printf("no case named '%s'\n", name.c_str());
+        return 2;
+    }
+    found->second();
+    std::printf("%d failed\n", failures);
+    return failures == 0 ? 0 : 1;
+}
