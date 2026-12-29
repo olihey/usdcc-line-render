@@ -9,18 +9,18 @@
 
 over "World"
 {
-    rel line:outline:style = </Styles/Thick>
-    rel line:style = </Styles/Thin>
-    rel line:hidden:style = </Styles/Hidden>
+    rel npr:outline:style = </Styles/Thick>
+    rel npr:style = </Styles/Thin>
+    rel npr:hidden:style = </Styles/Hidden>
 
     over "Ball"
     {
-        rel line:style = </Styles/Red>
+        rel npr:style = </Styles/Red>
     }
 
     over "Panel"
     {
-        rel line:authored:style = </Styles/Center>
+        rel npr:authored:style = </Styles/Center>
     }
 }
 
@@ -36,7 +36,7 @@ def Scope "Render"
     def RenderProduct "Drawing"
     {
         token productName = "styles.svg"
-        token line:productType = "svg"
+        token npr:productType = "svg"
     }
 }
 
@@ -44,32 +44,32 @@ def Scope "Styles"
 {
     def LineStyle "Thick"
     {
-        float line:width = 4
+        float npr:width = 4
     }
 
     def LineStyle "Thin"
     {
-        float line:width = 1.5
-        color3f line:color = (0.02, 0.05, 0.15)
+        float npr:width = 1.5
+        color3f npr:color = (0.02, 0.05, 0.15)
     }
 
     def LineStyle "Hidden"
     {
-        float line:width = 1
-        float line:opacity = 0.6
-        float[] line:dashes = [6, 4]
+        float npr:width = 1
+        float npr:opacity = 0.6
+        float[] npr:dashes = [6, 4]
     }
 
     def LineStyle "Red"
     {
-        color3f line:color = (0.7, 0.03, 0.02)
+        color3f npr:color = (0.7, 0.03, 0.02)
     }
 
     # A long dash, a dot between two gaps.
     def LineStyle "Center"
     {
-        float line:width = 2
-        color3f line:color = (0, 0.2, 0.7)
-        float[] line:dashes = [10, 3, 0, 3]
+        float npr:width = 2
+        color3f npr:color = (0, 0.2, 0.7)
+        float[] npr:dashes = [10, 3, 0, 3]
     }
 }

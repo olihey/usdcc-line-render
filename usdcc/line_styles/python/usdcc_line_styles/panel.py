@@ -23,27 +23,27 @@ INHERIT, NO_STYLE, STYLE, NEW = "inherit", "none", "style", "new"
 
 # What a value starts with when it is turned on.
 DEFAULTS = {
-    "line:show": True,
-    "line:width": 1.5,
-    "line:color": Gf.Vec3f(0, 0, 0),
-    "line:opacity": 1.0,
-    "line:dashes": [6.0, 4.0],
+    "npr:show": True,
+    "npr:width": 1.5,
+    "npr:color": Gf.Vec3f(0, 0, 0),
+    "npr:opacity": 1.0,
+    "npr:dashes": [6.0, 4.0],
 }
 FIELD_TIP = "Off: the style leaves this to the style for all lines, and then to the renderer's settings."
 ANIMATED_TIP = "It has time samples. Select the style to change them in the Attribute Editor."
 ANIMATED_MOTION_TIP = "It has time samples. Change them in the Attribute Editor."
 FIELD_TITLES = {
-    "line:width": "Width",
-    "line:color": "Color",
-    "line:opacity": "Opacity",
-    "line:dashes": "Dashes",
-    "line:show": "Show",
+    "npr:width": "Width",
+    "npr:color": "Color",
+    "npr:opacity": "Opacity",
+    "npr:dashes": "Dashes",
+    "npr:show": "Show",
 }
 # What goes with a motion: its title, what it starts with when it is turned on, and a tip.
 MOTION_NUMBERS = {
-    "line:motion:length": ("Length", 3.0, " frames", "Frames that the rear lags behind. Off: 3."),
-    "line:motion:lead": ("Lead", 0.5, " frames", "Frames that the front runs ahead. Off: 0.5."),
-    "line:motion:smearThreshold": ("Threshold", 0.0, "",
+    "npr:motion:length": ("Length", 3.0, " frames", "Frames that the rear lags behind. Off: 3."),
+    "npr:motion:lead": ("Lead", 0.5, " frames", "Frames that the front runs ahead. Off: 0.5."),
+    "npr:motion:smearThreshold": ("Threshold", 0.0, "",
                                    "Units of the scene a frame. What is slower is not smeared. Off: 0."),
 }
 MOTION_TIPS = {
@@ -78,7 +78,7 @@ VOLUME_TIPS = {
 HOLD_TIP = ("Takes the strength and the heat that the renderer found for the picture in the viewport, and gives them "
             "to the volumes, so that all frames have the same. Go to a frame with much smoke first.")
 MOST_TONES = 8
-RENDERER = "HdUlrRendererPlugin"
+RENDERER = "HdUsdccNprRendererPlugin"
 WRITE_VOLUMES = "writeVolumes"  # The renderer's command that writes what it found
 # The state of the rows is read from this many prims of a large selection. Changes go to all of them.
 MOST_PRIMS_READ = 200
@@ -101,7 +101,7 @@ def _show_color(button: QtWidgets.QAbstractButton, linear) -> None:
 
 
 def _numbers_of_volumes(stage) -> dict:
-    """What usdcc Line found for the volumes in the viewport that shows the stage, the one worked in first. Raises
+    """What usdcc NPR found for the volumes in the viewport that shows the stage, the one worked in first. Raises
     RuntimeError with what to do if there is none, or if it isn't done."""
     active = usdcc.app.active_viewport()
     viewports = ([active] if active else []) + usdcc.app.viewports()
@@ -122,7 +122,7 @@ def _numbers_of_volumes(stage) -> dict:
                 if is_written:
                     with open(file, encoding="utf-8") as written:
                         return json.load(written)
-    raise RuntimeError("Show the volume in a viewport with usdcc Line first.")
+    raise RuntimeError("Show the volume in a viewport with usdcc NPR first.")
 
 
 class StylePanel(QtWidgets.QWidget):
@@ -142,7 +142,7 @@ class StylePanel(QtWidgets.QWidget):
         self._moving = []  # The selected prims that can say something about their motion
         self._motion_choices = []  # What each entry of the box for the motion stands for
         self._motion_animated = False  # What shows of it changes with the frame
-        self._color = DEFAULTS["line:color"]
+        self._color = DEFAULTS["npr:color"]
         self._fill_choices = []  # What each entry of the box for how smoke is painted stands for
         self._volumes_animated = False
         self._tones = []  # The colors that show, from shadow to light
@@ -377,11 +377,11 @@ class StylePanel(QtWidgets.QWidget):
         self.width_box.setSingleStep(0.5)
         self.width_box.setSuffix(" px")
         self.width_box.setToolTip("Pixels in a picture as high as the reference height: the style's own "
-                                  "line:referenceHeight, or else the one in the renderer's settings.")
+                                  "npr:referenceHeight, or else the one in the renderer's settings.")
         self.opacity_box = QtWidgets.QDoubleSpinBox()
         self.opacity_box.setRange(0, 1)
         self.opacity_box.setSingleStep(0.05)
-        for name, box in (("line:width", self.width_box), ("line:opacity", self.opacity_box)):
+        for name, box in (("npr:width", self.width_box), ("npr:opacity", self.opacity_box)):
             box.setKeyboardTracking(False)  # One undo step for a number that is typed
             box.valueChanged.connect(lambda number, name=name: self._set_value(name, float(number)))
         self.color_button = QtWidgets.QPushButton()
@@ -393,9 +393,9 @@ class StylePanel(QtWidgets.QWidget):
                                     "A dash of 0 is a dot. Empty is a solid line.")
         self.dashes_edit.editingFinished.connect(self._dashes_edited)
         self.show_box = QtWidgets.QCheckBox("Lines are drawn")
-        self.show_box.toggled.connect(lambda on: self._set_value("line:show", bool(on)))
-        editors = {"line:width": self.width_box, "line:color": self.color_button, "line:opacity": self.opacity_box,
-                   "line:dashes": self.dashes_edit, "line:show": self.show_box}
+        self.show_box.toggled.connect(lambda on: self._set_value("npr:show", bool(on)))
+        editors = {"npr:width": self.width_box, "npr:color": self.color_button, "npr:opacity": self.opacity_box,
+                   "npr:dashes": self.dashes_edit, "npr:show": self.show_box}
         for row, (name, title) in enumerate(FIELD_TITLES.items()):
             check = QtWidgets.QCheckBox(title)
             check.setObjectName("lineStylesHas." + name)
@@ -501,7 +501,7 @@ class StylePanel(QtWidgets.QWidget):
         known = self._styles or []
         if self._follow:
             self._follow = False
-            first = styles.binding(read[0], "line:style").style if read else None
+            first = styles.binding(read[0], "npr:style").style if read else None
             if selected_styles:
                 self._edited = selected_styles[0]
             elif first is not None:
@@ -734,13 +734,13 @@ class StylePanel(QtWidgets.QWidget):
             self._show_value(name, DEFAULTS[name] if found is None else found)
 
     def _show_value(self, name: str, value) -> None:
-        if name == "line:width":
+        if name == "npr:width":
             self.width_box.setValue(value)
-        elif name == "line:opacity":
+        elif name == "npr:opacity":
             self.opacity_box.setValue(value)
-        elif name == "line:show":
+        elif name == "npr:show":
             self.show_box.setChecked(bool(value))
-        elif name == "line:dashes":
+        elif name == "npr:dashes":
             self.dashes_edit.setText(styles.format_dashes(value))
         else:
             self._color = Gf.Vec3f(*value)
@@ -957,7 +957,7 @@ class StylePanel(QtWidgets.QWidget):
     def _pick_color(self) -> None:
         color = QtWidgets.QColorDialog.getColor(_to_qcolor(self._color), self, "Line Color")
         if color.isValid():
-            self._set_value("line:color", _to_linear(color))
+            self._set_value("npr:color", _to_linear(color))
 
     def _dashes_edited(self) -> None:
         style = self._style_prim()
@@ -967,5 +967,5 @@ class StylePanel(QtWidgets.QWidget):
         if dashes is None:
             self.status.setText("Dashes are lengths of dashes and gaps, such as 6 4.")
             return
-        if dashes != list(styles.value(style, "line:dashes") or ()):
-            self._set_value("line:dashes", dashes)
+        if dashes != list(styles.value(style, "npr:dashes") or ()):
+            self._set_value("npr:dashes", dashes)

@@ -2,7 +2,7 @@
 //   speedlines <stage> <frame> <out.png|out.svg> [<name>=<value>...]
 // The lines of the frame come from the renderer. Then every object that moves gets lines behind its rear
 // outline, each along the way one of its points has come. Or it is drawn long, with its rear behind on that way.
-// The stage says which, for all or for a prim: `line:motion`. See README.md for the names.
+// The stage says which, for all or for a prim: `npr:motion`. See README.md for the names.
 //
 // Of a stage it reads what the pictures need: meshes, cubes and spheres, posed by skeletons and blend shapes
 // or not, subdivision, face subsets, and of the line styles their width, color, opacity, dashes, whether they
@@ -51,7 +51,7 @@
 #include <vector>
 
 using namespace pxr;
-using namespace ulr;
+using namespace usdcc_npr;
 
 namespace {
 
@@ -226,7 +226,7 @@ struct Body
     bool byJoints = false;
     std::vector<std::vector<float>> parts;
     StyleBinding binding;
-    SdfPath motionStyle;  // what `line:motion:style` names, for it or a prim above
+    SdfPath motionStyle;  // what `npr:motion:style` names, for it or a prim above
     int style = 0;        // the first style of its speed lines
 };
 
@@ -1092,7 +1092,7 @@ bool parse(int count, char** words, Options* options)
 void readSettings(const UsdPrim& settings, UsdTimeCode time, Options* options)
 {
     const auto read = [&](const std::string& name, VtValue* value) {
-        const UsdAttribute attribute = settings.GetAttribute(TfToken(name.empty() ? "line:motion" : "line:motion:" + name));
+        const UsdAttribute attribute = settings.GetAttribute(TfToken(name.empty() ? "npr:motion" : "npr:motion:" + name));
         return !options->given.count(name.empty() ? "motion" : name) && attribute && attribute.Get(value, time);
     };
     const auto number = [&](const char* name, double* value) {
@@ -1128,13 +1128,13 @@ void readSettings(const UsdPrim& settings, UsdTimeCode time, Options* options)
     options->whole = whole != 0.0;
 }
 
-// What a prim says about its motion, or the nearest prim above that says something: `line:motion`.
+// What a prim says about its motion, or the nearest prim above that says something: `npr:motion`.
 Motion motionOf(const UsdPrim& prim, UsdTimeCode time, Motion otherwise)
 {
     for (UsdPrim at = prim; at; at = at.GetParent())
     {
         VtValue value;
-        const UsdAttribute attribute = at.GetAttribute(TfToken("line:motion"));
+        const UsdAttribute attribute = at.GetAttribute(TfToken("npr:motion"));
         if (attribute && attribute.HasAuthoredValue() && attribute.Get(&value, time))
         {
             Motion motion = otherwise;
@@ -1145,13 +1145,13 @@ Motion motionOf(const UsdPrim& prim, UsdTimeCode time, Motion otherwise)
     return otherwise;
 }
 
-// The joints a prim names for its motion, or the nearest prim above that names some: `line:motion:joints`.
+// The joints a prim names for its motion, or the nearest prim above that names some: `npr:motion:joints`.
 std::vector<std::string> motionJointsOf(const UsdPrim& prim, UsdTimeCode time, const std::vector<std::string>& otherwise)
 {
     for (UsdPrim at = prim; at; at = at.GetParent())
     {
         VtValue value;
-        const UsdAttribute attribute = at.GetAttribute(TfToken("line:motion:joints"));
+        const UsdAttribute attribute = at.GetAttribute(TfToken("npr:motion:joints"));
         if (!attribute || !attribute.HasAuthoredValue() || !attribute.Get(&value, time))
             continue;
         std::vector<std::string> names;
@@ -1166,13 +1166,13 @@ std::vector<std::string> motionJointsOf(const UsdPrim& prim, UsdTimeCode time, c
     return otherwise;
 }
 
-// The style a prim asks for its motion lines, or the nearest prim above: `line:motion:style`.
+// The style a prim asks for its motion lines, or the nearest prim above: `npr:motion:style`.
 SdfPath motionStyleOf(const UsdPrim& prim)
 {
     for (UsdPrim at = prim; at; at = at.GetParent())
     {
         SdfPathVector targets;
-        const UsdRelationship relationship = at.GetRelationship(TfToken("line:motion:style"));
+        const UsdRelationship relationship = at.GetRelationship(TfToken("npr:motion:style"));
         if (relationship && relationship.GetTargets(&targets) && !targets.empty())
             return targets[0];
     }
@@ -1188,9 +1188,9 @@ StyleBinding readBinding(const UsdPrim& prim)
         return relationship && relationship.GetTargets(&targets) && !targets.empty() ? targets[0] : SdfPath();
     };
     StyleBinding binding;
-    binding.all = read("line:style");
+    binding.all = read("npr:style");
     for (int type = 0; type < kLineTypeCount; ++type)
-        binding.types[size_t(type)] = read(std::string("line:") + lineTypeName(LineType(type)) + ":style");
+        binding.types[size_t(type)] = read(std::string("npr:") + lineTypeName(LineType(type)) + ":style");
     return binding;
 }
 
@@ -1307,8 +1307,8 @@ int main(int count, char** words)
     // What the stage's render settings say, as far as this reads them.
     if (settings)
     {
-        settings.GetAttribute(TfToken("line:creaseAngle")).Get(&frame.settings.creaseAngle, UsdTimeCode(time));
-        settings.GetAttribute(TfToken("line:width")).Get(&line.width, UsdTimeCode(time));
+        settings.GetAttribute(TfToken("npr:creaseAngle")).Get(&frame.settings.creaseAngle, UsdTimeCode(time));
+        settings.GetAttribute(TfToken("npr:width")).Get(&line.width, UsdTimeCode(time));
     }
     line.width *= float(options.scale);
     if (options.look == "pen")
@@ -1329,22 +1329,22 @@ int main(int count, char** words)
         if (prim.GetTypeName() != TfToken("LineStyle"))
             continue;
         StyleEdits edits;
-        readInto(prim, "line:show", UsdTimeCode(time), &edits.show);
-        readInto(prim, "line:width", UsdTimeCode(time), &edits.width);
-        readInto(prim, "line:color", UsdTimeCode(time), &edits.color);
-        readInto(prim, "line:opacity", UsdTimeCode(time), &edits.opacity);
-        readInto(prim, "line:taper", UsdTimeCode(time), &edits.taper);
-        readInto(prim, "line:tip", UsdTimeCode(time), &edits.tip);
-        readInto(prim, "line:gap", UsdTimeCode(time), &edits.gap);
-        readInto(prim, "line:extend", UsdTimeCode(time), &edits.extend);
-        readInto(prim, "line:breakAngle", UsdTimeCode(time), &edits.breakAngle);
-        readInto(prim, "line:pressure", UsdTimeCode(time), &edits.pressure);
-        readInto(prim, "line:wobble", UsdTimeCode(time), &edits.wobble);
-        readInto(prim, "line:wobbleLength", UsdTimeCode(time), &edits.wobbleLength);
-        readInto(prim, "line:copies", UsdTimeCode(time), &edits.copies);
-        readInto(prim, "line:seed", UsdTimeCode(time), &edits.seed);
+        readInto(prim, "npr:show", UsdTimeCode(time), &edits.show);
+        readInto(prim, "npr:width", UsdTimeCode(time), &edits.width);
+        readInto(prim, "npr:color", UsdTimeCode(time), &edits.color);
+        readInto(prim, "npr:opacity", UsdTimeCode(time), &edits.opacity);
+        readInto(prim, "npr:taper", UsdTimeCode(time), &edits.taper);
+        readInto(prim, "npr:tip", UsdTimeCode(time), &edits.tip);
+        readInto(prim, "npr:gap", UsdTimeCode(time), &edits.gap);
+        readInto(prim, "npr:extend", UsdTimeCode(time), &edits.extend);
+        readInto(prim, "npr:breakAngle", UsdTimeCode(time), &edits.breakAngle);
+        readInto(prim, "npr:pressure", UsdTimeCode(time), &edits.pressure);
+        readInto(prim, "npr:wobble", UsdTimeCode(time), &edits.wobble);
+        readInto(prim, "npr:wobbleLength", UsdTimeCode(time), &edits.wobbleLength);
+        readInto(prim, "npr:copies", UsdTimeCode(time), &edits.copies);
+        readInto(prim, "npr:seed", UsdTimeCode(time), &edits.seed);
         VtFloatArray dashes;
-        if (const UsdAttribute attribute = prim.GetAttribute(TfToken("line:dashes")); attribute && attribute.Get(&dashes, UsdTimeCode(time)))
+        if (const UsdAttribute attribute = prim.GetAttribute(TfToken("npr:dashes")); attribute && attribute.Get(&dashes, UsdTimeCode(time)))
             edits.dashes = std::vector<float>(dashes.begin(), dashes.end());
         if (edits.width)
             *edits.width *= float(options.scale);
@@ -1549,7 +1549,7 @@ int main(int count, char** words)
         roundLines(frame.settings.curveTolerance, strokes);
         return true;
     };
-    // Motion lines are a type of line as an outline is one: a body's `line:style`, and over it the style for them.
+    // Motion lines are a type of line as an outline is one: a body's `npr:style`, and over it the style for them.
     for (Body& body : bodies)
     {
         StyleBinding binding = body.binding;

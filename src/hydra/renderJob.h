@@ -15,14 +15,14 @@
 
 PXR_NAMESPACE_OPEN_SCOPE
 
-class HdUlrRenderJob
+class HdUsdccNprRenderJob
 {
 public:
-    explicit HdUlrRenderJob(ulr::Scene* scene) : _scene(scene) {}
+    explicit HdUsdccNprRenderJob(usdcc_npr::Scene* scene) : _scene(scene) {}
 
     // Only while the render thread is stopped. The frame shows the scene with all edits so far.
-    void Set(ulr::Frame const& frame, HdRenderPassAovBindingVector const& aovBindings,
-             std::vector<HdUlrSvgFile> const& files)
+    void Set(usdcc_npr::Frame const& frame, HdRenderPassAovBindingVector const& aovBindings,
+             std::vector<HdUsdccNprSvgFile> const& files)
     {
         _frame = frame;
         _aovBindings = aovBindings;
@@ -39,7 +39,7 @@ public:
     // finished and shown, but its buffers don't converge, so the host comes back and `next` can be drawn. If
     // each step of a moving camera or of an animation stopped the frame before, none would ever be whole where
     // one takes longer than a step.
-    bool FinishBefore(ulr::Frame const& next);
+    bool FinishBefore(usdcc_npr::Frame const& next);
     // The camera is back where it was, in the same scene: the frame that was set is the last one after all.
     void KeepFrame();
 
@@ -51,7 +51,7 @@ public:
     bool WriteSvg(std::string const& path);
 
     // Of the last whole frame.
-    ulr::RenderStats GetStats() const
+    usdcc_npr::RenderStats GetStats() const
     {
         std::lock_guard<std::mutex> lock(_statsMutex);
         return _stats;
@@ -61,17 +61,17 @@ private:
     void _WriteAovs();
     void _SetConverged();
 
-    ulr::Scene* _scene;
-    ulr::Frame _frame;
+    usdcc_npr::Scene* _scene;
+    usdcc_npr::Frame _frame;
     HdRenderPassAovBindingVector _aovBindings;
-    std::vector<HdUlrSvgFile> _files;
-    ulr::Image _image;
+    std::vector<HdUsdccNprSvgFile> _files;
+    usdcc_npr::Image _image;
     std::mutex _stateMutex;
     bool _isDrawing = false;
     bool _isWhole = false;  // the buffers show the frame that was set: it may be stopped and start again before
-    std::optional<ulr::Frame> _next;  // what the frame that was set is outdated by
+    std::optional<usdcc_npr::Frame> _next;  // what the frame that was set is outdated by
     mutable std::mutex _statsMutex;
-    ulr::RenderStats _stats;
+    usdcc_npr::RenderStats _stats;
     // What has been said of them, by the thread that renders.
     std::string _leftOutMirrors, _volumeProblem;
 };

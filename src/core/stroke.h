@@ -14,7 +14,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace ulr {
+namespace usdcc_npr {
 
 // How sharply the surface turns at a line.
 struct Turn
@@ -131,4 +131,4 @@ std::vector<Dash> findDashes(const std::vector<double>& pattern, double first, d
 // pattern starts where the distance along the stroke is 0, and runs on around its corners.
 void cutDashes(const StyleTable& styles, Strokes* strokes);
 
-}  // namespace ulr
+}  // namespace usdcc_npr

@@ -25,7 +25,7 @@
 #include <string>
 #include <vector>
 
-namespace ulr {
+namespace usdcc_npr {
 
 // How many times the bound of the rounding still counts as rounding. The bound adds up the errors
 // of one point; a plane goes through three.
@@ -298,4 +298,4 @@ private:
     Intersections _intersections;
 };
 
-}  // namespace ulr
+}  // namespace usdcc_npr

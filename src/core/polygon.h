@@ -8,7 +8,7 @@
 
 #include <vector>
 
-namespace ulr {
+namespace usdcc_npr {
 
 // The faces of a mesh as it comes: each has a run of `indices` as long as its entry in `counts` says.
 struct Polygons
@@ -24,4 +24,4 @@ struct Polygons
 void triangulate(const Polygons& polygons, const pxr::VtVec3fArray& points, pxr::VtVec3iArray* triangles,
                  std::vector<int>* faces, std::vector<pxr::GfVec3i>* corners = nullptr);
 
-}  // namespace ulr
+}  // namespace usdcc_npr

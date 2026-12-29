@@ -13,7 +13,7 @@
 
 using namespace pxr;
 
-namespace ulr {
+namespace usdcc_npr {
 
 namespace {
 
@@ -745,4 +745,4 @@ void joinEnds(const StyleTable& styles, double tolerance, Strokes* strokes)
     *strokes = std::move(out);
 }
 
-}  // namespace ulr
+}  // namespace usdcc_npr

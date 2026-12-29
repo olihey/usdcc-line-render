@@ -6,7 +6,7 @@
 #include <pxr/pxr.h>
 #include <pxr/base/gf/range3d.h>
 
-namespace ulr {
+namespace usdcc_npr {
 
 class Surface
 {
@@ -55,4 +55,4 @@ private:
     double _height, _bottomRadius, _topRadius;
 };
 
-}  // namespace ulr
+}  // namespace usdcc_npr

@@ -6,39 +6,39 @@
         prepend references = @volumes.usda@</OilSmoke>
     )
 
-A volume needs a line:volume:strength of its own to stay the same in an animation, and one that is hot a
-line:volume:hottest. Those depend on the smoke, so no look has them. The panel Line Styles in usdcc finds them."""
+A volume needs a npr:volume:strength of its own to stay the same in an animation, and one that is hot a
+npr:volume:hottest. Those depend on the smoke, so no look has them. The panel Line Styles in usdcc finds them."""
 )
 
 def "InkedSmoke" (
     doc = "Only lines, as in a comic: a thick one around the smoke and thin ones between its light and its shadow."
 )
 {
-    token line:volume:fill = "none"
-    rel line:outline:style = <LineStyles/Outline>
-    rel line:crease:style = <LineStyles/Inside>
+    token npr:volume:fill = "none"
+    rel npr:outline:style = <LineStyles/Outline>
+    rel npr:crease:style = <LineStyles/Inside>
 
     def Scope "LineStyles"
     {
         def LineStyle "Outline"
         {
-            token line:medium = "ink"
-            color3f line:color = (0.01, 0.01, 0.015)
-            float line:width = 5
-            float line:referenceHeight = 1080
-            float line:taper = 2
-            float line:tip = 0.3
-            float line:pressure = 0.35
+            token npr:medium = "ink"
+            color3f npr:color = (0.01, 0.01, 0.015)
+            float npr:width = 5
+            float npr:referenceHeight = 1080
+            float npr:taper = 2
+            float npr:tip = 0.3
+            float npr:pressure = 0.35
         }
         def LineStyle "Inside"
         {
-            token line:medium = "ink"
-            color3f line:color = (0.01, 0.01, 0.015)
-            float line:width = 2
-            float line:referenceHeight = 1080
-            float line:taper = 5
-            float line:tip = 0.1
-            float line:pressure = 0.4
+            token npr:medium = "ink"
+            color3f npr:color = (0.01, 0.01, 0.015)
+            float npr:width = 2
+            float npr:referenceHeight = 1080
+            float npr:taper = 5
+            float npr:tip = 0.1
+            float npr:pressure = 0.4
         }
     }
 }
@@ -47,31 +47,31 @@ def "FlatSmoke" (
     doc = "Three flat tones with sharp borders, and a thin line around them."
 )
 {
-    token line:volume:fill = "shapes"
-    color3f[] line:volume:colors = [(0.045, 0.06, 0.11), (0.25, 0.29, 0.38), (0.8, 0.78, 0.72)]
-    color3f line:volume:hotColor = (1, 0.75, 0.35)
-    rel line:volume:fill:style = <LineStyles/Paint>
-    rel line:outline:style = <LineStyles/Outline>
-    rel line:crease:style = <LineStyles/Inside>
+    token npr:volume:fill = "shapes"
+    color3f[] npr:volume:colors = [(0.045, 0.06, 0.11), (0.25, 0.29, 0.38), (0.8, 0.78, 0.72)]
+    color3f npr:volume:hotColor = (1, 0.75, 0.35)
+    rel npr:volume:fill:style = <LineStyles/Paint>
+    rel npr:outline:style = <LineStyles/Outline>
+    rel npr:crease:style = <LineStyles/Inside>
 
     def Scope "LineStyles"
     {
         def LineStyle "Paint"
         {
-            token line:medium = "ink"
-            float line:width = 16
-            float line:referenceHeight = 1080
+            token npr:medium = "ink"
+            float npr:width = 16
+            float npr:referenceHeight = 1080
         }
         def LineStyle "Outline"
         {
-            token line:medium = "ink"
-            color3f line:color = (0.012, 0.014, 0.025)
-            float line:width = 2.5
-            float line:referenceHeight = 1080
+            token npr:medium = "ink"
+            color3f npr:color = (0.012, 0.014, 0.025)
+            float npr:width = 2.5
+            float npr:referenceHeight = 1080
         }
         def LineStyle "Inside"
         {
-            bool line:show = 0
+            bool npr:show = 0
         }
     }
 }
@@ -80,27 +80,27 @@ def "OilSmoke" (
     doc = "Strokes of oil paint that go with the smoke, and no line around them."
 )
 {
-    token line:volume:fill = "strokes"
-    color3f[] line:volume:colors = [(0.045, 0.06, 0.11), (0.25, 0.29, 0.38), (0.8, 0.78, 0.72)]
-    color3f line:volume:hotColor = (1, 0.75, 0.35)
-    rel line:volume:fill:style = <LineStyles/Paint>
-    rel line:outline:style = <LineStyles/Outline>
+    token npr:volume:fill = "strokes"
+    color3f[] npr:volume:colors = [(0.045, 0.06, 0.11), (0.25, 0.29, 0.38), (0.8, 0.78, 0.72)]
+    color3f npr:volume:hotColor = (1, 0.75, 0.35)
+    rel npr:volume:fill:style = <LineStyles/Paint>
+    rel npr:outline:style = <LineStyles/Outline>
 
     def Scope "LineStyles"
     {
         def LineStyle "Paint"
         {
-            token line:medium = "oil"
-            float line:width = 16
-            float line:referenceHeight = 1080
-            float line:load = 1
-            float line:runOut = 0.4
-            float line:bristles = 0.6
-            float line:mix = 0.3
+            token npr:medium = "oil"
+            float npr:width = 16
+            float npr:referenceHeight = 1080
+            float npr:load = 1
+            float npr:runOut = 0.4
+            float npr:bristles = 0.6
+            float npr:mix = 0.3
         }
         def LineStyle "Outline"
         {
-            bool line:show = 0
+            bool npr:show = 0
         }
     }
 }
@@ -109,27 +109,27 @@ def "Fire" (
     doc = "Short strokes from a dark red over orange to yellow, and pale ones where it is hottest."
 )
 {
-    token line:volume:fill = "strokes"
-    color3f[] line:volume:colors = [(0.05, 0.012, 0.01), (0.3, 0.035, 0.012), (0.8, 0.17, 0.02), (1, 0.42, 0.07)]
-    color3f line:volume:hotColor = (1, 0.72, 0.2)
-    rel line:volume:fill:style = <LineStyles/Paint>
-    rel line:outline:style = <LineStyles/Outline>
+    token npr:volume:fill = "strokes"
+    color3f[] npr:volume:colors = [(0.05, 0.012, 0.01), (0.3, 0.035, 0.012), (0.8, 0.17, 0.02), (1, 0.42, 0.07)]
+    color3f npr:volume:hotColor = (1, 0.72, 0.2)
+    rel npr:volume:fill:style = <LineStyles/Paint>
+    rel npr:outline:style = <LineStyles/Outline>
 
     def Scope "LineStyles"
     {
         def LineStyle "Paint"
         {
-            token line:medium = "oil"
-            float line:width = 12
-            float line:referenceHeight = 1080
-            float line:load = 1.2
-            float line:runOut = 0.5
-            float line:bristles = 0.5
-            float line:mix = 0.45
+            token npr:medium = "oil"
+            float npr:width = 12
+            float npr:referenceHeight = 1080
+            float npr:load = 1.2
+            float npr:runOut = 0.5
+            float npr:bristles = 0.5
+            float npr:mix = 0.45
         }
         def LineStyle "Outline"
         {
-            bool line:show = 0
+            bool npr:show = 0
         }
     }
 }
@@ -138,33 +138,33 @@ def "Shimmer" (
     doc = "Glowing violet and pink in flat shapes with a dark line around them, for magic and chemistry."
 )
 {
-    token line:volume:fill = "shapes"
-    color3f[] line:volume:colors = [(0.05, 0.008, 0.11), (0.3, 0.025, 0.36), (0.9, 0.12, 0.5), (1, 0.6, 0.78)]
-    color3f line:volume:hotColor = (1, 0.88, 0.95)
-    rel line:volume:fill:style = <LineStyles/Paint>
-    rel line:outline:style = <LineStyles/Outline>
-    rel line:crease:style = <LineStyles/Inside>
+    token npr:volume:fill = "shapes"
+    color3f[] npr:volume:colors = [(0.05, 0.008, 0.11), (0.3, 0.025, 0.36), (0.9, 0.12, 0.5), (1, 0.6, 0.78)]
+    color3f npr:volume:hotColor = (1, 0.88, 0.95)
+    rel npr:volume:fill:style = <LineStyles/Paint>
+    rel npr:outline:style = <LineStyles/Outline>
+    rel npr:crease:style = <LineStyles/Inside>
 
     def Scope "LineStyles"
     {
         def LineStyle "Paint"
         {
-            token line:medium = "ink"
-            float line:width = 16
-            float line:referenceHeight = 1080
+            token npr:medium = "ink"
+            float npr:width = 16
+            float npr:referenceHeight = 1080
         }
         def LineStyle "Outline"
         {
-            token line:medium = "ink"
-            color3f line:color = (0.02, 0.003, 0.05)
-            float line:width = 3.5
-            float line:referenceHeight = 1080
-            float line:taper = 2
-            float line:tip = 0.4
+            token npr:medium = "ink"
+            color3f npr:color = (0.02, 0.003, 0.05)
+            float npr:width = 3.5
+            float npr:referenceHeight = 1080
+            float npr:taper = 2
+            float npr:tip = 0.4
         }
         def LineStyle "Inside"
         {
-            bool line:show = 0
+            bool npr:show = 0
         }
     }
 }
@@ -173,31 +173,31 @@ def "WashedSmoke" (
     doc = "Washes of watercolor, one over the other towards the shadow, and a line of a pencil. It lies under everything."
 )
 {
-    token line:volume:fill = "shapes"
-    color3f[] line:volume:colors = [(0.1, 0.14, 0.24), (0.3, 0.37, 0.5), (0.72, 0.76, 0.8)]
-    color3f line:volume:hotColor = (1, 0.75, 0.35)
-    rel line:volume:fill:style = <LineStyles/Paint>
-    rel line:outline:style = <LineStyles/Outline>
-    rel line:crease:style = <LineStyles/Inside>
+    token npr:volume:fill = "shapes"
+    color3f[] npr:volume:colors = [(0.1, 0.14, 0.24), (0.3, 0.37, 0.5), (0.72, 0.76, 0.8)]
+    color3f npr:volume:hotColor = (1, 0.75, 0.35)
+    rel npr:volume:fill:style = <LineStyles/Paint>
+    rel npr:outline:style = <LineStyles/Outline>
+    rel npr:crease:style = <LineStyles/Inside>
 
     def Scope "LineStyles"
     {
         def LineStyle "Paint"
         {
-            token line:medium = "watercolor"
-            float line:width = 26
-            float line:referenceHeight = 1080
+            token npr:medium = "watercolor"
+            float npr:width = 26
+            float npr:referenceHeight = 1080
         }
         def LineStyle "Outline"
         {
-            token line:medium = "pencil"
-            color3f line:color = (0.06, 0.06, 0.08)
-            float line:width = 2.5
-            float line:referenceHeight = 1080
+            token npr:medium = "pencil"
+            color3f npr:color = (0.06, 0.06, 0.08)
+            float npr:width = 2.5
+            float npr:referenceHeight = 1080
         }
         def LineStyle "Inside"
         {
-            bool line:show = 0
+            bool npr:show = 0
         }
     }
 }

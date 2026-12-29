@@ -12,7 +12,7 @@
 #include <utility>
 #include <vector>
 
-namespace ulr {
+namespace usdcc_npr {
 
 class Mesh;
 struct ClearPart;
@@ -61,4 +61,4 @@ bool findCrossing(const std::vector<Instance>& instances, const Faces& faces, co
 bool findEdge(const Instance& instance, const int points[2], const int triangles[2],
               std::vector<std::pair<double, double>>* parts);
 
-}  // namespace ulr
+}  // namespace usdcc_npr

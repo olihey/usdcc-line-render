@@ -24,12 +24,12 @@ namespace {
 // A network may lead back to where it began.
 constexpr int kMostNodes = 32;
 
-using Sum = HdUlrValue::Sum;
-using Wrap = ulr::ClearMap::Wrap;
+using Sum = HdUsdccNprValue::Sum;
+using Wrap = usdcc_npr::ClearMap::Wrap;
 
-HdUlrValue NumbersOf(std::vector<float> const& numbers)
+HdUsdccNprValue NumbersOf(std::vector<float> const& numbers)
 {
-    HdUlrValue value;
+    HdUsdccNprValue value;
     for (const float number : numbers)
         value.parts.push_back(Sum{0.0f, 0.0f, 0.0f, 0.0f, number});
     return value;
@@ -69,7 +69,7 @@ public:
     Reader(HdMaterialNetworkSchema const& network, std::string* problem) : _network(network), _problem(problem) {}
 
     // What an input gets from the node it is connected to.
-    std::optional<HdUlrValue> connected(HdMaterialNodeSchema const& node, TfToken const& input)
+    std::optional<HdUsdccNprValue> connected(HdMaterialNodeSchema const& node, TfToken const& input)
     {
         TfToken output;
         HdMaterialNodeSchema const above = _above(node, input, &output);
@@ -122,8 +122,8 @@ private:
     }
 
     // An input with a value of its own or from others.
-    std::optional<HdUlrValue> _input(HdMaterialNodeSchema const& node, const char* name,
-                                     std::vector<float> const& fallback)
+    std::optional<HdUsdccNprValue> _input(HdMaterialNodeSchema const& node, const char* name,
+                                          std::vector<float> const& fallback)
     {
         if (_isConnected(node, TfToken(name)))
             return connected(node, TfToken(name));
@@ -135,7 +135,7 @@ private:
     std::optional<std::vector<float>> _numbers(HdMaterialNodeSchema const& node, const char* name,
                                                std::vector<float> const& fallback)
     {
-        std::optional<HdUlrValue> const value = _input(node, name, fallback);
+        std::optional<HdUsdccNprValue> const value = _input(node, name, fallback);
         if (!value)
             return std::nullopt;
         if (value->texture || value->parts.size() != fallback.size())
@@ -146,7 +146,7 @@ private:
         return numbers;
     }
 
-    std::optional<HdUlrValue> _output(HdMaterialNodeSchema const& node, std::string const& output)
+    std::optional<HdUsdccNprValue> _output(HdMaterialNodeSchema const& node, std::string const& output)
     {
         HdTokenDataSourceHandle const identifier = node.GetNodeIdentifier();
         std::string name = identifier ? identifier->GetTypedValue(0.0f).GetString() : std::string();
@@ -173,7 +173,7 @@ private:
             return _input(node, "in", zeros);
         if (count > 0 && kind == "invert")
         {
-            std::optional<HdUlrValue> value = _input(node, "in", zeros);
+            std::optional<HdUsdccNprValue> value = _input(node, "in", zeros);
             std::optional<std::vector<float>> const amount = _numbers(node, "amount", ones);
             if (!value || !amount || value->parts.size() != count)
                 return _fail(whole);
@@ -187,7 +187,7 @@ private:
         }
         if (count > 0 && kind == "multiply")
         {
-            std::optional<HdUlrValue> a = _input(node, "in1", zeros), b = _input(node, "in2", ones);
+            std::optional<HdUsdccNprValue> a = _input(node, "in1", zeros), b = _input(node, "in2", ones);
             if (!a || !b || (a->texture && b->texture))
                 return _fail(whole + " of two textures");
             if (b->texture)
@@ -201,7 +201,7 @@ private:
         }
         if (count > 0 && kind == "extract")
         {
-            std::optional<HdUlrValue> value = _input(node, "in", zeros);
+            std::optional<HdUsdccNprValue> value = _input(node, "in", zeros);
             VtValue const index = VtValue::Cast<int>(_get(node, "index"));
             const int at = index.IsHolding<int>() ? index.UncheckedGet<int>() : 0;
             if (!value || at < 0 || size_t(at) >= value->parts.size() || _isConnected(node, TfToken("index")))
@@ -211,7 +211,7 @@ private:
         }
         if (count > 0 && (kind == "separate2" || kind == "separate3" || kind == "separate4"))
         {
-            std::optional<HdUlrValue> value = _input(node, "in", zeros);
+            std::optional<HdUsdccNprValue> value = _input(node, "in", zeros);
             const std::string last = output.empty() ? "" : output.substr(output.size() - 1);
             const size_t at = std::min(std::string("rgba").find(last), std::string("xyzw").find(last));
             if (!value || last.empty() || at >= value->parts.size())
@@ -221,7 +221,7 @@ private:
         }
         if (const size_t to = kind == "convert" && words.size() > 2 ? CountOf(words[2]) : 0; count > 0 && to > 0)
         {
-            std::optional<HdUlrValue> value = _input(node, "in", zeros);
+            std::optional<HdUsdccNprValue> value = _input(node, "in", zeros);
             if (!value || value->parts.empty())
                 return _fail(whole);
             while (value->parts.size() < to)
@@ -234,7 +234,7 @@ private:
     }
 
     // The file of a texture, or nothing if it is none that can be read here.
-    bool _file(HdMaterialNodeSchema const& node, HdUlrTexture* texture)
+    bool _file(HdMaterialNodeSchema const& node, HdUsdccNprTexture* texture)
     {
         SdfAssetPath const file = _get(node, "file").GetWithDefault<SdfAssetPath>();
         texture->path = file.GetResolvedPath().empty() ? file.GetAssetPath() : file.GetResolvedPath();
@@ -251,9 +251,9 @@ private:
         return false;
     }
 
-    std::optional<HdUlrValue> _usdTexture(HdMaterialNodeSchema const& node, std::string const& output)
+    std::optional<HdUsdccNprValue> _usdTexture(HdMaterialNodeSchema const& node, std::string const& output)
     {
-        HdUlrTexture texture;
+        HdUsdccNprTexture texture;
         if (!_file(node, &texture))
             return std::nullopt;
         if (std::string const space = Text(_get(node, "sourceColorSpace")); !space.empty() && space != "auto")
@@ -276,7 +276,7 @@ private:
         texture.coordinates = coordinates->name;
         texture.layout.transform = coordinates->transform;
         const std::string all = "rgba", wanted = output == "rgb" || output == "rgba" ? output : output.substr(0, 1);
-        HdUlrValue value;
+        HdUsdccNprValue value;
         for (const char channel : wanted)
         {
             const size_t at = all.find(channel);
@@ -293,9 +293,9 @@ private:
         return value;
     }
 
-    std::optional<HdUlrValue> _image(HdMaterialNodeSchema const& node, bool isTiled, std::string const& type)
+    std::optional<HdUsdccNprValue> _image(HdMaterialNodeSchema const& node, bool isTiled, std::string const& type)
     {
-        HdUlrTexture texture;
+        HdUsdccNprTexture texture;
         if (!_file(node, &texture))
             return std::nullopt;
         if (!Text(_get(node, "layer")).empty() || !Text(_get(node, "framerange")).empty())
@@ -336,7 +336,7 @@ private:
         }
         texture.coordinates = coordinates->name;
         texture.layout.transform = coordinates->transform;
-        HdUlrValue value;
+        HdUsdccNprValue value;
         for (size_t i = 0; i < count; ++i)
         {
             value.parts.push_back(Sum{});
@@ -456,9 +456,9 @@ void Weigh(std::vector<unsigned char> const& pixels, size_t channels, Sum const&
     }
 }
 
-std::optional<Picture> ReadPicture(HdUlrChannel const& channel)
+std::optional<Picture> ReadPicture(HdUsdccNprChannel const& channel)
 {
-    HdUlrTexture const& texture = channel.texture;
+    HdUsdccNprTexture const& texture = channel.texture;
     const bool isSaidSrgb = texture.colorSpace == "sRGB" || texture.colorSpace == "srgb_texture" ||
                             texture.colorSpace == "srgb_rec709_scene";
     const bool isUnsaid = texture.colorSpace.empty() || texture.colorSpace == "auto";
@@ -466,8 +466,7 @@ std::optional<Picture> ReadPicture(HdUlrChannel const& channel)
         HioImage::OpenForReading(texture.path, 0, 0,
                                  isSaidSrgb ? HioImage::SRGB : isUnsaid ? HioImage::Auto : HioImage::Raw, true);
     const auto fail = [&]() -> std::optional<Picture> {
-        TF_WARN("usdcc Line: cannot read the texture @%s@. What has it hides the lines behind it",
-                    texture.path.c_str());
+        TF_WARN("usdcc NPR: cannot read the texture @%s@. What has it hides the lines behind it", texture.path.c_str());
         return std::nullopt;
     };
     if (!image || image->GetWidth() <= 0 || image->GetHeight() <= 0)
@@ -543,25 +542,26 @@ void Resize(Picture* picture, int width, int height)
 
 }  // namespace
 
-bool HdUlrTexture::liesAs(HdUlrTexture const& other) const
+bool HdUsdccNprTexture::liesAs(HdUsdccNprTexture const& other) const
 {
     return coordinates == other.coordinates && layout.wrap[0] == other.layout.wrap[0] &&
            layout.wrap[1] == other.layout.wrap[1] && layout.transform == other.layout.transform;
 }
 
-std::optional<HdUlrValue> HdUlrFollow(HdMaterialNetworkSchema const& network, HdMaterialNodeSchema const& node,
-                                      TfToken const& input, std::string* problem)
+std::optional<HdUsdccNprValue> HdUsdccNprFollow(HdMaterialNetworkSchema const& network,
+                                                HdMaterialNodeSchema const& node, TfToken const& input,
+                                                std::string* problem)
 {
     return Reader(network, problem).connected(node, input);
 }
 
-std::string HdUlrClearTexture::Key() const
+std::string HdUsdccNprClearTexture::Key() const
 {
     std::string key;
     const auto add = [&key](double number) { key += TfStringPrintf(" %.9g", number); };
-    for (HdUlrChannel const& channel : channels)
+    for (HdUsdccNprChannel const& channel : channels)
     {
-        HdUlrTexture const& texture = channel.texture;
+        HdUsdccNprTexture const& texture = channel.texture;
         const ArTimestamp time =
             ArGetResolver().GetModificationTimestamp(texture.path, ArResolvedPath(texture.path));
         key += texture.path + "|" + texture.colorSpace + (texture.isColor ? "|color" : "|");
@@ -582,7 +582,7 @@ std::string HdUlrClearTexture::Key() const
     return key;
 }
 
-std::shared_ptr<const ulr::ClearMap> HdUlrClearTexture::Load() const
+std::shared_ptr<const usdcc_npr::ClearMap> HdUsdccNprClearTexture::Load() const
 {
     const auto between = [this](std::array<float, 8> const& at) {
         double sum = 0.0;
@@ -621,10 +621,10 @@ std::shared_ptr<const ulr::ClearMap> HdUlrClearTexture::Load() const
             at[k] = pictures[k].values[i];
         values[i] = between(at);
     }
-    ulr::ClearMap::Layout layout = channels[0].texture.layout;
+    usdcc_npr::ClearMap::Layout layout = channels[0].texture.layout;
     layout.outside = double(between(outside));
-    const std::optional<ulr::ClearMap::Cut> by = cut ? cut : ulr::ClearMap::findCut(width, height, values);
-    return std::make_shared<const ulr::ClearMap>(width, height, std::move(values), layout, by);
+    const std::optional<usdcc_npr::ClearMap::Cut> by = cut ? cut : usdcc_npr::ClearMap::findCut(width, height, values);
+    return std::make_shared<const usdcc_npr::ClearMap>(width, height, std::move(values), layout, by);
 }
 
 PXR_NAMESPACE_CLOSE_SCOPE

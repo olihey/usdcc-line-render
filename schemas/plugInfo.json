@@ -6,7 +6,7 @@
         {
             "Info": {
                 "Types": {
-                    "UsdccLineLineDryMediaAPI": {
+                    "UsdccNprLineDryMediaAPI": {
                         "alias": {
                             "UsdSchemaBase": "LineDryMediaAPI"
                         },
@@ -21,7 +21,7 @@
                         "schemaIdentifier": "LineDryMediaAPI",
                         "schemaKind": "singleApplyAPI"
                     },
-                    "UsdccLineLineHandAPI": {
+                    "UsdccNprLineHandAPI": {
                         "alias": {
                             "UsdSchemaBase": "LineHandAPI"
                         },
@@ -36,7 +36,7 @@
                         "schemaIdentifier": "LineHandAPI",
                         "schemaKind": "singleApplyAPI"
                     },
-                    "UsdccLineLineLookAPI": {
+                    "UsdccNprLineLookAPI": {
                         "alias": {
                             "UsdSchemaBase": "LineLookAPI"
                         },
@@ -51,7 +51,7 @@
                         "schemaIdentifier": "LineLookAPI",
                         "schemaKind": "singleApplyAPI"
                     },
-                    "UsdccLineLineMotionAPI": {
+                    "UsdccNprLineMotionAPI": {
                         "alias": {
                             "UsdSchemaBase": "LineMotionAPI"
                         },
@@ -62,7 +62,7 @@
                         "schemaIdentifier": "LineMotionAPI",
                         "schemaKind": "singleApplyAPI"
                     },
-                    "UsdccLineLineMotionSettingsAPI": {
+                    "UsdccNprLineMotionSettingsAPI": {
                         "alias": {
                             "UsdSchemaBase": "LineMotionSettingsAPI"
                         },
@@ -76,7 +76,7 @@
                         "schemaIdentifier": "LineMotionSettingsAPI",
                         "schemaKind": "singleApplyAPI"
                     },
-                    "UsdccLineLinePaintAPI": {
+                    "UsdccNprLinePaintAPI": {
                         "alias": {
                             "UsdSchemaBase": "LinePaintAPI"
                         },
@@ -91,7 +91,7 @@
                         "schemaIdentifier": "LinePaintAPI",
                         "schemaKind": "singleApplyAPI"
                     },
-                    "UsdccLineLinePaperAPI": {
+                    "UsdccNprLinePaperAPI": {
                         "alias": {
                             "UsdSchemaBase": "LinePaperAPI"
                         },
@@ -105,7 +105,7 @@
                         "schemaIdentifier": "LinePaperAPI",
                         "schemaKind": "singleApplyAPI"
                     },
-                    "UsdccLineLineSettingsAPI": {
+                    "UsdccNprLineSettingsAPI": {
                         "alias": {
                             "UsdSchemaBase": "LineSettingsAPI"
                         },
@@ -119,7 +119,7 @@
                         "schemaIdentifier": "LineSettingsAPI",
                         "schemaKind": "singleApplyAPI"
                     },
-                    "UsdccLineLineStyle": {
+                    "UsdccNprLineStyle": {
                         "alias": {
                             "UsdSchemaBase": "LineStyle"
                         },
@@ -130,7 +130,7 @@
                         "schemaIdentifier": "LineStyle",
                         "schemaKind": "concreteTyped"
                     },
-                    "UsdccLineLineStyleBindingAPI": {
+                    "UsdccNprLineStyleBindingAPI": {
                         "alias": {
                             "UsdSchemaBase": "LineStyleBindingAPI"
                         },
@@ -141,7 +141,7 @@
                         "schemaIdentifier": "LineStyleBindingAPI",
                         "schemaKind": "singleApplyAPI"
                     },
-                    "UsdccLineLineTypeAPI": {
+                    "UsdccNprLineTypeAPI": {
                         "alias": {
                             "UsdSchemaBase": "LineTypeAPI"
                         },
@@ -167,7 +167,7 @@
                         "schemaIdentifier": "LineTypeAPI",
                         "schemaKind": "multipleApplyAPI"
                     },
-                    "UsdccLineLineVolumeAPI": {
+                    "UsdccNprLineVolumeAPI": {
                         "alias": {
                             "UsdSchemaBase": "LineVolumeAPI"
                         },
@@ -181,7 +181,7 @@
                 }
             },
             "LibraryPath": "",
-            "Name": "usdccLine",
+            "Name": "usdccNpr",
             "ResourcePath": ".",
             "Root": ".",
             "Type": "resource"

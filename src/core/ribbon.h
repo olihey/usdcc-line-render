@@ -5,7 +5,7 @@
 
 #include <vector>
 
-namespace ulr {
+namespace usdcc_npr {
 
 // The width of a line at a distance along it. Distances never fall.
 struct WidthAt
@@ -19,4 +19,4 @@ struct WidthAt
 std::vector<std::vector<Bezier>> findRibbon(const std::vector<Bezier>& line, const std::vector<WidthAt>& widths,
                                             bool flatStart, bool flatEnd, double tolerance);
 
-}  // namespace ulr
+}  // namespace usdcc_npr

@@ -1,6 +1,6 @@
 #usda 1.0
 (
-    """What usdcc Line reads from a stage, as codeless schemas: a host that finds them can list the attributes, with
+    """What usdcc NPR reads from a stage, as codeless schemas: a host that finds them can list the attributes, with
     their types, defaults and choices. The renderer needs none of them. It reads only what someone authored, so
     a default here is what applies where nothing else says otherwise, and never wins over a style or a setting.
 
@@ -13,7 +13,7 @@
 
 over "GLOBAL" (
     customData = {
-        string libraryName = "usdccLine"
+        string libraryName = "usdccNpr"
         string libraryPath = "."
         bool skipCodeGeneration = true
     }
@@ -38,30 +38,30 @@ class "LineLookAPI" (
     }
 )
 {
-    bool line:show = true (
+    bool npr:show = true (
         doc = "Whether the lines are drawn."
     )
-    float line:width = 1.5 (
-        doc = "Pixels, in a picture as high as line:referenceHeight. All other lengths of a style are multiples of it, so it scales the whole look."
+    float npr:width = 1.5 (
+        doc = "Pixels, in a picture as high as npr:referenceHeight. All other lengths of a style are multiples of it, so it scales the whole look."
     )
-    float line:referenceHeight = 1080 (
+    float npr:referenceHeight = 1080 (
         displayName = "Reference Height"
         doc = "The height of the picture, in pixels, in which the width is right. In a picture of another height the line is as much wider or thinner, so it looks the same at any size. 0 is a width in pixels of any picture. On a RenderSettings prim it goes for all lengths in pixels, and for the styles that have none: with 0 there, every width is in pixels of the picture."
     )
-    color3f line:color = (0, 0, 0) (
+    color3f npr:color = (0, 0, 0) (
         doc = "Linear."
     )
-    float line:opacity = 1 (
+    float npr:opacity = 1 (
         doc = "From 0 to 1. For watercolor it is how much pigment is in the water."
     )
-    float[] line:dashes = [] (
+    float[] npr:dashes = [] (
         doc = "The lengths of dashes and gaps in turn, as multiples of the width. Empty is a solid line, and a dash of length 0 a round dot: [10, 3, 0, 3] is a center line."
     )
-    token line:medium = "ink" (
+    token npr:medium = "ink" (
         allowedTokens = ["ink", "pencil", "pastel", "crayon", "oil", "watercolor", "airbrush"]
         doc = "What the lines are drawn with. All but ink and airbrush feel the paper."
     )
-    float line:bleed = 0 (
+    float npr:bleed = 0 (
         doc = "For ink: how far it runs out of a line at most, as a multiple of the width, up to 4."
     )
 }
@@ -75,55 +75,55 @@ class "LineHandAPI" (
     }
 )
 {
-    float line:taper = 0 (
+    float npr:taper = 0 (
         doc = "The length on which an end runs out. An end that something hides stays wide."
     )
-    float line:tip = 0 (
+    float npr:tip = 0 (
         doc = "How wide a line is at such an end, as a part of its width."
     )
-    float line:gap = 0 (
+    float npr:gap = 0 (
         doc = "What stays free where a line goes behind another one."
     )
-    float line:extend = 0 (
+    float npr:extend = 0 (
         doc = "How far a line goes past a corner. A negative one stops before it."
     )
-    float line:breakAngle = 180 (
+    float npr:breakAngle = 180 (
         doc = "Degrees. A sharper turn ends one stroke and starts another."
     )
-    float line:pressure = 0 (
+    float npr:pressure = 0 (
         doc = "How much the width goes up and down, from 0 to 1."
     )
-    float line:wobble = 0 (
+    float npr:wobble = 0 (
         doc = "How far a line strays to each side."
     )
-    float line:wobbleLength = 50 (
+    float npr:wobbleLength = 50 (
         doc = "From one bulge of the wobble, or of the pressure, to the next."
     )
-    float line:nibContrast = 0 (
+    float npr:nibContrast = 0 (
         doc = "0 for a round nib, 1 for a flat one without a thickness."
     )
-    float line:nibAngle = 40 (
+    float npr:nibAngle = 40 (
         doc = "Degrees from the horizontal, of the nib's long side."
     )
-    float line:distanceWeight = 0 (
+    float npr:distanceWeight = 0 (
         doc = "How much lines get thinner with distance, from 0 to 1. With 1, one twice as far is half as wide."
     )
-    float line:fullDistance = 0 (
+    float npr:fullDistance = 0 (
         doc = "Where a line has its own width then, in the scene's unit. 0 is as far as the scene's middle."
     )
-    float line:shapeWeight = 0 (
+    float npr:shapeWeight = 0 (
         doc = "From -1 to 1: how much of the width a line loses by the shape of the surface."
     )
-    int line:copies = 1 (
+    int npr:copies = 1 (
         doc = "How often a line is drawn, up to 16 times. Without a wobble the copies lie on each other."
     )
-    int line:seed = 0 (
+    int npr:seed = 0 (
         doc = "Another number gives another wobble. One that changes with the frame makes lines boil."
     )
-    bool line:flatEnds = false (
+    bool npr:flatEnds = false (
         doc = "Ends are cut off square."
     )
-    bool line:buildup = false (
+    bool npr:buildup = false (
         doc = "Strokes that are not opaque get darker where they overlap."
     )
 }
@@ -137,16 +137,16 @@ class "LineDryMediaAPI" (
     }
 )
 {
-    float line:touch = 0.6 (
+    float npr:touch = 0.6 (
         doc = "How hard the stick is pressed: the part of the paper it touches in the middle of a line. A pastel has 0.75 where nothing is said."
     )
-    float line:darkness = 0.88 (
+    float npr:darkness = 0.88 (
         doc = "How dark one stroke gets at most. A pastel and a crayon have 0.97 where nothing is said."
     )
-    float line:smudge = 0 (
+    float npr:smudge = 0 (
         doc = "For pencil and pastel: how much of the dust is loose and spreads, from 0 to 1."
     )
-    float line:smudgeLength = 1 (
+    float npr:smudgeLength = 1 (
         doc = "How far most of the dust gets, as a multiple of the width."
     )
 }
@@ -160,37 +160,37 @@ class "LinePaintAPI" (
     }
 )
 {
-    float line:load = 1 (
+    float npr:load = 1 (
         doc = "How much paint the brush or the can holds, up to 4. For watercolor, how wet the brush is."
     )
-    float line:runOut = 0 (
+    float npr:runOut = 0 (
         doc = "For oil and watercolor: how much of that is gone at the end of a stroke, from 0 to 1."
     )
-    float line:bristles = 0.5 (
+    float npr:bristles = 0.5 (
         doc = "For oil and watercolor: how unevenly the hairs hold paint, which makes the streaks along a stroke. Watercolor has 0 where nothing is said."
     )
-    float line:relief = 1 (
+    float npr:relief = 1 (
         doc = "For oil and crayon: how high it stands, up to 4. 0 lies flat, and no light falls on it."
     )
-    float line:gloss = 0.15 (
+    float npr:gloss = 0.15 (
         doc = "For oil and crayon: how much it shines where it faces the light, from 0 to 1. A crayon has 0.3 where nothing is said."
     )
-    float line:mix = 0 (
+    float npr:mix = 0 (
         doc = "For oil: how much of a second color is on the brush, not mixed through."
     )
-    color3f line:mixColor = (1, 1, 1) (
+    color3f npr:mixColor = (1, 1, 1) (
         doc = "For oil: that second color, linear."
     )
-    float line:granulation = 0.5 (
+    float npr:granulation = 0.5 (
         doc = "For watercolor: how much of the pigment sinks into the hollows of the paper. 0 stains it evenly."
     )
-    bool line:wetInWet = false (
+    bool npr:wetInWet = false (
         doc = "For watercolor: laid while the watercolor before it is still wet, so that the two run into each other."
     )
-    float line:softness = 0.8 (
+    float npr:softness = 0.8 (
         doc = "For airbrush: the part of the width on which it gets thinner to the sides. 0 is a sharp border."
     )
-    float line:speckle = 0.1 (
+    float npr:speckle = 0.1 (
         doc = "For airbrush: how much of the paint comes in drops, from 0 to 1."
     )
 }
@@ -203,47 +203,47 @@ class "LineStyleBindingAPI" (
     }
 )
 {
-    rel line:style (
+    rel npr:style (
         displayName = "Style"
         doc = "The LineStyle of all lines. No target asks for no style, whatever the prims above say."
     )
-    rel line:outline:style (
+    rel npr:outline:style (
         displayName = "Outline Style"
         doc = "The LineStyle of the lines where a surface turns away from the camera."
     )
-    rel line:authored:style (
+    rel npr:authored:style (
         displayName = "Authored Style"
-        doc = "The LineStyle of the lines on an edge of primvars:line:forcedEdges."
+        doc = "The LineStyle of the lines on an edge of primvars:npr:forcedEdges."
     )
-    rel line:border:style (
+    rel npr:border:style (
         displayName = "Border Style"
         doc = "The LineStyle of the lines on the open edge of a surface."
     )
-    rel line:crease:style (
+    rel npr:crease:style (
         displayName = "Crease Style"
         doc = "The LineStyle of the lines on a sharp edge, or one between two parts of a mesh."
     )
-    rel line:intersection:style (
+    rel npr:intersection:style (
         displayName = "Intersection Style"
         doc = "The LineStyle of the lines where two surfaces run through each other."
     )
-    rel line:motion:style (
+    rel npr:motion:style (
         displayName = "Motion Style"
         doc = "The LineStyle of the lines behind what moves, and where it was."
     )
-    rel line:hidden:style (
+    rel npr:hidden:style (
         displayName = "Hidden Style"
         doc = "The LineStyle of hidden lines, which it shows."
     )
-    rel line:under:style (
+    rel npr:under:style (
         displayName = "Under Style"
         doc = "The LineStyle of another line under each visible one, such as a wash under a pen."
     )
-    rel line:reflection:style (
+    rel npr:reflection:style (
         displayName = "Reflection Style"
         doc = "The LineStyle of the lines in flat mirrors, which it shows."
     )
-    rel line:through:style (
+    rel npr:through:style (
         displayName = "Through Style"
         doc = "The LineStyle of the lines behind clear surfaces, which it shows."
     )
@@ -257,23 +257,23 @@ class "LineMotionAPI" (
     }
 )
 {
-    token line:motion (
+    token npr:motion (
         allowedTokens = ["none", "lines", "multiples", "smear"]
         doc = "Lines behind it, its outline again where it was, or a smear: every renderer that has the filter usdccSmear draws it long. Without a value the prims above say it, and then the setting."
     )
-    float line:motion:length = 3 (
+    float npr:motion:length = 3 (
         displayName = "Smear Length"
         doc = "Frames that the rear of a smear lags behind. Read from the prim that says smear. Lines and copies take their length from the settings."
     )
-    float line:motion:lead = 0.5 (
+    float npr:motion:lead = 0.5 (
         displayName = "Smear Lead"
         doc = "Frames that the front of a smear runs ahead. Read from the prim that says smear."
     )
-    float line:motion:smearThreshold = 0 (
+    float npr:motion:smearThreshold = 0 (
         displayName = "Smear Threshold"
         doc = "Units of the scene a frame. What is slower is not smeared, and the smear grows from there. Read from the prim that says smear."
     )
-    token[] line:motion:joints (
+    token[] npr:motion:joints (
         displayName = "Joints"
         doc = "For multiples and a smear of a skeleton: the joints that are drawn again or go long, by one part of their path each. For a smear they are read from the prim that says smear."
     )
@@ -287,52 +287,52 @@ class "LineVolumeAPI" (
     }
 )
 {
-    token line:volume:fill = "none" (
+    token npr:volume:fill = "none" (
         displayName = "Fill"
         allowedTokens = ["none", "shapes", "strokes"]
         doc = "What is between its lines: nothing, each of its tones as a shape of one color, or strokes of a brush that go with the smoke. Strokes have no lines between the tones."
     )
-    rel line:volume:fill:style (
+    rel npr:volume:fill:style (
         displayName = "Fill Style"
         doc = "The LineStyle of the paint: its medium with the numbers of that, its opacity, and its width for the brush. Without one shapes are ink and strokes are oil."
     )
-    color3f[] line:volume:colors = [(0.045, 0.06, 0.11), (0.25, 0.29, 0.38), (0.8, 0.78, 0.72)] (
+    color3f[] npr:volume:colors = [(0.045, 0.06, 0.11), (0.25, 0.29, 0.38), (0.8, 0.78, 0.72)] (
         displayName = "Colors"
         doc = "One for each tone, from shadow to light."
     )
-    color3f line:volume:hotColor = (1, 0.75, 0.35) (
+    color3f npr:volume:hotColor = (1, 0.75, 0.35) (
         displayName = "Hot Color"
         doc = "Of what is hot, if the volume has a field temperature, heat or flame."
     )
-    float[] line:volume:cuts = [0.3, 0.5] (
+    float[] npr:volume:cuts = [0.3, 0.5] (
         displayName = "Cuts"
         doc = "How lit smoke is, from 0 to 1, where one tone ends and the next one begins: one less than there are colors. Without them they are spread evenly."
     )
-    float line:volume:strength = 0 (
+    float npr:volume:strength = 0 (
         displayName = "Strength"
         doc = "How much smoke hides: all but exp(-strength) of what is behind it, for a density of 1 over one unit of the scene. With 0 every picture finds its own, with which the body of the smoke just hides what is behind it. In an animation the shapes would swell and shrink with that."
     )
-    float line:volume:hottest = 0 (
+    float npr:volume:hottest = 0 (
         displayName = "Hottest"
         doc = "The heat that counts as hot as can be, in the unit of the file. With 0 that is the hottest place of each picture, and in an animation the border of what is hot would move with that."
     )
-    float line:volume:smooth = 2.2 (
+    float npr:volume:smooth = 2.2 (
         displayName = "Smooth"
         doc = "Pixels by which the tones are blurred before they are cut, in a picture as high as the reference height."
     )
-    int line:volume:frames = 1 (
+    int npr:volume:frames = 1 (
         displayName = "Frames"
         doc = "With 3 the tones are a mix of this frame and those before and after it, so that what is there for one frame only does not flicker. For that the files of those are read too."
     )
-    int line:volume:resolution = 256 (
+    int npr:volume:resolution = 256 (
         displayName = "Resolution"
         doc = "The most voxels along a side that are read of a file, up to 512. A finer one is read in larger steps."
     )
-    float line:volume:strokes = 8 (
+    float npr:volume:strokes = 8 (
         displayName = "Strokes"
         doc = "How many strokes lie over each other, on average. With fewer more is seen of the flat shapes under them."
     )
-    asset line:volume:places (
+    asset npr:volume:places (
         displayName = "Places"
         doc = "A file for where the strokes of each frame begin. A host that renders frames in order writes it, and any frame can be drawn by itself then, as it was. Without it only a frame that follows another one goes on with its strokes."
     )
@@ -347,117 +347,117 @@ class "LineSettingsAPI" (
     }
 )
 {
-    float line:creaseAngle = 30 (
+    float npr:creaseAngle = 30 (
         doc = "Degrees between two faces' normals. The edge of a larger one is a crease."
     )
-    float line:curveTolerance = 0.1 (
+    float npr:curveTolerance = 0.1 (
         doc = "Pixels of the picture, whatever its height, that a curved surface may be off, where straight pieces stand for it."
     )
-    token line:roundMeshes = "svg" (
+    token npr:roundMeshes = "svg" (
         allowedTokens = ["svg", "always", "never"]
         doc = "Where lines are round that a coarse mesh stands for: in SVG files only, always or never."
     )
-    bool line:hideOccluded = true (
+    bool npr:hideOccluded = true (
         doc = "Hidden line removal. Without it every line counts as visible."
     )
-    token line:visibility = "rounding" (
+    token npr:visibility = "rounding" (
         allowedTokens = ["rounding", "clip"]
         doc = "How hidden lines are found. clip is slower, and the same at any resolution."
     )
-    bool line:depthOfField = false (
+    bool npr:depthOfField = false (
         doc = "Blurs lines as the camera's lens does."
     )
-    bool line:preview = false (
+    bool npr:preview = false (
         doc = "Draws pictures faster, with coarser curves and no depth of field. SVG files stay the same."
     )
-    bool line:pickSurfaces = true (
+    bool npr:pickSurfaces = true (
         doc = "In a viewport, a click between the lines of something picks it, and it hides what a host draws behind it. The depth and the ids are those of the surfaces then, where there is no line. Final renders have those of the lines alone."
     )
-    bool line:outline:show = true (
+    bool npr:outline:show = true (
         displayName = "Show Outline Lines"
         doc = "Whether to draw the lines where a surface turns away from the camera."
     )
-    float line:outline:width = 0 (
+    float npr:outline:width = 0 (
         displayName = "Outline Width"
         doc = "Pixels at the reference height, of the lines where a surface turns away from the camera. 0 is the width of all lines."
     )
-    bool line:authored:show = true (
+    bool npr:authored:show = true (
         displayName = "Show Authored Lines"
-        doc = "Whether to draw the lines on an edge of primvars:line:forcedEdges."
+        doc = "Whether to draw the lines on an edge of primvars:npr:forcedEdges."
     )
-    float line:authored:width = 0 (
+    float npr:authored:width = 0 (
         displayName = "Authored Width"
-        doc = "Pixels at the reference height, of the lines on an edge of primvars:line:forcedEdges. 0 is the width of all lines."
+        doc = "Pixels at the reference height, of the lines on an edge of primvars:npr:forcedEdges. 0 is the width of all lines."
     )
-    bool line:border:show = true (
+    bool npr:border:show = true (
         displayName = "Show Border Lines"
         doc = "Whether to draw the lines on the open edge of a surface."
     )
-    float line:border:width = 0 (
+    float npr:border:width = 0 (
         displayName = "Border Width"
         doc = "Pixels at the reference height, of the lines on the open edge of a surface. 0 is the width of all lines."
     )
-    bool line:crease:show = true (
+    bool npr:crease:show = true (
         displayName = "Show Crease Lines"
         doc = "Whether to draw the lines on a sharp edge, or one between two parts of a mesh."
     )
-    float line:crease:width = 0 (
+    float npr:crease:width = 0 (
         displayName = "Crease Width"
         doc = "Pixels at the reference height, of the lines on a sharp edge, or one between two parts of a mesh. 0 is the width of all lines."
     )
-    bool line:intersection:show = true (
+    bool npr:intersection:show = true (
         displayName = "Show Intersection Lines"
         doc = "Whether to draw the lines where two surfaces run through each other."
     )
-    float line:intersection:width = 0 (
+    float npr:intersection:width = 0 (
         displayName = "Intersection Width"
         doc = "Pixels at the reference height, of the lines where two surfaces run through each other. 0 is the width of all lines."
     )
-    bool line:motion:show = true (
+    bool npr:motion:show = true (
         displayName = "Show Motion Lines"
         doc = "Whether to draw the lines behind what moves, and where it was."
     )
-    float line:motion:width = 0 (
+    float npr:motion:width = 0 (
         displayName = "Motion Width"
         doc = "Pixels at the reference height, of the lines behind what moves, and where it was. 0 is the width of all lines."
     )
-    bool line:hidden:show = false (
+    bool npr:hidden:show = false (
         displayName = "Show Hidden Lines"
         doc = "Whether to draw hidden lines too."
     )
-    float line:hidden:width = 0 (
+    float npr:hidden:width = 0 (
         displayName = "Hidden Width"
         doc = "Pixels at the reference height. 0 is half the width of all lines."
     )
-    bool line:under:show = false (
+    bool npr:under:show = false (
         displayName = "Show Lines Under"
         doc = "Whether to draw another line under each visible one, such as a wash under a pen."
     )
-    float line:under:width = 0 (
+    float npr:under:width = 0 (
         displayName = "Under Width"
         doc = "Pixels at the reference height. 0 is as wide as the visible line."
     )
-    bool line:reflection:show = false (
+    bool npr:reflection:show = false (
         displayName = "Show Lines in Mirrors"
         doc = "Whether to draw lines in flat mirrors too."
     )
-    float line:reflection:width = 0 (
+    float npr:reflection:width = 0 (
         displayName = "Width in Mirrors"
         doc = "Pixels at the reference height. 0 is as wide as the visible line."
     )
-    int line:reflection:mirrors = 8 (
+    int npr:reflection:mirrors = 8 (
         displayName = "Most Mirrors"
         doc = "The most mirrors that show lines, up to 64: the largest ones of the scene."
     )
-    bool line:through:show = false (
+    bool npr:through:show = false (
         displayName = "Show Lines behind Clear Surfaces"
         doc = "Whether to draw lines behind clear surfaces too."
     )
-    float line:through:width = 0 (
+    float npr:through:width = 0 (
         displayName = "Width behind Clear Surfaces"
         doc = "Pixels at the reference height. 0 is as wide as the visible line."
     )
-    float line:through:fade = 1 (
+    float npr:through:fade = 1 (
         displayName = "Fade behind Clear Surfaces"
         doc = "How much paler a line is behind a clear surface. 1 is by what the surface holds back, 0 not at all."
     )
@@ -472,29 +472,29 @@ class "LinePaperAPI" (
     }
 )
 {
-    token line:paper:kind = "plain" (
+    token npr:paper:kind = "plain" (
         allowedTokens = ["plain", "coldPressed", "rough", "laid", "canvas"]
         displayName = "Paper"
         doc = "What pencil and paint lie on."
     )
-    bool line:paper:show = false (
+    bool npr:paper:show = false (
         displayName = "Show Paper"
         doc = "Whether to draw the sheet under the lines. The picture is opaque then."
     )
-    color3f line:paper:color = (0.93, 0.92, 0.87) (
+    color3f npr:paper:color = (0.93, 0.92, 0.87) (
         displayName = "Paper Color"
         doc = "Of the sheet, linear."
     )
-    float line:grain:size = 1.5 (
+    float npr:grain:size = 1.5 (
         displayName = "Grain Size"
         doc = "Pixels at the reference height from a bump of the paper to the next hollow, or from one thread or rib to the next."
     )
-    token line:grain:anchor = "paper" (
+    token npr:grain:anchor = "paper" (
         allowedTokens = ["paper", "line"]
         displayName = "Grain Stays On"
         doc = "Whether the grain stays in its place in the picture, or moves with the lines."
     )
-    int line:grain:seed = 0 (
+    int npr:grain:seed = 0 (
         displayName = "Grain Seed"
         doc = "Another number gives another sheet."
     )
@@ -509,59 +509,59 @@ class "LineMotionSettingsAPI" (
     }
 )
 {
-    token line:motion = "none" (
+    token npr:motion = "none" (
         allowedTokens = ["none", "lines", "multiples"]
         doc = "What shows that something moves: lines behind it, or its outline again where it was. A prim with LineMotionAPI may say otherwise for itself."
     )
-    float line:motion:length = 3 (
+    float npr:motion:length = 3 (
         displayName = "Length"
         doc = "Frames to look back. The lines are as long as the way of that time, and the furthest copy is that old."
     )
-    int line:motion:subframes = 1 (
+    int npr:motion:subframes = 1 (
         displayName = "Subframes"
         doc = "Times that are looked at in each frame, up to 16. More follow a fast turn better."
     )
-    float line:motion:threshold = 4 (
+    float npr:motion:threshold = 4 (
         displayName = "Threshold"
         doc = "Pixels a frame, at the reference height. What is slower has no lines and no copies, and lines get shorter towards it."
     )
-    float line:motion:spacing = 7 (
+    float npr:motion:spacing = 7 (
         displayName = "Spacing"
         doc = "Pixels at the reference height from one line to the next, along the outline."
     )
-    float line:motion:spacingDisarray = 0.6 (
+    float npr:motion:spacingDisarray = 0.6 (
         displayName = "Spacing Disarray"
         doc = "How uneven that is, from 0 to 1."
     )
-    int line:motion:group = 3 (
+    int npr:motion:group = 3 (
         displayName = "Group"
         doc = "Lines come in groups of this many."
     )
-    float line:motion:groupSpacing = 3 (
+    float npr:motion:groupSpacing = 3 (
         displayName = "Group Spacing"
         doc = "How many spacings are between two groups."
     )
-    float line:motion:lengthDisarray = 0.6 (
+    float npr:motion:lengthDisarray = 0.6 (
         displayName = "Length Disarray"
         doc = "How much shorter a line may be than the longest, from 0 to 1."
     )
-    float line:motion:offset = 3 (
+    float npr:motion:offset = 3 (
         displayName = "Offset"
         doc = "Pixels at the reference height between the outline and where a line starts."
     )
-    float line:motion:widthDisarray = 0.5 (
+    float npr:motion:widthDisarray = 0.5 (
         displayName = "Width Disarray"
         doc = "How much thinner a line may be than the style says, from 0 to 1."
     )
-    bool line:motion:replace = false (
+    bool npr:motion:replace = false (
         displayName = "Replace Rear Outline"
         doc = "Leaves out the rear outline where lines stand for it."
     )
-    bool line:motion:whole = false (
+    bool npr:motion:whole = false (
         displayName = "Whole Figures"
-        doc = "The prims of one figure count as one, so no motion line runs over it. The figure is the prim that has line:motion, with all below it."
+        doc = "The prims of one figure count as one, so no motion line runs over it. The figure is the prim that has npr:motion, with all below it."
     )
-    int line:motion:count = 3 (
+    int npr:motion:count = 3 (
         displayName = "Multiples"
         doc = "How many copies multiples draws, up to 16."
     )
@@ -573,7 +573,7 @@ class "LineTypeAPI" (
     customData = {
         token apiSchemaType = "multipleApply"
         token[] apiSchemaCanOnlyApplyTo = ["RenderSettings"]
-        token propertyNamespacePrefix = "line"
+        token propertyNamespacePrefix = "npr"
         token[] apiSchemaAllowedInstanceNames = ["outline", "authored", "border", "crease", "intersection", "motion", "hidden", "under", "reflection", "through"]
     }
 )

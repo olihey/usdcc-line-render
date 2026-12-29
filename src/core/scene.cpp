@@ -17,7 +17,7 @@
 
 using namespace pxr;
 
-namespace ulr {
+namespace usdcc_npr {
 
 namespace {
 
@@ -303,7 +303,7 @@ void measure(const Mesh& mesh, ClearPart* part)
 
 void reportError(void*, RTCError, const char* message)
 {
-    TF_RUNTIME_ERROR("usdcc Line: Embree: %s", message ? message : "unknown error");
+    TF_RUNTIME_ERROR("usdcc NPR: Embree: %s", message ? message : "unknown error");
 }
 
 RTCRay rayBetween(const GfVec3d& from, const GfVec3d& to)
@@ -361,7 +361,7 @@ Scene::Scene()
     if (_device)
         rtcSetDeviceErrorFunction(_device, reportError, nullptr);
     else
-        TF_RUNTIME_ERROR("usdcc Line: no Embree device: lines are drawn without hiding any");
+        TF_RUNTIME_ERROR("usdcc NPR: no Embree device: lines are drawn without hiding any");
 }
 
 Scene::~Scene()
@@ -1101,4 +1101,4 @@ Seen Scene::firstSeen(const GfVec3d& from, const GfVec3d& to) const
     return seen;
 }
 
-}  // namespace ulr
+}  // namespace usdcc_npr

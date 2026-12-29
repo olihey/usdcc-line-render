@@ -1,10 +1,10 @@
 #!/usr/bin/env python3
-"""Updates olihey/usdcc's deps/usd-plugins/usdcc-line-render.json pin for a release.
+"""Updates olihey/usdcc's deps/usd-plugins/usdcc-npr-render.json pin for a release.
 
 Standard library only (Python 3.9+). Used by .github/workflows/release.yml to:
   1. Resolve the pin version string and PR branch name for a release tag or commit
      (--resolve-only).
-  2. Update "commit" and "version" in deps/usd-plugins/usdcc-line-render.json in place, and have
+  2. Update "commit" and "version" in deps/usd-plugins/usdcc-npr-render.json in place, and have
      usdcc's check of the pack load each of PLUGINS, reporting whether anything changed so
      duplicate PRs are skipped.
 """
@@ -22,8 +22,8 @@ SHA_RE = re.compile(r"^[0-9a-f]{40}$")
 VERSION_TAG_RE = re.compile(r"^v?([0-9]+\.[0-9]+(?:\.[0-9]+)?(?:[-+][0-9A-Za-z.-]+)?)$")
 CHECK_PLUGINS_RE = re.compile(r'("plugins"[ \t]*:[ \t]*)\[[^\]]*\]')
 # The libraries of this repository that the pack has.
-PLUGINS = ("hdUlr", "usdccSmear")
-CMAKE_VERSION_RE = re.compile(r"project\s*\(\s*usdcc_line_render\s+VERSION\s+([^\s\)]+)")
+PLUGINS = ("hdUsdccNpr", "usdccSmear")
+CMAKE_VERSION_RE = re.compile(r"project\s*\(\s*usdcc_npr_render\s+VERSION\s+([^\s\)]+)")
 
 
 def fail(message: str) -> None:
@@ -34,7 +34,7 @@ def read_cmake_version(cmake_lists: Path) -> str:
     text = cmake_lists.read_text(encoding="utf-8")
     match = CMAKE_VERSION_RE.search(text)
     if not match:
-        fail(f"Could not find project(usdcc_line_render VERSION ...) in {cmake_lists}")
+        fail(f"Could not find project(usdcc_npr_render VERSION ...) in {cmake_lists}")
     return match.group(1)
 
 
@@ -66,7 +66,7 @@ def branch_name(version: str, commit: str) -> str:
     slug = re.sub(r"[^0-9A-Za-z._-]+", "-", version.strip()).strip("-.")
     if not slug:
         slug = commit[:7]
-    return f"bump/usdcc-line-render-{slug}"
+    return f"bump/usdcc-npr-render-{slug}"
 
 
 def _replace_top_level_string(text: str, key: str, new_value: str) -> str:
@@ -159,7 +159,7 @@ def main(argv: list[str] | None = None) -> int:
     parser.add_argument(
         "--pin",
         type=Path,
-        help="Path to usdcc's deps/usd-plugins/usdcc-line-render.json to update in place",
+        help="Path to usdcc's deps/usd-plugins/usdcc-npr-render.json to update in place",
     )
     parser.add_argument(
         "--resolve-only",

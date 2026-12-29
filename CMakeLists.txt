@@ -1,6 +1,6 @@
 cmake_minimum_required(VERSION 3.24)
 
-project(usdcc_line_render VERSION 0.1.0 LANGUAGES CXX)
+project(usdcc_npr_render VERSION 0.1.0 LANGUAGES CXX)
 
 set(CMAKE_CXX_STANDARD 17)
 set(CMAKE_CXX_STANDARD_REQUIRED ON)
@@ -28,33 +28,33 @@ endif()
 
 # The OpenUSD install to build against: the folder that holds pxrConfig.cmake.
 if(DEFINED ENV{HOME})
-    set(_ulr_home "$ENV{HOME}")
+    set(_usdcc_npr_home "$ENV{HOME}")
 else()
-    file(TO_CMAKE_PATH "$ENV{USERPROFILE}" _ulr_home)
+    file(TO_CMAKE_PATH "$ENV{USERPROFILE}" _usdcc_npr_home)
 endif()
-set(ULR_PXR_ROOT "${_ulr_home}/deps/usd-26.11" CACHE PATH "OpenUSD install to build against")
-file(TO_CMAKE_PATH "${ULR_PXR_ROOT}" ULR_PXR_ROOT)
+set(USDCC_NPR_PXR_ROOT "${_usdcc_npr_home}/deps/usd-26.11" CACHE PATH "OpenUSD install to build against")
+file(TO_CMAKE_PATH "${USDCC_NPR_PXR_ROOT}" USDCC_NPR_PXR_ROOT)
 # USD's own dependencies (oneTBB, Embree, MaterialX, ...) are installed beside it.
-list(PREPEND CMAKE_PREFIX_PATH "${ULR_PXR_ROOT}")
+list(PREPEND CMAKE_PREFIX_PATH "${USDCC_NPR_PXR_ROOT}")
 # OpenUSD's imaging targets (garch, used by the UsdImagingGL test) link OpenGL::GL.
 find_package(OpenGL)
-find_package(pxr CONFIG REQUIRED PATHS "${ULR_PXR_ROOT}" NO_DEFAULT_PATH)
+find_package(pxr CONFIG REQUIRED PATHS "${USDCC_NPR_PXR_ROOT}" NO_DEFAULT_PATH)
 if(PXR_VERSION LESS 2611)
-    message(FATAL_ERROR "usdcc-line-render needs OpenUSD 26.11 or later, found ${PXR_VERSION}")
+    message(FATAL_ERROR "usdcc-npr-render needs OpenUSD 26.11 or later, found ${PXR_VERSION}")
 endif()
-message(STATUS "usdcc-line-render: OpenUSD ${PXR_VERSION} from ${ULR_PXR_ROOT}")
+message(STATUS "usdcc-npr-render: OpenUSD ${PXR_VERSION} from ${USDCC_NPR_PXR_ROOT}")
 
-find_path(ULR_EMBREE_INCLUDE embree4/rtcore.h HINTS "${ULR_PXR_ROOT}/include" REQUIRED)
-find_library(ULR_EMBREE_LIBRARY embree4 HINTS "${ULR_PXR_ROOT}/lib" REQUIRED)
-message(STATUS "usdcc-line-render: Embree from ${ULR_EMBREE_LIBRARY}")
+find_path(USDCC_NPR_EMBREE_INCLUDE embree4/rtcore.h HINTS "${USDCC_NPR_PXR_ROOT}/include" REQUIRED)
+find_library(USDCC_NPR_EMBREE_LIBRARY embree4 HINTS "${USDCC_NPR_PXR_ROOT}/lib" REQUIRED)
+message(STATUS "usdcc-npr-render: Embree from ${USDCC_NPR_EMBREE_LIBRARY}")
 
 include(CTest)
 
 # Plugins are laid out as USD expects, in the build tree and in the install tree alike:
-#   <plugin dir>/hdUlr.dylib
-#   <plugin dir>/hdUlr/resources/plugInfo.json
+#   <plugin dir>/hdUsdccNpr.dylib
+#   <plugin dir>/hdUsdccNpr/resources/plugInfo.json
 # so PXR_PLUGINPATH_NAME=<plugin dir> finds the delegate without installing.
-set(ULR_PLUGIN_DIR "${CMAKE_BINARY_DIR}/plugin/usd")
+set(USDCC_NPR_PLUGIN_DIR "${CMAKE_BINARY_DIR}/plugin/usd")
 
 add_subdirectory(src)
 if(BUILD_TESTING)

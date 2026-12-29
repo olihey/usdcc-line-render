@@ -1,5 +1,5 @@
 # The line pipeline: edges, visibility, rasterizing. No Hydra headers here.
-add_library(ulr_core STATIC
+add_library(usdcc_npr_core STATIC
     core/boxtree.cpp
     core/clearMap.cpp
     core/cutOut.cpp
@@ -37,13 +37,13 @@ add_library(ulr_core STATIC
     core/renderer.cpp
     core/wash.cpp
 )
-target_include_directories(ulr_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
-target_include_directories(ulr_core SYSTEM PUBLIC "${ULR_EMBREE_INCLUDE}")
-target_link_libraries(ulr_core PUBLIC gf vt sdf tf work pxOsd "${ULR_EMBREE_LIBRARY}")
-set_target_properties(ulr_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_include_directories(usdcc_npr_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
+target_include_directories(usdcc_npr_core SYSTEM PUBLIC "${USDCC_NPR_EMBREE_INCLUDE}")
+target_link_libraries(usdcc_npr_core PUBLIC gf vt sdf tf work pxOsd "${USDCC_NPR_EMBREE_LIBRARY}")
+set_target_properties(usdcc_npr_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
 
 # The Hydra render delegate, a USD plugin.
-add_library(hdUlr SHARED
+add_library(hdUsdccNpr SHARED
     hydra/rendererPlugin.cpp
     hydra/renderDelegate.cpp
     hydra/renderPass.cpp
@@ -60,56 +60,56 @@ add_library(hdUlr SHARED
     hydra/lineStyleSceneIndexPlugin.cpp
     hydra/texture.cpp
 )
-target_link_libraries(hdUlr PRIVATE ulr_core ar hd hdsi hf hio js cameraUtil pxOsd plug usd usdImaging)
+target_link_libraries(hdUsdccNpr PRIVATE usdcc_npr_core ar hd hdsi hf hio js cameraUtil pxOsd plug usd usdImaging)
 # Volumes, if this OpenUSD was built with OpenVDB.
 if(TARGET hioOpenVDB)
-    find_library(ULR_OPENVDB_LIBRARY NAMES openvdb HINTS "${ULR_PXR_ROOT}/lib" REQUIRED)
-    message(STATUS "usdcc-line-render: OpenVDB from ${ULR_OPENVDB_LIBRARY}")
+    find_library(USDCC_NPR_OPENVDB_LIBRARY NAMES openvdb HINTS "${USDCC_NPR_PXR_ROOT}/lib" REQUIRED)
+    message(STATUS "usdcc-npr-render: OpenVDB from ${USDCC_NPR_OPENVDB_LIBRARY}")
     # The target has the paths of the machine that built OpenUSD, which need not be this one.
     set_target_properties(hioOpenVDB PROPERTIES
-        INTERFACE_INCLUDE_DIRECTORIES "${ULR_PXR_ROOT}/include"
-        INTERFACE_SYSTEM_INCLUDE_DIRECTORIES "${ULR_PXR_ROOT}/include"
-        INTERFACE_LINK_LIBRARIES "ar;gf;hio;tf;usd;${ULR_OPENVDB_LIBRARY}"
+        INTERFACE_INCLUDE_DIRECTORIES "${USDCC_NPR_PXR_ROOT}/include"
+        INTERFACE_SYSTEM_INCLUDE_DIRECTORIES "${USDCC_NPR_PXR_ROOT}/include"
+        INTERFACE_LINK_LIBRARIES "ar;gf;hio;tf;usd;${USDCC_NPR_OPENVDB_LIBRARY}"
         INTERFACE_COMPILE_DEFINITIONS "$<$<PLATFORM_ID:Windows>:OPENVDB_DLL>"
     )
-    target_sources(hdUlr PRIVATE hydra/vdb.cpp hydra/volume.cpp)
-    target_link_libraries(hdUlr PRIVATE hioOpenVDB work)
-    target_compile_definitions(hdUlr PRIVATE ULR_WITH_OPENVDB)
+    target_sources(hdUsdccNpr PRIVATE hydra/vdb.cpp hydra/volume.cpp)
+    target_link_libraries(hdUsdccNpr PRIVATE hioOpenVDB work)
+    target_compile_definitions(hdUsdccNpr PRIVATE USDCC_NPR_WITH_OPENVDB)
 else()
-    message(STATUS "usdcc-line-render: this OpenUSD has no OpenVDB, so volumes are not drawn")
+    message(STATUS "usdcc-npr-render: this OpenUSD has no OpenVDB, so volumes are not drawn")
 endif()
 # Installed in an OpenUSD install's plugin/usd, OpenUSD's libraries are in the install's lib. (On
 # macOS usdcc's pack writes the relative path itself.)
-set(_ulr_install_rpath "${ULR_PXR_ROOT}/lib")
+set(_usdcc_npr_install_rpath "${USDCC_NPR_PXR_ROOT}/lib")
 if(UNIX AND NOT APPLE)
-    set(_ulr_install_rpath "$ORIGIN/../../lib")
+    set(_usdcc_npr_install_rpath "$ORIGIN/../../lib")
 endif()
 # A DLL is a runtime artifact on Windows; its import library is of no use beside the plugin. The
 # generator expressions keep Visual Studio from adding a folder for each configuration.
-set_target_properties(hdUlr PROPERTIES
+set_target_properties(hdUsdccNpr PROPERTIES
     PREFIX ""
-    LIBRARY_OUTPUT_DIRECTORY "$<1:${ULR_PLUGIN_DIR}>"
-    RUNTIME_OUTPUT_DIRECTORY "$<1:${ULR_PLUGIN_DIR}>"
+    LIBRARY_OUTPUT_DIRECTORY "$<1:${USDCC_NPR_PLUGIN_DIR}>"
+    RUNTIME_OUTPUT_DIRECTORY "$<1:${USDCC_NPR_PLUGIN_DIR}>"
     ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
-    INSTALL_RPATH "${_ulr_install_rpath}"
-    BUILD_RPATH "${ULR_PXR_ROOT}/lib"
+    INSTALL_RPATH "${_usdcc_npr_install_rpath}"
+    BUILD_RPATH "${USDCC_NPR_PXR_ROOT}/lib"
 )
 # USD's plugin registration (TF_REGISTRY_FUNCTION) needs the module name.
-target_compile_definitions(hdUlr PRIVATE MFB_PACKAGE_NAME=hdUlr MFB_ALT_PACKAGE_NAME=hdUlr
-    MFB_PACKAGE_MODULE=HdUlr)
+target_compile_definitions(hdUsdccNpr PRIVATE MFB_PACKAGE_NAME=hdUsdccNpr MFB_ALT_PACKAGE_NAME=hdUsdccNpr
+    MFB_PACKAGE_MODULE=HdUsdccNpr)
 
 # Relative to the plugin root, which is the resources folder's parent.
-set(PLUG_INFO_LIBRARY_PATH "../hdUlr${CMAKE_SHARED_LIBRARY_SUFFIX}")
-configure_file(hydra/plugInfo.json.in "${ULR_PLUGIN_DIR}/hdUlr/resources/plugInfo.json" @ONLY)
+set(PLUG_INFO_LIBRARY_PATH "../hdUsdccNpr${CMAKE_SHARED_LIBRARY_SUFFIX}")
+configure_file(hydra/plugInfo.json.in "${USDCC_NPR_PLUGIN_DIR}/hdUsdccNpr/resources/plugInfo.json" @ONLY)
 # How usdcc lays out the settings. It finds the file in a pack by this name.
-configure_file(hydra/rendererHints.json "${ULR_PLUGIN_DIR}/hdUlr/resources/rendererHints.json" COPYONLY)
+configure_file(hydra/rendererHints.json "${USDCC_NPR_PLUGIN_DIR}/hdUsdccNpr/resources/rendererHints.json" COPYONLY)
 # USD reads <dir>/plugInfo.json for every folder on PXR_PLUGINPATH_NAME; this one only points
 # at the plugin's own. It is not installed: an OpenUSD install's plugin/usd has its own.
-file(WRITE "${ULR_PLUGIN_DIR}/plugInfo.json" "{ \"Includes\": [ \"*/resources/\" ] }\n")
+file(WRITE "${USDCC_NPR_PLUGIN_DIR}/plugInfo.json" "{ \"Includes\": [ \"*/resources/\" ] }\n")
 
-install(TARGETS hdUlr LIBRARY DESTINATION plugin/usd RUNTIME DESTINATION plugin/usd)
-install(FILES "${ULR_PLUGIN_DIR}/hdUlr/resources/plugInfo.json" hydra/rendererHints.json
-        DESTINATION plugin/usd/hdUlr/resources)
+install(TARGETS hdUsdccNpr LIBRARY DESTINATION plugin/usd RUNTIME DESTINATION plugin/usd)
+install(FILES "${USDCC_NPR_PLUGIN_DIR}/hdUsdccNpr/resources/plugInfo.json" hydra/rendererHints.json
+        DESTINATION plugin/usd/hdUsdccNpr/resources)
 
 # Smear frames for every renderer: a scene index filter in a USD plugin of its own. A machine that only renders
 # surfaces can have it alone, so it does not link the delegate.
@@ -122,31 +122,31 @@ target_include_directories(usdccSmear PRIVATE "${CMAKE_CURRENT_SOURCE_DIR}")
 target_link_libraries(usdccSmear PRIVATE hd hdsi usd usdImaging work)
 set_target_properties(usdccSmear PROPERTIES
     PREFIX ""
-    LIBRARY_OUTPUT_DIRECTORY "$<1:${ULR_PLUGIN_DIR}>"
-    RUNTIME_OUTPUT_DIRECTORY "$<1:${ULR_PLUGIN_DIR}>"
+    LIBRARY_OUTPUT_DIRECTORY "$<1:${USDCC_NPR_PLUGIN_DIR}>"
+    RUNTIME_OUTPUT_DIRECTORY "$<1:${USDCC_NPR_PLUGIN_DIR}>"
     ARCHIVE_OUTPUT_DIRECTORY "${CMAKE_CURRENT_BINARY_DIR}"
-    INSTALL_RPATH "${_ulr_install_rpath}"
-    BUILD_RPATH "${ULR_PXR_ROOT}/lib"
+    INSTALL_RPATH "${_usdcc_npr_install_rpath}"
+    BUILD_RPATH "${USDCC_NPR_PXR_ROOT}/lib"
 )
 target_compile_definitions(usdccSmear PRIVATE MFB_PACKAGE_NAME=usdccSmear MFB_ALT_PACKAGE_NAME=usdccSmear
     MFB_PACKAGE_MODULE=UsdccSmear)
 set(PLUG_INFO_LIBRARY_PATH "../usdccSmear${CMAKE_SHARED_LIBRARY_SUFFIX}")
-configure_file(smear/plugInfo.json.in "${ULR_PLUGIN_DIR}/usdccSmear/resources/plugInfo.json" @ONLY)
+configure_file(smear/plugInfo.json.in "${USDCC_NPR_PLUGIN_DIR}/usdccSmear/resources/plugInfo.json" @ONLY)
 install(TARGETS usdccSmear LIBRARY DESTINATION plugin/usd RUNTIME DESTINATION plugin/usd)
-install(FILES "${ULR_PLUGIN_DIR}/usdccSmear/resources/plugInfo.json"
+install(FILES "${USDCC_NPR_PLUGIN_DIR}/usdccSmear/resources/plugInfo.json"
         DESTINATION plugin/usd/usdccSmear/resources)
 
 # Schemas for what the delegate reads, so that a host can list it: a plugin of its own, without a library. The
 # delegate works without it. tools/generate_schemas.py makes the first two files from the third.
-set(_ulr_schemas "${PROJECT_SOURCE_DIR}/schemas")
-foreach(file plugInfo.json generatedSchema.usda usdccLine/schema.usda)
-    configure_file("${_ulr_schemas}/${file}" "${ULR_PLUGIN_DIR}/usdccLine/resources/${file}" COPYONLY)
+set(_usdcc_npr_schemas "${PROJECT_SOURCE_DIR}/schemas")
+foreach(file plugInfo.json generatedSchema.usda usdccNpr/schema.usda)
+    configure_file("${_usdcc_npr_schemas}/${file}" "${USDCC_NPR_PLUGIN_DIR}/usdccNpr/resources/${file}" COPYONLY)
 endforeach()
-install(FILES "${_ulr_schemas}/plugInfo.json" "${_ulr_schemas}/generatedSchema.usda"
-        DESTINATION plugin/usd/usdccLine/resources)
-install(FILES "${_ulr_schemas}/usdccLine/schema.usda" DESTINATION plugin/usd/usdccLine/resources/usdccLine)
+install(FILES "${_usdcc_npr_schemas}/plugInfo.json" "${_usdcc_npr_schemas}/generatedSchema.usda"
+        DESTINATION plugin/usd/usdccNpr/resources)
+install(FILES "${_usdcc_npr_schemas}/usdccNpr/schema.usda" DESTINATION plugin/usd/usdccNpr/resources/usdccNpr)
 # Line styles to reference in a stage.
-install(DIRECTORY "${PROJECT_SOURCE_DIR}/styles" DESTINATION plugin/usd/hdUlr/resources)
+install(DIRECTORY "${PROJECT_SOURCE_DIR}/styles" DESTINATION plugin/usd/hdUsdccNpr/resources)
 # The Line Styles panel, a plugin of usdcc's and not of USD's. usdcc makes it the Python part of the pack.
 install(DIRECTORY "${PROJECT_SOURCE_DIR}/usdcc/line_styles" DESTINATION plugin/usdcc
         PATTERN "__pycache__" EXCLUDE PATTERN ".DS_Store" EXCLUDE)

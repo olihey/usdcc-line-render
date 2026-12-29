@@ -1,4 +1,4 @@
-// A small viewport with usdcc Line in it, and scenes to put into it.
+// A small viewport with usdcc NPR in it, and scenes to put into it.
 #pragma once
 
 #include "engine.h"
@@ -34,7 +34,7 @@ inline constexpr int kSize = 200;
 inline constexpr int kSkipped = 77;
 
 inline int failures = 0;
-inline std::string method = "rounding";  // line:visibility
+inline std::string method = "rounding";  // npr:visibility
 
 inline void check(bool ok, const std::string& what)
 {
@@ -59,17 +59,17 @@ class Viewport
 public:
     Viewport(UsdStageRefPtr stage, const SdfPath& camera) : _stage(std::move(stage)), _camera(camera)
     {
-        check(_engine.SetRendererPlugin(TfToken("HdUlrRendererPlugin")), "renderer loads");
+        check(_engine.SetRendererPlugin(TfToken("HdUsdccNprRendererPlugin")), "renderer loads");
         // The engine's own clear color is opaque.
         _params.clearColor = GfVec4f(0.0f);
         // After the plugin: choosing it turns presentation on, and there is no window.
         _engine.SetEnablePresentation(false);
-        _engine.SetRendererSetting(TfToken("line:visibility"), VtValue(TfToken(method)));
+        _engine.SetRendererSetting(TfToken("npr:visibility"), VtValue(TfToken(method)));
         // The tests look at lines: an id says where one is. Those of the surfaces between them are asked for
         // where they are tested.
-        _engine.SetRendererSetting(TfToken("line:pickSurfaces"), VtValue(false));
+        _engine.SetRendererSetting(TfToken("npr:pickSurfaces"), VtValue(false));
         // Widths here are pixels of these small pictures, unless a test says otherwise.
-        _engine.SetRendererSetting(TfToken("line:referenceHeight"), VtValue(0.0f));
+        _engine.SetRendererSetting(TfToken("npr:referenceHeight"), VtValue(0.0f));
         _engine.SetCameraPath(_camera);
         _engine.SetRenderViewport(GfVec4d(0, 0, kSize, kSize));
         // Color alone, as a viewport does: Hydra then adds the depth and the ids itself, and picks

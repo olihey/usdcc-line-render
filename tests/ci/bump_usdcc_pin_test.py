@@ -46,11 +46,11 @@ class BumpUsdccPinTest(unittest.TestCase):
     def test_branch_name_sanitizes_snapshot_and_tags(self) -> None:
         self.assertEqual(
             bump_usdcc_pin.branch_name("0.2.0", SAMPLE_COMMIT_NEW),
-            "bump/usdcc-line-render-0.2.0",
+            "bump/usdcc-npr-render-0.2.0",
         )
         self.assertEqual(
             bump_usdcc_pin.branch_name("0.1.0 (b72d9bc)", SAMPLE_COMMIT_NEW),
-            "bump/usdcc-line-render-0.1.0-b72d9bc",
+            "bump/usdcc-npr-render-0.1.0-b72d9bc",
         )
 
     def test_invalid_commit_fails(self) -> None:
@@ -61,10 +61,10 @@ class BumpUsdccPinTest(unittest.TestCase):
 
     def test_update_pin_writes_and_is_idempotent(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            pin = Path(tmp) / "usdcc-line-render.json"
+            pin = Path(tmp) / "usdcc-npr-render.json"
             original_text = (
                 "{\n"
-                '  "repository": "https://github.com/olihey/usdcc-line-render",\n'
+                '  "repository": "https://github.com/olihey/usdcc-npr-render",\n'
                 f'  "commit": "{SAMPLE_COMMIT_OLD}",\n'
                 '  "version": "0.1.0 (841279b)",\n'
                 '  "platforms": ["macos-arm64"]\n'
@@ -76,7 +76,7 @@ class BumpUsdccPinTest(unittest.TestCase):
             self.assertTrue(first["changed"])
             self.assertEqual(first["old_commit"], SAMPLE_COMMIT_OLD)
             self.assertEqual(first["old_version"], "0.1.0 (841279b)")
-            self.assertEqual(first["branch"], "bump/usdcc-line-render-0.2.0")
+            self.assertEqual(first["branch"], "bump/usdcc-npr-render-0.2.0")
 
             written_text = pin.read_text(encoding="utf-8")
             self.assertTrue(written_text.endswith("\n"))
@@ -92,14 +92,14 @@ class BumpUsdccPinTest(unittest.TestCase):
 
     def test_update_pin_checks_every_plugin(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            pin = Path(tmp) / "usdcc-line-render.json"
+            pin = Path(tmp) / "usdcc-npr-render.json"
             original_text = (
                 "{\n"
                 f'  "commit": "{SAMPLE_COMMIT_OLD}",\n'
                 '  "version": "0.1.0",\n'
                 '  "check": {\n'
-                '    "plugins": ["hdUlr"],\n'
-                '    "renderers": ["HdUlrRendererPlugin"]\n'
+                '    "plugins": ["hdUsdccNpr"],\n'
+                '    "renderers": ["HdUsdccNprRendererPlugin"]\n'
                 "  }\n"
                 "}\n"
             )
@@ -109,7 +109,7 @@ class BumpUsdccPinTest(unittest.TestCase):
             expected = (
                 original_text.replace(SAMPLE_COMMIT_OLD, SAMPLE_COMMIT_NEW)
                 .replace('"0.1.0"', '"0.2.0"')
-                .replace('["hdUlr"]', '["hdUlr", "usdccSmear"]')
+                .replace('["hdUsdccNpr"]', '["hdUsdccNpr", "usdccSmear"]')
             )
             self.assertEqual(pin.read_text(encoding="utf-8"), expected)
 
@@ -144,15 +144,15 @@ class BumpUsdccPinTest(unittest.TestCase):
             self.assertEqual(lines["commit"], SAMPLE_COMMIT_NEW)
             self.assertEqual(lines["short_commit"], "b72d9bc")
             self.assertEqual(lines["version"], "0.2.0")
-            self.assertEqual(lines["branch"], "bump/usdcc-line-render-0.2.0")
+            self.assertEqual(lines["branch"], "bump/usdcc-npr-render-0.2.0")
 
     def test_cli_explicit_version_updates_pin(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:
-            pin = Path(tmp) / "usdcc-line-render.json"
+            pin = Path(tmp) / "usdcc-npr-render.json"
             pin.write_text(
                 json.dumps(
                     {
-                        "repository": "https://github.com/olihey/usdcc-line-render",
+                        "repository": "https://github.com/olihey/usdcc-npr-render",
                         "commit": SAMPLE_COMMIT_OLD,
                         "version": "0.1.0 (841279b)",
                     },

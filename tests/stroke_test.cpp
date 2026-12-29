@@ -16,7 +16,7 @@
 #include <vector>
 
 using namespace pxr;
-using namespace ulr;
+using namespace usdcc_npr;
 
 namespace {
 

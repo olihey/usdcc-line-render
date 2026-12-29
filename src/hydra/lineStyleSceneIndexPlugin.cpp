@@ -27,7 +27,7 @@ PXR_NAMESPACE_OPEN_SCOPE
 namespace {
 
 // Must match the renderer's displayName in plugInfo.json.
-constexpr const char* kRendererDisplayName = "usdcc Line";
+constexpr const char* kRendererDisplayName = "usdcc NPR";
 
 TF_DECLARE_REF_PTRS(DirtyBindingSceneIndex);
 
@@ -94,9 +94,9 @@ protected:
     }
     void _PrimsDirtied(HdSceneIndexBase const&, HdSceneIndexObserver::DirtiedPrimEntries const& entries) override
     {
-        static const HdDataSourceLocator binding(HdUlrLineTokens->lineBinding);
+        static const HdDataSourceLocator binding(HdUsdccNprLineTokens->lineBinding);
         static const HdDataSourceLocator primvar =
-            HdPrimvarsSchema::GetDefaultLocator().Append(HdUlrLineTokens->lineBinding);
+            HdPrimvarsSchema::GetDefaultLocator().Append(HdUsdccNprLineTokens->lineBinding);
         const auto changes = [](HdSceneIndexObserver::DirtiedPrimEntry const& entry) {
             return entry.dirtyLocators.Intersects(binding);
         };
@@ -175,7 +175,7 @@ private:
 
 }  // namespace
 
-void HdUlrDirtyPlacements(HdRenderIndex const& index)
+void HdUsdccNprDirtyPlacements(HdRenderIndex const& index)
 {
     // The scene index above is one of those the scene comes through on its way to the delegate.
     std::vector<HdSceneIndexBaseRefPtr> open{index.GetTerminalSceneIndex()};
@@ -197,14 +197,14 @@ void HdUlrDirtyPlacements(HdRenderIndex const& index)
     }
 }
 
-class HdUlr_LineStyleSceneIndexPlugin final : public HdSceneIndexPlugin
+class HdUsdccNpr_LineStyleSceneIndexPlugin final : public HdSceneIndexPlugin
 {
 protected:
     HdSceneIndexBaseRefPtr _AppendSceneIndex(HdSceneIndexBaseRefPtr const& inputScene,
                                              HdContainerDataSourceHandle const&) override
     {
         static HdContainerDataSourceHandle const flattened = HdRetainedContainerDataSource::New(
-            HdUlrLineTokens->lineBinding,
+            HdUsdccNprLineTokens->lineBinding,
             HdMakeDataSourceContainingFlattenedDataSourceProvider::Make<HdFlattenedOverlayDataSourceProvider>());
         return DirtyBindingSceneIndex::New(HdFlatteningSceneIndex::New(inputScene, flattened));
     }
@@ -212,14 +212,14 @@ protected:
 
 TF_REGISTRY_FUNCTION(TfType)
 {
-    HdSceneIndexPluginRegistry::Define<HdUlr_LineStyleSceneIndexPlugin>();
+    HdSceneIndexPluginRegistry::Define<HdUsdccNpr_LineStyleSceneIndexPlugin>();
 }
 
 TF_REGISTRY_FUNCTION(HdSceneIndexPlugin)
 {
     const HdSceneIndexPluginRegistry::InsertionPhase insertionPhase = 0;
     HdSceneIndexPluginRegistry::GetInstance().RegisterSceneIndexForRenderer(
-        kRendererDisplayName, TfToken("HdUlr_LineStyleSceneIndexPlugin"), nullptr, insertionPhase,
+        kRendererDisplayName, TfToken("HdUsdccNpr_LineStyleSceneIndexPlugin"), nullptr, insertionPhase,
         HdSceneIndexPluginRegistry::InsertionOrderAtStart);
 }
 

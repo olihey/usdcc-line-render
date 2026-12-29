@@ -60,7 +60,7 @@ void slide(const UsdGeomXformable& prim, double y = 0.0)
 
 void setMotion(const UsdPrim& prim, const char* motion)
 {
-    prim.CreateAttribute(TfToken("line:motion"), SdfValueTypeNames->Token, false, SdfVariabilityVarying)
+    prim.CreateAttribute(TfToken("npr:motion"), SdfValueTypeNames->Token, false, SdfVariabilityVarying)
         .Set(TfToken(motion));
 }
 
@@ -119,9 +119,9 @@ Change changeOf(const Result& a, const Result& b, int x0, int y0, int x1, int y1
 // Red and wide, and all as long as each other: to tell them from the rest, and to count on.
 void motionRed(Viewport& viewport)
 {
-    viewport.set("line:motion:color", VtValue(std::string("1 0 0")));
-    viewport.set("line:motion:width", VtValue(3.0f));
-    viewport.set("line:motion:lengthDisarray", VtValue(0.0f));
+    viewport.set("npr:motion:color", VtValue(std::string("1 0 0")));
+    viewport.set("npr:motion:width", VtValue(3.0f));
+    viewport.set("npr:motion:lengthDisarray", VtValue(0.0f));
 }
 
 // A box that slides to the right leaves lines on its left, and none where it stands still or is too slow.
@@ -133,10 +133,10 @@ void testLines()
     const Result still = render(viewport, 6);
     check(still.motionLines == 0 && still.multiples == 0, "nothing unless it is asked for");
 
-    viewport.set("line:motion", VtValue(TfToken("lines")));
+    viewport.set("npr:motion", VtValue(TfToken("lines")));
     // Close to each other, so that there are many: one more or less on another machine does not matter then.
-    viewport.set("line:motion:spacing", VtValue(3.0f));
-    viewport.set("line:motion:groupSpacing", VtValue(1.0f));
+    viewport.set("npr:motion:spacing", VtValue(3.0f));
+    viewport.set("npr:motion:groupSpacing", VtValue(1.0f));
     const Result moving = render(viewport, 6);
     check(moving.motionLines > 3, "lines behind what moves: " + std::to_string(moving.motionLines));
     // The box is 80 to 120. A line starts 3 pixels behind it and is 2 frames long at most.
@@ -145,46 +145,46 @@ void testLines()
           "all of them behind it: " + std::to_string(change.count) + ", " + std::to_string(change.outside) + " elsewhere");
     check(lineAt(moving, 80, 100) > 0.5f * lineAt(still, 80, 100), "the outline stays");
 
-    viewport.set("line:motion:replace", VtValue(true));
+    viewport.set("npr:motion:replace", VtValue(true));
     const Result replaced = render(viewport, 6);
     check(lineAt(replaced, 80, 100) < 0.1f && lineAt(replaced, 120, 100) > 0.5f * lineAt(still, 120, 100) &&
               replaced.motionLines > 3,
           "or the lines stand for the rear outline");
-    viewport.set("line:motion:replace", VtValue(false));
+    viewport.set("npr:motion:replace", VtValue(false));
 
-    viewport.set("line:motion:length", VtValue(2.0f));
+    viewport.set("npr:motion:length", VtValue(2.0f));
     const Result shorter = render(viewport, 6);
     const Change less = changeOf(still, shorter, 60, 79, 78, 121);
     check(less.count > 10 && less.count < change.count && less.outside == 0,
           "shorter with a shorter length: " + std::to_string(less.count) + ", " + std::to_string(less.outside) + " elsewhere");
-    viewport.set("line:motion:length", VtValue(3.0f));
+    viewport.set("npr:motion:length", VtValue(3.0f));
 
-    viewport.set("line:motion:threshold", VtValue(20.0f));
+    viewport.set("npr:motion:threshold", VtValue(20.0f));
     check(render(viewport, 6).motionLines == 0, "none of what is slower than the threshold");
-    viewport.set("line:motion:threshold", VtValue(4.0f));
+    viewport.set("npr:motion:threshold", VtValue(4.0f));
 
     check(render(viewport, 15).motionLines == 0, "none of what has stopped");
     check(render(viewport, 6).motionLines == moving.motionLines, "the same lines for the same frame");
 
     // Lengths are pixels of a picture as high as the reference: half as high as this one.
-    viewport.set("line:referenceHeight", VtValue(float(kSize / 2)));
+    viewport.set("npr:referenceHeight", VtValue(float(kSize / 2)));
     // The same threshold as before, in the pixels of this picture.
-    viewport.set("line:motion:threshold", VtValue(2.0f));
+    viewport.set("npr:motion:threshold", VtValue(2.0f));
     const Result apart = render(viewport, 6);
     check(apart.motionLines > 1 && apart.motionLines < moving.motionLines * 3 / 4,
           "lines are further apart in a larger picture: " + std::to_string(apart.motionLines) + " of " +
               std::to_string(moving.motionLines));
-    viewport.set("line:motion:threshold", VtValue(10.0f));
+    viewport.set("npr:motion:threshold", VtValue(10.0f));
     check(render(viewport, 6).motionLines == 0, "and the threshold is higher");
-    viewport.set("line:motion:threshold", VtValue(4.0f));
-    viewport.set("line:referenceHeight", VtValue(0.0f));
+    viewport.set("npr:motion:threshold", VtValue(4.0f));
+    viewport.set("npr:referenceHeight", VtValue(0.0f));
 
-    viewport.set("line:motion:subframes", VtValue(4));
+    viewport.set("npr:motion:subframes", VtValue(4));
     const Result fine = render(viewport, 6);
     check(fine.motionLines > 3 && changeOf(still, fine, 52, 79, 78, 121).outside == 0, "with times between the frames");
-    viewport.set("line:motion:subframes", VtValue(1));
+    viewport.set("npr:motion:subframes", VtValue(1));
 
-    viewport.set("line:motion", VtValue(TfToken("none")));
+    viewport.set("npr:motion", VtValue(TfToken("none")));
     const Result off = render(viewport, 6);
     check(off.motionLines == 0 && changeOf(still, off, 0, 0, -1, -1).count == 0, "and off again");
 }
@@ -199,8 +199,8 @@ void testCurved()
     for (int frame = 1; frame <= 20; ++frame)
         translate.Set(GfVec3d(radius * std::cos(turn * frame), radius * std::sin(turn * frame), 0), UsdTimeCode(frame));
     Viewport viewport(stage, SdfPath("/Camera"));
-    viewport.set("line:motion", VtValue(TfToken("lines")));
-    viewport.set("line:motion:length", VtValue(4.0f));
+    viewport.set("npr:motion", VtValue(TfToken("lines")));
+    viewport.set("npr:motion:length", VtValue(4.0f));
     motionRed(viewport);
     const Result result = render(viewport, 12);
     int count = 0, off = 0, behind = 0, ahead = 0;
@@ -230,17 +230,17 @@ void testStage()
     slide(addBox(stage, "/Lower", 0.5f), -2.0);
     const UsdPrim settings = UsdRenderSettings::Define(stage, SdfPath("/Render")).GetPrim();
     const UsdAttribute motion =
-        settings.CreateAttribute(TfToken("line:motion"), SdfValueTypeNames->Token, false, SdfVariabilityVarying);
+        settings.CreateAttribute(TfToken("npr:motion"), SdfValueTypeNames->Token, false, SdfVariabilityVarying);
     motion.Set(TfToken("lines"), UsdTimeCode(1));
     motion.Set(TfToken("none"), UsdTimeCode(8));
-    settings.CreateAttribute(TfToken("line:motion:color"), SdfValueTypeNames->Color3f).Set(GfVec3f(1, 0, 0));
+    settings.CreateAttribute(TfToken("npr:motion:color"), SdfValueTypeNames->Color3f).Set(GfVec3f(1, 0, 0));
     // Wide, close to each other and all as long as each other: the boxes are small, and a line or two of them
     // would be a few pixels that another machine rounds away.
-    settings.CreateAttribute(TfToken("line:motion:width"), SdfValueTypeNames->Float).Set(3.0f);
-    settings.CreateAttribute(TfToken("line:motion:spacing"), SdfValueTypeNames->Float).Set(3.0f);
-    settings.CreateAttribute(TfToken("line:motion:groupSpacing"), SdfValueTypeNames->Float).Set(1.0f);
-    settings.CreateAttribute(TfToken("line:motion:lengthDisarray"), SdfValueTypeNames->Float).Set(0.0f);
-    settings.CreateAttribute(TfToken("line:motion:widthDisarray"), SdfValueTypeNames->Float).Set(0.0f);
+    settings.CreateAttribute(TfToken("npr:motion:width"), SdfValueTypeNames->Float).Set(3.0f);
+    settings.CreateAttribute(TfToken("npr:motion:spacing"), SdfValueTypeNames->Float).Set(3.0f);
+    settings.CreateAttribute(TfToken("npr:motion:groupSpacing"), SdfValueTypeNames->Float).Set(1.0f);
+    settings.CreateAttribute(TfToken("npr:motion:lengthDisarray"), SdfValueTypeNames->Float).Set(0.0f);
+    settings.CreateAttribute(TfToken("npr:motion:widthDisarray"), SdfValueTypeNames->Float).Set(0.0f);
 
     const auto count = [](const Result& result, int y0, int y1) {
         int red = 0;
@@ -279,9 +279,11 @@ void testStage()
 
         // A style for the motion lines of a prim, as for any other kind of line.
         const UsdPrim style = stage->DefinePrim(SdfPath("/Styles/Blue"), TfToken("LineStyle"));
-        style.CreateAttribute(TfToken("line:color"), SdfValueTypeNames->Color3f).Set(GfVec3f(0, 0, 1));
-        style.CreateAttribute(TfToken("line:width"), SdfValueTypeNames->Float).Set(3.0f);
-        stage->GetPrimAtPath(SdfPath("/Lower")).CreateRelationship(TfToken("line:motion:style")).SetTargets({style.GetPath()});
+        style.CreateAttribute(TfToken("npr:color"), SdfValueTypeNames->Color3f).Set(GfVec3f(0, 0, 1));
+        style.CreateAttribute(TfToken("npr:width"), SdfValueTypeNames->Float).Set(3.0f);
+        stage->GetPrimAtPath(SdfPath("/Lower"))
+            .CreateRelationship(TfToken("npr:motion:style"))
+            .SetTargets({style.GetPath()});
         const Result styled = render(viewport, 6);
         int blue = 0;
         for (int y = 45; y <= 75; ++y)
@@ -291,7 +293,7 @@ void testStage()
                 blue += color[3] > 0.2f && color[2] > 0.5f * color[3] && color[0] < 0.25f * color[2];
             }
         check(blue > 20 && count(styled, 0, kSize - 1) == 0 && styled.motionLines > 0, "in a style of their own");
-        style.CreateAttribute(TfToken("line:show"), SdfValueTypeNames->Bool).Set(false);
+        style.CreateAttribute(TfToken("npr:show"), SdfValueTypeNames->Bool).Set(false);
         check(render(viewport, 6).motionLines == 0, "which may show none");
     }
 }
@@ -306,10 +308,10 @@ void testMultiples()
     addSheet(stage, "/Behind", -4.5f, -3.0f, -0.5f, 0.25f, -3.0f);
     addSheet(stage, "/Before", -3.6f, 0.4f, -3.2f, 0.8f, 3.0f);
     Viewport viewport(stage, SdfPath("/Camera"));
-    viewport.set("line:motion:count", VtValue(2));
-    viewport.set("line:motion:length", VtValue(4.0f));
+    viewport.set("npr:motion:count", VtValue(2));
+    viewport.set("npr:motion:length", VtValue(4.0f));
     const Result plain = render(viewport, 6);
-    viewport.set("line:motion", VtValue(TfToken("multiples")));
+    viewport.set("npr:motion", VtValue(TfToken("multiples")));
     const Result result = render(viewport, 6);
     check(result.multiples == 2 && result.motionLines == 0, "as many as asked for: " + std::to_string(result.multiples));
 
@@ -335,7 +337,7 @@ void testMultiples()
     check(lineAt(result, 32, 112) < 0.05f && lineAt(result, 32, 104) / whole > 0.2f, "what is before them hides them");
 
     check(render(viewport, 15).multiples == 0, "none of what has stopped");
-    viewport.set("line:motion", VtValue(TfToken("none")));
+    viewport.set("npr:motion", VtValue(TfToken("none")));
     check(changeOf(plain, render(viewport, 6), 0, 0, -1, -1).count == 0, "and the scene is as it was");
 }
 
@@ -414,10 +416,10 @@ void testSkeleton()
     Viewport viewport(stage, SdfPath("/Camera"));
     motionRed(viewport);
     // Close to each other: the half is short, and slow near the joint.
-    viewport.set("line:motion:spacing", VtValue(2.5f));
-    viewport.set("line:motion:groupSpacing", VtValue(1.0f));
+    viewport.set("npr:motion:spacing", VtValue(2.5f));
+    viewport.set("npr:motion:groupSpacing", VtValue(1.0f));
     const Result plain = render(viewport, 4);
-    viewport.set("line:motion", VtValue(TfToken("lines")));
+    viewport.set("npr:motion", VtValue(TfToken("lines")));
     const Result lines = render(viewport, 4);
     int above = 0, below = 0, left = 0;
     for (int y = 0; y < kSize; ++y)
@@ -432,8 +434,8 @@ void testSkeleton()
     check(lines.motionLines > 3 && above > 30, "lines behind the half that swings: " + std::to_string(above));
     check(below == 0 && left == 0, "none at the half that stands, and none ahead");
 
-    viewport.set("line:motion", VtValue(TfToken("multiples")));
-    viewport.set("line:motion:count", VtValue(2));
+    viewport.set("npr:motion", VtValue(TfToken("multiples")));
+    viewport.set("npr:motion:count", VtValue(2));
     const Result fast = render(viewport, 4);
     check(fast.multiples == 2, "what is fast of it is drawn again: " + std::to_string(fast.multiples));
     bool isStill = true;
@@ -442,9 +444,9 @@ void testSkeleton()
             isStill = isStill && std::abs(alpha(fast, x, y) - alpha(plain, x, y)) < 0.02f;
     check(isStill && changeOf(plain, fast, 0, 0, -1, -1).count > 40, "and nothing of the half that stands");
 
-    viewport.set("line:motion", VtValue(TfToken("none")));
+    viewport.set("npr:motion", VtValue(TfToken("none")));
     setMotion(arm, "multiples");
-    const UsdAttribute joints = arm.CreateAttribute(TfToken("line:motion:joints"), SdfValueTypeNames->TokenArray);
+    const UsdAttribute joints = arm.CreateAttribute(TfToken("npr:motion:joints"), SdfValueTypeNames->TokenArray);
     joints.Set(VtTokenArray{TfToken("Upper")});
     const Result part = render(viewport, 4);
     check(part.multiples == 2 && changeOf(plain, part, 0, 0, -1, -1).count > 40,
@@ -465,7 +467,7 @@ void testSvg(const std::string& folder)
     slide(addBox(stage, "/Box", 1.0f));
     Viewport viewport(stage, SdfPath("/Camera"));
     const auto write = [&](const char* motion) {
-        viewport.set("line:motion", VtValue(TfToken(motion)));
+        viewport.set("npr:motion", VtValue(TfToken(motion)));
         render(viewport, 6);
         fs::remove(file);
         check(viewport.invoke("writeSvg", {{"file", VtValue(file)}}), "writes a file");

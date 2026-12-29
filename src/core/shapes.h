@@ -9,7 +9,7 @@
 #include <cstddef>
 #include <vector>
 
-namespace ulr {
+namespace usdcc_npr {
 
 // A number for each pixel, which is that of the pixel's middle. Rows count from the bottom.
 struct Field
@@ -62,4 +62,4 @@ double areaOf(const Border& border);
 // the others, and beyond the picture it is not.
 Field depthInside(const Field& field, float level);
 
-}  // namespace ulr
+}  // namespace usdcc_npr

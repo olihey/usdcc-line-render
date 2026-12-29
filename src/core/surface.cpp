@@ -8,7 +8,7 @@
 
 using namespace pxr;
 
-namespace ulr {
+namespace usdcc_npr {
 
 namespace {
 
@@ -186,4 +186,4 @@ MeshInput RoundShape::flatFaces() const
     return result;
 }
 
-}  // namespace ulr
+}  // namespace usdcc_npr

@@ -8,7 +8,7 @@
 
 using namespace pxr;
 
-namespace ulr {
+namespace usdcc_npr {
 
 namespace {
 
@@ -578,4 +578,4 @@ GfVec2d SmoothLine::at(double distance) const
     return _points.empty() ? GfVec2d(0.0) : _points[0];
 }
 
-}  // namespace ulr
+}  // namespace usdcc_npr

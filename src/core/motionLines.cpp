@@ -11,7 +11,7 @@
 
 using namespace pxr;
 
-namespace ulr {
+namespace usdcc_npr {
 
 namespace {
 
@@ -889,4 +889,4 @@ bool drawMotion(Scene& scene, const Frame& frame, const std::vector<int>& styleB
     return drawing.addMultiples(cancelled, strokes, stats);
 }
 
-}  // namespace ulr
+}  // namespace usdcc_npr

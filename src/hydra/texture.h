@@ -16,50 +16,51 @@
 PXR_NAMESPACE_OPEN_SCOPE
 
 // An image and how it lies on a surface.
-struct HdUlrTexture
+struct HdUsdccNprTexture
 {
     std::string path;        // as it is resolved
     std::string colorSpace;  // what the material says of it, which may be nothing
-    ulr::ClearMap::Layout layout;
+    usdcc_npr::ClearMap::Layout layout;
     std::array<float, 4> outside{0.0f, 0.0f, 0.0f, 0.0f};  // the color beyond its borders
     TfToken coordinates;     // the name of the primvar with them
     bool isColor = true;     // whether its red, green and blue are one, which may be in sRGB
 
     // Whether another one may be looked up together with this one.
-    bool liesAs(HdUlrTexture const& other) const;
+    bool liesAs(HdUsdccNprTexture const& other) const;
 };
 
 // Up to four numbers. With a texture each of them is a sum: so much of its red, green, blue and alpha, and a number.
-struct HdUlrValue
+struct HdUsdccNprValue
 {
     using Sum = std::array<float, 5>;
     std::vector<Sum> parts;
-    std::optional<HdUlrTexture> texture;
+    std::optional<HdUsdccNprTexture> texture;
 };
 
 // The value of an input that is connected, or nothing if it can't be told. `problem` then says why.
-std::optional<HdUlrValue> HdUlrFollow(HdMaterialNetworkSchema const& network, HdMaterialNodeSchema const& node,
-                                      TfToken const& input, std::string* problem);
+std::optional<HdUsdccNprValue> HdUsdccNprFollow(HdMaterialNetworkSchema const& network,
+                                                HdMaterialNodeSchema const& node, TfToken const& input,
+                                                std::string* problem);
 
 // A texture of which one sum counts.
-struct HdUlrChannel
+struct HdUsdccNprChannel
 {
-    HdUlrTexture texture;
-    HdUlrValue::Sum sum{};
+    HdUsdccNprTexture texture;
+    HdUsdccNprValue::Sum sum{};
 };
 
 // How much shows through a surface, by channels between 0 and 1. `ofCorners` has it for each way of setting all of them
 // to 0 or 1, the first channel in the lowest bit, and between these it changes evenly.
-struct HdUlrClearTexture
+struct HdUsdccNprClearTexture
 {
-    std::vector<HdUlrChannel> channels;
+    std::vector<HdUsdccNprChannel> channels;
     std::vector<float> ofCorners;
-    std::optional<ulr::ClearMap::Cut> cut;  // if the material says so
+    std::optional<usdcc_npr::ClearMap::Cut> cut;  // if the material says so
 
     // Different for any two that differ, and for an image that has changed.
     std::string Key() const;
     // Null, with a warning, if an image can't be read.
-    std::shared_ptr<const ulr::ClearMap> Load() const;
+    std::shared_ptr<const usdcc_npr::ClearMap> Load() const;
 };
 
 PXR_NAMESPACE_CLOSE_SCOPE

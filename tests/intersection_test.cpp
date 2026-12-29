@@ -115,30 +115,30 @@ Shape bent(double first, double second)
 
 struct World
 {
-    std::vector<std::unique_ptr<ulr::Mesh>> meshes;
-    std::vector<ulr::Instance> instances;
-    ulr::Intersections intersections;
+    std::vector<std::unique_ptr<usdcc_npr::Mesh>> meshes;
+    std::vector<usdcc_npr::Instance> instances;
+    usdcc_npr::Intersections intersections;
 
     void add(const Shape& shape, const GfMatrix4d& transform = GfMatrix4d(1.0))
     {
-        ulr::MeshInput input;
+        usdcc_npr::MeshInput input;
         input.points.assign(shape.points.begin(), shape.points.end());
         input.triangles.assign(shape.triangles.begin(), shape.triangles.end());
-        meshes.push_back(std::make_unique<ulr::Mesh>());
+        meshes.push_back(std::make_unique<usdcc_npr::Mesh>());
         meshes.back()->build(input);
-        instances.push_back({meshes.back().get(), transform, 0, ulr::roundingOf(*meshes.back(), transform), 0});
+        instances.push_back({meshes.back().get(), transform, 0, usdcc_npr::roundingOf(*meshes.back(), transform), 0});
     }
     // One more of a mesh that is there, with its geometry.
     void addLike(size_t like, const GfMatrix4d& transform)
     {
-        meshes.push_back(std::make_unique<ulr::Mesh>());
+        meshes.push_back(std::make_unique<usdcc_npr::Mesh>());
         meshes.back()->setGeometry(meshes[like]->geometry());
-        instances.push_back({meshes.back().get(), transform, 0, ulr::roundingOf(*meshes.back(), transform), 0});
+        instances.push_back({meshes.back().get(), transform, 0, usdcc_npr::roundingOf(*meshes.back(), transform), 0});
     }
     void place(size_t instance, const GfMatrix4d& transform)
     {
         instances[instance].transform = transform;
-        instances[instance].rounding = ulr::roundingOf(*instances[instance].mesh, transform);
+        instances[instance].rounding = usdcc_npr::roundingOf(*instances[instance].mesh, transform);
     }
     void update()
     {
@@ -149,17 +149,17 @@ struct World
     {
         update();
         double sum = 0.0;
-        for (const ulr::Meeting& meeting : intersections.meetings())
+        for (const usdcc_npr::Meeting& meeting : intersections.meetings())
             sum += lengthOf(meeting);
         return sum;
     }
     // In the scene, wherever the points of a meeting are.
-    double lengthOf(const ulr::Meeting& meeting) const
+    double lengthOf(const usdcc_npr::Meeting& meeting) const
     {
         const GfMatrix4d placement =
             meeting.isInMesh ? instances[size_t(meeting.instance[0])].transform : GfMatrix4d(1.0);
         double sum = 0.0;
-        for (const ulr::Crossing& c : meeting.crossings->pieces)
+        for (const usdcc_npr::Crossing& c : meeting.crossings->pieces)
             sum += (placement.Transform(meeting.crossings->points[size_t(c.point[0])]) -
                     placement.Transform(meeting.crossings->points[size_t(c.point[1])]))
                        .GetLength();
@@ -168,10 +168,10 @@ struct World
     // Whether every line goes on at each of its points. Those of closed surfaces do.
     bool closed() const
     {
-        for (const ulr::Meeting& meeting : intersections.meetings())
+        for (const usdcc_npr::Meeting& meeting : intersections.meetings())
         {
             std::vector<int> ends(meeting.crossings->points.size(), 0);
-            for (const ulr::Crossing& c : meeting.crossings->pieces)
+            for (const usdcc_npr::Crossing& c : meeting.crossings->pieces)
                 for (const int point : c.point)
                     ++ends[size_t(point)];
             for (const int count : ends)
@@ -399,13 +399,13 @@ void testReuse()
     world.add(sheet(3, 4, 0));
     world.add(ball(1, 24), turned(0, GfVec3d(2.5, 0, 0)));
     world.update();
-    const std::vector<ulr::Meeting> before = world.intersections.meetings();
+    const std::vector<usdcc_npr::Meeting> before = world.intersections.meetings();
     check(before.size() == 2, "two balls in a sheet: " + std::to_string(before.size()) + " meetings");
     world.update();
     check(before[0].crossings == world.intersections.meetings()[0].crossings, "nothing moved, nothing is done again");
     world.instances[2].transform = turned(0, GfVec3d(2.0, 0, 0.5));
     world.update();
-    const std::vector<ulr::Meeting>& after = world.intersections.meetings();
+    const std::vector<usdcc_npr::Meeting>& after = world.intersections.meetings();
     check(after.size() == 2 && after[0].crossings == before[0].crossings && after[1].crossings != before[1].crossings,
           "one moved, only its lines are new");
     world.instances[2].transform = turned(0, GfVec3d(1.0, 0, 0));
@@ -428,8 +428,8 @@ void testReuse()
 UsdPrim addStyle(const UsdStageRefPtr& stage, const char* path, float width, const GfVec3f& color)
 {
     const UsdPrim style = stage->DefinePrim(SdfPath(path), TfToken("LineStyle"));
-    style.CreateAttribute(TfToken("line:width"), SdfValueTypeNames->Float, true).Set(width);
-    style.CreateAttribute(TfToken("line:color"), SdfValueTypeNames->Color3f, true).Set(color);
+    style.CreateAttribute(TfToken("npr:width"), SdfValueTypeNames->Float, true).Set(width);
+    style.CreateAttribute(TfToken("npr:color"), SdfValueTypeNames->Color3f, true).Set(color);
     return style;
 }
 
@@ -476,19 +476,19 @@ void testPicture()
     UsdGeomXformCommonAPI(stage->GetPrimAtPath(SdfPath("/Ball"))).SetTranslate(GfVec3d(0, 0, 1.0));
     result = viewport.render();
     check(isCircle(result, 60.0), "from above, the wider part hides it");
-    viewport.set("line:hidden:show", VtValue(true));
-    viewport.set("line:hidden:color", VtValue(GfVec3f(1, 0, 0)));
-    viewport.set("line:hidden:width", VtValue(2.0f));
+    viewport.set("npr:hidden:show", VtValue(true));
+    viewport.set("npr:hidden:color", VtValue(GfVec3f(1, 0, 0)));
+    viewport.set("npr:hidden:width", VtValue(2.0f));
     result = viewport.render();
     bool red = false;
     for (int x = 100; x < 200; ++x)
         for (int y = 95; y < 105; ++y)
             red = red || (result.color[at(x, y) * 4] > 0.5f && std::abs(x - 100 - 20.0 * std::sqrt(8.0)) < 2.0);
     check(red, "a hidden one is drawn as hidden lines are");
-    viewport.set("line:hidden:show", VtValue(false));
-    viewport.set("line:hideOccluded", VtValue(false));
+    viewport.set("npr:hidden:show", VtValue(false));
+    viewport.set("npr:hideOccluded", VtValue(false));
     check(viewport.render().strokes == 2, "without hidden line removal both show");
-    viewport.set("line:hideOccluded", VtValue(true));
+    viewport.set("npr:hideOccluded", VtValue(true));
 
     // It keeps up with edits, and has the ids of one of the two.
     UsdGeomXformCommonAPI(stage->GetPrimAtPath(SdfPath("/Ball"))).SetTranslate(GfVec3d(0, 0, -2.0));
@@ -498,9 +498,9 @@ void testPicture()
     const SdfPath picked = viewport.pick(100 + int(20.0 * std::sqrt(5.0)), 100, &instance);
     if (!picked.IsEmpty())
         check(picked == SdfPath("/Ball") || picked == SdfPath("/Floor"), "it can be picked: " + picked.GetString());
-    viewport.set("line:intersection:show", VtValue(false));
+    viewport.set("npr:intersection:show", VtValue(false));
     check(viewport.render().linePixels() == 0, "a setting turns it off");
-    viewport.set("line:intersection:show", VtValue(true));
+    viewport.set("npr:intersection:show", VtValue(true));
 
     // A cylinder that stands in the floor, one that stands on it, and a box. Those have edges there.
     stage->RemovePrim(SdfPath("/Ball"));
@@ -512,9 +512,9 @@ void testPicture()
     const auto drawn = [&](double height) {
         place.SetTranslate(GfVec3d(0, 0, height));
         const Result with = viewport.render();
-        viewport.set("line:intersection:show", VtValue(false));
+        viewport.set("npr:intersection:show", VtValue(false));
         const Result without = viewport.render();
-        viewport.set("line:intersection:show", VtValue(true));
+        viewport.set("npr:intersection:show", VtValue(true));
         return std::make_pair(with, without);
     };
     auto [with, without] = drawn(1.0);
@@ -533,10 +533,10 @@ void testEdges()
     const UsdGeomMesh panel = addPanel(stage, "/Panel", 3.0f, 0.0f);
     UsdGeomXformCommonAPI(addPanel(stage, "/Wall", 2.0f, 0.0f)).SetRotate(GfVec3f(0, 90, 0));
     Viewport viewport(stage, kCamera);
-    viewport.set("line:border:show", VtValue(false));
-    viewport.set("line:intersection:color", VtValue(GfVec3f(1, 0, 0)));
-    viewport.set("line:authored:color", VtValue(GfVec3f(0, 1, 0)));
-    viewport.set("line:hideOccluded", VtValue(false));
+    viewport.set("npr:border:show", VtValue(false));
+    viewport.set("npr:intersection:color", VtValue(GfVec3f(1, 0, 0)));
+    viewport.set("npr:authored:color", VtValue(GfVec3f(0, 1, 0)));
+    viewport.set("npr:hideOccluded", VtValue(false));
     const auto channel = [&](size_t i) {
         const Result result = viewport.render();
         float most = 0.0f;
@@ -545,10 +545,10 @@ void testEdges()
         return most;
     };
     check(channel(0) > 0.7f, "a wall along an edge has a line there");
-    setPairs(panel, "line:forcedEdges", {1, 4});
+    setPairs(panel, "npr:forcedEdges", {1, 4});
     check(channel(0) == 0.0f && channel(1) > 0.7f, "but an edge that is a line already is drawn as that");
-    setPairs(panel, "line:forcedEdges", {});
-    setPairs(panel, "line:suppressedEdges", {1, 4});
+    setPairs(panel, "npr:forcedEdges", {});
+    setPairs(panel, "npr:suppressedEdges", {1, 4});
     check(channel(0) == 0.0f && channel(3) == 0.0f, "and one that is suppressed is not drawn");
 }
 
@@ -558,9 +558,12 @@ void testStyles()
     UsdStageRefPtr stage = ballStage(-1.0);
     addStyle(stage, "/Thin", 1.0f, GfVec3f(1, 0, 0));
     addStyle(stage, "/Thick", 4.0f, GfVec3f(0, 0, 1));
-    addStyle(stage, "/None", 4.0f, GfVec3f(0, 1, 0)).CreateAttribute(TfToken("line:show"), SdfValueTypeNames->Bool, true).Set(false);
+    addStyle(stage, "/None", 4.0f, GfVec3f(0, 1, 0))
+        .CreateAttribute(TfToken("npr:show"), SdfValueTypeNames->Bool, true)
+        .Set(false);
     const auto bind = [&](const char* prim, const char* style) {
-        stage->GetPrimAtPath(SdfPath(prim)).CreateRelationship(TfToken("line:intersection:style"), true)
+        stage->GetPrimAtPath(SdfPath(prim))
+            .CreateRelationship(TfToken("npr:intersection:style"), true)
             .SetTargets(style ? SdfPathVector{SdfPath(style)} : SdfPathVector());
     };
     Viewport viewport(stage, kCamera);
@@ -591,7 +594,7 @@ void testStyles()
     look(&color, &width);
     check(width == 0.0f, "an object that shows none has none");
     bind("/Floor", nullptr);
-    viewport.set("line:intersection:width", VtValue(6.0f));
+    viewport.set("npr:intersection:width", VtValue(6.0f));
     look(&color, &width);
     check(std::abs(width - 6.0f) < 0.05f && color[2] < 0.1f, "a setting for the type: " + std::to_string(width));
 }
@@ -634,38 +637,38 @@ void testRays()
     std::mt19937 random(3);
     const auto number = [&](double low, double high) { return low + (high - low) * double(random()) / 4294967296.0; };
     const auto goOn = [] { return false; };
-    const auto fill = [&](ulr::Scene* scene, const Shape& shape, const GfMatrix4d& transform) {
+    const auto fill = [&](usdcc_npr::Scene* scene, const Shape& shape, const GfMatrix4d& transform) {
         // The first one is what the points are on. It is out of the way.
         const GfMatrix4d places[] = {transform * GfMatrix4d().SetTranslate(GfVec3d(0, 0, 50)), transform};
         for (int i = 0; i < 2; ++i)
         {
-            ulr::MeshInput input;
+            usdcc_npr::MeshInput input;
             input.points.assign(shape.points.begin(), shape.points.end());
             input.triangles.assign(shape.triangles.begin(), shape.triangles.end());
-            const auto mesh = std::make_shared<ulr::Mesh>();
+            const auto mesh = std::make_shared<usdcc_npr::Mesh>();
             mesh->build(input);
-            ulr::Placement placement;
+            usdcc_npr::Placement placement;
             placement.instances = {places[i]};
             placement.styles = {{}};
             placement.instanceStyles = {0};
             scene->setMesh(SdfPath(i == 0 ? "/A" : "/B"), mesh, placement);
         }
         scene->applyEdits();
-        ulr::Frame frame;
+        usdcc_npr::Frame frame;
         frame.width = frame.height = 100;
         scene->commit(frame, goOn);
     };
     // What a thread asks here makes it forget what it has asked of another scene.
-    ulr::Scene other;
+    usdcc_npr::Scene other;
     fill(&other, sheet(1.0f, 1, 0.0f), GfMatrix4d(1.0));
-    const ulr::Faces faces{{0, 0}, {0, 1}};
+    const usdcc_npr::Faces faces{{0, 0}, {0, 1}};
     check(other.occluded(GfVec3d(0.2, 0.1, -1), GfVec3d(0.2, 0.1, 1), faces), "a sheet hides what is behind it");
 
     for (const double away : {0.0, 700.0, 90000.0})
     {
         const Shape shape = ball(1.0, 24);
         const GfMatrix4d transform = turned(33.0, GfVec3d(away, -away, 0.3 * away), GfVec3d(1, 2, 3));
-        ulr::Scene scene;
+        usdcc_npr::Scene scene;
         fill(&scene, shape, transform);
         int different = 0, hidden = 0;
         for (int i = 0; i < 60000; ++i)
@@ -720,7 +723,7 @@ void testPairs()
     world.addLike(0, there);
     world.addLike(1, tilted * there);
     world.update();
-    const std::vector<ulr::Meeting> first = world.intersections.meetings();
+    const std::vector<usdcc_npr::Meeting> first = world.intersections.meetings();
     check(first.size() == 2 && first[0].crossings == first[1].crossings,
           "two pairs that lie the same way have the same lines: " + std::to_string(first.size()));
     const double length = alone(GfMatrix4d(1.0), tilted);
@@ -745,7 +748,7 @@ void testPairs()
     world.place(2, farOut);
     world.place(3, tilted * farOut);
     world.update();
-    const std::vector<ulr::Meeting> out = world.intersections.meetings();
+    const std::vector<usdcc_npr::Meeting> out = world.intersections.meetings();
     check(out.size() == 2 && out[1].crossings != first[0].crossings && std::abs(world.lengthOf(out[1]) - length) < 0.01,
           "far out, where rounding is coarser, a pair has lines of its own: " + std::to_string(world.lengthOf(out[1])));
 
@@ -754,14 +757,14 @@ void testPairs()
     world.place(2, large);
     world.place(3, tilted * large);
     world.update();
-    const std::vector<ulr::Meeting> scaled = world.intersections.meetings();
+    const std::vector<usdcc_npr::Meeting> scaled = world.intersections.meetings();
     check(scaled.size() == 2 && scaled[1].isInMesh && isClose(world.lengthOf(scaled[1]), 3.0 * length),
           "a pair that is larger has lines three times as long: " + std::to_string(world.lengthOf(scaled[1])));
     const GfMatrix4d squashed = GfMatrix4d().SetScale(GfVec3d(1, 2, 0.5)) * there;
     world.place(2, squashed);
     world.place(3, tilted * squashed);
     world.update();
-    const std::vector<ulr::Meeting> uneven = world.intersections.meetings();
+    const std::vector<usdcc_npr::Meeting> uneven = world.intersections.meetings();
     check(uneven.size() == 2 && !uneven[1].isInMesh && uneven[1].crossings != first[0].crossings,
           "a pair that is squashed has lines of its own");
     check(isClose(world.lengthOf(uneven[1]), alone(squashed, tilted * squashed)),

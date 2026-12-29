@@ -14,7 +14,7 @@
 #include <optional>
 #include <vector>
 
-namespace ulr {
+namespace usdcc_npr {
 
 // How to tell which parts of a line are hidden. Neither lets a face hide a line that lies on it, as
 // far as rounding can tell.
@@ -133,4 +133,4 @@ struct Image
     }
 };
 
-}  // namespace ulr
+}  // namespace usdcc_npr

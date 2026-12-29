@@ -1,4 +1,4 @@
-// Renders small scenes with usdcc Line through UsdImagingGL and checks the lines, the color, the
+// Renders small scenes with usdcc NPR through UsdImagingGL and checks the lines, the color, the
 // depth, the ids, picking, instances and edits.
 #include "viewport.h"
 
@@ -50,11 +50,11 @@ void testCube(const std::string& scenes)
     const Result again = viewport.render();
     check(again.color == solid.color && again.primId == solid.primId, "the same picture twice");
 
-    viewport.set("line:hideOccluded", VtValue(false));
+    viewport.set("npr:hideOccluded", VtValue(false));
     check(viewport.render().segments == 12, "all twelve edges without hidden line removal");
-    viewport.set("line:hideOccluded", VtValue(true));
-    viewport.set("line:color", VtValue(GfVec3f(1.0f, 0.0f, 0.0f)));
-    viewport.set("line:width", VtValue(5.0f));
+    viewport.set("npr:hideOccluded", VtValue(true));
+    viewport.set("npr:color", VtValue(GfVec3f(1.0f, 0.0f, 0.0f)));
+    viewport.set("npr:width", VtValue(5.0f));
     const Result red = viewport.render();
     bool redPremultiplied = true;
     for (size_t p = 0; p < red.primId.size(); ++p)
@@ -89,15 +89,15 @@ void testAuthoredEdges()
     UsdGeomMesh panel = addPanel(stage, "/Panel", 2.0f, 0.0f);
     Viewport viewport(stage, SdfPath("/Camera"));
     const int plain = viewport.render().segments;
-    setPairs(panel, "line:forcedEdges", {4, 1});
+    setPairs(panel, "npr:forcedEdges", {4, 1});
     const Result forced = viewport.render();
     check(forced.segments == plain + 1 && forced.primId[at(100, 100)] >= 0, "a forced edge appears after an edit");
-    setPairs(panel, "line:suppressedEdges", {0, 3, 1, 4});
+    setPairs(panel, "npr:suppressedEdges", {0, 3, 1, 4});
     const Result suppressed = viewport.render();
     check(suppressed.primId[at(100, 100)] < 0 && suppressed.primId[at(60, 100)] < 0,
           "a suppressed edge goes, a forced one too");
-    setPairs(panel, "line:suppressedEdges", {});
-    setPairs(panel, "line:forcedEdges", {0, 5, 7, 99});
+    setPairs(panel, "npr:suppressedEdges", {});
+    setPairs(panel, "npr:forcedEdges", {0, 5, 7, 99});
     const Result diagonal = viewport.render();
     check(diagonal.segments == plain + 1, "a forced pair may cross a face, and one off the mesh is left out");
 
@@ -108,10 +108,10 @@ void testAuthoredEdges()
                                           GfVec3f(-2, 2, -2), GfVec3f(0, 2, 0), GfVec3f(2, 2, -2)});
     Viewport front(folded, SdfPath("/Camera"));
     check(front.render().primId[at(100, 100)] >= 0, "a fold is a crease");
-    setPairs(mesh, "line:conditionalEdges", {1, 4});
+    setPairs(mesh, "npr:conditionalEdges", {1, 4});
     check(front.render().primId[at(100, 100)] < 0, "but not where it is conditional");
-    front.set("line:creaseAngle", VtValue(100.0f));
-    setPairs(mesh, "line:conditionalEdges", {});
+    front.set("npr:creaseAngle", VtValue(100.0f));
+    setPairs(mesh, "npr:conditionalEdges", {});
     check(front.render().primId[at(100, 100)] < 0, "nor below the crease angle");
 }
 
@@ -248,7 +248,7 @@ void testSurfaces()
     const int paneId = lines.primId[at(60, 100)], cardId = lines.primId[at(160, 100)];
     check(paneId >= 0 && cardId >= 0 && paneId != cardId, "the lines of two prims");
 
-    viewport.set("line:pickSurfaces", VtValue(true));
+    viewport.set("npr:pickSurfaces", VtValue(true));
     const Result filled = viewport.render();
     const auto isAt = [](float depth, double distance) { return std::abs(double(depth) - (distance - 1.0) / 20.0) < 1e-4; };
     check(filled.primId[onPane] == paneId && filled.primId[onBoth] == paneId && filled.primId[onCard] == cardId,
@@ -284,14 +284,14 @@ void testSurfaces()
 
     // The pane lets half through: what is seen under it is the card.
     UsdGeomPrimvarsAPI(pane)
-        .CreatePrimvar(TfToken("line:transmission"), SdfValueTypeNames->Float, UsdGeomTokens->constant)
+        .CreatePrimvar(TfToken("npr:transmission"), SdfValueTypeNames->Float, UsdGeomTokens->constant)
         .Set(0.5f);
-    viewport.set("line:through:show", VtValue(true));
+    viewport.set("npr:through:show", VtValue(true));
     const Result clear = viewport.render();
     check(clear.primId[onBoth] == cardId && clear.elementId[onBoth] == 0 && isAt(clear.depth[onBoth], 12.0),
           "under a clear surface it is what shows through");
     check(clear.primId[onPane] == paneId && isAt(clear.depth[onPane], 9.0), "and the clear one where nothing does");
-    viewport.set("line:through:show", VtValue(false));
+    viewport.set("npr:through:show", VtValue(false));
     check(viewport.render().primId[onBoth] == paneId, "which hides again when no lines show through");
 
     viewport.set("enableInteractive", VtValue(false));
@@ -299,7 +299,7 @@ void testSurfaces()
     check(forGood.primId[onPane] < 0 && forGood.depth[onPane] == 1.0f && forGood.primId[at(60, 100)] == paneId,
           "a picture that is rendered for good has the lines alone");
     viewport.set("enableInteractive", VtValue(true));
-    viewport.set("line:pickSurfaces", VtValue(false));
+    viewport.set("npr:pickSurfaces", VtValue(false));
     check(viewport.render().primId[onPane] < 0, "and so has a viewport that turns it off");
 }
 
@@ -378,7 +378,7 @@ void testEditsWhileRendering()
     {
         pose(i);
         if (i % 7 == 0)
-            setPairs(panel, "line:forcedEdges", {1, 4, i % 6, 5});
+            setPairs(panel, "npr:forcedEdges", {1, 4, i % 6, 5});
         if (i % 11 == 0)
             stage->RemovePrim(SdfPath("/Extra"));
         else
@@ -476,7 +476,7 @@ void testTurning()
 
     // The frame at work is stopped for an SVG file and starts again. The camera may be back before it has.
     const std::string file =
-        (std::filesystem::temp_directory_path() / ("usdcc_line_turning_" + method + ".svg")).string();
+        (std::filesystem::temp_directory_path() / ("usdcc_npr_turning_" + method + ".svg")).string();
     turn(0.0);
     viewport.render();
     turn(50.0);
@@ -515,11 +515,11 @@ void testFocusing()
     const auto focus = [&](float distance) { camera.CreateFocusDistanceAttr().Set(distance); };
     const auto fresh = [&] {
         Viewport viewport(stage, path);
-        viewport.set("line:depthOfField", VtValue(true));
+        viewport.set("npr:depthOfField", VtValue(true));
         return viewport.render().color;
     };
     Viewport viewport(stage, path);
-    viewport.set("line:depthOfField", VtValue(true));
+    viewport.set("npr:depthOfField", VtValue(true));
     focus(2.0f);
     const std::vector<float> first = viewport.render().color;
     for (const float distance : {3.0f, 5.0f, 9.0f})
@@ -620,7 +620,7 @@ void testPlaying()
 
 int main(int argc, char** argv)
 {
-    // One case, so that they can run at the same time: <case> <scenes folder> <line:visibility>.
+    // One case, so that they can run at the same time: <case> <scenes folder> <npr:visibility>.
     const std::string name = argc > 1 ? argv[1] : "";
     const std::string scenes = argc > 2 ? argv[2] : "tests/scenes";
     if (argc > 3)

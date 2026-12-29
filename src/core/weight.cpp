@@ -5,7 +5,7 @@
 
 using namespace pxr;
 
-namespace ulr {
+namespace usdcc_npr {
 
 namespace {
 
@@ -133,4 +133,4 @@ void weighLine(const LineStyle& style, double middle, bool isClosed, std::vector
     }
 }
 
-}  // namespace ulr
+}  // namespace usdcc_npr

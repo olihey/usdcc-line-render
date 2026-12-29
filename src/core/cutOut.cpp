@@ -11,7 +11,7 @@
 
 using namespace pxr;
 
-namespace ulr {
+namespace usdcc_npr {
 
 namespace {
 
@@ -342,4 +342,4 @@ void intersect(const Parts& other, Parts* parts)
     parts->swap(common);
 }
 
-}  // namespace ulr
+}  // namespace usdcc_npr

@@ -122,7 +122,7 @@ Cage triangulated(const Cage& cage)
     return result;
 }
 
-std::shared_ptr<ulr::Subdivision> subdivide(const Cage& cage, ulr::MeshInput input = {})
+std::shared_ptr<usdcc_npr::Subdivision> subdivide(const Cage& cage, usdcc_npr::MeshInput input = {})
 {
     const bool isLoop = !cage.counts.empty() && cage.counts.cdata()[0] == 3;
     const TfToken& scheme = isLoop ? PxOsdOpenSubdivTokens->loop : PxOsdOpenSubdivTokens->catmullClark;
@@ -136,8 +136,8 @@ std::shared_ptr<ulr::Subdivision> subdivide(const Cage& cage, ulr::MeshInput inp
             input.triangles.push_back(GfVec3i(corner[0], corner[i], corner[i + 1]));
             input.triangleFaces.push_back(int(face));
         }
-    const auto shared = ulr::SubdivisionTopology::create(topology, input);
-    return shared ? std::make_shared<ulr::Subdivision>(shared, input) : nullptr;
+    const auto shared = usdcc_npr::SubdivisionTopology::create(topology, input);
+    return shared ? std::make_shared<usdcc_npr::Subdivision>(shared, input) : nullptr;
 }
 
 double distance(const GfVec3d& p, const GfVec3d& a, const GfVec3d& b, const GfVec3d& c)
@@ -157,7 +157,7 @@ double distance(const GfVec3d& p, const GfVec3d& a, const GfVec3d& b, const GfVe
 }
 
 // The largest distance from a point of one level to the triangles of a coarser one.
-double measure(const ulr::MeshInput& fine, const ulr::MeshInput& coarse)
+double measure(const usdcc_npr::MeshInput& fine, const usdcc_npr::MeshInput& coarse)
 {
     double worst = 0.0;
     // Some of the points say enough.
@@ -176,8 +176,8 @@ double measure(const ulr::MeshInput& fine, const ulr::MeshInput& coarse)
 void testError()
 {
     std::printf("-- error\n");
-    using Shape = ulr::RoundShape;
-    const std::map<std::string, std::shared_ptr<ulr::Surface>> surfaces = {
+    using Shape = usdcc_npr::RoundShape;
+    const std::map<std::string, std::shared_ptr<usdcc_npr::Surface>> surfaces = {
         {"torus", subdivide(torus(8, 6))},
         {"coarse torus", subdivide(torus(4, 3))},
         {"sheet", subdivide(sheet(5, false, 1))},
@@ -191,7 +191,7 @@ void testError()
     };
     for (const auto& [name, surface] : surfaces)
     {
-        const ulr::MeshInput fine = surface->tessellate(5);
+        const usdcc_npr::MeshInput fine = surface->tessellate(5);
         bool holds = true, inside = true;
         std::string numbers;
         for (int level = 0; level < 4; ++level)
@@ -214,11 +214,11 @@ void testError()
 }
 
 // How many edges of each kind a mesh has.
-std::map<uint32_t, int> kinds(const ulr::Mesh& mesh)
+std::map<uint32_t, int> kinds(const usdcc_npr::Mesh& mesh)
 {
     std::map<uint32_t, int> result;
-    for (const ulr::Edge& edge : mesh.edges())
-        for (uint32_t bit = 1; bit <= ulr::kEdgeAngled; bit <<= 1)
+    for (const usdcc_npr::Edge& edge : mesh.edges())
+        for (uint32_t bit = 1; bit <= usdcc_npr::kEdgeAngled; bit <<= 1)
             if (edge.kinds & bit)
                 ++result[bit];
     return result;
@@ -229,52 +229,54 @@ void testEdges()
     std::printf("-- edges\n");
     for (unsigned seed = 1; seed <= 20; ++seed)
     {
-        ulr::Mesh mesh;
+        usdcc_npr::Mesh mesh;
         mesh.setSurface(subdivide(sheet(6, true, seed)));
         for (const int level : {0, 1, 3})
         {
             mesh.refine(level);
             std::map<uint32_t, int> found = kinds(mesh);
             const int pieces = 1 << level;
-            const bool ok = found[ulr::kEdgeBorder] == 4 * 6 * pieces && found[ulr::kEdgeAngled] == 6 * pieces;
+            const bool ok =
+                found[usdcc_npr::kEdgeBorder] == 4 * 6 * pieces && found[usdcc_npr::kEdgeAngled] == 6 * pieces;
             if (!ok || seed == 1)
                 check(ok, "a seam between split points stays closed on level " + std::to_string(level) + ": " +
-                              std::to_string(found[ulr::kEdgeBorder]) + " borders, " +
-                              std::to_string(found[ulr::kEdgeAngled]) + " at the seam");
+                              std::to_string(found[usdcc_npr::kEdgeBorder]) + " borders, " +
+                              std::to_string(found[usdcc_npr::kEdgeAngled]) + " at the seam");
         }
     }
 
     // Authored edges of the cage, each eight on level 3, and a line that no edge is under.
-    ulr::MeshInput marks;
+    usdcc_npr::MeshInput marks;
     marks.sharpPairs = {8, 15, 15, 22};
     marks.forcedPairs = {9, 16, 0, 40};
     marks.conditionalPairs = {10, 17};
     marks.suppressedPairs = {11, 18, 18, 25, 25, 32};
-    ulr::Mesh mesh;
+    usdcc_npr::Mesh mesh;
     mesh.setSurface(subdivide(sheet(6, false, 1), marks));
     mesh.refine(3);
     std::map<uint32_t, int> found = kinds(mesh);
-    check(found[ulr::kEdgeSharp] == 16 && found[ulr::kEdgeForced] == 9 && found[ulr::kEdgeConditional] == 8 &&
-              found[ulr::kEdgeSuppressed] == 24,
+    check(found[usdcc_npr::kEdgeSharp] == 16 && found[usdcc_npr::kEdgeForced] == 9 &&
+              found[usdcc_npr::kEdgeConditional] == 8 && found[usdcc_npr::kEdgeSuppressed] == 24,
           "authored edges follow the surface");
     int largest = 0;
     for (const int face : mesh.triangleFaces())
         largest = std::max(largest, face);
     check(largest == 35 && mesh.triangleFaces().size() == 36 * 64 * 2, "triangles know their face of the cage");
 
-    ulr::Mesh cylinder;
-    using Shape = ulr::RoundShape;
+    usdcc_npr::Mesh cylinder;
+    using Shape = usdcc_npr::RoundShape;
     cylinder.setSurface(std::make_shared<Shape>(Shape::Kind::kCylinder, 2, 2.0, 1.0, 1.0));
     cylinder.refine(2);
     found = kinds(cylinder);
-    check(found[ulr::kEdgeAngled] == 64 && found[ulr::kEdgeBorder] == 0 && found[ulr::kEdgeNonManifold] == 0,
+    check(found[usdcc_npr::kEdgeAngled] == 64 && found[usdcc_npr::kEdgeBorder] == 0 &&
+              found[usdcc_npr::kEdgeNonManifold] == 0,
           "a cylinder is closed and has two rims of 32");
     for (const auto kind : {Shape::Kind::kSphere, Shape::Kind::kCapsule})
     {
         cylinder.setSurface(std::make_shared<Shape>(kind, 1, 2.0, 1.0, 1.0));
         cylinder.refine(3);
         found = kinds(cylinder);
-        check(found[ulr::kEdgeAngled] + found[ulr::kEdgeBorder] + found[ulr::kEdgeNonManifold] == 0,
+        check(found[usdcc_npr::kEdgeAngled] + found[usdcc_npr::kEdgeBorder] + found[usdcc_npr::kEdgeNonManifold] == 0,
               "a sphere or capsule is closed and has no edges");
     }
     check(!subdivide({VtVec3fArray(3), {2}, {0, 1}, {}}), "a face of two points can't be refined");
@@ -301,14 +303,14 @@ void testAdaptive()
     for (const Case& c : cases)
     {
         const auto surface = subdivide(c.cage);
-        const ulr::MeshInput fine = surface->tessellate(5);
+        const usdcc_npr::MeshInput fine = surface->tessellate(5);
         for (const int level : {2, 3, 4})
         {
             const double tolerance = surface->error(level);
-            const ulr::MeshInput adapted = surface->tessellate(level, tolerance);
+            const usdcc_npr::MeshInput adapted = surface->tessellate(level, tolerance);
             const size_t count = adapted.triangles.size(), all = surface->tessellate(level).triangles.size();
             const double found = measure(fine, adapted);
-            ulr::Mesh mesh;
+            usdcc_npr::Mesh mesh;
             mesh.setSurface(surface);
             mesh.refine(level, tolerance);
 
@@ -319,10 +321,10 @@ void testAdaptive()
                 return at->second == point ? point : at->second = ringOf(at->second);
             };
             int flipped = 0;
-            for (const ulr::Edge& edge : mesh.edges())
+            for (const usdcc_npr::Edge& edge : mesh.edges())
             {
                 flipped += edge.flipped;
-                if (edge.kinds & ulr::kEdgeBorder)
+                if (edge.kinds & usdcc_npr::kEdgeBorder)
                     next[ringOf(edge.a)] = ringOf(edge.b);
             }
             int rings = 0;
@@ -331,7 +333,7 @@ void testAdaptive()
             check(found <= tolerance * 1.0001 && count <= all,
                   c.name + " on level " + std::to_string(level) + " is close enough: " + std::to_string(found) + "/" +
                       std::to_string(tolerance) + " with " + std::to_string(count) + " of " + std::to_string(all));
-            check(rings == c.borders && flipped == 0 && kinds(mesh)[ulr::kEdgeNonManifold] == 0 &&
+            check(rings == c.borders && flipped == 0 && kinds(mesh)[usdcc_npr::kEdgeNonManifold] == 0 &&
                       mesh.triangles().size() == count,
                   "and has no gaps: " + std::to_string(rings) + " rings");
         }
@@ -356,20 +358,20 @@ void testAdaptive()
     }
 
     // Authored edges are still edges of triangles.
-    ulr::MeshInput marks;
+    usdcc_npr::MeshInput marks;
     marks.sharpPairs = {8, 15, 15, 22};
     marks.conditionalPairs = {10, 17};
     marks.suppressedPairs = {11, 18, 18, 25, 25, 32};
     const auto marked = subdivide(sheet(6, false, 1), marks);
     const double tolerance = marked->error(4);
-    const ulr::MeshInput adapted = marked->tessellate(4, tolerance);
-    ulr::Mesh mesh;
+    const usdcc_npr::MeshInput adapted = marked->tessellate(4, tolerance);
+    usdcc_npr::Mesh mesh;
     mesh.setSurface(marked);
     mesh.refine(4, tolerance);
     std::map<uint32_t, int> found = kinds(mesh);
-    check(found[ulr::kEdgeSharp] > 0 && size_t(found[ulr::kEdgeSharp]) == adapted.sharpPairs.size() / 2 &&
-              size_t(found[ulr::kEdgeConditional]) == adapted.conditionalPairs.size() / 2 &&
-              size_t(found[ulr::kEdgeSuppressed]) == adapted.suppressedPairs.size() / 2,
+    check(found[usdcc_npr::kEdgeSharp] > 0 && size_t(found[usdcc_npr::kEdgeSharp]) == adapted.sharpPairs.size() / 2 &&
+              size_t(found[usdcc_npr::kEdgeConditional]) == adapted.conditionalPairs.size() / 2 &&
+              size_t(found[usdcc_npr::kEdgeSuppressed]) == adapted.suppressedPairs.size() / 2,
           "authored edges follow it too");
     check(!mesh.needsLevel(4, tolerance) && mesh.needsLevel(4, 0.5 * tolerance) && mesh.needsLevel(3, tolerance),
           "another tolerance needs other triangles");
@@ -477,9 +479,9 @@ void testZoom()
     check(little.segments > 4 && 4 * little.segments < large.segments,
           "and a small one has fewer pieces: " + std::to_string(little.segments) + ", " + std::to_string(large.segments));
     check(little.color == again.color, "the same view gives the same picture whatever was before");
-    viewport.set("line:curveTolerance", VtValue(2.0f));
+    viewport.set("npr:curveTolerance", VtValue(2.0f));
     check(4 * scaled(4.5f).segments < large.segments, "a tolerance makes it coarser");
-    viewport.set("line:curveTolerance", VtValue(0.1f));
+    viewport.set("npr:curveTolerance", VtValue(0.1f));
 
     // From close up in perspective, with the camera inside the box around the shape.
     UsdGeomCamera camera = UsdGeomCamera::Get(stage, kCamera);
@@ -539,13 +541,13 @@ void testSubdivision()
     wire.CreateHeightAttr().Set(20.0);
     wire.CreateAxisAttr().Set(UsdGeomTokens->y);
     UsdGeomXformCommonAPI(wire).SetTranslate(GfVec3d(0.02, 0, 6));
-    viewport.set("line:width", VtValue(0.5f));
+    viewport.set("npr:width", VtValue(0.5f));
     result = viewport.render();
     bool cut = true;
     for (int y = 0; y < kSize; ++y)
         cut = cut && result.color[at(100, y) * 4 + 3] < 0.05f;
     check(cut, "a wire in front cuts it");
-    viewport.set("line:width", VtValue(1.5f));
+    viewport.set("npr:width", VtValue(1.5f));
     stage->RemovePrim(SdfPath("/Wire"));
 
     // A box with one round of sharp edges, then without, and points that move.
@@ -557,22 +559,22 @@ void testSubdivision()
     UsdGeomMesh blob = addCage(stage, "/Blob", cube);
     UsdGeomXformCommonAPI(blob).SetRotate(GfVec3f(35, 20, 0));
     UsdGeomXformCommonAPI(blob).SetScale(GfVec3f(3));
-    viewport.set("line:outline:show", VtValue(false));
+    viewport.set("npr:outline:show", VtValue(false));
     check(viewport.render().linePixels() == 0, "a smooth box has nothing but an outline");
     blob.CreateCreaseIndicesAttr().Set(VtIntArray{0, 1, 2, 3, 0});
     blob.CreateCreaseLengthsAttr().Set(VtIntArray{5});
     blob.CreateCreaseSharpnessesAttr().Set(VtFloatArray{10});
     result = viewport.render();
     check(result.linePixels() > 100 && result.strokes <= 2, "a crease is a line: " + std::to_string(result.strokes) + " strokes");
-    setPairs(blob, "line:suppressedEdges", {0, 1, 1, 2, 2, 3, 3, 0});
+    setPairs(blob, "npr:suppressedEdges", {0, 1, 1, 2, 2, 3, 3, 0});
     check(viewport.render().linePixels() == 0, "unless it is suppressed");
-    setPairs(blob, "line:forcedEdges", {4, 5});
-    viewport.set("line:authored:color", VtValue(GfVec3f(1, 0, 0)));
-    viewport.set("line:hideOccluded", VtValue(false));
+    setPairs(blob, "npr:forcedEdges", {4, 5});
+    viewport.set("npr:authored:color", VtValue(GfVec3f(1, 0, 0)));
+    viewport.set("npr:hideOccluded", VtValue(false));
     result = viewport.render();
     check(result.strokes == 1 && result.segments >= 8, "a forced edge follows the surface");
 
-    viewport.set("line:outline:show", VtValue(true));
+    viewport.set("npr:outline:show", VtValue(true));
     VtVec3fArray points = cube.points;
     for (int i = 0; i < 6; ++i)
     {
@@ -582,12 +584,12 @@ void testSubdivision()
     }
     result = viewport.render();
     Viewport fresh(stage, kCamera);
-    fresh.set("line:authored:color", VtValue(GfVec3f(1, 0, 0)));
-    fresh.set("line:hideOccluded", VtValue(false));
+    fresh.set("npr:authored:color", VtValue(GfVec3f(1, 0, 0)));
+    fresh.set("npr:hideOccluded", VtValue(false));
     check(fresh.render().color == result.color, "moving points end in the picture a new renderer makes");
 
     // Another topology in the same place, then holes and corners.
-    viewport.set("line:hideOccluded", VtValue(true));
+    viewport.set("npr:hideOccluded", VtValue(true));
     stage->RemovePrim(SdfPath("/Blob"));
     UsdGeomMesh plate = addCage(stage, "/Plate", sheet(4, false, 1));
     VtVec3fArray flat;
@@ -656,7 +658,7 @@ void testShallow()
                         float(height * y / count * std::sin(1.9 * x)));
     UsdGeomMesh mesh = addCage(stage, "/Waves", waves);
     Viewport viewport(stage, kCamera);
-    viewport.set("line:border:show", VtValue(false));
+    viewport.set("npr:border:show", VtValue(false));
     // Along the view they rise by no more than this.
     const double steepest = std::atan(height / (0.7 * count)) * 180.0 / M_PI;
     int pixels = 0;
@@ -681,10 +683,10 @@ void testMeeting()
     addCage(stage, "/Both/Left", heldBox(1.5, 0.5));
     const UsdGeomXformCommonAPI right(addCage(stage, "/Both/Right", heldBox(1.5, 0.5)));
     Viewport viewport(stage, kCamera);
-    viewport.set("line:outline:width", VtValue(5.0f));
+    viewport.set("npr:outline:width", VtValue(5.0f));
     const auto renderAt = [&](double angle, float tolerance) {
         UsdGeomXformCommonAPI(both).SetRotate(GfVec3f(25, float(angle), 0));
-        viewport.set("line:curveTolerance", VtValue(tolerance));
+        viewport.set("npr:curveTolerance", VtValue(tolerance));
         return viewport.render();
     };
     struct Case
@@ -731,15 +733,15 @@ void testFolds()
     }
     const UsdGeomXformCommonAPI ring(addCage(stage, "/Ring", cage));
     Viewport viewport(stage, kCamera);
-    viewport.set("line:outline:width", VtValue(4.0f));
+    viewport.set("npr:outline:width", VtValue(4.0f));
     int wrong = 0;
     std::string numbers;
     for (int i = 0; i < 24; ++i)
     {
         ring.SetRotate(GfVec3f(float(-40.0 - 1.5 * i), float(3 * i), 0));
-        viewport.set("line:curveTolerance", VtValue(0.005f));
+        viewport.set("npr:curveTolerance", VtValue(0.005f));
         const Result fine = viewport.render();
-        viewport.set("line:curveTolerance", VtValue(0.1f));
+        viewport.set("npr:curveTolerance", VtValue(0.1f));
         const Result result = viewport.render();
         int missing = 0, extra = 0;
         for (size_t p = 3; p < fine.color.size(); p += 4)
@@ -776,9 +778,9 @@ void testReshape()
         before = color;
     }
     // A closer view asks for another level, and back.
-    viewport.set("line:curveTolerance", VtValue(0.01f));
+    viewport.set("npr:curveTolerance", VtValue(0.01f));
     check(viewport.render().color != before, "finer");
-    viewport.set("line:curveTolerance", VtValue(0.1f));
+    viewport.set("npr:curveTolerance", VtValue(0.1f));
     check(viewport.render().color == before, "and as it was");
 }
 

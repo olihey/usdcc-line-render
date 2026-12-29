@@ -14,7 +14,7 @@
 
 using namespace pxr;
 
-namespace ulr {
+namespace usdcc_npr {
 
 namespace {
 
@@ -837,4 +837,4 @@ void roundLines(double tolerance, Strokes* strokes)
     strokes->points = std::move(joined);
 }
 
-}  // namespace ulr
+}  // namespace usdcc_npr

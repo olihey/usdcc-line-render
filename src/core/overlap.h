@@ -4,7 +4,7 @@
 
 #include "core/stroke.h"
 
-namespace ulr {
+namespace usdcc_npr {
 
 // Takes away what other strokes cover: a part of a stroke that is no more than `tolerance` pixels
 // from one that is at least as wide and drawn over it, or in the same color. So the picture stays as
@@ -24,4 +24,4 @@ void removeCovered(const StyleTable& styles, double tolerance, Strokes* strokes)
 // Of lines that lie on each other each would go on into any other, so removeCovered() comes first.
 void joinEnds(const StyleTable& styles, double tolerance, Strokes* strokes);
 
-}  // namespace ulr
+}  // namespace usdcc_npr

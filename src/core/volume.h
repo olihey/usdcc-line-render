@@ -16,7 +16,7 @@
 #include <string>
 #include <vector>
 
-namespace ulr {
+namespace usdcc_npr {
 
 // How smoke moves, on a grid that is coarser than that of the smoke: it takes strokes along, and those are large.
 struct Flow
@@ -143,4 +143,4 @@ struct VolumePlacement
     std::shared_ptr<const Volume> before, after;
 };
 
-}  // namespace ulr
+}  // namespace usdcc_npr

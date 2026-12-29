@@ -1,5 +1,5 @@
 // Smear frames: the points that the filter usdccSmear hands to every renderer, when it says that they are new, and
-// what usdcc Line draws of them.
+// what usdcc NPR draws of them.
 
 #include "viewport.h"
 
@@ -61,7 +61,7 @@ UsdGeomXformOp slide(const UsdGeomXformable& prim, double y = 0.0)
 UsdAttribute setMotion(const UsdPrim& prim, const char* motion)
 {
     const UsdAttribute attribute =
-        prim.CreateAttribute(TfToken("line:motion"), SdfValueTypeNames->Token, false, SdfVariabilityVarying);
+        prim.CreateAttribute(TfToken("npr:motion"), SdfValueTypeNames->Token, false, SdfVariabilityVarying);
     attribute.Set(TfToken(motion));
     return attribute;
 }
@@ -263,13 +263,13 @@ void testPoints()
     check(isNear(scene.points("/Figure/Still"), box, 0.0f), "not what says none below it");
     check(isNear(scene.points("/Beside"), box, 0.0f), "nor what says nothing");
 
-    setNumber(prim, "line:motion:length", 2.0f);
-    setNumber(prim, "line:motion:lead", 1.0f);
+    setNumber(prim, "npr:motion:length", 2.0f);
+    setNumber(prim, "npr:motion:lead", 1.0f);
     // Not the one that says smear.
-    setNumber(gem.GetPrim(), "line:motion:length", 9.0f);
+    setNumber(gem.GetPrim(), "npr:motion:length", 9.0f);
     scene.update();
     check(isNear(scene.points("/Figure/Gem"), sticks(1.2, 0.6)), "other lengths, of the prim that says smear");
-    const UsdAttribute threshold = setNumber(prim, "line:motion:smearThreshold", 0.3f);
+    const UsdAttribute threshold = setNumber(prim, "npr:motion:smearThreshold", 0.3f);
     scene.update();
     check(isNear(scene.points("/Figure/Gem"), sticks(0.6, 0.3)), "half as long at twice the threshold");
     threshold.Set(0.7f);
@@ -316,8 +316,8 @@ void testStill()
         check(isPlainAt(6), std::string("nothing for ") + other);
     }
     motion.Set(TfToken("smear"));
-    setNumber(mesh.GetPrim(), "line:motion:length", 0.0f);
-    setNumber(mesh.GetPrim(), "line:motion:lead", 0.0f);
+    setNumber(mesh.GetPrim(), "npr:motion:length", 0.0f);
+    setNumber(mesh.GetPrim(), "npr:motion:lead", 0.0f);
     check(isPlainAt(6), "nor for no frames");
 
     // A mesh that is drawn many times is shared, and stays as it is.
@@ -460,11 +460,11 @@ void testChanges()
         box.GetPointsAttr().Set(points);
     });
     edit("the side of the faces", true, [&] { box.CreateOrientationAttr().Set(UsdGeomTokens->leftHanded); });
-    edit("a length", true, [&] { setNumber(prim, "line:motion:length", 1.0f); });
-    edit("a lead", true, [&] { setNumber(prim, "line:motion:lead", 1.0f); });
-    edit("a threshold", true, [&] { setNumber(prim, "line:motion:smearThreshold", 0.1f); });
+    edit("a length", true, [&] { setNumber(prim, "npr:motion:length", 1.0f); });
+    edit("a lead", true, [&] { setNumber(prim, "npr:motion:lead", 1.0f); });
+    edit("a threshold", true, [&] { setNumber(prim, "npr:motion:smearThreshold", 0.1f); });
     edit("a length that changes with the frame", true, [&] {
-        const UsdAttribute length = prim.GetAttribute(TfToken("line:motion:length"));
+        const UsdAttribute length = prim.GetAttribute(TfToken("npr:motion:length"));
         length.Set(1.0f, UsdTimeCode(1));
         length.Set(4.0f, UsdTimeCode(11));
     });
@@ -474,8 +474,8 @@ void testChanges()
     edit("lines in place of none", false, [&] { motion.Set(TfToken("lines")); });
     edit("a smear of the mesh itself", true, [&] { setMotion(box.GetPrim(), "smear"); });
     edit("one of the figure, which the mesh does not hear", false, [&] { motion.Set(TfToken("smear")); });
-    edit("nothing from the mesh", true, [&] { box.GetPrim().RemoveProperty(TfToken("line:motion")); });
-    edit("nothing from anyone", true, [&] { prim.RemoveProperty(TfToken("line:motion")); });
+    edit("nothing from the mesh", true, [&] { box.GetPrim().RemoveProperty(TfToken("npr:motion")); });
+    edit("nothing from anyone", true, [&] { prim.RemoveProperty(TfToken("npr:motion")); });
     edit("a word again", true, [&] { setMotion(prim, "smear"); });
     const VtVec3fArray before = scene.points("/Figure/Box");
     box.GetPrim().SetActive(false);
@@ -548,7 +548,8 @@ UsdStageRefPtr newHand()
 
     const UsdPrim figure = stage->GetPrimAtPath(SdfPath("/Figure"));
     setMotion(figure, "smear");
-    figure.CreateAttribute(TfToken("line:motion:joints"), SdfValueTypeNames->TokenArray).Set(VtTokenArray{TfToken("Hand")});
+    figure.CreateAttribute(TfToken("npr:motion:joints"), SdfValueTypeNames->TokenArray)
+        .Set(VtTokenArray{TfToken("Hand")});
     return stage;
 }
 
@@ -609,7 +610,7 @@ void testPieces()
     }
 
     const UsdPrim figure = stage->GetPrimAtPath(SdfPath("/Figure"));
-    const UsdAttribute joints = figure.GetAttribute(TfToken("line:motion:joints"));
+    const UsdAttribute joints = figure.GetAttribute(TfToken("npr:motion:joints"));
     joints.Set(VtTokenArray{TfToken("Finger"), TfToken("Hand"), TfToken("Hand")});
     scene.update();
     const VtVec3fArray both = scene.points("/Figure/Fingers");
@@ -625,7 +626,7 @@ void testPieces()
     joints.Set(VtTokenArray{TfToken("Hand")});
     scene.update();
     hasPieces(scene, "again");
-    const UsdAttribute threshold = setNumber(figure, "line:motion:smearThreshold", 0.61f);
+    const UsdAttribute threshold = setNumber(figure, "npr:motion:smearThreshold", 0.61f);
     scene.update();
     check(isNear(scene.points("/Figure/Glove"), expected("/Figure/Glove", [](float x) { return x + 3.0f; }), 1e-3f),
           "nor for one that is too slow");
@@ -707,15 +708,15 @@ void testPieceChanges()
         stage->GetPrimAtPath(SdfPath("/Figure/Ring")).SetActive(false);
         setMotion(fingers.GetPrim(), "none");
     });
-    edit("and none", "/Figure/Glove", true, [&] { fingers.GetPrim().RemoveProperty(TfToken("line:motion")); });
+    edit("and none", "/Figure/Glove", true, [&] { fingers.GetPrim().RemoveProperty(TfToken("npr:motion")); });
     edit("a name of the skeleton's", "/Figure/Glove", true, [&] {
         UsdSkelSkeleton(stage->GetPrimAtPath(SdfPath("/Figure/Skeleton")))
             .GetJointsAttr()
             .Set(VtTokenArray{TfToken("Body"), TfToken("Body/Paw"), TfToken("Body/Hand/Finger")});
     });
     // It may change with the frame when there is a smear, and by which joint.
-    figure.GetAttribute(TfToken("line:motion")).Set(TfToken("smear"), UsdTimeCode(1));
-    figure.GetAttribute(TfToken("line:motion")).Set(TfToken("none"), UsdTimeCode(8));
+    figure.GetAttribute(TfToken("npr:motion")).Set(TfToken("smear"), UsdTimeCode(1));
+    figure.GetAttribute(TfToken("npr:motion")).Set(TfToken("none"), UsdTimeCode(8));
     follows("a frame with a smear");
     frame = 9;
     follows("one without");
@@ -758,7 +759,7 @@ void testShape()
     scene.setFrame(6);
     scene.extent("/Box");
     hasShort(scene, false);
-    box.GetPrim().GetAttribute(TfToken("line:motion")).Set(TfToken("none"));
+    box.GetPrim().GetAttribute(TfToken("npr:motion")).Set(TfToken("none"));
     scene.update();
     check(hasShort(scene, true) && scene.extent("/Box") == authored, "or when nothing asks for a smear");
 }
@@ -848,7 +849,7 @@ void testWithout(const std::string& file)
     check(bool(out), "writes " + file);
 }
 
-// What usdcc Line draws of a smear.
+// What usdcc NPR draws of a smear.
 void testPicture(const std::string& file)
 {
     const UsdStageRefPtr stage = pictured();
@@ -881,20 +882,20 @@ void testStats()
     for (const char* const kind : {"lines", "multiples"})
     {
         const std::string what = std::string("with ") + kind + " in the settings";
-        viewport.set("line:motion", VtValue(TfToken(kind)));
+        viewport.set("npr:motion", VtValue(TfToken(kind)));
         const Result set = render(viewport, 6);
         check(set.motionLines == 0 && set.multiples == 0 && set.color == smeared.color, "nor " + what);
-        other.GetAttribute(TfToken("line:motion")).Set(TfToken(kind));
+        other.GetAttribute(TfToken("npr:motion")).Set(TfToken(kind));
         const Result both = render(viewport, 6);
         check(both.motionLines + both.multiples > 0, "but another prim does");
-        other.GetAttribute(TfToken("line:motion")).Set(TfToken("none"));
+        other.GetAttribute(TfToken("npr:motion")).Set(TfToken("none"));
     }
     // As a setting it asks for nothing.
-    stage->GetPrimAtPath(SdfPath("/Box")).RemoveProperty(TfToken("line:motion"));
-    stage->GetPrimAtPath(SdfPath("/Other")).RemoveProperty(TfToken("line:motion"));
-    viewport.set("line:motion", VtValue(TfToken("none")));
+    stage->GetPrimAtPath(SdfPath("/Box")).RemoveProperty(TfToken("npr:motion"));
+    stage->GetPrimAtPath(SdfPath("/Other")).RemoveProperty(TfToken("npr:motion"));
+    viewport.set("npr:motion", VtValue(TfToken("none")));
     const Result none = render(viewport, 6);
-    viewport.set("line:motion", VtValue(TfToken("smear")));
+    viewport.set("npr:motion", VtValue(TfToken("smear")));
     const Result setting = render(viewport, 6);
     check(setting.color == none.color && setting.motionLines == 0 && setting.multiples == 0, "as a setting it is none");
 }

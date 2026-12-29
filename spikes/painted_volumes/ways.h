@@ -29,41 +29,41 @@ double now();
 float fromLinear(float v);
 
 // Over a ground of one color. The picture's rows count from the bottom, a file's from the top.
-bool writePicture(const std::string& path, const ulr::Image& image, const pxr::GfVec3f& ground);
+bool writePicture(const std::string& path, const usdcc_npr::Image& image, const pxr::GfVec3f& ground);
 
 // The looks of a picture, by name, and the table that the renderer draws from.
 class Looks
 {
 public:
-    ulr::StyleSettings settings;
+    usdcc_npr::StyleSettings settings;
 
-    ulr::StyleEdits& operator[](const std::string& name) { return _edits[pxr::SdfPath("/" + name)]; }
+    usdcc_npr::StyleEdits& operator[](const std::string& name) { return _edits[pxr::SdfPath("/" + name)]; }
 
     // A look at a width. Paint and watercolor take the width of a brush from its style, not from a stroke's points,
     // so each width is a style of its own. The type is the order: a later one is drawn over an earlier one.
-    int style(const std::string& name, ulr::LineType type, float width)
+    int style(const std::string& name, usdcc_npr::LineType type, float width)
     {
         if (!_table)
-            _table = std::make_unique<ulr::StyleTable>(settings, [this](const pxr::SdfPath& path) {
+            _table = std::make_unique<usdcc_npr::StyleTable>(settings, [this](const pxr::SdfPath& path) {
                 const auto found = _edits.find(path);
                 return found == _edits.end() ? nullptr : &found->second;
             });
         const pxr::SdfPath sized("/" + name + "_" + std::to_string(int(std::lround(width * 4.0f))));
         if (!_edits.count(sized))
         {
-            ulr::StyleEdits edits = _edits[pxr::SdfPath("/" + name)];
+            usdcc_npr::StyleEdits edits = _edits[pxr::SdfPath("/" + name)];
             edits.width = width;
             _edits[sized] = edits;
         }
-        ulr::StyleBinding binding;
+        usdcc_npr::StyleBinding binding;
         binding.all = sized;
-        return _table->add(binding) + ulr::StyleTable::index(type, false);
+        return _table->add(binding) + usdcc_npr::StyleTable::index(type, false);
     }
-    const ulr::StyleTable& table() const { return *_table; }
+    const usdcc_npr::StyleTable& table() const { return *_table; }
 
 private:
-    std::map<pxr::SdfPath, ulr::StyleEdits> _edits;
-    std::unique_ptr<ulr::StyleTable> _table;
+    std::map<pxr::SdfPath, usdcc_npr::StyleEdits> _edits;
+    std::unique_ptr<usdcc_npr::StyleTable> _table;
 };
 
 // What the tones are cut from: the tone map, blurred a little. `lit` and `heat` are times `alpha` here, so that
@@ -95,17 +95,17 @@ Tones tonesOf(const Soft& soft, double shadowPart, double lightPart, float low =
 Tones tonesOf(const ToneMap& map, double smooth, double shadowPart, double lightPart);
 
 // The tone map as it is, for comparison: no shapes, only how lit the smoke is.
-ulr::Image softPicture(const ToneMap& map, const Palette& palette);
+usdcc_npr::Image softPicture(const ToneMap& map, const Palette& palette);
 
 // The tones as areas of one color each, filled pixel by pixel: what a fill in the rasterizer would give, to compare.
-ulr::Image filled(const Tones& tones, const Palette& palette);
+usdcc_npr::Image filled(const Tones& tones, const Palette& palette);
 
 // Several pictures side by side at half their size, each over its own ground, with white between them.
-ulr::Image sheetOf(const std::vector<std::pair<const ulr::Image*, pxr::GfVec3f>>& pictures, int columns);
+usdcc_npr::Image sheetOf(const std::vector<std::pair<const usdcc_npr::Image*, pxr::GfVec3f>>& pictures, int columns);
 
 struct Drawn
 {
-    ulr::Image image;
+    usdcc_npr::Image image;
     size_t strokes = 0;
     double seconds = 0.0;
 };

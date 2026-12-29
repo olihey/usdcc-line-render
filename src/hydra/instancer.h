@@ -13,37 +13,37 @@
 
 PXR_NAMESPACE_OPEN_SCOPE
 
-struct HdUlrInstances
+struct HdUsdccNprInstances
 {
     std::vector<GfMatrix4d> transforms;
     // The styles that the places of the instances ask for, and which of them each instance has.
-    std::vector<ulr::StyleBinding> styles;
+    std::vector<usdcc_npr::StyleBinding> styles;
     std::vector<int> instanceStyles;
 };
 
-class HdUlrInstancer final : public HdInstancer
+class HdUsdccNprInstancer final : public HdInstancer
 {
 public:
-    HdUlrInstancer(HdSceneDelegate* delegate, SdfPath const& id);
+    HdUsdccNprInstancer(HdSceneDelegate* delegate, SdfPath const& id);
 
     void Sync(HdSceneDelegate* sceneDelegate, HdRenderParam* renderParam, HdDirtyBits* dirtyBits) override;
 
     // Each instance of `prototypeId`, those of the instancers above included. None when it is hidden.
-    HdUlrInstances ComputeInstances(SdfPath const& prototypeId) const;
+    HdUsdccNprInstances ComputeInstances(SdfPath const& prototypeId) const;
 
-    // What `prototypeId` comes after others by, for ulr::Placement. USD numbers the prototypes of native
+    // What `prototypeId` comes after others by, for usdcc_npr::Placement. USD numbers the prototypes of native
     // instances in another order each time it opens a stage, and their numbers are part of the paths.
     SdfPathVector ComputeOrder(SdfPath const& prototypeId) const;
 
 private:
     void _ReadStyles(HdRenderIndex const& index);
-    const HdUlrInstancer* _FindParent() const;
+    const HdUsdccNprInstancer* _FindParent() const;
     SdfPath _Rename(SdfPath path) const;
 
     bool _visible = true;
     TfHashMap<TfToken, VtValue, TfToken::HashFunctor> _primvars;
-    // By the index of an instance, as in HdUlrInstances. A point instancer has one for all.
-    std::vector<ulr::StyleBinding> _styles = std::vector<ulr::StyleBinding>(1);
+    // By the index of an instance, as in HdUsdccNprInstances. A point instancer has one for all.
+    std::vector<usdcc_npr::StyleBinding> _styles = std::vector<usdcc_npr::StyleBinding>(1);
     std::vector<int> _instanceStyles;
     SdfPath _firstLocation;  // where the first of native instances is, empty for a point instancer
 };

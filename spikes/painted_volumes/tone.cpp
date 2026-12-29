@@ -193,7 +193,7 @@ ToneMap Marcher::toneMap() const
                     continue;
                 double clear = 1.0, lit = 0.0, heat = 0.0;
                 // Rays do not all start at the same depth, or the steps would show as rings.
-                for (double t = near + _step * ulr::unitOf(uint32_t(x), uint32_t(y), 7u); t < far && clear > 0.003; t += _step)
+                for (double t = near + _step * usdcc_npr::unitOf(uint32_t(x), uint32_t(y), 7u); t < far && clear > 0.003; t += _step)
                 {
                     const GfVec3d place = _eye + way * t;
                     const double density = double(_volume.at(_volume.density, place));
@@ -249,13 +249,13 @@ std::vector<Seed> Marcher::seeds(int count, double clear, int key) const
     for (uint32_t tries = 0; int(found.size()) < count && tries < uint32_t(count) * 400u; ++tries)
     {
         // A voxel, kept as often as it has smoke.
-        const size_t i = size_t(ulr::unitOf(tries, 1u, uint32_t(key)) * double(voxels)) % voxels;
-        if (double(_volume.density[i]) <= ulr::unitOf(tries, 2u, uint32_t(key)))
+        const size_t i = size_t(usdcc_npr::unitOf(tries, 1u, uint32_t(key)) * double(voxels)) % voxels;
+        if (double(_volume.density[i]) <= usdcc_npr::unitOf(tries, 2u, uint32_t(key)))
             continue;
         const int x = int(i % size_t(_volume.size[0])), y = int(i / size_t(_volume.size[0]) % size_t(_volume.size[1])),
                   z = int(i / (size_t(_volume.size[0]) * size_t(_volume.size[1])));
-        const GfVec3d place(x + ulr::unitOf(tries, 3u, uint32_t(key)) - 0.5, y + ulr::unitOf(tries, 4u, uint32_t(key)) - 0.5,
-                            z + ulr::unitOf(tries, 5u, uint32_t(key)) - 0.5);
+        const GfVec3d place(x + usdcc_npr::unitOf(tries, 3u, uint32_t(key)) - 0.5, y + usdcc_npr::unitOf(tries, 4u, uint32_t(key)) - 0.5,
+                            z + usdcc_npr::unitOf(tries, 5u, uint32_t(key)) - 0.5);
         GfVec2f pixel;
         double depth;
         if (!_project(place, &pixel, &depth))

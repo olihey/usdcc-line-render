@@ -12,7 +12,7 @@
 
 using namespace pxr;
 
-namespace ulr {
+namespace usdcc_npr {
 
 namespace {
 
@@ -599,4 +599,4 @@ float Wash::pigmentAt(int x, int y) const
     return dried[0] + dried[1] + dried[2];
 }
 
-}  // namespace ulr
+}  // namespace usdcc_npr

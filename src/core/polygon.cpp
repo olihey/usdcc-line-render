@@ -9,7 +9,7 @@
 
 using namespace pxr;
 
-namespace ulr {
+namespace usdcc_npr {
 
 namespace {
 
@@ -196,4 +196,4 @@ void triangulate(const Polygons& polygons, const VtVec3fArray& points, VtVec3iAr
     }
 }
 
-}  // namespace ulr
+}  // namespace usdcc_npr

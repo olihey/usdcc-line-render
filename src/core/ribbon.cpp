@@ -6,7 +6,7 @@
 
 using namespace pxr;
 
-namespace ulr {
+namespace usdcc_npr {
 
 namespace {
 
@@ -184,4 +184,4 @@ std::vector<std::vector<Bezier>> findRibbon(const std::vector<Bezier>& line, con
     return ribbon;
 }
 
-}  // namespace ulr
+}  // namespace usdcc_npr

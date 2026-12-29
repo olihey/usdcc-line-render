@@ -1,5 +1,5 @@
 // Smear frames: what moves fast is drawn long. A Hydra scene index filter for every renderer gives the meshes
-// below a prim that says line:motion = "smear" other points, before any render delegate sees them, so one that
+// below a prim that says npr:motion = "smear" other points, before any render delegate sees them, so one that
 // shades surfaces and one that draws lines get the same shape. docs/smear-filter.md has the plan.
 #include "smear/figures.h"
 #include "smear/smear.h"

@@ -8,7 +8,7 @@
 
 using namespace pxr;
 
-namespace ulr {
+namespace usdcc_npr {
 
 namespace {
 
@@ -552,4 +552,4 @@ void Shadows::covers(const GfVec3d& a, const GfVec3d& b, const Faces& faces, std
     }
 }
 
-}  // namespace ulr
+}  // namespace usdcc_npr

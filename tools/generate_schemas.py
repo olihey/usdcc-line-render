@@ -1,4 +1,4 @@
-"""Generates schemas/generatedSchema.usda and schemas/plugInfo.json from schemas/usdccLine/schema.usda.
+"""Generates schemas/generatedSchema.usda and schemas/plugInfo.json from schemas/usdccNpr/schema.usda.
 
     python tools/generate_schemas.py [--check]
 
@@ -16,7 +16,7 @@ import tempfile
 from pathlib import Path
 
 SCHEMAS = Path(__file__).resolve().parent.parent / "schemas"
-SOURCE = SCHEMAS / "usdccLine" / "schema.usda"
+SOURCE = SCHEMAS / "usdccNpr" / "schema.usda"
 GENERATED = "generatedSchema.usda", "plugInfo.json"
 # OpenUSD's own build fills these in.
 PLACES = {"@PLUG_INFO_LIBRARY_PATH@": "", "@PLUG_INFO_RESOURCE_PATH@": ".", "@PLUG_INFO_ROOT@": "."}
@@ -32,7 +32,7 @@ def add_documentation(layer_path):
         original = source.GetPrimAtPath(prim.path)
         prim.documentation = original.documentation
         for prop in prim.properties:
-            # A multiple-apply schema's are renamed: line:__INSTANCE_NAME__:color is color.
+            # A multiple-apply schema's are renamed: npr:__INSTANCE_NAME__:color is color.
             name = prop.name.rpartition("__INSTANCE_NAME__:")[2]
             owner = original.properties.get(name)
             if owner:

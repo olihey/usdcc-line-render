@@ -21,7 +21,7 @@
 #include <unordered_map>
 #include <vector>
 
-namespace ulr {
+namespace usdcc_npr {
 
 class Mesh;
 struct Instance;
@@ -89,4 +89,4 @@ private:
     std::map<uint64_t, std::shared_ptr<const BoxTree>> _trees;  // by the version of the mesh
 };
 
-}  // namespace ulr
+}  // namespace usdcc_npr

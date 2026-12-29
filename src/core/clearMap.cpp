@@ -9,7 +9,7 @@
 
 using namespace pxr;
 
-namespace ulr {
+namespace usdcc_npr {
 
 namespace {
 
@@ -747,4 +747,4 @@ void ClearMap::trace(const GfVec2d corners[3], int number, int detail, std::vect
             follow(2 * int(i));
 }
 
-}  // namespace ulr
+}  // namespace usdcc_npr

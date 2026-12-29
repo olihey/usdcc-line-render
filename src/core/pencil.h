@@ -13,7 +13,7 @@
 #include <memory>
 #include <vector>
 
-namespace ulr {
+namespace usdcc_npr {
 
 // The height of the paper at a place, as a normal distribution with a deviation of 1 has it. Bumps finer than a
 // pixel are left out, and `lost` is the deviation they would have added.
@@ -98,4 +98,4 @@ pxr::GfVec3f waxColor(const pxr::GfVec3f& color, const pxr::GfVec3f& under, doub
 // The mean opacity over the width of a line, for a file that can't have grain.
 double pencilTone(const Pencil& pencil);
 
-}  // namespace ulr
+}  // namespace usdcc_npr

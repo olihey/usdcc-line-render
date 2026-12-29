@@ -61,8 +61,8 @@ void set(const UsdPrim& prim, const char* name, const SdfValueTypeName& type, co
 {
     prim.CreateAttribute(TfToken(name), type, true).Set(value);
 }
-void setWidth(const UsdPrim& prim, float width) { set(prim, "line:width", SdfValueTypeNames->Float, VtValue(width)); }
-void setColor(const UsdPrim& prim, const GfVec3f& c) { set(prim, "line:color", SdfValueTypeNames->Color3f, VtValue(c)); }
+void setWidth(const UsdPrim& prim, float width) { set(prim, "npr:width", SdfValueTypeNames->Float, VtValue(width)); }
+void setColor(const UsdPrim& prim, const GfVec3f& c) { set(prim, "npr:color", SdfValueTypeNames->Color3f, VtValue(c)); }
 void bind(const UsdPrim& prim, const char* name, const char* style)
 {
     prim.CreateRelationship(TfToken(name), true).SetTargets({SdfPath(style)});
@@ -83,7 +83,7 @@ UsdStageRefPtr wideStage()
 UsdStageRefPtr panelStage()
 {
     UsdStageRefPtr stage = wideStage();
-    setPairs(addPanel(stage, "/World/Panel", 3.0f, 0.0f), "line:forcedEdges", {1, 4});
+    setPairs(addPanel(stage, "/World/Panel", 3.0f, 0.0f), "npr:forcedEdges", {1, 4});
     return stage;
 }
 
@@ -109,12 +109,12 @@ void testTypes()
     UsdGeomXformCommonAPI(cube).SetTranslate(GfVec3d(2.5 + 5.0, 0, 0));
     UsdGeomXformCommonAPI(cube).SetRotate(GfVec3f(0, 45, 0));
     Viewport viewport(stage, kCamera);
-    viewport.set("line:border:width", VtValue(4.0f));
-    viewport.set("line:border:color", VtValue(kRed));
-    viewport.set("line:authored:color", VtValue(kGreen));
-    viewport.set("line:crease:color", VtValue(kBlue));
-    viewport.set("line:crease:width", VtValue(2.0f));
-    viewport.set("line:outline:width", VtValue(6.0f));
+    viewport.set("npr:border:width", VtValue(4.0f));
+    viewport.set("npr:border:color", VtValue(kRed));
+    viewport.set("npr:authored:color", VtValue(kGreen));
+    viewport.set("npr:crease:color", VtValue(kBlue));
+    viewport.set("npr:crease:width", VtValue(2.0f));
+    viewport.set("npr:outline:width", VtValue(6.0f));
     Result result = viewport.render();
     check(isNear(across(result, 60, 80, 90), 4.0f) && color(result, 70, 90) == kRed, "the border is red and 4 wide");
     check(isNear(across(result, 90, 110, 100), 1.5f) && color(result, 99, 100)[1] > 0.7f, "the forced edge is green");
@@ -132,12 +132,12 @@ void testTypes()
     const GfVec3f crossing = color(result, 99, 70);
     check(crossing[1] > 0.7f && crossing[0] < 0.3f, "authored lines lie over borders");
 
-    viewport.set("line:border:show", VtValue(false));
+    viewport.set("npr:border:show", VtValue(false));
     result = viewport.render();
     check(across(result, 60, 80, 90) == 0.0f && result.primId[at(70, 90)] == -1, "a type can be off");
     check(isNear(across(result, 90, 110, 100), 1.5f), "without the others");
-    viewport.set("line:border:show", VtValue(true));
-    viewport.set("line:border:width", VtValue(0.0f));
+    viewport.set("npr:border:show", VtValue(true));
+    viewport.set("npr:border:width", VtValue(0.0f));
     check(isNear(across(viewport.render(), 60, 80, 90), 1.5f), "a width of 0 is the line's width");
 }
 
@@ -151,10 +151,10 @@ void testHidden()
     Viewport viewport(stage, kCamera);
     check(across(viewport.render(), 80, 120, 105) == 0.0f, "hidden lines are off");
 
-    viewport.set("line:hidden:show", VtValue(true));
-    viewport.set("line:hidden:width", VtValue(2.0f));
-    viewport.set("line:hidden:dashes", VtValue(std::string("1 0")));
-    viewport.set("line:hidden:color", VtValue(kRed));
+    viewport.set("npr:hidden:show", VtValue(true));
+    viewport.set("npr:hidden:width", VtValue(2.0f));
+    viewport.set("npr:hidden:dashes", VtValue(std::string("1 0")));
+    viewport.set("npr:hidden:color", VtValue(kRed));
     Result result = viewport.render();
     check(isNear(across(result, 85, 95, 105), 2.0f) && color(result, 89, 105) == kRed,
           "they have a style of their own");
@@ -166,8 +166,8 @@ void testHidden()
 
     // By default they are dashed and half as wide.
     Viewport plain(stage, kCamera);
-    plain.set("line:width", VtValue(4.0f));
-    plain.set("line:hidden:show", VtValue(true));
+    plain.set("npr:width", VtValue(4.0f));
+    plain.set("npr:hidden:show", VtValue(true));
     result = plain.render();
     const float drawn = down(result, 89, 92, 107);
     check(drawn > 4.0f && drawn < 13.0f, "dashed by default: " + std::to_string(drawn) + " of 16");
@@ -175,7 +175,7 @@ void testHidden()
     // A line that is hidden in the middle: 60 of its 160 pixels, from 70 to 130.
     addPanel(stage, "/Long", 8.0f, -1.0f);
     stage->RemovePrim(SdfPath("/Back"));
-    setPairs(UsdGeomMesh::Get(stage, SdfPath("/Long")), "line:forcedEdges", {1, 4});
+    setPairs(UsdGeomMesh::Get(stage, SdfPath("/Long")), "npr:forcedEdges", {1, 4});
     result = viewport.render();
 
              check(color(result, 99, 60) == GfVec3f(0) && color(result, 99, 90) == kRed && color(result, 99, 140) == GfVec3f(0),
@@ -190,8 +190,8 @@ void testDashes()
 {
     std::printf("-- dashes\n");
     Viewport viewport(panelStage(), kCamera);
-    viewport.set("line:width", VtValue(2.0f));
-    viewport.set("line:authored:dashes", VtValue(VtFloatArray{5, 5}));
+    viewport.set("npr:width", VtValue(2.0f));
+    viewport.set("npr:authored:dashes", VtValue(VtFloatArray{5, 5}));
     Result result = viewport.render();
     // From y 70 to 130: on for 10, off for 10.
     check(isNear(down(result, 99, 75, 85), 5.0f) && isNear(down(result, 99, 72, 127), 28.0f, 3.0f),
@@ -200,12 +200,12 @@ void testDashes()
           "and gaps between them");
     check(isNear(alpha(result, 99, 79), 1.0f) && isNear(alpha(result, 99, 80), 0.0f), "with sharp ends");
     check(result.primId[at(99, 85)] == -1 && result.primId[at(99, 95)] >= 0, "a gap is no line");
-    viewport.set("line:width", VtValue(1.0f));
+    viewport.set("npr:width", VtValue(1.0f));
     check(alpha(viewport.render(), 99, 77) < 0.01f, "the pattern goes with the width");
-    viewport.set("line:authored:dashes", VtValue(std::string("5, 5")));
-    viewport.set("line:width", VtValue(2.0f));
+    viewport.set("npr:authored:dashes", VtValue(std::string("5, 5")));
+    viewport.set("npr:width", VtValue(2.0f));
     check(viewport.render().color == result.color, "a text says the same");
-    viewport.set("line:authored:dashes", VtValue(std::string("")));
+    viewport.set("npr:authored:dashes", VtValue(std::string("")));
     check(isNear(down(viewport.render(), 99, 75, 124), 50.0f), "an empty one is solid");
 }
 
@@ -213,21 +213,21 @@ void testOpacity()
 {
     std::printf("-- opacity\n");
     Viewport viewport(panelStage(), kCamera);
-    viewport.set("line:width", VtValue(4.0f));
-    viewport.set("line:color", VtValue(kRed));
-    viewport.set("line:opacity", VtValue(0.5f));
+    viewport.set("npr:width", VtValue(4.0f));
+    viewport.set("npr:color", VtValue(kRed));
+    viewport.set("npr:opacity", VtValue(0.5f));
     Result result = viewport.render();
     check(isNear(alpha(result, 70, 90), 0.5f) && color(result, 70, 90) == kRed * 0.5f, "half opaque, premultiplied");
     float most = 0.0f;
     for (size_t p = 0; p < result.primId.size(); ++p)
         most = std::max(most, result.color[p * 4 + 3]);
     check(isNear(most, 0.5f), "also where lines meet");
-    viewport.set("line:color", VtValue(std::string("(1, 0, 0)")));
+    viewport.set("npr:color", VtValue(std::string("(1, 0, 0)")));
     check(viewport.render().color == result.color, "a color can be a text");
-    viewport.set("line:authored:color", VtValue(kGreen));
+    viewport.set("npr:authored:color", VtValue(kGreen));
     result = viewport.render();
     check(isNear(alpha(result, 99, 70), 0.75f) && isNear(color(result, 99, 70)[0], 0.25f), "another color lies over it");
-    viewport.set("line:authored:opacity", VtValue(0.0f));
+    viewport.set("npr:authored:opacity", VtValue(0.0f));
     check(viewport.render().primId[at(99, 100)] == -1, "nothing is no line");
 }
 
@@ -238,12 +238,12 @@ void testValues()
     const UsdStageRefPtr stage = panelStage();
     const UsdPrim style = addStyle(stage, "/Styles/One");
     setWidth(style, 5.0f);
-    bind(stage->GetPrimAtPath(SdfPath("/World/Panel")), "line:authored:style", "/Styles/One");
+    bind(stage->GetPrimAtPath(SdfPath("/World/Panel")), "npr:authored:style", "/Styles/One");
     Viewport viewport(stage, kCamera);
     check(isNear(across(viewport.render(), 80, 120, 100), 5.0f), "one with a value");
-    style.GetAttribute(TfToken("line:width")).Block();
+    style.GetAttribute(TfToken("npr:width")).Block();
     check(isNear(across(viewport.render(), 80, 120, 100), 1.5f), "one that is blocked");
-    style.CreateAttribute(TfToken("line:opacity"), SdfValueTypeNames->Float, true);
+    style.CreateAttribute(TfToken("npr:opacity"), SdfValueTypeNames->Float, true);
     check(isNear(across(viewport.render(), 80, 120, 100), 1.5f), "one that never had a value");
     setWidth(style, 4.0f);
     check(isNear(across(viewport.render(), 80, 120, 100), 4.0f), "one that has a value again");
@@ -256,7 +256,7 @@ void testHand()
     const UsdStageRefPtr stage = panelStage();
     const UsdPrim panel = stage->GetPrimAtPath(SdfPath("/World/Panel"));
     Viewport viewport(stage, kCamera);
-    viewport.set("line:width", VtValue(6.0f));
+    viewport.set("npr:width", VtValue(6.0f));
     // The middle edge, at a quarter of its length, and all there is.
     const auto width = [](const Result& result) { return across(result, 80, 120, 100); };
     const auto all = [](const Result& result) {
@@ -268,29 +268,29 @@ void testHand()
     const Result plain = viewport.render();
     check(isNear(width(plain), 6.0f), "a plain line");
 
-    viewport.set("line:nibContrast", VtValue(0.5f));
-    viewport.set("line:nibAngle", VtValue(90.0f));
+    viewport.set("npr:nibContrast", VtValue(0.5f));
+    viewport.set("npr:nibAngle", VtValue(90.0f));
     check(isNear(width(viewport.render()), 3.0f, 0.1f), "a setting reaches it");
     UsdPrim style = addStyle(stage, "/Styles/Nib");
-    set(style, "line:nibAngle", SdfValueTypeNames->Float, VtValue(0.0f));
-    bind(panel, "line:style", "/Styles/Nib");
+    set(style, "npr:nibAngle", SdfValueTypeNames->Float, VtValue(0.0f));
+    bind(panel, "npr:style", "/Styles/Nib");
     check(isNear(width(viewport.render()), 6.0f, 0.1f), "a style wins over it, and leaves the rest");
-    set(style, "line:nibContrast", SdfValueTypeNames->Float, VtValue(0.0f));
+    set(style, "npr:nibContrast", SdfValueTypeNames->Float, VtValue(0.0f));
     check(viewport.render().color == plain.color, "without any of it the picture is the plain one");
 
-    set(style, "line:wobble", SdfValueTypeNames->Float, VtValue(1.0f));
+    set(style, "npr:wobble", SdfValueTypeNames->Float, VtValue(1.0f));
     const Result wobbly = viewport.render();
     check(wobbly.color != plain.color, "wobble");
     check(viewport.render().color == wobbly.color, "is the same each time");
-    set(style, "line:seed", SdfValueTypeNames->Int, VtValue(3));
+    set(style, "npr:seed", SdfValueTypeNames->Int, VtValue(3));
     check(viewport.render().color != wobbly.color, "but for another seed");
-    style.RemoveProperty(TfToken("line:seed"));
+    style.RemoveProperty(TfToken("npr:seed"));
     check(viewport.render().color == wobbly.color, "and back");
-    set(style, "line:wobble", SdfValueTypeNames->Float, VtValue(0.0f));
+    set(style, "npr:wobble", SdfValueTypeNames->Float, VtValue(0.0f));
 
-    set(style, "line:opacity", SdfValueTypeNames->Float, VtValue(0.5f));
-    set(style, "line:buildup", SdfValueTypeNames->Bool, VtValue(true));
-    set(style, "line:breakAngle", SdfValueTypeNames->Float, VtValue(45.0f));
+    set(style, "npr:opacity", SdfValueTypeNames->Float, VtValue(0.5f));
+    set(style, "npr:buildup", SdfValueTypeNames->Bool, VtValue(true));
+    set(style, "npr:breakAngle", SdfValueTypeNames->Float, VtValue(45.0f));
     const Result built = viewport.render();
     float darkest = 0.0f;
     for (size_t p = 3; p < built.color.size(); p += 4)
@@ -301,11 +301,11 @@ void testHand()
     const float nan = std::numeric_limits<float>::quiet_NaN(), infinite = std::numeric_limits<float>::infinity();
     for (const float value : {nan, infinite, -infinite, -1e30f, 1e30f})
     {
-        for (const char* const name : {"line:taper", "line:tip", "line:gap", "line:extend", "line:breakAngle",
-                                       "line:pressure", "line:wobble", "line:wobbleLength", "line:nibAngle",
-                                       "line:nibContrast"})
+        for (const char* const name :
+             {"npr:taper", "npr:tip", "npr:gap", "npr:extend", "npr:breakAngle", "npr:pressure", "npr:wobble",
+              "npr:wobbleLength", "npr:nibAngle", "npr:nibContrast"})
             set(style, name, SdfValueTypeNames->Float, VtValue(value));
-        for (const char* const name : {"line:copies", "line:seed"})
+        for (const char* const name : {"npr:copies", "npr:seed"})
             set(style, name, SdfValueTypeNames->Int, VtValue(value > 0.0f ? 2147483647 : -2147483647));
         const float sum = all(viewport.render());
         check(std::isfinite(sum), "a picture all the same: " + std::to_string(value));
@@ -319,7 +319,7 @@ void testPencil()
     const UsdStageRefPtr stage = panelStage();
     UsdPrim panel = stage->GetPrimAtPath(SdfPath("/World/Panel"));
     Viewport viewport(stage, kCamera);
-    viewport.set("line:width", VtValue(8.0f));
+    viewport.set("npr:width", VtValue(8.0f));
     const auto all = [](const Result& result) {
         float sum = 0.0f;
         for (size_t p = 3; p < result.color.size(); p += 4)
@@ -327,63 +327,64 @@ void testPencil()
         return sum;
     };
     const Result plain = viewport.render();
-    viewport.set("line:medium", VtValue(std::string("pencil")));
+    viewport.set("npr:medium", VtValue(std::string("pencil")));
     const Result drawn = viewport.render();
     check(all(drawn) > 0.1f * all(plain) && all(drawn) < 0.7f * all(plain), "a setting asks for it");
     check(viewport.render().color == drawn.color, "the same each time");
     const UsdPrim style = addStyle(stage, "/Styles/Lead");
-    bind(panel, "line:style", "/Styles/Lead");
-    set(style, "line:medium", SdfValueTypeNames->Token, VtValue(TfToken("ink")));
+    bind(panel, "npr:style", "/Styles/Lead");
+    set(style, "npr:medium", SdfValueTypeNames->Token, VtValue(TfToken("ink")));
     check(viewport.render().color == plain.color, "a style wins over it");
-    set(style, "line:medium", SdfValueTypeNames->Token, VtValue(TfToken("quill")));
+    set(style, "npr:medium", SdfValueTypeNames->Token, VtValue(TfToken("quill")));
     check(viewport.render().color == drawn.color, "one that does not exist asks for nothing");
-    set(style, "line:touch", SdfValueTypeNames->Float, VtValue(0.2f));
+    set(style, "npr:touch", SdfValueTypeNames->Float, VtValue(0.2f));
     const float light = all(viewport.render());
     check(light < 0.6f * all(drawn), "a light touch");
-    set(style, "line:touch", SdfValueTypeNames->Float, VtValue(0.6f));
-    set(style, "line:darkness", SdfValueTypeNames->Float, VtValue(0.44f));
+    set(style, "npr:touch", SdfValueTypeNames->Float, VtValue(0.6f));
+    set(style, "npr:darkness", SdfValueTypeNames->Float, VtValue(0.44f));
     check(isNear(all(viewport.render()), 0.5f * all(drawn), 0.05f * all(drawn)), "a pale lead");
-    set(style, "line:darkness", SdfValueTypeNames->Float, VtValue(0.88f));
+    set(style, "npr:darkness", SdfValueTypeNames->Float, VtValue(0.88f));
 
     std::printf("-- the paper\n");
-    viewport.set("line:grain:size", VtValue(5.0f));
+    viewport.set("npr:grain:size", VtValue(5.0f));
     const Result coarse = viewport.render();
     check(coarse.color != drawn.color, "a coarse one");
     // The panel is small, so few of its bumps are under a line: one sheet says little.
     float mean = 0.0f;
     for (int seed = 1; seed <= 8; ++seed)
     {
-        viewport.set("line:grain:seed", VtValue(seed));
+        viewport.set("npr:grain:seed", VtValue(seed));
         mean += all(viewport.render()) / all(drawn) / 8.0f;
     }
     check(isNear(mean, 1.0f, 0.06f), "has the same tone: " + std::to_string(mean));
-    viewport.set("line:grain:seed", VtValue(4));
+    viewport.set("npr:grain:seed", VtValue(4));
     check(viewport.render().color != coarse.color, "another sheet");
-    viewport.set("line:grain:seed", VtValue(0));
+    viewport.set("npr:grain:seed", VtValue(0));
     check(viewport.render().color == coarse.color, "and back");
-    viewport.set("line:grain:anchor", VtValue(std::string("line")));
+    viewport.set("npr:grain:anchor", VtValue(std::string("line")));
     const Result anchored = viewport.render();
     check(anchored.color != coarse.color && isNear(all(anchored), all(drawn), 0.2f * all(drawn)), "on the lines");
-    viewport.set("line:grain:anchor", VtValue(std::string("table")));
+    viewport.set("npr:grain:anchor", VtValue(std::string("table")));
     check(viewport.render().color == coarse.color, "an unknown place is the paper");
-    viewport.set("line:grain:anchor", VtValue(std::string("paper")));
+    viewport.set("npr:grain:anchor", VtValue(std::string("paper")));
     const float nan = std::numeric_limits<float>::quiet_NaN(), infinite = std::numeric_limits<float>::infinity();
     for (const float value : {nan, infinite, -infinite, -5.0f, 0.0f, 1e30f})
     {
-        for (const char* const name : {"line:touch", "line:darkness"})
+        for (const char* const name : {"npr:touch", "npr:darkness"})
             set(style, name, SdfValueTypeNames->Float, VtValue(value));
-        viewport.set("line:grain:size", VtValue(value));
+        viewport.set("npr:grain:size", VtValue(value));
         check(std::isfinite(all(viewport.render())), "a picture all the same: " + std::to_string(value));
     }
-    viewport.set("line:grain:size", VtValue(1.5f));
+    viewport.set("npr:grain:size", VtValue(1.5f));
 
     std::printf("-- the styles that come with the renderer\n");
-    panel.RemoveProperty(TfToken("line:style"));
-    viewport.set("line:medium", VtValue(std::string("ink")));
+    panel.RemoveProperty(TfToken("npr:style"));
+    viewport.set("npr:medium", VtValue(std::string("ink")));
     std::vector<float> sums;
     for (const char* const name : {"Pencil", "SoftPencil", "PencilSketch"})
     {
-        panel.GetReferences().SetReferences({SdfReference(ULR_STYLES_DIR "/pencil.usda", SdfPath("/" + std::string(name)))});
+        panel.GetReferences().SetReferences(
+            {SdfReference(USDCC_NPR_STYLES_DIR "/pencil.usda", SdfPath("/" + std::string(name)))});
         const Result result = viewport.render();
         sums.push_back(all(result));
         check(sums.back() > 0.0f && result.color != plain.color, name);
@@ -391,7 +392,8 @@ void testPencil()
     check(sums[1] > sums[0] && sums[1] > sums[2], "the soft one is the darkest");
     for (const char* const name : {"Charcoal", "Chalk", "ColoredPencil", "SmudgedCharcoal", "Pastel", "WaxCrayon"})
     {
-        panel.GetReferences().SetReferences({SdfReference(ULR_STYLES_DIR "/drymedia.usda", SdfPath("/" + std::string(name)))});
+        panel.GetReferences().SetReferences(
+            {SdfReference(USDCC_NPR_STYLES_DIR "/drymedia.usda", SdfPath("/" + std::string(name)))});
         const Result result = viewport.render();
         check(all(result) > 0.0f && result.color != plain.color, name);
     }
@@ -405,18 +407,18 @@ void testMedium(const std::string& medium, const std::vector<std::pair<const cha
     const UsdStageRefPtr stage = panelStage();
     UsdPrim panel = stage->GetPrimAtPath(SdfPath("/World/Panel"));
     Viewport viewport(stage, kCamera);
-    viewport.set("line:width", VtValue(14.0f));
-    viewport.set("line:grain:size", VtValue(4.0f));
+    viewport.set("npr:width", VtValue(14.0f));
+    viewport.set("npr:grain:size", VtValue(4.0f));
     const Result plain = viewport.render();
-    viewport.set("line:medium", VtValue(medium));
+    viewport.set("npr:medium", VtValue(medium));
     const Result drawn = viewport.render();
     check(drawn.color != plain.color, "a setting asks for it");
     check(viewport.render().color == drawn.color, "the same each time");
     UsdPrim style = addStyle(stage, "/Styles/Own");
-    bind(panel, "line:style", "/Styles/Own");
-    set(style, "line:medium", SdfValueTypeNames->Token, VtValue(TfToken("ink")));
+    bind(panel, "npr:style", "/Styles/Own");
+    set(style, "npr:medium", SdfValueTypeNames->Token, VtValue(TfToken("ink")));
     check(viewport.render().color == plain.color, "a style wins over it");
-    set(style, "line:medium", SdfValueTypeNames->Token, VtValue(TfToken(medium)));
+    set(style, "npr:medium", SdfValueTypeNames->Token, VtValue(TfToken(medium)));
     check(viewport.render().color == drawn.color, "and asks for it too");
     for (const auto& [name, value] : numbers)
     {
@@ -438,14 +440,14 @@ void testMedium(const std::string& medium, const std::vector<std::pair<const cha
 
 void testSticks()
 {
-    testMedium("pencil", {{"line:touch", 0.9f}, {"line:darkness", 0.5f}, {"line:smudge", 0.5f}});
-    testMedium("pastel", {{"line:touch", 0.4f}, {"line:darkness", 0.5f}, {"line:smudge", 0.5f}});
-    testMedium("crayon", {{"line:touch", 0.9f}, {"line:darkness", 0.5f}, {"line:relief", 2.0f}, {"line:gloss", 0.9f}});
+    testMedium("pencil", {{"npr:touch", 0.9f}, {"npr:darkness", 0.5f}, {"npr:smudge", 0.5f}});
+    testMedium("pastel", {{"npr:touch", 0.4f}, {"npr:darkness", 0.5f}, {"npr:smudge", 0.5f}});
+    testMedium("crayon", {{"npr:touch", 0.9f}, {"npr:darkness", 0.5f}, {"npr:relief", 2.0f}, {"npr:gloss", 0.9f}});
 }
 
 void testSpray()
 {
-    testMedium("airbrush", {{"line:load", 0.3f}, {"line:softness", 0.1f}, {"line:speckle", 0.9f}});
+    testMedium("airbrush", {{"npr:load", 0.3f}, {"npr:softness", 0.1f}, {"npr:speckle", 0.9f}});
     std::printf("-- the styles that come with the renderer\n");
     const UsdStageRefPtr stage = panelStage();
     Viewport viewport(stage, kCamera);
@@ -453,7 +455,7 @@ void testSpray()
     for (const char* const name : {"Airbrush", "SprayCan"})
     {
         stage->GetPrimAtPath(SdfPath("/World/Panel")).GetReferences().SetReferences(
-            {SdfReference(ULR_STYLES_DIR "/spray.usda", SdfPath("/" + std::string(name)))});
+            {SdfReference(USDCC_NPR_STYLES_DIR "/spray.usda", SdfPath("/" + std::string(name)))});
         check(viewport.render().color != plain.color, name);
     }
 }
@@ -465,12 +467,12 @@ void testUnder()
     const UsdStageRefPtr stage = panelStage();
     UsdPrim panel = stage->GetPrimAtPath(SdfPath("/World/Panel"));
     Viewport viewport(stage, kCamera);
-    viewport.set("line:width", VtValue(2.0f));
+    viewport.set("npr:width", VtValue(2.0f));
     const Result plain = viewport.render();
-    viewport.set("line:under:width", VtValue(10.0f));
-    viewport.set("line:under:color", VtValue(kRed));
+    viewport.set("npr:under:width", VtValue(10.0f));
+    viewport.set("npr:under:color", VtValue(kRed));
     check(viewport.render().color == plain.color, "nothing until it is to be seen");
-    viewport.set("line:under:show", VtValue(true));
+    viewport.set("npr:under:show", VtValue(true));
     const Result under = viewport.render();
     check(isNear(across(under, 80, 120, 100), 10.0f), "as wide as it should be: " +
                                                            std::to_string(across(under, 80, 120, 100)));
@@ -478,41 +480,41 @@ void testUnder()
     check(under.strokes == plain.strokes, "and no more edges are found");
 
     UsdPrim top = addStyle(stage, "/Styles/Top"), below = addStyle(stage, "/Styles/Below");
-    bind(stage->GetPrimAtPath(SdfPath("/World")), "line:under:style", "/Styles/Below");
-    set(below, "line:color", SdfValueTypeNames->Color3f, VtValue(kGreen));
+    bind(stage->GetPrimAtPath(SdfPath("/World")), "npr:under:style", "/Styles/Below");
+    set(below, "npr:color", SdfValueTypeNames->Color3f, VtValue(kGreen));
     check(color(viewport.render(), 96, 100)[1] == 1.0f, "a style wins over the setting, from a prim above");
-    viewport.set("line:under:show", VtValue(false));
+    viewport.set("npr:under:show", VtValue(false));
     check(color(viewport.render(), 96, 100)[1] == 1.0f, "and shows it, whatever that says");
-    panel.CreateRelationship(TfToken("line:under:style"), true).SetTargets({});
+    panel.CreateRelationship(TfToken("npr:under:style"), true).SetTargets({});
     check(viewport.render().color == plain.color, "a relationship without a target asks for none");
-    panel.RemoveProperty(TfToken("line:under:style"));
+    panel.RemoveProperty(TfToken("npr:under:style"));
 
     // What it leaves out comes from the line above it.
-    bind(panel, "line:style", "/Styles/Top");
-    set(top, "line:opacity", SdfValueTypeNames->Float, VtValue(0.5f));
-    set(below, "line:width", SdfValueTypeNames->Float, VtValue(10.0f));
+    bind(panel, "npr:style", "/Styles/Top");
+    set(top, "npr:opacity", SdfValueTypeNames->Float, VtValue(0.5f));
+    set(below, "npr:width", SdfValueTypeNames->Float, VtValue(10.0f));
     check(isNear(alpha(viewport.render(), 96, 100), 0.5f), "it is like the line but for what is said about it");
-    set(top, "line:show", SdfValueTypeNames->Bool, VtValue(false));
+    set(top, "npr:show", SdfValueTypeNames->Bool, VtValue(false));
     const Result gone = viewport.render();
     check(std::all_of(gone.color.begin(), gone.color.end(), [](float c) { return c == 0.0f; }),
           "there is none without a line");
-    top.RemoveProperty(TfToken("line:show"));
-    top.RemoveProperty(TfToken("line:opacity"));
-    viewport.set("line:width", VtValue(2.0f));
-    set(below, "line:medium", SdfValueTypeNames->Token, VtValue(TfToken("watercolor")));
+    top.RemoveProperty(TfToken("npr:show"));
+    top.RemoveProperty(TfToken("npr:opacity"));
+    viewport.set("npr:width", VtValue(2.0f));
+    set(below, "npr:medium", SdfValueTypeNames->Token, VtValue(TfToken("watercolor")));
     const Result washed = viewport.render();
     check(alpha(washed, 96, 100) > 0.1f && color(washed, 99, 100) == GfVec3f(0), "watercolor under ink");
     // By hand the line stays where it was.
-    set(below, "line:wobble", SdfValueTypeNames->Float, VtValue(0.3f));
+    set(below, "npr:wobble", SdfValueTypeNames->Float, VtValue(0.3f));
     check(color(viewport.render(), 99, 100) == GfVec3f(0), "a wash that wobbles leaves the line in its place");
 
     std::printf("-- the styles that come with the renderer\n");
-    stage->GetPrimAtPath(SdfPath("/World")).RemoveProperty(TfToken("line:under:style"));
-    panel.RemoveProperty(TfToken("line:style"));
+    stage->GetPrimAtPath(SdfPath("/World")).RemoveProperty(TfToken("npr:under:style"));
+    panel.RemoveProperty(TfToken("npr:style"));
     for (const char* const name : {"LineAndWash", "PencilAndWash"})
     {
         panel.GetReferences().SetReferences(
-            {SdfReference(ULR_STYLES_DIR "/linewash.usda", SdfPath("/" + std::string(name)))});
+            {SdfReference(USDCC_NPR_STYLES_DIR "/linewash.usda", SdfPath("/" + std::string(name)))});
         const Result result = viewport.render();
         check(across(result, 75, 125, 100) > 5.0f && result.color != plain.color, name);
     }
@@ -525,31 +527,31 @@ void testBleed()
     const UsdStageRefPtr stage = panelStage();
     UsdPrim panel = stage->GetPrimAtPath(SdfPath("/World/Panel"));
     Viewport viewport(stage, kCamera);
-    viewport.set("line:width", VtValue(4.0f));
+    viewport.set("npr:width", VtValue(4.0f));
     const Result plain = viewport.render();
-    viewport.set("line:bleed", VtValue(1.5f));
+    viewport.set("npr:bleed", VtValue(1.5f));
     const Result frayed = viewport.render();
     check(across(frayed, 80, 120, 100) > across(plain, 80, 120, 100), "a setting asks for it");
     check(frayed.primId == plain.primId, "and picking finds the line where it was");
     UsdPrim style = addStyle(stage, "/Styles/Own");
-    bind(panel, "line:style", "/Styles/Own");
+    bind(panel, "npr:style", "/Styles/Own");
     for (const float value : {0.0f, -3.0f})
     {
-        set(style, "line:bleed", SdfValueTypeNames->Float, VtValue(value));
+        set(style, "npr:bleed", SdfValueTypeNames->Float, VtValue(value));
         check(viewport.render().color == plain.color, "a style wins over it, with " + std::to_string(value));
     }
     for (const float value : {std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity(), 1e30f})
     {
-        set(style, "line:bleed", SdfValueTypeNames->Float, VtValue(value));
+        set(style, "npr:bleed", SdfValueTypeNames->Float, VtValue(value));
         const Result result = viewport.render();
         check(std::all_of(result.color.begin(), result.color.end(), [](float c) { return c >= 0.0f && c <= 1.0f; }),
               "a picture with " + std::to_string(value));
     }
-    panel.RemoveProperty(TfToken("line:style"));
-    viewport.set("line:bleed", VtValue(0.0f));
-    viewport.set("line:width", VtValue(1.5f));
+    panel.RemoveProperty(TfToken("npr:style"));
+    viewport.set("npr:bleed", VtValue(0.0f));
+    viewport.set("npr:width", VtValue(1.5f));
     std::printf("-- the style that comes with the renderer\n");
-    panel.GetReferences().SetReferences({SdfReference(ULR_STYLES_DIR "/ink.usda", SdfPath("/BleedingInk"))});
+    panel.GetReferences().SetReferences({SdfReference(USDCC_NPR_STYLES_DIR "/ink.usda", SdfPath("/BleedingInk"))});
     check(across(viewport.render(), 80, 120, 100) > 5.0f, "BleedingInk");
 }
 
@@ -560,7 +562,7 @@ void testPaint()
     const UsdStageRefPtr stage = panelStage();
     UsdPrim panel = stage->GetPrimAtPath(SdfPath("/World/Panel"));
     Viewport viewport(stage, kCamera);
-    viewport.set("line:width", VtValue(12.0f));
+    viewport.set("npr:width", VtValue(12.0f));
     const auto all = [](const Result& result) {
         float sum = 0.0f;
         for (size_t p = 3; p < result.color.size(); p += 4)
@@ -568,29 +570,29 @@ void testPaint()
         return sum;
     };
     const Result plain = viewport.render();
-    viewport.set("line:medium", VtValue(std::string("oil")));
+    viewport.set("npr:medium", VtValue(std::string("oil")));
     const Result painted = viewport.render();
     check(painted.color != plain.color && all(painted) > 0.5f * all(plain), "a setting asks for it");
     check(viewport.render().color == painted.color, "the same each time");
     UsdPrim style = addStyle(stage, "/Styles/Brush");
-    bind(panel, "line:style", "/Styles/Brush");
-    set(style, "line:medium", SdfValueTypeNames->Token, VtValue(TfToken("ink")));
+    bind(panel, "npr:style", "/Styles/Brush");
+    set(style, "npr:medium", SdfValueTypeNames->Token, VtValue(TfToken("ink")));
     check(viewport.render().color == plain.color, "a style wins over it");
-    set(style, "line:medium", SdfValueTypeNames->Token, VtValue(TfToken("oil")));
+    set(style, "npr:medium", SdfValueTypeNames->Token, VtValue(TfToken("oil")));
     check(viewport.render().color == painted.color, "and asks for it too");
-    set(style, "line:load", SdfValueTypeNames->Float, VtValue(0.3f));
+    set(style, "npr:load", SdfValueTypeNames->Float, VtValue(0.3f));
     const float dry = all(viewport.render());
     check(dry < 0.8f * all(painted), "a brush with little paint: " + std::to_string(dry / all(painted)));
-    set(style, "line:load", SdfValueTypeNames->Float, VtValue(1.0f));
-    for (const char* const name : {"line:runOut", "line:bristles", "line:relief", "line:gloss"})
+    set(style, "npr:load", SdfValueTypeNames->Float, VtValue(1.0f));
+    for (const char* const name : {"npr:runOut", "npr:bristles", "npr:relief", "npr:gloss"})
     {
         // No default is this.
         set(style, name, SdfValueTypeNames->Float, VtValue(0.9f));
         check(viewport.render().color != painted.color, name);
         style.RemoveProperty(TfToken(name));
     }
-    set(style, "line:mix", SdfValueTypeNames->Float, VtValue(1.0f));
-    set(style, "line:mixColor", SdfValueTypeNames->Color3f, VtValue(GfVec3f(1.0f, 0.0f, 0.0f)));
+    set(style, "npr:mix", SdfValueTypeNames->Float, VtValue(1.0f));
+    set(style, "npr:mixColor", SdfValueTypeNames->Color3f, VtValue(GfVec3f(1.0f, 0.0f, 0.0f)));
     const Result mixed = viewport.render();
     float red = 0.0f;
     for (size_t p = 0; p < mixed.color.size(); p += 4)
@@ -599,28 +601,28 @@ void testPaint()
     const float nan = std::numeric_limits<float>::quiet_NaN(), infinite = std::numeric_limits<float>::infinity();
     for (const float value : {nan, infinite, -infinite, -5.0f, 0.0f, 1e30f})
     {
-        for (const char* const name : {"line:load", "line:runOut", "line:bristles", "line:relief", "line:gloss", "line:mix"})
+        for (const char* const name : {"npr:load", "npr:runOut", "npr:bristles", "npr:relief", "npr:gloss", "npr:mix"})
             set(style, name, SdfValueTypeNames->Float, VtValue(value));
-        set(style, "line:mixColor", SdfValueTypeNames->Color3f, VtValue(GfVec3f(value)));
+        set(style, "npr:mixColor", SdfValueTypeNames->Color3f, VtValue(GfVec3f(value)));
         const Result result = viewport.render();
         const bool isFinite = std::all_of(result.color.begin(), result.color.end(), [](float c) { return std::isfinite(c); });
         check(isFinite, "a picture all the same: " + std::to_string(value));
     }
-    for (const char* const name : {"line:load", "line:runOut", "line:bristles", "line:relief", "line:gloss", "line:mix",
-                                   "line:mixColor"})
+    for (const char* const name :
+         {"npr:load", "npr:runOut", "npr:bristles", "npr:relief", "npr:gloss", "npr:mix", "npr:mixColor"})
         style.RemoveProperty(TfToken(name));
 
     std::printf("-- the sheet\n");
-    viewport.set("line:grain:size", VtValue(6.0f));
+    viewport.set("npr:grain:size", VtValue(6.0f));
     const Result onPlain = viewport.render();
-    viewport.set("line:paper:kind", VtValue(std::string("canvas")));
+    viewport.set("npr:paper:kind", VtValue(std::string("canvas")));
     const Result onCanvas = viewport.render();
     check(onCanvas.color != onPlain.color, "another kind of paper");
-    viewport.set("line:paper:kind", VtValue(std::string("slate")));
+    viewport.set("npr:paper:kind", VtValue(std::string("slate")));
     check(viewport.render().color == onPlain.color, "one that does not exist is the plain one");
-    viewport.set("line:paper:kind", VtValue(std::string("canvas")));
+    viewport.set("npr:paper:kind", VtValue(std::string("canvas")));
     check(onCanvas.color[4 * at(5, 5) + 3] == 0.0f, "a picture is clear around its lines");
-    viewport.set("line:paper:show", VtValue(true));
+    viewport.set("npr:paper:show", VtValue(true));
     const Result shown = viewport.render();
     const auto isOpaque = [](const Result& result) {
         for (size_t p = 3; p < result.color.size(); p += 4)
@@ -632,32 +634,33 @@ void testPaint()
     check(isOpaque(shown), "unless the sheet is drawn too");
     check(isNear(corner[0], 0.93f, 0.15f) && corner[0] > corner[2], "in its own color");
     check(shown.primId[at(5, 5)] == -1 && shown.depth == onCanvas.depth, "which is nothing to pick");
-    viewport.set("line:paper:color", VtValue(std::string("0.2 0.5 0.9")));
+    viewport.set("npr:paper:color", VtValue(std::string("0.2 0.5 0.9")));
     const Result blue = viewport.render();
     check(isNear(blue.color[4 * at(5, 5)], 0.2f, 0.05f) && isNear(blue.color[4 * at(5, 5) + 2], 0.9f, 0.1f),
           "or in another");
     for (const char* const text : {"red", "1 2", "nan nan nan", "-4 9 1e30"})
     {
-        viewport.set("line:paper:color", VtValue(std::string(text)));
+        viewport.set("npr:paper:color", VtValue(std::string(text)));
         const Result result = viewport.render();
         const bool isColor =
             std::all_of(result.color.begin(), result.color.end(), [](float c) { return c >= 0.0f && c <= 1.0f; });
         check(isOpaque(result) && isColor, "a picture all the same: " + std::string(text));
     }
-    viewport.set("line:paper:color", VtValue(std::string()));
-    viewport.set("line:medium", VtValue(std::string("ink")));
-    panel.RemoveProperty(TfToken("line:style"));
+    viewport.set("npr:paper:color", VtValue(std::string()));
+    viewport.set("npr:medium", VtValue(std::string("ink")));
+    panel.RemoveProperty(TfToken("npr:style"));
     const Result inked = viewport.render();
     check(isOpaque(inked) && inked.color[4 * at(70, 100)] < 0.1f, "under lines of ink too");
-    viewport.set("line:paper:show", VtValue(false));
-    viewport.set("line:paper:kind", VtValue(std::string("plain")));
-    viewport.set("line:grain:size", VtValue(1.5f));
+    viewport.set("npr:paper:show", VtValue(false));
+    viewport.set("npr:paper:kind", VtValue(std::string("plain")));
+    viewport.set("npr:grain:size", VtValue(1.5f));
     check(viewport.render().color == plain.color, "and back");
 
     std::printf("-- the styles that come with the renderer\n");
     for (const char* const name : {"Oil", "OilDryBrush", "Impasto", "Gouache"})
     {
-        panel.GetReferences().SetReferences({SdfReference(ULR_STYLES_DIR "/paint.usda", SdfPath("/" + std::string(name)))});
+        panel.GetReferences().SetReferences(
+            {SdfReference(USDCC_NPR_STYLES_DIR "/paint.usda", SdfPath("/" + std::string(name)))});
         const Result result = viewport.render();
         check(all(result) > 0.0f && result.color != plain.color, name);
     }
@@ -670,9 +673,9 @@ void testWatercolor()
     const UsdStageRefPtr stage = panelStage();
     UsdPrim panel = stage->GetPrimAtPath(SdfPath("/World/Panel"));
     Viewport viewport(stage, kCamera);
-    viewport.set("line:width", VtValue(14.0f));
-    viewport.set("line:paper:kind", VtValue(std::string("coldPressed")));
-    viewport.set("line:grain:size", VtValue(6.0f));
+    viewport.set("npr:width", VtValue(14.0f));
+    viewport.set("npr:paper:kind", VtValue(std::string("coldPressed")));
+    viewport.set("npr:grain:size", VtValue(6.0f));
     const auto all = [](const Result& result) {
         float sum = 0.0f;
         for (size_t p = 3; p < result.color.size(); p += 4)
@@ -688,65 +691,65 @@ void testWatercolor()
         return true;
     };
     const Result plain = viewport.render();
-    viewport.set("line:medium", VtValue(std::string("watercolor")));
+    viewport.set("npr:medium", VtValue(std::string("watercolor")));
     const Result washed = viewport.render();
     check(washed.color != plain.color && all(washed) > 0.3f * all(plain) && isPicture(washed), "a setting asks for it");
     check(viewport.render().color == washed.color, "the same each time");
     check(washed.primId == plain.primId, "with the same to pick");
     UsdPrim style = addStyle(stage, "/Styles/Wash");
-    bind(panel, "line:style", "/Styles/Wash");
-    set(style, "line:medium", SdfValueTypeNames->Token, VtValue(TfToken("ink")));
+    bind(panel, "npr:style", "/Styles/Wash");
+    set(style, "npr:medium", SdfValueTypeNames->Token, VtValue(TfToken("ink")));
     check(viewport.render().color == plain.color, "a style wins over it");
-    set(style, "line:medium", SdfValueTypeNames->Token, VtValue(TfToken("watercolor")));
+    set(style, "npr:medium", SdfValueTypeNames->Token, VtValue(TfToken("watercolor")));
     check(viewport.render().color == washed.color, "and asks for it too");
-    set(style, "line:load", SdfValueTypeNames->Float, VtValue(0.5f));
+    set(style, "npr:load", SdfValueTypeNames->Float, VtValue(0.5f));
     const float dry = all(viewport.render());
     check(dry < 0.8f * all(washed), "a brush with little water: " + std::to_string(dry / all(washed)));
-    style.RemoveProperty(TfToken("line:load"));
-    for (const char* const name : {"line:runOut", "line:granulation", "line:bristles"})
+    style.RemoveProperty(TfToken("npr:load"));
+    for (const char* const name : {"npr:runOut", "npr:granulation", "npr:bristles"})
     {
         // No default is this.
         set(style, name, SdfValueTypeNames->Float, VtValue(0.95f));
         check(viewport.render().color != washed.color, name);
         style.RemoveProperty(TfToken(name));
     }
-    set(style, "line:opacity", SdfValueTypeNames->Float, VtValue(0.3f));
+    set(style, "npr:opacity", SdfValueTypeNames->Float, VtValue(0.3f));
     const float pale = all(viewport.render());
     check(pale < 0.7f * all(washed), "less pigment in the water: " + std::to_string(pale / all(washed)));
-    style.RemoveProperty(TfToken("line:opacity"));
+    style.RemoveProperty(TfToken("npr:opacity"));
 
     // The border in another color: a coat of its own where it meets the edge in the middle, or wet with it.
     UsdPrim other = addStyle(stage, "/Styles/Other");
-    bind(panel, "line:border:style", "/Styles/Other");
-    set(other, "line:medium", SdfValueTypeNames->Token, VtValue(TfToken("watercolor")));
-    set(other, "line:color", SdfValueTypeNames->Color3f, VtValue(GfVec3f(0.8f, 0.1f, 0.1f)));
+    bind(panel, "npr:border:style", "/Styles/Other");
+    set(other, "npr:medium", SdfValueTypeNames->Token, VtValue(TfToken("watercolor")));
+    set(other, "npr:color", SdfValueTypeNames->Color3f, VtValue(GfVec3f(0.8f, 0.1f, 0.1f)));
     const Result glazed = viewport.render();
     check(glazed.color != washed.color && isPicture(glazed), "two colors, one over the other");
     // Whichever of the two is laid first, the other joins it.
-    set(other, "line:wetInWet", SdfValueTypeNames->Bool, VtValue(true));
-    set(style, "line:wetInWet", SdfValueTypeNames->Bool, VtValue(true));
+    set(other, "npr:wetInWet", SdfValueTypeNames->Bool, VtValue(true));
+    set(style, "npr:wetInWet", SdfValueTypeNames->Bool, VtValue(true));
     const Result wet = viewport.render();
-    check(wet.color != glazed.color && isPicture(wet), "line:wetInWet");
-    set(other, "line:wetInWet", SdfValueTypeNames->Bool, VtValue(false));
-    set(style, "line:wetInWet", SdfValueTypeNames->Bool, VtValue(false));
+    check(wet.color != glazed.color && isPicture(wet), "npr:wetInWet");
+    set(other, "npr:wetInWet", SdfValueTypeNames->Bool, VtValue(false));
+    set(style, "npr:wetInWet", SdfValueTypeNames->Bool, VtValue(false));
     check(viewport.render().color == glazed.color, "and back");
 
     const float nan = std::numeric_limits<float>::quiet_NaN(), infinite = std::numeric_limits<float>::infinity();
     for (const float value : {nan, infinite, -infinite, -5.0f, 0.0f, 1e30f})
     {
-        for (const char* const name : {"line:load", "line:runOut", "line:granulation", "line:bristles"})
+        for (const char* const name : {"npr:load", "npr:runOut", "npr:granulation", "npr:bristles"})
             set(style, name, SdfValueTypeNames->Float, VtValue(value));
-        set(style, "line:color", SdfValueTypeNames->Color3f, VtValue(GfVec3f(value)));
+        set(style, "npr:color", SdfValueTypeNames->Color3f, VtValue(GfVec3f(value)));
         const Result result = viewport.render();
         const bool isFinite = std::all_of(result.color.begin(), result.color.end(), [](float c) { return std::isfinite(c); });
         check(isFinite && isPicture(result), "a picture all the same: " + std::to_string(value));
     }
-    for (const char* const name : {"line:load", "line:runOut", "line:granulation", "line:bristles", "line:color"})
+    for (const char* const name : {"npr:load", "npr:runOut", "npr:granulation", "npr:bristles", "npr:color"})
         style.RemoveProperty(TfToken(name));
-    panel.RemoveProperty(TfToken("line:border:style"));
+    panel.RemoveProperty(TfToken("npr:border:style"));
 
     std::printf("-- on the sheet\n");
-    viewport.set("line:paper:show", VtValue(true));
+    viewport.set("npr:paper:show", VtValue(true));
     const Result shown = viewport.render();
     bool isOpaque = true;
     float darkest = 1.0f;
@@ -757,16 +760,16 @@ void testWatercolor()
     }
     check(isOpaque && darkest < 0.5f && isNear(shown.color[4 * at(5, 5)], 0.93f, 0.15f),
           "a wash on paper that is drawn too: " + std::to_string(darkest));
-    viewport.set("line:paper:show", VtValue(false));
+    viewport.set("npr:paper:show", VtValue(false));
     check(viewport.render().color == washed.color, "and back");
 
     std::printf("-- the styles that come with the renderer\n");
-    panel.RemoveProperty(TfToken("line:style"));
-    viewport.set("line:medium", VtValue(std::string("ink")));
+    panel.RemoveProperty(TfToken("npr:style"));
+    viewport.set("npr:medium", VtValue(std::string("ink")));
     for (const char* const name : {"Watercolor", "WatercolorWet", "WatercolorDryBrush", "InkWash", "SumiE"})
     {
         panel.GetReferences().SetReferences(
-            {SdfReference(ULR_STYLES_DIR "/watercolor.usda", SdfPath("/" + std::string(name)))});
+            {SdfReference(USDCC_NPR_STYLES_DIR "/watercolor.usda", SdfPath("/" + std::string(name)))});
         const Result result = viewport.render();
         check(all(result) > 0.0f && result.color != plain.color && isPicture(result), name);
     }
@@ -810,7 +813,7 @@ void testSwap()
 
     const auto look = [&](const char* file, const char* name) {
         world.GetReferences().SetReferences(
-            {SdfReference(std::string(ULR_STYLES_DIR) + file, SdfPath("/" + std::string(name)))});
+            {SdfReference(std::string(USDCC_NPR_STYLES_DIR) + file, SdfPath("/" + std::string(name)))});
     };
     Viewport viewport(stage, kCamera);
     const Result plain = viewport.render();
@@ -856,7 +859,7 @@ void testSwap()
         panel.GetFaceVertexCountsAttr().Set(VtIntArray{4});
         panel.GetFaceVertexIndicesAttr().Set(VtIntArray{0, 1, 4, 3});
     });
-    changes("a forced edge", [&] { setPairs(panel, "line:forcedEdges", {0, 4}); });
+    changes("a forced edge", [&] { setPairs(panel, "npr:forcedEdges", {0, 4}); });
     changes("no crease", [&] { smooth.GetCreaseSharpnessesAttr().Set(VtFloatArray{0.0f}); });
     changes("no subdivision", [&] { smooth.GetSubdivisionSchemeAttr().Set(UsdGeomTokens->none); });
     changes("a prototype", [&] { stud.GetSizeAttr().Set(2.0); });
@@ -886,42 +889,42 @@ void testStageSettings()
     UsdPrim second = UsdRenderSettings::Define(stage, SdfPath("/Render/Second")).GetPrim();
     setWidth(first, 6.0f);
     setColor(first, kRed);
-    set(first, "line:authored:width", SdfValueTypeNames->Double, VtValue(3.0));
-    set(first, "line:authored:color", SdfValueTypeNames->Color3f, VtValue(kGreen));
-    set(first, "line:border:opacity", SdfValueTypeNames->Float, VtValue(0.5f));
-    set(first, "line:authored:dashes", SdfValueTypeNames->FloatArray, VtValue(VtFloatArray{5, 5}));
-    set(first, "line:hidden:show", SdfValueTypeNames->Bool, VtValue(true));
-    set(first, "line:hidden:dashes", SdfValueTypeNames->String, VtValue(std::string("3 2")));
+    set(first, "npr:authored:width", SdfValueTypeNames->Double, VtValue(3.0));
+    set(first, "npr:authored:color", SdfValueTypeNames->Color3f, VtValue(kGreen));
+    set(first, "npr:border:opacity", SdfValueTypeNames->Float, VtValue(0.5f));
+    set(first, "npr:authored:dashes", SdfValueTypeNames->FloatArray, VtValue(VtFloatArray{5, 5}));
+    set(first, "npr:hidden:show", SdfValueTypeNames->Bool, VtValue(true));
+    set(first, "npr:hidden:dashes", SdfValueTypeNames->String, VtValue(std::string("3 2")));
     setWidth(second, 2.0f);
 
     Viewport viewport(stage, kCamera), host(stage, kCamera);
     const std::vector<float> plain = host.render().color;
     check(viewport.render().color == plain, "a prim that is not active changes nothing");
     viewport.activate("/Render/First");
-    host.set("line:width", VtValue(6.0f));
-    host.set("line:color", VtValue(kRed));
-    host.set("line:authored:width", VtValue(3.0f));
-    host.set("line:authored:color", VtValue(kGreen));
-    host.set("line:border:opacity", VtValue(0.5f));
-    host.set("line:authored:dashes", VtValue(std::string("5 5")));
-    host.set("line:hidden:show", VtValue(true));
-    host.set("line:hidden:dashes", VtValue(std::string("3 2")));
+    host.set("npr:width", VtValue(6.0f));
+    host.set("npr:color", VtValue(kRed));
+    host.set("npr:authored:width", VtValue(3.0f));
+    host.set("npr:authored:color", VtValue(kGreen));
+    host.set("npr:border:opacity", VtValue(0.5f));
+    host.set("npr:authored:dashes", VtValue(std::string("5 5")));
+    host.set("npr:hidden:show", VtValue(true));
+    host.set("npr:hidden:dashes", VtValue(std::string("3 2")));
     const Result result = viewport.render();
     check(result.color == host.render().color, "the active one does what a host's settings do");
     check(result.color != plain && isNear(across(result, 80, 120, 76), 3.0f), "and it shows");
 
     std::printf("-- the host's settings\n");
-    viewport.set("line:authored:width", VtValue(8.0f));
+    viewport.set("npr:authored:width", VtValue(8.0f));
     check(isNear(across(viewport.render(), 80, 120, 76), 8.0f), "win when they are changed");
-    viewport.set("line:authored:width", VtValue(0.0f));
+    viewport.set("npr:authored:width", VtValue(0.0f));
     check(viewport.render().color == result.color, "and leave it to the prim at their default");
 
     std::printf("-- edits\n");
-    first.GetAttribute(TfToken("line:authored:width")).Set(5.0);
+    first.GetAttribute(TfToken("npr:authored:width")).Set(5.0);
     check(isNear(across(viewport.render(), 80, 120, 76), 5.0f), "are seen");
-    first.RemoveProperty(TfToken("line:authored:width"));
+    first.RemoveProperty(TfToken("npr:authored:width"));
     check(isNear(across(viewport.render(), 80, 120, 76), 6.0f), "also when a setting goes away");
-    first.GetAttribute(TfToken("line:width")).Block();
+    first.GetAttribute(TfToken("npr:width")).Block();
     check(isNear(across(viewport.render(), 80, 120, 76), 1.5f), "or is blocked");
     viewport.activate("/Render/Second");
     check(isNear(across(viewport.render(), 80, 120, 76), 2.0f), "and when another prim is active");
@@ -929,12 +932,12 @@ void testStageSettings()
     std::printf("-- the other settings\n");
     const auto segments = [&] { return viewport.render().segments; };
     const int hidden = segments();
-    set(second, "line:hideOccluded", SdfValueTypeNames->Bool, VtValue(false));
+    set(second, "npr:hideOccluded", SdfValueTypeNames->Bool, VtValue(false));
     check(segments() > hidden, "hideOccluded");
-    second.RemoveProperty(TfToken("line:hideOccluded"));
-    set(second, "line:hideOccluded", SdfValueTypeNames->Token, VtValue(TfToken("maybe")));
+    second.RemoveProperty(TfToken("npr:hideOccluded"));
+    set(second, "npr:hideOccluded", SdfValueTypeNames->Token, VtValue(TfToken("maybe")));
     check(segments() == hidden, "one of the wrong type is ignored");
-    set(second, "line:authored:show", SdfValueTypeNames->Bool, VtValue(false));
+    set(second, "npr:authored:show", SdfValueTypeNames->Bool, VtValue(false));
     check(viewport.render().primId[at(99, 100)] == -1, "a type that is not shown");
 }
 
@@ -954,12 +957,12 @@ void testStageGeometry()
     Viewport viewport(stage, kCamera);
     viewport.activate("/Render");
     check(viewport.render().primId[at(100, 100)] >= 0, "a crease");
-    set(settings, "line:creaseAngle", SdfValueTypeNames->Float, VtValue(60.0f));
+    set(settings, "npr:creaseAngle", SdfValueTypeNames->Float, VtValue(60.0f));
     check(viewport.render().primId[at(100, 100)] == -1, "is none with a larger angle");
     mesh.GetPrim().SetActive(false);
     UsdGeomSphere::Define(stage, SdfPath("/World/Ball")).CreateRadiusAttr().Set(5.0);
     const int fine = viewport.render().segments;
-    set(settings, "line:curveTolerance", SdfValueTypeNames->Float, VtValue(2.0f));
+    set(settings, "npr:curveTolerance", SdfValueTypeNames->Float, VtValue(2.0f));
     const int coarse = viewport.render().segments;
     check(coarse > 0 && coarse < fine, "fewer pieces: " + std::to_string(coarse) + " of " + std::to_string(fine));
 }
@@ -970,11 +973,11 @@ void testWidths()
     for (const float width : {0.25f, 1.0f, 3.0f, 12.5f})
     {
         Viewport viewport(panelStage(), kCamera);
-        viewport.set("line:authored:width", VtValue(width));
+        viewport.set("npr:authored:width", VtValue(width));
         check(isNear(across(viewport.render(), 80, 120, 100), width), std::to_string(width) + " pixels");
     }
     Viewport viewport(panelStage(), kCamera);
-    viewport.set("line:width", VtValue(0.0f));
+    viewport.set("npr:width", VtValue(0.0f));
     check(viewport.render().linePixels() == 0, "a line width of 0 draws nothing");
 }
 
@@ -987,16 +990,16 @@ void testPrims()
     setWidth(thick, 5.0f);
     const UsdPrim red = addStyle(stage, "/Styles/Red");
     setColor(red, kRed);
-    set(red, "line:dashes", SdfValueTypeNames->FloatArray, VtValue(VtFloatArray{2, 2}));
-    bind(panel, "line:style", "/Styles/Thick");
-    bind(panel, "line:authored:style", "/Styles/Red");
+    set(red, "npr:dashes", SdfValueTypeNames->FloatArray, VtValue(VtFloatArray{2, 2}));
+    bind(panel, "npr:style", "/Styles/Thick");
+    bind(panel, "npr:authored:style", "/Styles/Red");
     Viewport viewport(stage, kCamera);
     Result result = viewport.render();
     check(isNear(across(result, 60, 80, 90), 5.0f) && color(result, 70, 90) == GfVec3f(0), "a style for all lines");
     check(color(result, 99, 75) == kRed && alpha(result, 99, 85) == 0.0f, "one for the forced edges, on top of that");
 
-    viewport.set("line:width", VtValue(2.0f));
-    viewport.set("line:color", VtValue(kGreen));
+    viewport.set("npr:width", VtValue(2.0f));
+    viewport.set("npr:color", VtValue(kGreen));
     result = viewport.render();
     check(isNear(across(result, 60, 80, 90), 5.0f) && color(result, 70, 90) == kGreen,
           "what a style leaves open is up to the settings");
@@ -1005,8 +1008,8 @@ void testPrims()
     addPanel(stage, "/World/Back", 1.0f, -1.0f);
     const UsdPrim hidden = addStyle(stage, "/Styles/Hidden");
     setColor(hidden, kBlue);
-    set(hidden, "line:dashes", SdfValueTypeNames->FloatArray, VtValue(VtFloatArray()));
-    bind(stage->GetPrimAtPath(SdfPath("/World/Back")), "line:hidden:style", "/Styles/Hidden");
+    set(hidden, "npr:dashes", SdfValueTypeNames->FloatArray, VtValue(VtFloatArray()));
+    bind(stage->GetPrimAtPath(SdfPath("/World/Back")), "npr:hidden:style", "/Styles/Hidden");
     result = viewport.render();
     check(isNear(across(result, 85, 95, 105), 1.0f) && color(result, 89, 105)[2] > 0.4f,
           "a style for hidden lines shows them");
@@ -1022,7 +1025,7 @@ void testInheritance()
     addPanel(stage, "/World/B", 5.0f, 0.0f);
     for (const auto& [name, width] : std::map<std::string, float>{{"Three", 3.0f}, {"Five", 5.0f}, {"Seven", 7.0f}})
         setWidth(addStyle(stage, ("/Styles/" + name).c_str()), width);
-    bind(stage->GetPrimAtPath(SdfPath("/World")), "line:style", "/Styles/Three");
+    bind(stage->GetPrimAtPath(SdfPath("/World")), "npr:style", "/Styles/Three");
     Viewport viewport(stage, kCamera);
     const auto a = [&](const Result& r) { return across(r, 60, 80, 90); };
     const auto b = [&](const Result& r) { return across(r, 40, 58, 90); };
@@ -1030,20 +1033,20 @@ void testInheritance()
     check(isNear(a(result), 3.0f) && isNear(b(result), 3.0f), "a style applies to all below");
 
     // Each of these is an edit of a stage that is shown already.
-    bind(stage->GetPrimAtPath(SdfPath("/World/Group")), "line:style", "/Styles/Five");
+    bind(stage->GetPrimAtPath(SdfPath("/World/Group")), "npr:style", "/Styles/Five");
     result = viewport.render();
     check(isNear(a(result), 5.0f) && isNear(b(result), 3.0f), "a nearer one wins");
-    bind(stage->GetPrimAtPath(SdfPath("/World/Group/A")), "line:border:style", "/Styles/Seven");
+    bind(stage->GetPrimAtPath(SdfPath("/World/Group/A")), "npr:border:style", "/Styles/Seven");
     result = viewport.render();
     check(isNear(a(result), 7.0f) && isNear(b(result), 3.0f), "one for a type adds to it");
-    bind(stage->GetPrimAtPath(SdfPath("/World")), "line:border:style", "/Styles/Five");
+    bind(stage->GetPrimAtPath(SdfPath("/World")), "npr:border:style", "/Styles/Five");
     result = viewport.render();
     check(isNear(a(result), 7.0f) && isNear(b(result), 5.0f), "also from further up");
-    stage->GetPrimAtPath(SdfPath("/World/Group/A")).RemoveProperty(TfToken("line:border:style"));
+    stage->GetPrimAtPath(SdfPath("/World/Group/A")).RemoveProperty(TfToken("npr:border:style"));
     result = viewport.render();
     check(isNear(a(result), 5.0f), "taking it away brings the parent's back");
-    stage->GetPrimAtPath(SdfPath("/World/Group")).CreateRelationship(TfToken("line:border:style"), true).SetTargets({});
-    stage->GetPrimAtPath(SdfPath("/World/Group")).GetRelationship(TfToken("line:style")).SetTargets({});
+    stage->GetPrimAtPath(SdfPath("/World/Group")).CreateRelationship(TfToken("npr:border:style"), true).SetTargets({});
+    stage->GetPrimAtPath(SdfPath("/World/Group")).GetRelationship(TfToken("npr:style")).SetTargets({});
     check(isNear(a(viewport.render()), 1.5f), "no targets is no style");
 }
 
@@ -1054,7 +1057,7 @@ void testEdits()
     const UsdPrim panel = stage->GetPrimAtPath(SdfPath("/World/Panel"));
     Viewport viewport(stage, kCamera);
     const auto width = [&] { return across(viewport.render(), 60, 80, 90); };
-    bind(panel, "line:style", "/Styles/A");
+    bind(panel, "npr:style", "/Styles/A");
     check(isNear(width(), 1.5f), "a style that is not there changes nothing");
     UsdPrim style = addStyle(stage, "/Styles/A");
     check(isNear(width(), 1.5f), "nor does an empty one");
@@ -1064,9 +1067,9 @@ void testEdits()
     check(isNear(width(), 6.0f), "an edit of it");
     setColor(style, kRed);
     check(color(viewport.render(), 70, 90) == kRed, "another attribute");
-    style.RemoveProperty(TfToken("line:width"));
+    style.RemoveProperty(TfToken("npr:width"));
     check(isNear(width(), 1.5f), "taking one away");
-    set(style, "line:show", SdfValueTypeNames->Bool, VtValue(false));
+    set(style, "npr:show", SdfValueTypeNames->Bool, VtValue(false));
     check(viewport.render().linePixels() == 0, "a style can turn lines off");
     stage->RemovePrim(SdfPath("/Styles/A"));
     check(isNear(width(), 1.5f), "taking the style away");
@@ -1080,7 +1083,7 @@ void testInstances()
     stage->CreateClassPrim(SdfPath("/Part"));
     addPanel(stage, "/Part/Panel", 1.0f, 0.0f);
     setWidth(addStyle(stage, "/Part/Styles/Thick"), 5.0f);
-    bind(stage->GetPrimAtPath(SdfPath("/Part/Panel")), "line:style", "/Part/Styles/Thick");
+    bind(stage->GetPrimAtPath(SdfPath("/Part/Panel")), "npr:style", "/Part/Styles/Thick");
     for (const auto& [name, x] : std::map<std::string, double>{{"One", -5.0}, {"Two", 5.0}})
     {
         UsdGeomXform placed = UsdGeomXform::Define(stage, SdfPath("/World/" + name));
@@ -1102,19 +1105,19 @@ void testInstances()
     setColor(addStyle(stage, "/Styles/Red"), kRed);
     const auto one = [&](const Result& r) { return across(r, 25, 48, 95); };
     const auto two = [&](const Result& r) { return across(r, 125, 148, 95); };
-    bind(stage->GetPrimAtPath(SdfPath("/World")), "line:style", "/Styles/Red");
+    bind(stage->GetPrimAtPath(SdfPath("/World")), "npr:style", "/Styles/Red");
     result = viewport.render();
     check(isNear(one(result), 3.0f) && color(result, 40, 95) == GfVec3f(0), "the part's own style wins over one from outside");
-    bind(stage->GetPrimAtPath(SdfPath("/World")), "line:border:style", "/Styles/Red");
+    bind(stage->GetPrimAtPath(SdfPath("/World")), "npr:border:style", "/Styles/Red");
     result = viewport.render();
     check(isNear(one(result), 3.0f) && color(result, 40, 95) == kRed && color(result, 140, 95) == kRed,
           "one for a type adds to it, in both instances");
-    bind(stage->GetPrimAtPath(SdfPath("/World/One")), "line:border:style", "/Styles/Eight");
+    bind(stage->GetPrimAtPath(SdfPath("/World/One")), "npr:border:style", "/Styles/Eight");
     result = viewport.render();
     check(isNear(one(result), 8.0f) && isNear(two(result), 3.0f) && color(result, 40, 95) == GfVec3f(0) &&
               color(result, 140, 95) == kRed,
           "one instance has another style than the other");
-    stage->GetPrimAtPath(SdfPath("/World/One")).RemoveProperty(TfToken("line:border:style"));
+    stage->GetPrimAtPath(SdfPath("/World/One")).RemoveProperty(TfToken("npr:border:style"));
     result = viewport.render();
     check(isNear(one(result), 3.0f) && color(result, 40, 95) == kRed, "until that is taken away");
 
@@ -1126,13 +1129,13 @@ void testInstances()
     instancer.CreateProtoIndicesAttr().Set(VtIntArray{0, 0});
     instancer.CreatePositionsAttr().Set(VtVec3fArray{GfVec3f(-5, 0, 0), GfVec3f(5, 0, 0)});
     setWidth(addStyle(points, "/Styles/Wide"), 4.0f);
-    bind(points->GetPrimAtPath(SdfPath("/World/Many/Protos/Panel")), "line:style", "/Styles/Wide");
+    bind(points->GetPrimAtPath(SdfPath("/World/Many/Protos/Panel")), "npr:style", "/Styles/Wide");
     Viewport other(points, kCamera);
     result = other.render();
     check(isNear(across(result, 30, 48, 95), 4.0f) && isNear(across(result, 130, 148, 95), 4.0f),
           "a point instancer's prototype has a style");
-    points->GetPrimAtPath(SdfPath("/World/Many/Protos/Panel")).RemoveProperty(TfToken("line:style"));
-    bind(points->GetPrimAtPath(SdfPath("/World/Many")), "line:style", "/Styles/Wide");
+    points->GetPrimAtPath(SdfPath("/World/Many/Protos/Panel")).RemoveProperty(TfToken("npr:style"));
+    bind(points->GetPrimAtPath(SdfPath("/World/Many")), "npr:style", "/Styles/Wide");
     result = other.render();
     check(isNear(across(result, 30, 48, 95), 4.0f), "also from the instancer");
 
@@ -1142,7 +1145,7 @@ void testInstances()
     result = other.render();
     check(isNear(across(result, 30, 48, 95), 1.5f), "a prototype elsewhere has none from the instancer");
     setWidth(addStyle(points, "/Styles/Six"), 6.0f);
-    bind(points->GetPrimAtPath(SdfPath("/Elsewhere")), "line:style", "/Styles/Six");
+    bind(points->GetPrimAtPath(SdfPath("/Elsewhere")), "npr:style", "/Styles/Six");
     result = other.render();
     check(isNear(across(result, 30, 48, 95), 6.0f), "but the one from its own parent");
 }
@@ -1183,22 +1186,22 @@ void testNested()
     };
     const auto prim = [&](const char* path) { return stage->GetPrimAtPath(SdfPath(path)); };
     widths(1.5f, 1.5f, 1.5f, 1.5f, "no styles");
-    bind(prim("/World"), "line:style", "/Styles/Three");
+    bind(prim("/World"), "npr:style", "/Styles/Three");
     widths(3, 3, 3, 3, "from above both models, two levels down");
-    bind(prim("/World/One"), "line:style", "/Styles/Five");
+    bind(prim("/World/One"), "npr:style", "/Styles/Five");
     widths(5, 5, 3, 3, "one model");
-    bind(prim("/Model/B"), "line:style", "/Model/Styles/Seven");
+    bind(prim("/Model/B"), "npr:style", "/Model/Styles/Seven");
     widths(5, 7, 3, 7, "one part of both");
-    prim("/Model/A").CreateRelationship(TfToken("line:style"), true).SetTargets({});
+    prim("/Model/A").CreateRelationship(TfToken("npr:style"), true).SetTargets({});
     widths(1.5f, 7, 1.5f, 7, "no targets in a part keep the outer style away");
-    prim("/Model/A").RemoveProperty(TfToken("line:style"));
-    prim("/Model/B").RemoveProperty(TfToken("line:style"));
-    prim("/World/One").RemoveProperty(TfToken("line:style"));
+    prim("/Model/A").RemoveProperty(TfToken("npr:style"));
+    prim("/Model/B").RemoveProperty(TfToken("npr:style"));
+    prim("/World/One").RemoveProperty(TfToken("npr:style"));
     widths(3, 3, 3, 3, "back to the one above");
     setWidth(prim("/Styles/Three"), 4.0f);
     widths(4, 4, 4, 4, "an edit of the style itself");
     prim("/World/Two").SetActive(false);
-    bind(prim("/World/One"), "line:style", "/Styles/Five");
+    bind(prim("/World/One"), "npr:style", "/Styles/Five");
     widths(5, 5, 0, 0, "one model gone");
     prim("/World/Two").SetActive(true);
     widths(5, 5, 4, 4, "and back again");
@@ -1227,15 +1230,15 @@ void testReference()
     const auto middle = [](Viewport& viewport) { return across(viewport.render(), 80, 120, 100); };
     {
         Viewport viewport(panelStage(), kCamera);
-        viewport.set("line:width", VtValue(2.0f));
+        viewport.set("npr:width", VtValue(2.0f));
         check(isNear(middle(viewport), 2.0f), "with 0, a width is in pixels of any picture");
-        viewport.set("line:referenceHeight", VtValue(100.0f));
+        viewport.set("npr:referenceHeight", VtValue(100.0f));
         check(isNear(middle(viewport), 4.0f), "a picture twice as high has lines twice as wide");
-        viewport.set("line:referenceHeight", VtValue(400.0f));
+        viewport.set("npr:referenceHeight", VtValue(400.0f));
         check(isNear(middle(viewport), 1.0f), "and one half as high has them half as wide");
-        viewport.set("line:authored:width", VtValue(3.0f));
+        viewport.set("npr:authored:width", VtValue(3.0f));
         check(isNear(middle(viewport), 1.5f), "the width of a type too");
-        viewport.set("line:referenceHeight", VtValue(1080.0f));
+        viewport.set("npr:referenceHeight", VtValue(1080.0f));
         check(isNear(middle(viewport), 3.0f * 200.0f / 1080.0f), "a host that says nothing has 1080");
     }
 
@@ -1244,12 +1247,12 @@ void testReference()
         const UsdStageRefPtr stage = panelStage();
         const UsdPrim pen = addStyle(stage, "/Styles/Pen");
         setWidth(pen, 2.0f);
-        bind(stage->GetPrimAtPath(SdfPath("/World/Panel")), "line:style", "/Styles/Pen");
+        bind(stage->GetPrimAtPath(SdfPath("/World/Panel")), "npr:style", "/Styles/Pen");
         Viewport viewport(stage, kCamera);
         const auto setOwn = [&](float height) {
-            set(pen, "line:referenceHeight", SdfValueTypeNames->Float, VtValue(height));
+            set(pen, "npr:referenceHeight", SdfValueTypeNames->Float, VtValue(height));
         };
-        viewport.set("line:referenceHeight", VtValue(100.0f));
+        viewport.set("npr:referenceHeight", VtValue(100.0f));
         check(isNear(middle(viewport), 4.0f), "one that has none goes by the settings");
         setOwn(200.0f);
         check(isNear(middle(viewport), 2.0f), "its own wins");
@@ -1258,7 +1261,7 @@ void testReference()
         setOwn(0.0f);
         check(isNear(middle(viewport), 2.0f), "0 is a width in pixels of any picture");
         setOwn(800.0f);
-        viewport.set("line:referenceHeight", VtValue(0.0f));
+        viewport.set("npr:referenceHeight", VtValue(0.0f));
         check(isNear(middle(viewport), 2.0f), "and so is every width if the settings say 0");
     }
 
@@ -1267,29 +1270,29 @@ void testReference()
         const UsdStageRefPtr stage = panelStage();
         const UsdPrim settings = UsdRenderSettings::Define(stage, SdfPath("/Render")).GetPrim();
         setWidth(settings, 2.0f);
-        set(settings, "line:referenceHeight", SdfValueTypeNames->Float, VtValue(50.0f));
+        set(settings, "npr:referenceHeight", SdfValueTypeNames->Float, VtValue(50.0f));
         Viewport viewport(stage, kCamera);
         viewport.activate("/Render");
         check(isNear(middle(viewport), 2.0f), "a host that says 0 wins");
         // As a host is that says nothing.
-        viewport.set("line:referenceHeight", VtValue(1080.0f));
+        viewport.set("npr:referenceHeight", VtValue(1080.0f));
         check(isNear(middle(viewport), 8.0f), "the active RenderSettings prim says it");
-        set(settings, "line:authored:referenceHeight", SdfValueTypeNames->Float, VtValue(200.0f));
+        set(settings, "npr:authored:referenceHeight", SdfValueTypeNames->Float, VtValue(200.0f));
         check(isNear(middle(viewport), 8.0f), "no type has its own");
     }
 
     std::printf("-- the whole picture\n");
     {
         Viewport viewport(panelStage(), kCamera);
-        viewport.set("line:width", VtValue(2.0f));
-        viewport.set("line:referenceHeight", VtValue(200.0f));
+        viewport.set("npr:width", VtValue(2.0f));
+        viewport.set("npr:referenceHeight", VtValue(200.0f));
         check(isNear(middle(viewport), 2.0f), "is the buffer for a host that says nothing");
         // A host shows what the camera sees in the middle, half as large, and more around it.
         viewport.setDisplayWindow(GfRange2f(GfVec2f(50.0f), GfVec2f(150.0f)));
         const Result result = viewport.render();
         check(isNear(across(result, 80, 90, 100), 1.0f) && isNear(across(result, 95, 105, 100), 1.0f),
               "is what the camera sees: lines are half as wide where all is half as large");
-        viewport.set("line:referenceHeight", VtValue(0.0f));
+        viewport.set("npr:referenceHeight", VtValue(0.0f));
         check(isNear(across(viewport.render(), 95, 105, 100), 2.0f), "and stay as wide with 0");
     }
 }
@@ -1333,10 +1336,10 @@ void testSizes()
             Viewport large(panelStage(), kCamera), small(panelStage(), kCamera);
             for (Viewport* const viewport : {&large, &small})
             {
-                viewport->set("line:medium", VtValue(std::string(medium)));
-                viewport->set("line:width", VtValue(12.0f));
-                viewport->set("line:grain:size", VtValue(8.0f));
-                viewport->set("line:referenceHeight", VtValue(isRelative ? float(kSize) : 0.0f));
+                viewport->set("npr:medium", VtValue(std::string(medium)));
+                viewport->set("npr:width", VtValue(12.0f));
+                viewport->set("npr:grain:size", VtValue(8.0f));
+                viewport->set("npr:referenceHeight", VtValue(isRelative ? float(kSize) : 0.0f));
             }
             // Rows count from the top here. The paper begins in the corner of the buffer.
             small.setDisplayWindow(GfRange2f(GfVec2f(0.0f, kSize / 2), GfVec2f(kSize / 2, kSize)));

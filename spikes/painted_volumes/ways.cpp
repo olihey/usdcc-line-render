@@ -10,7 +10,7 @@
 #include <functional>
 
 using namespace pxr;
-using namespace ulr;
+using namespace usdcc_npr;
 
 const std::map<std::string, Palette> kPalettes = {
     {"shimmer", {{0.012f, 0.016f, 0.028f}, {0.16f, 0.035f, 0.24f}, {0.74f, 0.07f, 0.36f}, {1.0f, 0.56f, 0.74f}, {1.0f, 0.93f, 0.90f}}},

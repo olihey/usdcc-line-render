@@ -8,7 +8,7 @@
 
 using namespace pxr;
 
-namespace ulr {
+namespace usdcc_npr {
 
 namespace {
 
@@ -397,4 +397,4 @@ Field withoutSpecks(Field field, double leastArea)
     return field;
 }
 
-}  // namespace ulr
+}  // namespace usdcc_npr

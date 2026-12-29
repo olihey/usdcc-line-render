@@ -9,7 +9,7 @@ drawing for a solid of glass.
 
 ## What a user sees
 
-With `line:through:show`, a surface that lets light through no longer hides the lines behind it. They are drawn as
+With `npr:through:show`, a surface that lets light through no longer hides the lines behind it. They are drawn as
 the visible ones, with an opacity that is multiplied by what all clear surfaces on the way let through: behind a pane
 that holds back half, a line is half as strong, and behind two such panes a quarter.
 
@@ -22,24 +22,24 @@ They work as those for hidden lines do: on a `RenderSettings` prim, or set by a 
 
 | Setting | Default | |
 |---|---|---|
-| `line:through:show` | false | Draws lines behind clear surfaces too |
-| `line:through:width` | 0 | Pixels. 0 is as wide as the visible line |
-| `line:through:fade` | 1 | How much paler such a line gets. 1: by what the surfaces hold back. 0: not at all |
-| `line:through:color`, `:opacity`, `:dashes`, `:medium` and others | | As the visible line's |
+| `npr:through:show` | false | Draws lines behind clear surfaces too |
+| `npr:through:width` | 0 | Pixels. 0 is as wide as the visible line |
+| `npr:through:fade` | 1 | How much paler such a line gets. 1: by what the surfaces hold back. 0: not at all |
+| `npr:through:color`, `:opacity`, `:dashes`, `:medium` and others | | As the visible line's |
 
-An object can have its own look behind clear surfaces, as it can for hidden lines. A style with `line:show = false`
+An object can have its own look behind clear surfaces, as it can for hidden lines. A style with `npr:show = false`
 keeps it out, and it is hidden there then:
 
 ```usda
 def Xform "Engine"
 {
-    rel line:style = </Styles/Pen>
-    rel line:through:style = </Styles/PenBehindGlass>
+    rel npr:style = </Styles/Pen>
+    rel npr:through:style = </Styles/PenBehindGlass>
 }
 ```
 
-What a style leaves out comes from `line:through:*` and then from the visible line of the same type. Such a style
-shows the lines of its object behind clear surfaces, whatever `line:through:show` says.
+What a style leaves out comes from `npr:through:*` and then from the visible line of the same type. Such a style
+shows the lines of its object behind clear surfaces, whatever `npr:through:show` says.
 
 ### What counts as clear
 
@@ -55,7 +55,7 @@ A part of a mesh, if its material says so. What it lets through is a number from
 A value that is connected to an input of the material itself is read there. One that comes from a texture is
 [a map](#textures). Where another node gives one of these values, the surface lets nothing through.
 
-`primvars:line:transmission`, a constant `float` on the mesh, decides instead of the materials for all of it: for
+`primvars:npr:transmission`, a constant `float` on the mesh, decides instead of the materials for all of it: for
 a mesh without one, with one the renderer can't read, or to hide what a material would show (`0`).
 
 ### Textures
@@ -69,7 +69,7 @@ a mesh without one, with one the renderer can't read, or to hide what a material
 | Any other map | Counts in eighths from place to place |
 | Anything else | Hides, with one warning for a material that says why, and only if a frame asks for lines behind clear surfaces |
 
-A hole in a cut-out is no special case: it is as glass that holds back nothing. So it needs `line:through:show` too, and
+A hole in a cut-out is no special case: it is as glass that holds back nothing. So it needs `npr:through:show` too, and
 old stages look as before.
 
 With it, a cut-out is drawn as what is left of it. Its outline is a line of the type `border`, with that type's style.
@@ -142,7 +142,7 @@ What else changed:
 | `Scene::firstHit()` | With depth of field, a line behind glass is as blurred as its own place, so this ray passes clear surfaces too |
 | `closeGaps()`, `coverOutlines()` | A piece of an outline that turns out visible, or stands in for another one, takes the level at its own place |
 | Intersections | Also found if only lines behind clear surfaces show them |
-| Materials | `lookOf()` reads a mirror and what a surface lets through from the same network. `HdUlrFollow()` (src/hydra/texture.cpp) follows a value to its textures |
+| Materials | `lookOf()` reads a mirror and what a surface lets through from the same network. `HdUsdccNprFollow()` (src/hydra/texture.cpp) follows a value to its textures |
 | Files | Read by Hio on the thread that draws, when a frame asks for these lines for the first time, and kept until no material has them |
 | Meshes | Read only the texture coordinates that some material asks for. If a new one does, they are read again |
 | Subdivision surfaces | Texture coordinates are carried to the smaller faces |
@@ -176,7 +176,7 @@ Depth and ids at such a line are its own, and not those of the glass: a click pi
 - **The primvar goes for a whole mesh.** A part of a mesh can be clear by the material of a face subset.
 - **A stroke ends at the border of a pane**, as it does where something hides the rest of a line, and another one
   goes on behind the pane.
-- **Without `line:hideOccluded`** every line is visible, and none is paler.
+- **Without `npr:hideOccluded`** every line is visible, and none is paler.
 - **A host that compares depths** puts these lines behind the glass, if its picture has the glass's depth there.
 - **Time.** With nothing clear, or without the setting, there is none. Else each visible part of a line is looked at
   once more: `rounding` sends up to twice the rays, three times for the outline of a clear surface, and `clip` goes through the triangles before the part
@@ -200,7 +200,7 @@ Depth and ids at such a line are its own, and not those of the glass: a click pi
 - The table of styles: opacity by level, `fade`, and the order they are drawn in.
 - In pictures: the opacity of a line under a pane for 22 materials, the primvar, a face subset, a change of a material's
   own input, each setting, a style on a prim and on one above it, ids, depth, picking and an SVG file.
-- With `line:through:show` off again, the picture is the one from before.
+- With `npr:through:show` off again, the picture is the one from before.
 
 `tests/cutout_test.cpp` has these for textures:
 
@@ -252,7 +252,7 @@ process needs up to 160 MB more with the setting, and no more without it.
 
 Each can be reviewed and used without the next.
 
-1. Clear surfaces by the numbers of their materials and by `primvars:line:transmission`, with settings, styles, both
+1. Clear surfaces by the numbers of their materials and by `primvars:npr:transmission`, with settings, styles, both
    kinds of visibility and SVG files.
 2. Textures: `opacity` and the others from a `UsdUVTexture` or a MaterialX image, and with them cut-outs: what is behind
    their holes, their outlines, and the lines of a card only where it is there.
@@ -266,5 +266,5 @@ Each can be reviewed and used without the next.
 1. Should a solid of glass count once? Two panes and a block look the same to this step, and a user who thinks in
    objects may expect the block's own number. It needs closed meshes and pairs of front and back.
 2. Should the levels be a setting? Eight is a guess: enough that steps do not show, few enough for an SVG file.
-3. Should `line:through:show` be on by default? As for mirrors, the design says no: old stages would look different.
+3. Should `npr:through:show` be on by default? As for mirrors, the design says no: old stages would look different.
 4. Should hidden lines be paler behind glass too?

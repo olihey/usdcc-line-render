@@ -13,7 +13,7 @@
 #include <memory>
 #include <vector>
 
-namespace ulr {
+namespace usdcc_npr {
 
 // All of a subdivision surface but its points, which may change without the rest.
 class SubdivisionTopology
@@ -92,4 +92,4 @@ private:
     void _measure() const;
 };
 
-}  // namespace ulr
+}  // namespace usdcc_npr

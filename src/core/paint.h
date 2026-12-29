@@ -9,7 +9,7 @@
 
 #include <cstdint>
 
-namespace ulr {
+namespace usdcc_npr {
 
 // Where the light comes from that falls on paint: the upper left, in front of the picture. Rows count from the bottom.
 inline const pxr::GfVec3f kLight = pxr::GfVec3f(-0.55f, 0.62f, 0.56f).GetNormalized();
@@ -47,4 +47,4 @@ pxr::GfVec3f oilTone(const Oil& oil, const pxr::GfVec3f& color);
 // How high paint of a thickness stands, in pixels, from a brush as wide as `usual`: a wide one leaves more.
 double reliefOf(const Oil& oil, double thick, double usual);
 
-}  // namespace ulr
+}  // namespace usdcc_npr

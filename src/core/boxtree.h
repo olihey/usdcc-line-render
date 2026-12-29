@@ -10,7 +10,7 @@
 #include <cstdint>
 #include <vector>
 
-namespace ulr {
+namespace usdcc_npr {
 
 struct Box
 {
@@ -64,4 +64,4 @@ private:
     std::vector<uint32_t> _order;
 };
 
-}  // namespace ulr
+}  // namespace usdcc_npr

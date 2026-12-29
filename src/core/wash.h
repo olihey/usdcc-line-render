@@ -15,7 +15,7 @@
 #include <memory>
 #include <vector>
 
-namespace ulr {
+namespace usdcc_npr {
 
 // How a pigment takes light, after Kubelka and Munk, and how it settles. The numbers are for as much of it as a
 // pixel of an even wash has, which is the amount 1.
@@ -99,4 +99,4 @@ private:
     std::vector<char> _hasWater[2];    // the same, before and after a step
 };
 
-}  // namespace ulr
+}  // namespace usdcc_npr

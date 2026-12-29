@@ -18,7 +18,7 @@
 #include <utility>
 #include <vector>
 
-namespace ulr {
+namespace usdcc_npr {
 
 struct Instance;
 
@@ -124,4 +124,4 @@ private:
     BoxTree _tree;
 };
 
-}  // namespace ulr
+}  // namespace usdcc_npr

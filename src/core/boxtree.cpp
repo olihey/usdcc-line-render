@@ -9,7 +9,7 @@
 
 using namespace pxr;
 
-namespace ulr {
+namespace usdcc_npr {
 
 namespace {
 
@@ -67,4 +67,4 @@ void BoxTree::build(const std::vector<Box>& boxes)
     });
 }
 
-}  // namespace ulr
+}  // namespace usdcc_npr

@@ -8,7 +8,7 @@
 #include <functional>
 #include <string>
 
-namespace ulr {
+namespace usdcc_npr {
 
 struct RenderStats
 {
@@ -30,4 +30,4 @@ bool render(Scene& scene, const Frame& frame, const std::function<bool()>& cance
 // the pieces that stand for curves. There is no smoke in it. False when `cancelled` stopped it.
 bool renderSvg(Scene& scene, const Frame& frame, const std::function<bool()>& cancelled, std::string* svg);
 
-}  // namespace ulr
+}  // namespace usdcc_npr

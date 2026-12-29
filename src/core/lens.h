@@ -6,7 +6,7 @@
 
 #include <functional>
 
-namespace ulr {
+namespace usdcc_npr {
 
 // Whether a frame's lens blurs anything: it needs a perspective, an open lens and a distance it is focused on.
 bool hasBlur(const Frame& frame);
@@ -27,4 +27,4 @@ double blurAt(const Frame& frame, double distance);
 // False when `cancelled` stopped it: the image is of no use then.
 bool blurLines(const Frame& frame, const Scene* scene, const std::function<bool()>& cancelled, Image* image);
 
-}  // namespace ulr
+}  // namespace usdcc_npr

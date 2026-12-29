@@ -6,7 +6,7 @@
 #include <cstdio>
 
 using namespace pxr;
-using namespace ulr;
+using namespace usdcc_npr;
 
 int main(int argc, char** argv)
 {

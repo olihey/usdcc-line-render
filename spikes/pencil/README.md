@@ -27,7 +27,7 @@ cmake --build build-pencil
 ```
 
 `card draw` draws the test card, and `measure` finds these values in a scan. The paper is in millimetres here:
-`line:grain:size` is `grain` times the pixels per millimetre.
+`npr:grain:size` is `grain` times the pixels per millimetre.
 
 | Name | Default | |
 |---|---|---|

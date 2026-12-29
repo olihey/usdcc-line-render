@@ -26,7 +26,7 @@ PXR_NAMESPACE_USING_DIRECTIVE
 
 namespace {
 
-const TfToken kRenderer("HdUlrRendererPlugin");
+const TfToken kRenderer("HdUsdccNprRendererPlugin");
 int failures = 0;
 
 void check(bool ok, const std::string& what)
@@ -164,7 +164,7 @@ void testCommands(const JsObject& hints, const HdCommandDescriptors& listed)
 
 int main()
 {
-    const PlugPluginPtr plugin = PlugRegistry::GetInstance().GetPluginWithName("hdUlr");
+    const PlugPluginPtr plugin = PlugRegistry::GetInstance().GetPluginWithName("hdUsdccNpr");
     check(bool(plugin), "the plugin is found");
     // Where usdcc looks for it in a pack.
     const std::string file = plugin ? plugin->FindPluginResource("rendererHints.json") : std::string();

@@ -1,309 +1,309 @@
 {
-  "renderer": "HdUlrRendererPlugin",
-  "source": "Written by hand for HdUlrSettingDescriptors() in renderSettings.cpp. tests/hints_test.cpp checks it",
+  "renderer": "HdUsdccNprRendererPlugin",
+  "source": "Written by hand for HdUsdccNprSettingDescriptors() in renderSettings.cpp. tests/hints_test.cpp checks it",
   "groups": [
     {
       "name": "Line",
-      "keys": ["line:width", "line:referenceHeight", "line:color", "line:opacity", "line:dashes"]
+      "keys": ["npr:width", "npr:referenceHeight", "npr:color", "npr:opacity", "npr:dashes"]
     },
     {
       "name": "Line Types",
       "keys": [
-        "line:outline:show",
-        "line:outline:width",
-        "line:crease:show",
-        "line:crease:width",
-        "line:creaseAngle",
-        "line:border:show",
-        "line:border:width",
-        "line:intersection:show",
-        "line:intersection:width",
-        "line:authored:show",
-        "line:authored:width"
+        "npr:outline:show",
+        "npr:outline:width",
+        "npr:crease:show",
+        "npr:crease:width",
+        "npr:creaseAngle",
+        "npr:border:show",
+        "npr:border:width",
+        "npr:intersection:show",
+        "npr:intersection:width",
+        "npr:authored:show",
+        "npr:authored:width"
       ]
     },
     {
       "name": "Hidden Lines",
-      "keys": ["line:hideOccluded", "line:hidden:show", "line:hidden:width", "line:visibility"]
+      "keys": ["npr:hideOccluded", "npr:hidden:show", "npr:hidden:width", "npr:visibility"]
     },
     {
       "name": "Mirrors",
       "keys": [
-        "line:reflection:show",
-        "line:reflection:width",
-        "line:reflection:opacity",
-        "line:reflection:mirrors"
+        "npr:reflection:show",
+        "npr:reflection:width",
+        "npr:reflection:opacity",
+        "npr:reflection:mirrors"
       ]
     },
     {
       "name": "Clear Surfaces",
-      "keys": ["line:through:show", "line:through:width", "line:through:fade"]
+      "keys": ["npr:through:show", "npr:through:width", "npr:through:fade"]
     },
     {
       "name": "Motion",
       "keys": [
-        "line:motion",
-        "line:motion:length",
-        "line:motion:threshold",
-        "line:motion:subframes",
-        "line:motion:show",
-        "line:motion:width"
+        "npr:motion",
+        "npr:motion:length",
+        "npr:motion:threshold",
+        "npr:motion:subframes",
+        "npr:motion:show",
+        "npr:motion:width"
       ]
     },
     {
       "name": "Motion:Lines",
-      "keys": ["line:motion:spacing", "line:motion:replace", "line:motion:whole"],
+      "keys": ["npr:motion:spacing", "npr:motion:replace", "npr:motion:whole"],
       "expanded": false
     },
     {
       "name": "Motion:Multiples",
-      "keys": ["line:motion:count"],
+      "keys": ["npr:motion:count"],
       "expanded": false
     },
     {
       "name": "Paper",
-      "keys": ["line:paper:kind", "line:paper:show", "line:paper:color", "line:grain:size", "line:grain:anchor"]
+      "keys": ["npr:paper:kind", "npr:paper:show", "npr:paper:color", "npr:grain:size", "npr:grain:anchor"]
     },
     {
       "name": "Quality",
-      "keys": ["line:preview", "line:depthOfField", "line:curveTolerance", "line:roundMeshes"]
+      "keys": ["npr:preview", "npr:depthOfField", "npr:curveTolerance", "npr:roundMeshes"]
     },
     {
       "name": "Viewport",
-      "keys": ["line:pickSurfaces"]
+      "keys": ["npr:pickSurfaces"]
     },
     {
       "name": "SVG File",
-      "keys": ["line:svgFile"]
+      "keys": ["npr:svgFile"]
     }
   ],
   "settings": {
-    "line:width": {
+    "npr:width": {
       "label": "Width",
       "help": "Pixels at the reference height. For every type of line that has no width of its own.",
       "min": 0
     },
-    "line:referenceHeight": {
+    "npr:referenceHeight": {
       "label": "Reference Height",
       "help": "The height of the picture, in pixels, in which widths and the other lengths in pixels are right. In a picture of another height they are as much larger or smaller, so a small preview looks like the large picture. 0: they are pixels of any picture.",
       "min": 0
     },
-    "line:color": {
+    "npr:color": {
       "label": "Color",
       "help": "Linear red, green and blue, from 0 to 1: \"0 0 0\" is black."
     },
-    "line:opacity": {
+    "npr:opacity": {
       "label": "Opacity",
       "help": "From 0, not to be seen, to 1.",
       "min": 0,
       "max": 1
     },
-    "line:dashes": {
+    "npr:dashes": {
       "label": "Dashes",
       "help": "Lengths of dashes and gaps in turn, in pixels: \"6 4\". Empty is a solid line."
     },
-    "line:outline:show": {
+    "npr:outline:show": {
       "label": "Outlines",
       "help": "Draws the lines where a surface turns away from the camera."
     },
-    "line:outline:width": {
+    "npr:outline:width": {
       "label": "Outline Width",
       "help": "Pixels at the reference height. 0 is the width of the line.",
       "min": 0
     },
-    "line:crease:show": {
+    "npr:crease:show": {
       "label": "Creases",
       "help": "Draws the edges where a surface bends by more than the crease angle."
     },
-    "line:crease:width": {
+    "npr:crease:width": {
       "label": "Crease Width",
       "help": "Pixels at the reference height. 0 is the width of the line.",
       "min": 0
     },
-    "line:creaseAngle": {
+    "npr:creaseAngle": {
       "label": "Crease Angle",
       "help": "Degrees between two faces' normals. The edge of a larger one is a crease.",
       "min": 0,
       "max": 180
     },
-    "line:border:show": {
+    "npr:border:show": {
       "label": "Borders",
       "help": "Draws the open edges of a surface."
     },
-    "line:border:width": {
+    "npr:border:width": {
       "label": "Border Width",
       "help": "Pixels at the reference height. 0 is the width of the line.",
       "min": 0
     },
-    "line:intersection:show": {
+    "npr:intersection:show": {
       "label": "Intersections",
       "help": "Draws the lines where surfaces run through each other."
     },
-    "line:intersection:width": {
+    "npr:intersection:width": {
       "label": "Intersection Width",
       "help": "Pixels at the reference height. 0 is the width of the line.",
       "min": 0
     },
-    "line:authored:show": {
+    "npr:authored:show": {
       "label": "Authored Edges",
-      "help": "Draws the edges that a mesh asks for itself, with primvars:line:forcedEdges."
+      "help": "Draws the edges that a mesh asks for itself, with primvars:npr:forcedEdges."
     },
-    "line:authored:width": {
+    "npr:authored:width": {
       "label": "Authored Width",
       "help": "Pixels at the reference height. 0 is the width of the line.",
       "min": 0
     },
-    "line:hideOccluded": {
+    "npr:hideOccluded": {
       "label": "Surfaces Hide Lines",
       "help": "Hidden line removal. Without it every line counts as visible."
     },
-    "line:hidden:show": {
+    "npr:hidden:show": {
       "label": "Show Hidden Lines",
       "help": "Draws the lines behind surfaces too, dashed."
     },
-    "line:hidden:width": {
+    "npr:hidden:width": {
       "label": "Hidden Width",
       "help": "Pixels at the reference height. 0 is half the width of the line.",
       "min": 0
     },
-    "line:visibility": {
+    "npr:visibility": {
       "label": "Method",
       "help": "How hidden lines are found. clip is slower, and the same at any resolution.",
       "choices": ["rounding", "clip"]
     },
-    "line:reflection:show": {
+    "npr:reflection:show": {
       "label": "Show Lines in Mirrors",
       "help": "Draws the lines that flat mirrors reflect."
     },
-    "line:reflection:width": {
+    "npr:reflection:width": {
       "label": "Width",
       "help": "Pixels at the reference height. 0 is as wide as the visible line.",
       "min": 0
     },
-    "line:reflection:opacity": {
+    "npr:reflection:opacity": {
       "label": "Opacity",
       "help": "The default is for lines that lie over a picture. On a dark mirror 1 is right.",
       "min": 0,
       "max": 1
     },
-    "line:reflection:mirrors": {
+    "npr:reflection:mirrors": {
       "label": "Most Mirrors",
       "help": "How many mirrors show lines: the largest ones of the scene. Each can take as long as the picture itself.",
       "min": 0,
       "max": 64
     },
-    "line:through:show": {
+    "npr:through:show": {
       "label": "Show Lines behind Them",
       "help": "Draws the lines behind surfaces that let light through, such as glass."
     },
-    "line:through:width": {
+    "npr:through:width": {
       "label": "Width",
       "help": "Pixels at the reference height. 0 is as wide as the visible line.",
       "min": 0
     },
-    "line:through:fade": {
+    "npr:through:fade": {
       "label": "Fade",
       "help": "How much paler a line is there. 1: by what the surface holds back. 0: not at all.",
       "min": 0,
       "max": 1
     },
-    "line:motion": {
+    "npr:motion": {
       "label": "Show Motion as",
       "help": "What shows that something moves. lines: lines behind it, along the way it came. multiples: its outline again where it was.",
       "choices": ["none", "lines", "multiples"]
     },
-    "line:motion:length": {
+    "npr:motion:length": {
       "label": "Length",
       "help": "Frames to look back.",
       "min": 0,
       "max": 100
     },
-    "line:motion:threshold": {
+    "npr:motion:threshold": {
       "label": "Threshold",
       "help": "Pixels a frame, at the reference height. What is slower shows no motion.",
       "min": 0
     },
-    "line:motion:subframes": {
+    "npr:motion:subframes": {
       "label": "Subframes",
       "help": "Times that are looked at in each frame. More follow a fast turn better.",
       "min": 1,
       "max": 16
     },
-    "line:motion:show": {
+    "npr:motion:show": {
       "label": "Show Lines and Multiples",
       "help": "Draws the motion lines and the multiples."
     },
-    "line:motion:width": {
+    "npr:motion:width": {
       "label": "Width",
       "help": "Pixels at the reference height, of motion lines and multiples. 0 is the width of the line.",
       "min": 0
     },
-    "line:motion:spacing": {
+    "npr:motion:spacing": {
       "label": "Spacing",
       "help": "Pixels at the reference height from one motion line to the next, along the outline.",
       "min": 0.5
     },
-    "line:motion:replace": {
+    "npr:motion:replace": {
       "label": "Replace the Rear Outline",
       "help": "Leaves out the rear outline where motion lines stand for it."
     },
-    "line:motion:whole": {
+    "npr:motion:whole": {
       "label": "From Whole Figures",
       "help": "Motion lines start at the outline of the whole figure only: a hand before the chest has none."
     },
-    "line:motion:count": {
+    "npr:motion:count": {
       "label": "Copies",
       "help": "How many times the outline is drawn again.",
       "min": 1,
       "max": 16
     },
-    "line:paper:kind": {
+    "npr:paper:kind": {
       "label": "Kind",
       "help": "What pencil, paint and watercolor lie on. Ink does not feel it.",
       "choices": ["plain", "coldPressed", "rough", "laid", "canvas"]
     },
-    "line:paper:show": {
+    "npr:paper:show": {
       "label": "Show Paper",
       "help": "Draws the sheet under the lines. The picture is opaque then."
     },
-    "line:paper:color": {
+    "npr:paper:color": {
       "label": "Color",
       "help": "Of the sheet: linear red, green and blue, from 0 to 1."
     },
-    "line:grain:size": {
+    "npr:grain:size": {
       "label": "Grain Size",
       "help": "Pixels at the reference height from a bump of the paper to the next hollow, or from one thread or rib to the next.",
       "min": 0.1,
       "max": 100
     },
-    "line:grain:anchor": {
+    "npr:grain:anchor": {
       "label": "Grain Stays on",
       "help": "paper: the grain stays in its place in the picture. line: it moves with the lines, which is calmer in motion.",
       "choices": ["paper", "line"]
     },
-    "line:preview": {
+    "npr:preview": {
       "label": "Preview",
       "help": "Draws faster, with coarser curves and no depth of field. SVG files stay the same."
     },
-    "line:pickSurfaces": {
+    "npr:pickSurfaces": {
       "label": "Pick Surfaces",
       "help": "In a viewport, a click between the lines of something picks it, and it hides a grid behind it. Off: only lines are picked, and the grid shows through. Final renders have the depth and the ids of the lines alone."
     },
-    "line:depthOfField": {
+    "npr:depthOfField": {
       "label": "Depth of Field",
       "help": "Blurs lines as the camera's lens does, by its f-stop and focus distance."
     },
-    "line:curveTolerance": {
+    "npr:curveTolerance": {
       "label": "Curve Tolerance",
       "help": "Pixels of the picture, whatever its height, that a curved surface may be off, where straight pieces stand for it. Smaller is slower.",
       "min": 0.001
     },
-    "line:roundMeshes": {
+    "npr:roundMeshes": {
       "label": "Round Coarse Meshes",
       "help": "Where lines are round that a coarse mesh stands for. svg: in SVG files only.",
       "choices": ["svg", "always", "never"]
     },
-    "line:svgFile": {
+    "npr:svgFile": {
       "label": "File",
       "help": "Where the command Write SVG writes what the viewport shows. An existing file is replaced.",
       "hidden": true

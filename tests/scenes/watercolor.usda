@@ -19,8 +19,8 @@ def Scope "Render"
 {
     def RenderSettings "Settings"
     {
-        token line:paper:kind = "coldPressed"
-        float line:grain:size = 6
-        bool line:paper:show = 1
+        token npr:paper:kind = "coldPressed"
+        float npr:grain:size = 6
+        bool npr:paper:show = 1
     }
 }

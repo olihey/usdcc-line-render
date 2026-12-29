@@ -7,8 +7,8 @@
 
 PXR_NAMESPACE_OPEN_SCOPE
 
-// In the container: `motion` is line:motion, `joints` is line:motion:joints, `length` is line:motion:length, `lead`
-// is line:motion:lead and `threshold` is line:motion:smearThreshold. `smear` is the value of line:motion that asks
+// In the container: `motion` is npr:motion, `joints` is npr:motion:joints, `length` is npr:motion:length, `lead`
+// is npr:motion:lead and `threshold` is npr:motion:smearThreshold. `smear` is the value of npr:motion that asks
 // for one.
 #define USDCC_SMEAR_TOKENS \
     (lineSmear)            \

@@ -13,7 +13,7 @@
 
 using namespace pxr;
 
-namespace ulr {
+namespace usdcc_npr {
 
 namespace {
 
@@ -461,4 +461,4 @@ bool blurLines(const Frame& frame, const Scene* scene, const std::function<bool(
     return !isStopped;
 }
 
-}  // namespace ulr
+}  // namespace usdcc_npr

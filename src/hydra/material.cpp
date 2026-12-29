@@ -210,7 +210,7 @@ struct Look
 {
     bool isMirror = false;
     float transmission = 0.0f;
-    std::optional<HdUlrClearTexture> texture;  // if it is not the same everywhere
+    std::optional<HdUsdccNprClearTexture> texture;  // if it is not the same everywhere
     std::string problem;  // why what may be clear hides, if it does so for want of something that is not known
 };
 
@@ -218,10 +218,11 @@ struct Look
 //
 // All that transmissionOf() does with an input that is no threshold goes evenly from its value at 0 to that at 1. So
 // these are enough to have all others.
-std::optional<HdUlrClearTexture> clearTextureOf(HdMaterialNetworkSchema const& network, HdMaterialNodeSchema const& node,
-                                                std::string const& shader, Inputs const& in, std::string* problem)
+std::optional<HdUsdccNprClearTexture> clearTextureOf(HdMaterialNetworkSchema const& network,
+                                                     HdMaterialNodeSchema const& node, std::string const& shader,
+                                                     Inputs const& in, std::string* problem)
 {
-    HdUlrClearTexture result;
+    HdUsdccNprClearTexture result;
     std::vector<const char*> names;
     // The one that cuts out most often comes first: others have to lie on the surface as it does.
     for (const char* const name : {"opacity", "geometry_opacity", "transmission", "transmission_weight",
@@ -230,10 +231,10 @@ std::optional<HdUlrClearTexture> clearTextureOf(HdMaterialNetworkSchema const& n
         const bool isPreview = shader.find("UsdPreviewSurface") != std::string::npos;
         if (!in.isConnected(name) || (isPreview && std::string(name) != "opacity"))
             continue;
-        std::optional<HdUlrValue> const value = HdUlrFollow(network, node, TfToken(name), problem);
+        std::optional<HdUsdccNprValue> const value = HdUsdccNprFollow(network, node, TfToken(name), problem);
         if (!value || value->parts.empty())
             continue;
-        HdUlrChannel channel;
+        HdUsdccNprChannel channel;
         for (size_t i = 0; i < channel.sum.size(); ++i)
             channel.sum[i] = value->parts.size() < 3 ? value->parts[0][i]
                                                      : brightness({value->parts[0][i], value->parts[1][i],
@@ -274,7 +275,7 @@ std::optional<HdUlrClearTexture> clearTextureOf(HdMaterialNetworkSchema const& n
     {
         // Cut out where the opacity is below it. What is left is all there.
         result.ofCorners = {1.0f, 0.0f};
-        result.cut = ulr::ClearMap::Cut{1.0f - *threshold, 0.0f};
+        result.cut = usdcc_npr::ClearMap::Cut{1.0f - *threshold, 0.0f};
     }
     return result;
 }
@@ -304,7 +305,7 @@ std::optional<Look> lookOf(HdMaterialNetworkSchema const& network)
 }
 
 // What a material says. From any thread: it only reads the scene.
-HdUlrMaterial::Told ReadMaterial(HdSceneIndexBaseRefPtr const& scene, SdfPath const& id)
+HdUsdccNprMaterial::Told ReadMaterial(HdSceneIndexBaseRefPtr const& scene, SdfPath const& id)
 {
     // From the scene itself: it only makes what is asked for, and not a copy of all nodes.
     HdContainerDataSourceHandle const prim = scene ? scene->GetPrim(id).dataSource : nullptr;
@@ -315,18 +316,18 @@ HdUlrMaterial::Told ReadMaterial(HdSceneIndexBaseRefPtr const& scene, SdfPath co
         look = lookOf(material.GetMaterialNetwork());
     if (!look)
         look = Look();
-    ulr::ClearMaterial clear;
+    usdcc_npr::ClearMaterial clear;
     clear.through = look->transmission;
     // What is wrong is only told when a picture needs it, and once.
     std::string problem;
     if (!look->problem.empty() && (look->texture || !(look->transmission > 0.0f)))
-        problem = "usdcc Line: <" + id.GetString() + "> hides lines behind it that may show through: it uses " +
+        problem = "usdcc NPR: <" + id.GetString() + "> hides lines behind it that may show through: it uses " +
                   look->problem + ", which is not supported";
     if (look->texture || !problem.empty())
     {
         clear.key = (look->texture ? look->texture->Key() : std::string()) + problem;
         clear.coordinates = look->texture ? look->texture->channels[0].texture.coordinates : TfToken();
-        clear.load = [texture = look->texture, problem]() -> std::shared_ptr<const ulr::ClearMap> {
+        clear.load = [texture = look->texture, problem]() -> std::shared_ptr<const usdcc_npr::ClearMap> {
             if (!problem.empty())
                 TF_WARN("%s", problem.c_str());
             return texture ? texture->Load() : nullptr;
@@ -337,14 +338,14 @@ HdUlrMaterial::Told ReadMaterial(HdSceneIndexBaseRefPtr const& scene, SdfPath co
 
 }  // namespace
 
-void HdUlrMaterial::_ReadAhead(HdRenderIndex& index)
+void HdUsdccNprMaterial::_ReadAhead(HdRenderIndex& index)
 {
     // Those that Hydra is about to ask: the ones before this one have been told and are clean.
-    std::vector<HdUlrMaterial*> materials = {this};
+    std::vector<HdUsdccNprMaterial*> materials = {this};
     HdChangeTracker& tracker = index.GetChangeTracker();
     for (SdfPath const& id : index.GetSprimSubtree(HdPrimTypeTokens->material, SdfPath::AbsoluteRootPath()))
     {
-        auto* const material = dynamic_cast<HdUlrMaterial*>(index.GetSprim(HdPrimTypeTokens->material, id));
+        auto* const material = dynamic_cast<HdUsdccNprMaterial*>(index.GetSprim(HdPrimTypeTokens->material, id));
         if (material && material != this && !material->_ahead && tracker.GetSprimDirtyBits(id) != Clean)
             materials.push_back(material);
     }
@@ -358,16 +359,16 @@ void HdUlrMaterial::_ReadAhead(HdRenderIndex& index)
         1);
 }
 
-void HdUlrMaterial::_SetUnread(HdRenderParam* renderParam, bool isUnread)
+void HdUsdccNprMaterial::_SetUnread(HdRenderParam* renderParam, bool isUnread)
 {
     if (isUnread != _isUnread)
-        static_cast<HdUlrRenderParam*>(renderParam)->AddUnreadMaterials(isUnread ? 1 : -1);
+        static_cast<HdUsdccNprRenderParam*>(renderParam)->AddUnreadMaterials(isUnread ? 1 : -1);
     _isUnread = isUnread;
 }
 
-void HdUlrMaterial::Sync(HdSceneDelegate* sceneDelegate, HdRenderParam* renderParam, HdDirtyBits* dirtyBits)
+void HdUsdccNprMaterial::Sync(HdSceneDelegate* sceneDelegate, HdRenderParam* renderParam, HdDirtyBits* dirtyBits)
 {
-    HdUlrRenderParam* const param = static_cast<HdUlrRenderParam*>(renderParam);
+    HdUsdccNprRenderParam* const param = static_cast<HdUsdccNprRenderParam*>(renderParam);
     *dirtyBits = Clean;
     _SetUnread(renderParam, !param->WantsMaterials());
     // What the scene knows of it from before does no harm: nothing looks at it until a frame asks, and it is read
@@ -384,27 +385,27 @@ void HdUlrMaterial::Sync(HdSceneDelegate* sceneDelegate, HdRenderParam* renderPa
     param->CountReadMaterial();
     // Meshes have been read without the coordinates that it needs now.
     if (param->SetCoordinates(GetId(), told.clear.coordinates))
-        HdUlrDirtyPlacements(sceneDelegate->GetRenderIndex());
-    ulr::Scene* const edits = param->EditScene();
+        HdUsdccNprDirtyPlacements(sceneDelegate->GetRenderIndex());
+    usdcc_npr::Scene* const edits = param->EditScene();
     edits->setMirrorMaterial(GetId(), told.isMirror);
     edits->setClearMaterial(GetId(), std::move(told.clear));
 }
 
-void HdUlrDirtyUnreadMaterials(HdRenderIndex& index)
+void HdUsdccNprDirtyUnreadMaterials(HdRenderIndex& index)
 {
     for (SdfPath const& id : index.GetSprimSubtree(HdPrimTypeTokens->material, SdfPath::AbsoluteRootPath()))
-        if (auto* const material = dynamic_cast<HdUlrMaterial*>(index.GetSprim(HdPrimTypeTokens->material, id));
+        if (auto* const material = dynamic_cast<HdUsdccNprMaterial*>(index.GetSprim(HdPrimTypeTokens->material, id));
             material && material->_isUnread)
             index.GetChangeTracker().MarkSprimDirty(id, HdMaterial::AllDirty);
 }
 
-void HdUlrMaterial::Finalize(HdRenderParam* renderParam)
+void HdUsdccNprMaterial::Finalize(HdRenderParam* renderParam)
 {
     _SetUnread(renderParam, false);
-    ulr::Scene* const edits = static_cast<HdUlrRenderParam*>(renderParam)->EditScene();
+    usdcc_npr::Scene* const edits = static_cast<HdUsdccNprRenderParam*>(renderParam)->EditScene();
     edits->setMirrorMaterial(GetId(), false);
     edits->setClearMaterial(GetId(), 0.0f);
-    static_cast<HdUlrRenderParam*>(renderParam)->SetCoordinates(GetId(), TfToken());
+    static_cast<HdUsdccNprRenderParam*>(renderParam)->SetCoordinates(GetId(), TfToken());
 }
 
 PXR_NAMESPACE_CLOSE_SCOPE

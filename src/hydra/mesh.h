@@ -15,10 +15,10 @@
 
 PXR_NAMESPACE_OPEN_SCOPE
 
-class HdUlrMesh final : public HdMesh
+class HdUsdccNprMesh final : public HdMesh
 {
 public:
-    explicit HdUlrMesh(SdfPath const& id);
+    explicit HdUsdccNprMesh(SdfPath const& id);
 
     HdDirtyBits GetInitialDirtyBitsMask() const override;
     void Sync(HdSceneDelegate* sceneDelegate, HdRenderParam* renderParam, HdDirtyBits* dirtyBits,
@@ -45,20 +45,20 @@ private:
     void _Build(bool sameTopology);
     // Where the mesh was at the times before the frame that the settings ask for, or null if nothing asks or
     // it stands still. `instances` are the places of its instances within an instancer, or null without one.
-    std::shared_ptr<const ulr::Motion> _ReadMotion(HdSceneDelegate* sceneDelegate, HdRenderParam* renderParam,
-                                                    GfMatrix4d const& transform,
-                                                    std::vector<GfMatrix4d> const* instances);
+    std::shared_ptr<const usdcc_npr::Motion> _ReadMotion(HdSceneDelegate* sceneDelegate, HdRenderParam* renderParam,
+                                                         GfMatrix4d const& transform,
+                                                         std::vector<GfMatrix4d> const* instances);
 
     // What meshes that are made from the same have between them.
     struct Shared;
 
-    std::shared_ptr<ulr::Mesh> _mesh;  // the scene's: only ever replaced
+    std::shared_ptr<usdcc_npr::Mesh> _mesh;  // the scene's: only ever replaced
     std::shared_ptr<Shared> _shared;   // null for a surface that is not flat faces
-    ulr::Placement _placement;
+    usdcc_npr::Placement _placement;
     // Kept, as Hydra only sends what changed.
-    ulr::MeshInput _input;
+    usdcc_npr::MeshInput _input;
     HdMeshTopology _topology;
-    ulr::Polygons _polygons;  // its faces
+    usdcc_npr::Polygons _polygons;  // its faces
     struct Coordinates
     {
         TfToken name;
@@ -66,13 +66,13 @@ private:
         HdInterpolation interpolation;
     };
     std::vector<Coordinates> _coordinates;  // those that its materials ask for
-    std::shared_ptr<const ulr::RoundShape> _shape;  // null unless it was one
-    std::shared_ptr<ulr::SubdivisionTopology> _subdivision;  // null unless it is one
+    std::shared_ptr<const usdcc_npr::RoundShape> _shape;  // null unless it was one
+    std::shared_ptr<usdcc_npr::SubdivisionTopology> _subdivision;  // null unless it is one
     bool _isBuilt = false;
-    ulr::MirrorSource _mirror;
-    std::optional<float> _transmission;  // see ulr::Placement
-    ulr::StyleBinding _styles;  // of this prim and those above it, not of its instances
-    HdUlrMotion _motion;        // what they say about its motion
+    usdcc_npr::MirrorSource _mirror;
+    std::optional<float> _transmission;  // see usdcc_npr::Placement
+    usdcc_npr::StyleBinding _styles;  // of this prim and those above it, not of its instances
+    HdUsdccNprMotion _motion;        // what they say about its motion
 };
 
 PXR_NAMESPACE_CLOSE_SCOPE

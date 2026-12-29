@@ -32,7 +32,7 @@ std::string text(double value) { return std::to_string(value); }
 
 const auto kGoOn = [] { return false; };
 
-void addQuad(ulr::MeshInput* input, const GfVec3d& a, const GfVec3d& b, const GfVec3d& c, const GfVec3d& d)
+void addQuad(usdcc_npr::MeshInput* input, const GfVec3d& a, const GfVec3d& b, const GfVec3d& c, const GfVec3d& d)
 {
     const int first = int(input->points.size()), face = int(input->triangles.size()) / 2;
     for (const GfVec3d& p : {a, b, c, d})
@@ -44,9 +44,9 @@ void addQuad(ulr::MeshInput* input, const GfVec3d& a, const GfVec3d& b, const Gf
     }
 }
 
-ulr::MeshInput box(const GfVec3d& low, const GfVec3d& high)
+usdcc_npr::MeshInput box(const GfVec3d& low, const GfVec3d& high)
 {
-    ulr::MeshInput input;
+    usdcc_npr::MeshInput input;
     const auto at = [&](int x, int y, int z) {
         return GfVec3d(x ? high[0] : low[0], y ? high[1] : low[1], z ? high[2] : low[2]);
     };
@@ -72,9 +72,9 @@ bool isSquare(int x, int y)
 }
 
 // The squares that are there, or else what is around them, far beyond the picture.
-ulr::MeshInput floorOf(bool isMirror)
+usdcc_npr::MeshInput floorOf(bool isMirror)
 {
-    ulr::MeshInput input;
+    usdcc_npr::MeshInput input;
     const double low = -0.5 * kSquares * kSquare, reach = 20.0;
     const auto place = [&](int i) { return i < 0 ? -reach : i > kSquares ? reach : low + i * kSquare; };
     for (int y = -1; y <= kSquares; ++y)
@@ -88,22 +88,22 @@ ulr::MeshInput floorOf(bool isMirror)
 struct Object
 {
     std::string name;
-    std::function<void(ulr::Mesh*)> build;
+    std::function<void(usdcc_npr::Mesh*)> build;
     GfMatrix4d transform{1.0};
     bool isMirror = false, isDoubleSided = false;
 };
 
-Object object(const std::string& name, const ulr::MeshInput& input, const GfMatrix4d& transform = GfMatrix4d(1.0))
+Object object(const std::string& name, const usdcc_npr::MeshInput& input, const GfMatrix4d& transform = GfMatrix4d(1.0))
 {
-    return {name, [input](ulr::Mesh* mesh) { mesh->build(input); }, transform};
+    return {name, [input](usdcc_npr::Mesh* mesh) { mesh->build(input); }, transform};
 }
 
 Object ball(const std::string& name, double radius, const GfVec3d& place)
 {
     return {name,
-            [radius](ulr::Mesh* mesh) {
-                mesh->setSurface(std::make_shared<ulr::RoundShape>(ulr::RoundShape::Kind::kSphere, 2, 2.0 * radius,
-                                                                   radius, radius));
+            [radius](usdcc_npr::Mesh* mesh) {
+                mesh->setSurface(std::make_shared<usdcc_npr::RoundShape>(usdcc_npr::RoundShape::Kind::kSphere, 2,
+                                                                         2.0 * radius, radius, radius));
             },
             GfMatrix4d().SetTranslate(place)};
 }
@@ -120,13 +120,13 @@ GfMatrix4d turned(const GfVec3d& axis, double degrees, const GfVec3d& place)
     return GfMatrix4d().SetRotate(GfRotation(axis, degrees)) * GfMatrix4d().SetTranslate(place);
 }
 
-void fill(ulr::Scene* scene, const std::vector<Object>& objects)
+void fill(usdcc_npr::Scene* scene, const std::vector<Object>& objects)
 {
     for (size_t i = 0; i < objects.size(); ++i)
     {
-        const auto mesh = std::make_shared<ulr::Mesh>();
+        const auto mesh = std::make_shared<usdcc_npr::Mesh>();
         objects[i].build(mesh.get());
-        ulr::Placement placement;
+        usdcc_npr::Placement placement;
         placement.instances = {objects[i].transform};
         placement.styles = {{}};
         placement.instanceStyles = {0};
@@ -140,31 +140,31 @@ void fill(ulr::Scene* scene, const std::vector<Object>& objects)
 
 struct Lines
 {
-    std::vector<ulr::Segment> direct, reflected;
+    std::vector<usdcc_npr::Segment> direct, reflected;
     size_t mirrors = 0;
 };
 
-Lines linesOf(const std::vector<Object>& objects, const ulr::Frame& frame)
+Lines linesOf(const std::vector<Object>& objects, const usdcc_npr::Frame& frame)
 {
-    ulr::Scene scene;
+    usdcc_npr::Scene scene;
     fill(&scene, objects);
     Lines lines;
     if (!scene.commit(frame, kGoOn))
         return lines;
-    ulr::StyleTable styles(frame.settings.styles, [](const SdfPath&) { return nullptr; });
+    usdcc_npr::StyleTable styles(frame.settings.styles, [](const SdfPath&) { return nullptr; });
     const std::vector<int> bases(scene.instances().size(), styles.add({}));
     scene.intersect(std::vector<char>(bases.size(), 1), kGoOn);
-    std::vector<ulr::Segment> segments;
-    ulr::findSegments(scene, frame, styles, bases, kGoOn, &segments);
-    for (const ulr::Segment& segment : segments)
-        (ulr::StyleTable::isReflection(segment.style) ? lines.reflected : lines.direct).push_back(segment);
+    std::vector<usdcc_npr::Segment> segments;
+    usdcc_npr::findSegments(scene, frame, styles, bases, kGoOn, &segments);
+    for (const usdcc_npr::Segment& segment : segments)
+        (usdcc_npr::StyleTable::isReflection(segment.style) ? lines.reflected : lines.direct).push_back(segment);
     lines.mirrors = scene.mirrors().size();
     return lines;
 }
 
-ulr::Frame frameFrom(const GfVec3d& eye, const GfVec3d& center, bool isParallel)
+usdcc_npr::Frame frameFrom(const GfVec3d& eye, const GfVec3d& center, bool isParallel)
 {
-    ulr::Frame frame;
+    usdcc_npr::Frame frame;
     frame.width = frame.height = 800;
     frame.window = GfRect2i(GfVec2i(0), 800, 800);
     GfFrustum frustum;
@@ -174,15 +174,15 @@ ulr::Frame frameFrom(const GfVec3d& eye, const GfVec3d& center, bool isParallel)
         frustum.SetPerspective(40.0, 1.0, 0.1, 40.0);
     frame.projection = frustum.ComputeProjectionMatrix();
     frame.view.SetLookAt(eye, center, GfVec3d(0, 0, 1));
-    frame.settings.visibility = method == "clip" ? ulr::Visibility::kClip : ulr::Visibility::kRounding;
+    frame.settings.visibility = method == "clip" ? usdcc_npr::Visibility::kClip : usdcc_npr::Visibility::kRounding;
     frame.settings.styles.reflection.show = true;
     return frame;
 }
 
-double distanceTo(const std::vector<ulr::Segment>& segments, const GfVec2d& p)
+double distanceTo(const std::vector<usdcc_npr::Segment>& segments, const GfVec2d& p)
 {
     double least = HUGE_VAL;
-    for (const ulr::Segment& segment : segments)
+    for (const usdcc_npr::Segment& segment : segments)
     {
         const GfVec2d a(segment.p[0]), along = GfVec2d(segment.p[1]) - a;
         const double square = along.GetLengthSq();
@@ -193,9 +193,9 @@ double distanceTo(const std::vector<ulr::Segment>& segments, const GfVec2d& p)
 }
 
 // Pixels a fifth apart, and both ends.
-void walk(const std::vector<ulr::Segment>& segments, const std::function<void(const GfVec2d&)>& use)
+void walk(const std::vector<usdcc_npr::Segment>& segments, const std::function<void(const GfVec2d&)>& use)
 {
-    for (const ulr::Segment& segment : segments)
+    for (const usdcc_npr::Segment& segment : segments)
     {
         const GfVec2d a(segment.p[0]), b(segment.p[1]);
         const int count = int((b - a).GetLength() * 5.0) + 1;
@@ -206,8 +206,8 @@ void walk(const std::vector<ulr::Segment>& segments, const std::function<void(co
 
 // Whether two sets of lines cover each other. A few places of a thousand may not: rays miss what is smaller than the way
 // from one to the next.
-void checkSame(const std::string& what, const std::vector<ulr::Segment>& a, const std::vector<ulr::Segment>& b,
-               double tolerance, double mostOff)
+void checkSame(const std::string& what, const std::vector<usdcc_npr::Segment>& a,
+               const std::vector<usdcc_npr::Segment>& b, double tolerance, double mostOff)
 {
     size_t total = 0, off = 0;
     double worst = 0.0;
@@ -256,10 +256,10 @@ std::vector<T> operator+(std::vector<T> a, const std::vector<T>& b)
 }
 
 // What of the direct lines belongs to a copy, as the last `count` objects.
-std::vector<ulr::Segment> linesOfLast(const Lines& lines, size_t objects, size_t count)
+std::vector<usdcc_npr::Segment> linesOfLast(const Lines& lines, size_t objects, size_t count)
 {
-    std::vector<ulr::Segment> result;
-    for (const ulr::Segment& segment : lines.direct)
+    std::vector<usdcc_npr::Segment> result;
+    for (const usdcc_npr::Segment& segment : lines.direct)
         if (segment.primId >= int(objects - count))
             result.push_back(segment);
     return result;
@@ -275,7 +275,7 @@ void testCopy()
         {
             const std::string name = std::string(isRound ? "a ball" : "boxes") + (isParallel ? ", parallel" : "");
             std::printf("-- a mirror and an opening: %s\n", name.c_str());
-            ulr::Frame frame = frameFrom(GfVec3d(0.7, -6, 3.2), GfVec3d(0, 0, 0.1), isParallel);
+            usdcc_npr::Frame frame = frameFrom(GfVec3d(0.7, -6, 3.2), GfVec3d(0, 0, 0.1), isParallel);
             frame.settings.curveTolerance = 0.02f;
             std::vector<Object> objects = furniture();
             if (isRound)
@@ -294,7 +294,7 @@ void testCopy()
 
 void testCovered()
 {
-    const ulr::Frame frame = frameFrom(GfVec3d(0.7, -6, 3.2), GfVec3d(0, 0, 0.1), false);
+    const usdcc_npr::Frame frame = frameFrom(GfVec3d(0.7, -6, 3.2), GfVec3d(0, 0, 0.1), false);
     const std::vector<Object> objects = std::vector<Object>{kMirror} + furniture();
     const Lines lines = linesOf(objects, frame);
 
@@ -335,7 +335,7 @@ void testCovered()
     int i = 0;
     for (const Lines* const of : {&standing, &floating, &sunk})
     {
-        for (const ulr::Segment& segment : of->reflected)
+        for (const usdcc_npr::Segment& segment : of->reflected)
             length[i] += double((segment.p[1] - segment.p[0]).GetLength());
         ++i;
     }
@@ -345,7 +345,7 @@ void testCovered()
     check(!standing.reflected.empty(), "but it is in the mirror");
 
     std::printf("-- without hiding lines\n");
-    ulr::Frame open = frame;
+    usdcc_npr::Frame open = frame;
     open.settings.hideOccluded = false;
     const Lines all = linesOf(objects, open);
     double before = 0.0, after = 0.0;
@@ -356,7 +356,7 @@ void testCovered()
     std::printf("-- what a line is named after\n");
     bool isMirror = !lines.reflected.empty(), isPlane = true;
     const GfMatrix4d toClip = frame.view * frame.projection;
-    for (const ulr::Segment& segment : lines.reflected)
+    for (const usdcc_npr::Segment& segment : lines.reflected)
     {
         isMirror = isMirror && segment.mirror[0] == 0 && segment.mirror[2] >= 0 && segment.primId > 0;
         for (int k = 0; k < 2; ++k)
@@ -369,14 +369,14 @@ void testCovered()
     check(isMirror, "the mirror, and the object");
     check(isPlane, "its depth is the one of the mirror");
     check(std::none_of(lines.direct.begin(), lines.direct.end(),
-                       [](const ulr::Segment& segment) { return segment.mirror[0] >= 0; }),
+                       [](const usdcc_npr::Segment& segment) { return segment.mirror[0] >= 0; }),
           "no other line has one");
 }
 
 // An object that is in the mirror only is as fine as one in the picture.
 void testFine()
 {
-    const ulr::Frame frame = frameFrom(GfVec3d(0.7, -6, 3.2), GfVec3d(0, -0.5, 0), false);
+    const usdcc_npr::Frame frame = frameFrom(GfVec3d(0.7, -6, 3.2), GfVec3d(0, -0.5, 0), false);
     const std::vector<Object> objects = {ball("Ball", 0.7, GfVec3d(0.2, 1.2, 3.6))};
     const Lines seen = linesOf(std::vector<Object>{kMirror} + objects, frame);
     const std::vector<Object> all = std::vector<Object>{kAround} + objects + flipped(objects);
@@ -390,27 +390,31 @@ void testFine()
 
 void testPlanes()
 {
-    const auto flatsOf = [](const std::function<void(ulr::Mesh*)>& build) {
-        ulr::Mesh mesh;
+    const auto flatsOf = [](const std::function<void(usdcc_npr::Mesh*)>& build) {
+        usdcc_npr::Mesh mesh;
         build(&mesh);
-        return ulr::findFlats(mesh, [](int) { return true; });
+        return usdcc_npr::findFlats(mesh, [](int) { return true; });
     };
-    const auto count = [&](const char* what, const std::function<void(ulr::Mesh*)>& build, size_t expected) {
+    const auto count = [&](const char* what, const std::function<void(usdcc_npr::Mesh*)>& build, size_t expected) {
         const size_t found = flatsOf(build).size();
         check(found == expected, std::string(what) + ": " + std::to_string(found) + " flat parts");
     };
-    const auto of = [](const ulr::MeshInput& input) { return [input](ulr::Mesh* mesh) { mesh->build(input); }; };
-    const auto round = [](ulr::RoundShape::Kind kind, double top) {
-        return [=](ulr::Mesh* mesh) { mesh->setSurface(std::make_shared<ulr::RoundShape>(kind, 2, 2.0, 1.0, top)); };
+    const auto of = [](const usdcc_npr::MeshInput& input) {
+        return [input](usdcc_npr::Mesh* mesh) { mesh->build(input); };
+    };
+    const auto round = [](usdcc_npr::RoundShape::Kind kind, double top) {
+        return [=](usdcc_npr::Mesh* mesh) {
+            mesh->setSurface(std::make_shared<usdcc_npr::RoundShape>(kind, 2, 2.0, 1.0, top));
+        };
     };
 
     std::printf("-- the flat parts of a mesh\n");
     count("a box", of(box(GfVec3d(-1), GfVec3d(1, 2, 3))), 6);
     count("a floor with a hole", of(floorOf(true)), 1);
-    count("a ball", round(ulr::RoundShape::Kind::kSphere, 1.0), 0);
-    count("a cylinder", round(ulr::RoundShape::Kind::kCylinder, 1.0), 2);
-    count("a cone", round(ulr::RoundShape::Kind::kCylinder, 0.0), 1);
-    ulr::MeshInput globe;
+    count("a ball", round(usdcc_npr::RoundShape::Kind::kSphere, 1.0), 0);
+    count("a cylinder", round(usdcc_npr::RoundShape::Kind::kCylinder, 1.0), 2);
+    count("a cone", round(usdcc_npr::RoundShape::Kind::kCylinder, 0.0), 1);
+    usdcc_npr::MeshInput globe;
     const int columns = 40, rows = 20;
     const auto onBall = [&](int u, int v) {
         const double a = 2.0 * M_PI * u / columns, b = M_PI * v / rows;
@@ -421,33 +425,34 @@ void testPlanes()
             addQuad(&globe, onBall(u, v), onBall(u, v + 1), onBall(u + 1, v + 1), onBall(u + 1, v));
     count("a ball of faces", of(globe), 0);
     double area = 0.0;
-    for (const ulr::Flat& flat : flatsOf(of(floorOf(true))))
+    for (const usdcc_npr::Flat& flat : flatsOf(of(floorOf(true))))
         area += flat.area;
     check(std::abs(area - (100 - 16 - 6) * 0.25) < 1e-6, "of the right size: " + text(area));
 
     std::printf("-- tiles in one plane\n");
     // Placed one by one, turned, and far from the origin.
     const GfMatrix4d place = turned(GfVec3d(1, -2, 0.7), 73, GfVec3d(310, -120, 95));
-    std::vector<ulr::MirrorPart> parts;
-    ulr::Mesh tile;
+    std::vector<usdcc_npr::MirrorPart> parts;
+    usdcc_npr::Mesh tile;
     tile.build(box(GfVec3d(-0.45, -0.45, -0.1), GfVec3d(0.45, 0.45, 0)));
-    const std::vector<ulr::Flat> flats = ulr::findFlats(tile, [](int) { return true; });
-    const ulr::Flat top = *std::find_if(flats.begin(), flats.end(), [](const ulr::Flat& f) { return f.normal[2] > 0.9; });
+    const std::vector<usdcc_npr::Flat> flats = usdcc_npr::findFlats(tile, [](int) { return true; });
+    const usdcc_npr::Flat top =
+        *std::find_if(flats.begin(), flats.end(), [](const usdcc_npr::Flat& f) { return f.normal[2] > 0.9; });
     for (int i = 0; i < 900; ++i)
     {
         const GfMatrix4d at(GfMatrix4f(GfMatrix4d().SetTranslate(GfVec3d(i % 30, i / 30, 0)) * place));
-        parts.push_back(ulr::placeFlat(top, i, at, ulr::roundingOf(tile, at), false));
+        parts.push_back(usdcc_npr::placeFlat(top, i, at, usdcc_npr::roundingOf(tile, at), false));
     }
-    std::vector<ulr::MirrorPlane> planes = ulr::findPlanes(parts);
+    std::vector<usdcc_npr::MirrorPlane> planes = usdcc_npr::findPlanes(parts);
     check(planes.size() == 1 && planes[0].parts.size() == 900, "are one mirror: " + std::to_string(planes.size()));
     check(std::abs(planes[0].area - 900 * 0.81) < 1e-3, "as large as all of them: " + text(planes[0].area));
     // A tilt of 1/10 of a degree is not flat, and neither is a step.
     for (const GfMatrix4d& off : {turned(GfVec3d(1, 0, 0), 0.1, GfVec3d(40, 0, 0)),
                                   turned(GfVec3d(1, 0, 0), 0.0, GfVec3d(40, 0, 1e-3))})
     {
-        std::vector<ulr::MirrorPart> with = parts;
-        with.push_back(ulr::placeFlat(top, 900, off * place, ulr::roundingOf(tile, off * place), false));
-        planes = ulr::findPlanes(with);
+        std::vector<usdcc_npr::MirrorPart> with = parts;
+        with.push_back(usdcc_npr::placeFlat(top, 900, off * place, usdcc_npr::roundingOf(tile, off * place), false));
+        planes = usdcc_npr::findPlanes(with);
         check(planes.size() == 2 && planes[0].parts.size() == 900, "but not with one that is not in the plane");
     }
 }
@@ -456,7 +461,7 @@ void testPlanes()
 // does, so the work is counted: each part is gone through only so often, however many there are.
 void testMany()
 {
-    ulr::MeshInput globe;
+    usdcc_npr::MeshInput globe;
     const int columns = 700, rows = 350;
     const auto onBall = [&](int u, int v) {
         const double a = 2.0 * M_PI * u / columns, b = M_PI * v / rows;
@@ -472,11 +477,11 @@ void testMany()
             globe.triangles.push_back(GfVec3i(a, a + columns, b + columns));
             globe.triangles.push_back(GfVec3i(a, b + columns, b));
         }
-    ulr::Mesh mesh;
+    usdcc_npr::Mesh mesh;
     mesh.build(globe);
     const auto start = std::chrono::steady_clock::now();
     size_t steps = 0;
-    const size_t found = ulr::findFlats(mesh, [](int) { return true; }, &steps).size();
+    const size_t found = usdcc_npr::findFlats(mesh, [](int) { return true; }, &steps).size();
     const double seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
     const size_t triangles = mesh.triangles().size();
     std::printf("     %.2f s\n", seconds);
@@ -487,13 +492,13 @@ void testMany()
 
 void testLimits()
 {
-    const ulr::Frame frame = frameFrom(GfVec3d(0.7, -6, 3.2), GfVec3d(0, 0, 0.1), false);
+    const usdcc_npr::Frame frame = frameFrom(GfVec3d(0.7, -6, 3.2), GfVec3d(0, 0, 0.1), false);
     const Object thing = object("Thing", box(GfVec3d(-0.5, -0.5, 0.2), GfVec3d(0.5, 0.5, 1)));
-    const auto mirrorsOf = [&](const std::vector<Object>& objects, const ulr::Frame& of) {
+    const auto mirrorsOf = [&](const std::vector<Object>& objects, const usdcc_npr::Frame& of) {
         return linesOf(objects + std::vector<Object>{thing}, of);
     };
     std::printf("-- which side\n");
-    const ulr::Frame below = frameFrom(GfVec3d(0.7, -6, -3.2), GfVec3d(0, 0, -0.1), false);
+    const usdcc_npr::Frame below = frameFrom(GfVec3d(0.7, -6, -3.2), GfVec3d(0, 0, -0.1), false);
     Lines lines = mirrorsOf({kMirror}, below);
     check(lines.mirrors == 0 && lines.reflected.empty(), "the back of a mirror is none");
     const Object under = object("Under", box(GfVec3d(-0.5, -0.5, -1), GfVec3d(0.5, 0.5, -0.2)));
@@ -515,18 +520,18 @@ void testLimits()
     for (int i = 0; i < 10; ++i)
     {
         const double size = 0.1 + 0.05 * i;
-        ulr::MeshInput step;
+        usdcc_npr::MeshInput step;
         addQuad(&step, GfVec3d(-size, 0, 0), GfVec3d(size, 0, 0), GfVec3d(size, size, 0), GfVec3d(-size, size, 0));
         steps.push_back(mirror(object("Step" + std::to_string(i), step,
                                       GfMatrix4d().SetTranslate(GfVec3d(0.3 * i - 1.5, -1.5, -0.05 * i)))));
     }
-    ulr::Scene scene;
+    usdcc_npr::Scene scene;
     fill(&scene, steps);
     scene.commit(frame, kGoOn);
     check(scene.mirrors().size() == 8, "eight count: " + std::to_string(scene.mirrors().size()));
     check(scene.leftOutMirrors().find("</Step1>") != std::string::npos, "and it says which do not: " +
                                                                             scene.leftOutMirrors());
-    ulr::Frame more = frame;
+    usdcc_npr::Frame more = frame;
     more.settings.mirrors = 10;
     scene.commit(more, kGoOn);
     check(scene.mirrors().size() == 10 && scene.leftOutMirrors().empty(), "or as many as one asks for");
@@ -563,11 +568,11 @@ struct Stage
     static void setMirror(const UsdPrim& prim, bool isMirror)
     {
         UsdGeomPrimvarsAPI(prim)
-            .CreatePrimvar(TfToken("line:mirror"), SdfValueTypeNames->Bool, UsdGeomTokens->constant)
+            .CreatePrimvar(TfToken("npr:mirror"), SdfValueTypeNames->Bool, UsdGeomTokens->constant)
             .Set(isMirror);
     }
 
-    void bind(const UsdPrim& prim, const char* style, const char* relationship = "line:reflection:style")
+    void bind(const UsdPrim& prim, const char* style, const char* relationship = "npr:reflection:style")
     {
         prim.CreateRelationship(TfToken(relationship), false).SetTargets({SdfPath(style)});
     }
@@ -589,7 +594,7 @@ int pixelsInMirror(const Result& result, int side = 0)
     return count;
 }
 
-const char* const kShow = "line:reflection:show";
+const char* const kShow = "npr:reflection:show";
 
 void testPicture()
 {
@@ -628,9 +633,9 @@ void testPicture()
     check(isPicked || !engineParameters().gpuEnabled, "a click there picks the mirror");
 
     std::printf("-- settings\n");
-    viewport.set("line:reflection:opacity", VtValue(1.0f));
-    viewport.set("line:reflection:width", VtValue(4.0f));
-    viewport.set("line:reflection:color", VtValue(GfVec3f(1, 0, 0)));
+    viewport.set("npr:reflection:opacity", VtValue(1.0f));
+    viewport.set("npr:reflection:width", VtValue(4.0f));
+    viewport.set("npr:reflection:color", VtValue(GfVec3f(1, 0, 0)));
     const Result wide = viewport.render();
     double red = 0.0, all = 0.0;
     for (int y = 65; y < 135; ++y)
@@ -642,16 +647,16 @@ void testPicture()
             }
     check(all > 0.0 && std::abs(red / all - 1.0) < 1e-3, "a color");
     check(pixelsInMirror(wide) > pixelsInMirror(with) * 3 / 2, "a width: " + std::to_string(pixelsInMirror(wide)));
-    viewport.set("line:reflection:mirrors", VtValue(0));
+    viewport.set("npr:reflection:mirrors", VtValue(0));
     check(viewport.render().color == without.color, "no mirrors");
-    viewport.set("line:reflection:mirrors", VtValue(8));
+    viewport.set("npr:reflection:mirrors", VtValue(8));
     viewport.set(kShow, VtValue(false));
     check(viewport.render().color == without.color, "and off again");
 
     std::printf("-- a file\n");
     viewport.set(kShow, VtValue(true));
     viewport.render();
-    const std::filesystem::path file = std::filesystem::temp_directory_path() / ("ulr_mirror_" + method + ".svg");
+    const std::filesystem::path file = std::filesystem::temp_directory_path() / ("usdcc_npr_mirror_" + method + ".svg");
     check(viewport.invoke("writeSvg", {{"file", VtValue(file.string())}}), "is written");
     std::ifstream stream(file);
     std::stringstream content;
@@ -672,8 +677,8 @@ void testStyles()
     UsdGeomXformCommonAPI(scene.cube).SetTranslate(GfVec3d(1.8, 9, 0));
     Viewport viewport(scene.stage, SdfPath("/Camera"));
     const UsdPrim pale = scene.style("/Pale"), none = scene.style("/None");
-    pale.CreateAttribute(TfToken("line:color"), SdfValueTypeNames->Color3f).Set(GfVec3f(0, 0, 1));
-    none.CreateAttribute(TfToken("line:show"), SdfValueTypeNames->Bool).Set(false);
+    pale.CreateAttribute(TfToken("npr:color"), SdfValueTypeNames->Color3f).Set(GfVec3f(0, 0, 1));
+    none.CreateAttribute(TfToken("npr:show"), SdfValueTypeNames->Bool).Set(false);
     check(pixelsInMirror(viewport.render()) == 0, "nothing by itself");
     scene.bind(second.GetPrim(), "/Pale");
     const Result one = viewport.render();
@@ -689,7 +694,7 @@ void testStyles()
     const Result other = viewport.render();
     check(pixelsInMirror(other, -1) == 0 && pixelsInMirror(other, 1) > 50, "or wants none");
     scene.bind(scene.stage->GetPrimAtPath(SdfPath("/World")), "/None");
-    second.GetPrim().RemoveProperty(TfToken("line:reflection:style"));
+    second.GetPrim().RemoveProperty(TfToken("npr:reflection:style"));
     check(pixelsInMirror(viewport.render()) == 0, "and so do the prims below one");
 }
 
@@ -721,7 +726,7 @@ std::vector<float> over(const std::vector<float>& top, const std::vector<float>&
 // The lines in mirrors by themselves, and all the others.
 void testParts()
 {
-    const char *const kReflection = "line:reflection", *const kDirect = "line:direct";
+    const char *const kReflection = "npr:reflection", *const kDirect = "npr:direct";
     Stage scene;
     // In front of the mirror, across what is in it.
     UsdGeomCube bar = UsdGeomCube::Define(scene.stage, SdfPath("/Bar"));
@@ -748,13 +753,13 @@ void testParts()
         return alpha;
     };
     check(most(strong) == 1.0f, "a line in a mirror is as strong as another by itself: " + text(most(strong)));
-    viewport.set("line:opacity", VtValue(0.75f));
+    viewport.set("npr:opacity", VtValue(0.75f));
     viewport.render();
     check(most(viewport.color(kReflection)) == 0.75f, "also if that is not whole");
-    viewport.set("line:opacity", VtValue(1.0f));
+    viewport.set("npr:opacity", VtValue(1.0f));
     const UsdPrim faint = scene.style("/Faint");
-    faint.CreateAttribute(TfToken("line:opacity"), SdfValueTypeNames->Float).Set(0.25f);
-    const TfToken styleOf("line:reflection:style");
+    faint.CreateAttribute(TfToken("npr:opacity"), SdfValueTypeNames->Float).Set(0.25f);
+    const TfToken styleOf("npr:reflection:style");
     for (const UsdPrim& prim : scene.stage->GetPseudoRoot().GetChildren())
         prim.CreateRelationship(styleOf).SetTargets({SdfPath("/Faint")});
     viewport.render();
@@ -763,7 +768,7 @@ void testParts()
     for (UsdPrim prim : scene.stage->GetPseudoRoot().GetChildren())
         prim.RemoveProperty(styleOf);
     std::printf("-- with an opacity\n");
-    viewport.set("line:reflection:opacity", VtValue(0.4f));
+    viewport.set("npr:reflection:opacity", VtValue(0.4f));
     viewport.addColors({});
     const std::vector<float> with = viewport.render().color;
     viewport.addColors({kReflection, kDirect});
@@ -790,25 +795,25 @@ void testParts()
     viewport.addColors({kReflection, kDirect});
 
     std::printf("-- hidden lines\n");
-    viewport.set("line:hidden:show", VtValue(true));
+    viewport.set("npr:hidden:show", VtValue(true));
     viewport.render();
     check(difference(viewport.color(kReflection), reflected) == 0.0, "are not among those in mirrors");
     const double more = coverage(viewport.color(kDirect)) - coverage(direct);
     check(more > 5.0, "but among the others: " + text(more));
-    viewport.set("line:hidden:show", VtValue(false));
+    viewport.set("npr:hidden:show", VtValue(false));
 
     std::printf("-- a sheet\n");
-    viewport.set("line:paper:show", VtValue(true));
+    viewport.set("npr:paper:show", VtValue(true));
     const std::vector<float> sheet = viewport.render().color;
     check(coverage(sheet) == double(kSize) * kSize, "is under the picture");
     check(difference(viewport.color(kReflection), reflected) == 0.0 &&
               difference(viewport.color(kDirect), direct) == 0.0,
           "and in neither part");
-    viewport.set("line:paper:show", VtValue(false));
+    viewport.set("npr:paper:show", VtValue(false));
 
     std::printf("-- a brush\n");
-    viewport.set("line:medium", VtValue(TfToken("oil")));
-    viewport.set("line:width", VtValue(6.0f));
+    viewport.set("npr:medium", VtValue(TfToken("oil")));
+    viewport.set("npr:width", VtValue(6.0f));
     viewport.set(kShow, VtValue(false));
     const std::vector<float> painted = viewport.render().color;
     check(coverage(viewport.color(kReflection)) == 0.0, "nothing is in mirrors if nobody asks for lines there");
@@ -817,12 +822,12 @@ void testParts()
     viewport.render();
     check(coverage(viewport.color(kReflection)) > 100.0 && difference(viewport.color(kDirect), painted) == 0.0,
           "a line has the same brush with mirrors: " + text(difference(viewport.color(kDirect), painted)));
-    viewport.set("line:medium", VtValue(TfToken("ink")));
+    viewport.set("npr:medium", VtValue(TfToken("ink")));
     // Every line runs into the paper in its own way.
-    viewport.set("line:bleed", VtValue(4.0f));
+    viewport.set("npr:bleed", VtValue(4.0f));
     parts("ink that bleeds", kHalf);
-    viewport.set("line:bleed", VtValue(0.0f));
-    viewport.set("line:width", VtValue(1.5f));
+    viewport.set("npr:bleed", VtValue(0.0f));
+    viewport.set("npr:width", VtValue(1.5f));
 
     std::printf("-- a lens\n");
     UsdGeomCamera camera(scene.stage->GetPrimAtPath(SdfPath("/Camera")));
@@ -832,7 +837,7 @@ void testParts()
     camera.CreateFStopAttr().Set(2.0f);
     viewport.render();
     const std::vector<float> sharp = viewport.color(kReflection), bar1 = viewport.color(kDirect);
-    viewport.set("line:depthOfField", VtValue(true));
+    viewport.set("npr:depthOfField", VtValue(true));
     viewport.render();
     const std::vector<float> blurred = viewport.color(kReflection);
     const auto strongest = [](const std::vector<float>& color) {
@@ -949,7 +954,7 @@ void testMaterials()
     polish.Set(0.0f);
     Stage::setMirror(scene.mirror.GetPrim(), false);
     check(pixelsInMirror(viewport.render()) == 0, "or none");
-    scene.mirror.GetPrim().RemoveProperty(TfToken("primvars:line:mirror"));
+    scene.mirror.GetPrim().RemoveProperty(TfToken("primvars:npr:mirror"));
     check(pixelsInMirror(viewport.render()) > 200, "or what its material says");
 
     std::printf("-- a part of a mesh\n");
@@ -1010,8 +1015,8 @@ void testShapes()
     UsdGeomMesh tile = addPanel(scene.stage, "/Tiles/Tile", 1.0f, 0.0f);
     Stage::setMirror(tile.GetPrim(), true);
     const UsdPrim none = scene.style("/None");
-    none.CreateAttribute(TfToken("line:show"), SdfValueTypeNames->Bool).Set(false);
-    scene.bind(tile.GetPrim(), "/None", "line:style");
+    none.CreateAttribute(TfToken("npr:show"), SdfValueTypeNames->Bool).Set(false);
+    scene.bind(tile.GetPrim(), "/None", "npr:style");
     tiles.CreatePrototypesRel().SetTargets({tile.GetPath()});
     VtVec3fArray places;
     for (int i = 0; i < 9; ++i)

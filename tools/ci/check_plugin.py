@@ -1,5 +1,5 @@
-"""Checks the installed plugin over OpenUSD: that OpenUSD finds and loads hdUlr and usdccSmear and finds
-the schemas, and that hdUlr draws a scene's lines, and only lines, as usdcc's own check of the pack does.
+"""Checks the installed plugin over OpenUSD: that OpenUSD finds and loads hdUsdccNpr and usdccSmear and finds
+the schemas, and that hdUsdccNpr draws a scene's lines, and only lines, as usdcc's own check of the pack does.
 
     python tools/ci/check_plugin.py <scene.usda>
 
@@ -48,12 +48,12 @@ def read_png(path):
 
 def main():
     scene = sys.argv[1]
-    for name in "hdUlr", "usdccSmear":
+    for name in "hdUsdccNpr", "usdccSmear":
         plugin = Plug.Registry().GetPluginWithName(name)
         assert plugin is not None, f"OpenUSD did not find {name}"
         assert plugin.Load(), f"{name} failed to load"
     listed = {t.typeName for t in Plug.Registry.GetAllDerivedTypes(Tf.Type.FindByName("HdRendererPlugin"))}
-    assert "HdUlrRendererPlugin" in listed, f"HdUlrRendererPlugin missing from {listed}"
+    assert "HdUsdccNprRendererPlugin" in listed, f"HdUsdccNprRendererPlugin missing from {listed}"
 
     for schema in "LineStyle", "LineStyleBindingAPI", "LineSettingsAPI":
         assert Usd.SchemaRegistry.GetTypeFromSchemaTypeName(schema), f"OpenUSD did not find the schema {schema}"
@@ -61,14 +61,14 @@ def main():
     picture = os.path.join(tempfile.mkdtemp(), "check.png")
     stage = Usd.Stage.Open(scene)
     camera = next(UsdGeom.Camera(p) for p in stage.Traverse() if p.IsA(UsdGeom.Camera))
-    recorder = UsdAppUtils.FrameRecorder("HdUlrRendererPlugin", False)
+    recorder = UsdAppUtils.FrameRecorder("HdUsdccNprRendererPlugin", False)
     recorder.SetImageWidth(320)
     t0 = time.time()
     recorder.Record(stage, camera, Usd.TimeCode.Default(), picture)
     dt = time.time() - t0
 
     # The lines are black and the rest is transparent, so the alpha is what there is to see. Lines are as wide
-    # as line:referenceHeight makes them, 1.5 pixels of 1080 rows, so they cover the same part of a picture of
+    # as npr:referenceHeight makes them, 1.5 pixels of 1080 rows, so they cover the same part of a picture of
     # any size: about a hundredth of this scene.
     width, height, channels, rows = read_png(picture)
     assert channels == 4, f"The picture has {channels} channels, and no alpha"

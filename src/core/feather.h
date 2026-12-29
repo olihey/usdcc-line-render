@@ -6,7 +6,7 @@
 
 #include <cstdint>
 
-namespace ulr {
+namespace usdcc_npr {
 
 // How much ink there is `beyond` pixels outside the border of a line, whose nearest place is `border`: from 0 to 1,
 // and 0 from `reach` pixels on. The same for all of a stroke with that key.
@@ -15,4 +15,4 @@ double featherAt(const pxr::GfVec2f& border, double beyond, double reach, uint32
 // The most that can be there, whatever the border.
 double mostFeatherAt(double beyond, double reach);
 
-}  // namespace ulr
+}  // namespace usdcc_npr

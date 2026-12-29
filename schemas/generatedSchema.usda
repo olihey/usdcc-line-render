@@ -20,55 +20,55 @@ class "LineLookAPI" (
     doc = "The look of lines. On a RenderSettings prim it goes for all lines that have no style."
 )
 {
-    float line:bleed = 0 (
+    float npr:bleed = 0 (
         customData = {
             string userDocBrief = "For ink: how far it runs out of a line at most, as a multiple of the width, up to 4."
         }
         doc = "For ink: how far it runs out of a line at most, as a multiple of the width, up to 4."
     )
-    color3f line:color = (0, 0, 0) (
+    color3f npr:color = (0, 0, 0) (
         customData = {
             string userDocBrief = "Linear."
         }
         doc = "Linear."
     )
-    float[] line:dashes = [] (
+    float[] npr:dashes = [] (
         customData = {
             string userDocBrief = "The lengths of dashes and gaps in turn, as multiples of the width."
         }
         doc = "The lengths of dashes and gaps in turn, as multiples of the width. Empty is a solid line, and a dash of length 0 a round dot: [10, 3, 0, 3] is a center line."
     )
-    token line:medium = "ink" (
+    token npr:medium = "ink" (
         allowedTokens = ["ink", "pencil", "pastel", "crayon", "oil", "watercolor", "airbrush"]
         customData = {
             string userDocBrief = "What the lines are drawn with."
         }
         doc = "What the lines are drawn with. All but ink and airbrush feel the paper."
     )
-    float line:opacity = 1 (
+    float npr:opacity = 1 (
         customData = {
             string userDocBrief = "From 0 to 1."
         }
         doc = "From 0 to 1. For watercolor it is how much pigment is in the water."
     )
-    float line:referenceHeight = 1080 (
+    float npr:referenceHeight = 1080 (
         customData = {
             string userDocBrief = "The height of the picture, in pixels, in which the width is right."
         }
         displayName = "Reference Height"
         doc = "The height of the picture, in pixels, in which the width is right. In a picture of another height the line is as much wider or thinner, so it looks the same at any size. 0 is a width in pixels of any picture. On a RenderSettings prim it goes for all lengths in pixels, and for the styles that have none: with 0 there, every width is in pixels of the picture."
     )
-    bool line:show = 1 (
+    bool npr:show = 1 (
         customData = {
             string userDocBrief = "Whether the lines are drawn."
         }
         doc = "Whether the lines are drawn."
     )
-    float line:width = 1.5 (
+    float npr:width = 1.5 (
         customData = {
-            string userDocBrief = "Pixels, in a picture as high as line:referenceHeight."
+            string userDocBrief = "Pixels, in a picture as high as npr:referenceHeight."
         }
-        doc = "Pixels, in a picture as high as line:referenceHeight. All other lengths of a style are multiples of it, so it scales the whole look."
+        doc = "Pixels, in a picture as high as npr:referenceHeight. All other lengths of a style are multiples of it, so it scales the whole look."
     )
 }
 
@@ -79,103 +79,103 @@ class "LineHandAPI" (
     doc = "Lines as a hand draws them. All lengths are multiples of the line's width."
 )
 {
-    float line:breakAngle = 180 (
+    float npr:breakAngle = 180 (
         customData = {
             string userDocBrief = "Degrees."
         }
         doc = "Degrees. A sharper turn ends one stroke and starts another."
     )
-    bool line:buildup = 0 (
+    bool npr:buildup = 0 (
         customData = {
             string userDocBrief = "Strokes that are not opaque get darker where they overlap."
         }
         doc = "Strokes that are not opaque get darker where they overlap."
     )
-    int line:copies = 1 (
+    int npr:copies = 1 (
         customData = {
             string userDocBrief = "How often a line is drawn, up to 16 times."
         }
         doc = "How often a line is drawn, up to 16 times. Without a wobble the copies lie on each other."
     )
-    float line:distanceWeight = 0 (
+    float npr:distanceWeight = 0 (
         customData = {
             string userDocBrief = "How much lines get thinner with distance, from 0 to 1."
         }
         doc = "How much lines get thinner with distance, from 0 to 1. With 1, one twice as far is half as wide."
     )
-    float line:extend = 0 (
+    float npr:extend = 0 (
         customData = {
             string userDocBrief = "How far a line goes past a corner."
         }
         doc = "How far a line goes past a corner. A negative one stops before it."
     )
-    bool line:flatEnds = 0 (
+    bool npr:flatEnds = 0 (
         customData = {
             string userDocBrief = "Ends are cut off square."
         }
         doc = "Ends are cut off square."
     )
-    float line:fullDistance = 0 (
+    float npr:fullDistance = 0 (
         customData = {
             string userDocBrief = "Where a line has its own width then, in the scene's unit."
         }
         doc = "Where a line has its own width then, in the scene's unit. 0 is as far as the scene's middle."
     )
-    float line:gap = 0 (
+    float npr:gap = 0 (
         customData = {
             string userDocBrief = "What stays free where a line goes behind another one."
         }
         doc = "What stays free where a line goes behind another one."
     )
-    float line:nibAngle = 40 (
+    float npr:nibAngle = 40 (
         customData = {
             string userDocBrief = "Degrees from the horizontal, of the nib's long side."
         }
         doc = "Degrees from the horizontal, of the nib's long side."
     )
-    float line:nibContrast = 0 (
+    float npr:nibContrast = 0 (
         customData = {
             string userDocBrief = "0 for a round nib, 1 for a flat one without a thickness."
         }
         doc = "0 for a round nib, 1 for a flat one without a thickness."
     )
-    float line:pressure = 0 (
+    float npr:pressure = 0 (
         customData = {
             string userDocBrief = "How much the width goes up and down, from 0 to 1."
         }
         doc = "How much the width goes up and down, from 0 to 1."
     )
-    int line:seed = 0 (
+    int npr:seed = 0 (
         customData = {
             string userDocBrief = "Another number gives another wobble."
         }
         doc = "Another number gives another wobble. One that changes with the frame makes lines boil."
     )
-    float line:shapeWeight = 0 (
+    float npr:shapeWeight = 0 (
         customData = {
             string userDocBrief = "From -1 to 1: how much of the width a line loses by the shape of the surface."
         }
         doc = "From -1 to 1: how much of the width a line loses by the shape of the surface."
     )
-    float line:taper = 0 (
+    float npr:taper = 0 (
         customData = {
             string userDocBrief = "The length on which an end runs out."
         }
         doc = "The length on which an end runs out. An end that something hides stays wide."
     )
-    float line:tip = 0 (
+    float npr:tip = 0 (
         customData = {
             string userDocBrief = "How wide a line is at such an end, as a part of its width."
         }
         doc = "How wide a line is at such an end, as a part of its width."
     )
-    float line:wobble = 0 (
+    float npr:wobble = 0 (
         customData = {
             string userDocBrief = "How far a line strays to each side."
         }
         doc = "How far a line strays to each side."
     )
-    float line:wobbleLength = 50 (
+    float npr:wobbleLength = 50 (
         customData = {
             string userDocBrief = "From one bulge of the wobble, or of the pressure, to the next."
         }
@@ -190,25 +190,25 @@ class "LineDryMediaAPI" (
     doc = "Pencil, pastel and crayon."
 )
 {
-    float line:darkness = 0.88 (
+    float npr:darkness = 0.88 (
         customData = {
             string userDocBrief = "How dark one stroke gets at most."
         }
         doc = "How dark one stroke gets at most. A pastel and a crayon have 0.97 where nothing is said."
     )
-    float line:smudge = 0 (
+    float npr:smudge = 0 (
         customData = {
             string userDocBrief = "For pencil and pastel: how much of the dust is loose and spreads, from 0 to 1."
         }
         doc = "For pencil and pastel: how much of the dust is loose and spreads, from 0 to 1."
     )
-    float line:smudgeLength = 1 (
+    float npr:smudgeLength = 1 (
         customData = {
             string userDocBrief = "How far most of the dust gets, as a multiple of the width."
         }
         doc = "How far most of the dust gets, as a multiple of the width."
     )
-    float line:touch = 0.6 (
+    float npr:touch = 0.6 (
         customData = {
             string userDocBrief = "How hard the stick is pressed: the part of the paper it touches in the middle of a line."
         }
@@ -223,67 +223,67 @@ class "LinePaintAPI" (
     doc = "Oil, watercolor and airbrush, and the wax of a crayon."
 )
 {
-    float line:bristles = 0.5 (
+    float npr:bristles = 0.5 (
         customData = {
             string userDocBrief = "For oil and watercolor: how unevenly the hairs hold paint, which makes the streaks along a stroke."
         }
         doc = "For oil and watercolor: how unevenly the hairs hold paint, which makes the streaks along a stroke. Watercolor has 0 where nothing is said."
     )
-    float line:gloss = 0.15 (
+    float npr:gloss = 0.15 (
         customData = {
             string userDocBrief = "For oil and crayon: how much it shines where it faces the light, from 0 to 1."
         }
         doc = "For oil and crayon: how much it shines where it faces the light, from 0 to 1. A crayon has 0.3 where nothing is said."
     )
-    float line:granulation = 0.5 (
+    float npr:granulation = 0.5 (
         customData = {
             string userDocBrief = "For watercolor: how much of the pigment sinks into the hollows of the paper."
         }
         doc = "For watercolor: how much of the pigment sinks into the hollows of the paper. 0 stains it evenly."
     )
-    float line:load = 1 (
+    float npr:load = 1 (
         customData = {
             string userDocBrief = "How much paint the brush or the can holds, up to 4."
         }
         doc = "How much paint the brush or the can holds, up to 4. For watercolor, how wet the brush is."
     )
-    float line:mix = 0 (
+    float npr:mix = 0 (
         customData = {
             string userDocBrief = "For oil: how much of a second color is on the brush, not mixed through."
         }
         doc = "For oil: how much of a second color is on the brush, not mixed through."
     )
-    color3f line:mixColor = (1, 1, 1) (
+    color3f npr:mixColor = (1, 1, 1) (
         customData = {
             string userDocBrief = "For oil: that second color, linear."
         }
         doc = "For oil: that second color, linear."
     )
-    float line:relief = 1 (
+    float npr:relief = 1 (
         customData = {
             string userDocBrief = "For oil and crayon: how high it stands, up to 4."
         }
         doc = "For oil and crayon: how high it stands, up to 4. 0 lies flat, and no light falls on it."
     )
-    float line:runOut = 0 (
+    float npr:runOut = 0 (
         customData = {
             string userDocBrief = "For oil and watercolor: how much of that is gone at the end of a stroke, from 0 to 1."
         }
         doc = "For oil and watercolor: how much of that is gone at the end of a stroke, from 0 to 1."
     )
-    float line:softness = 0.8 (
+    float npr:softness = 0.8 (
         customData = {
             string userDocBrief = "For airbrush: the part of the width on which it gets thinner to the sides."
         }
         doc = "For airbrush: the part of the width on which it gets thinner to the sides. 0 is a sharp border."
     )
-    float line:speckle = 0.1 (
+    float npr:speckle = 0.1 (
         customData = {
             string userDocBrief = "For airbrush: how much of the paint comes in drops, from 0 to 1."
         }
         doc = "For airbrush: how much of the paint comes in drops, from 0 to 1."
     )
-    bool line:wetInWet = 0 (
+    bool npr:wetInWet = 0 (
         customData = {
             string userDocBrief = "For watercolor: laid while the watercolor before it is still wet, so that the two run into each other."
         }
@@ -298,77 +298,77 @@ class "LineStyleBindingAPI" (
     doc = "The styles a prim asks for, for itself and all below it, until another prim there says otherwise."
 )
 {
-    rel line:authored:style (
+    rel npr:authored:style (
         customData = {
-            string userDocBrief = "The LineStyle of the lines on an edge of primvars:line:forcedEdges."
+            string userDocBrief = "The LineStyle of the lines on an edge of primvars:npr:forcedEdges."
         }
         displayName = "Authored Style"
-        doc = "The LineStyle of the lines on an edge of primvars:line:forcedEdges."
+        doc = "The LineStyle of the lines on an edge of primvars:npr:forcedEdges."
     )
-    rel line:border:style (
+    rel npr:border:style (
         customData = {
             string userDocBrief = "The LineStyle of the lines on the open edge of a surface."
         }
         displayName = "Border Style"
         doc = "The LineStyle of the lines on the open edge of a surface."
     )
-    rel line:crease:style (
+    rel npr:crease:style (
         customData = {
             string userDocBrief = "The LineStyle of the lines on a sharp edge, or one between two parts of a mesh."
         }
         displayName = "Crease Style"
         doc = "The LineStyle of the lines on a sharp edge, or one between two parts of a mesh."
     )
-    rel line:hidden:style (
+    rel npr:hidden:style (
         customData = {
             string userDocBrief = "The LineStyle of hidden lines, which it shows."
         }
         displayName = "Hidden Style"
         doc = "The LineStyle of hidden lines, which it shows."
     )
-    rel line:intersection:style (
+    rel npr:intersection:style (
         customData = {
             string userDocBrief = "The LineStyle of the lines where two surfaces run through each other."
         }
         displayName = "Intersection Style"
         doc = "The LineStyle of the lines where two surfaces run through each other."
     )
-    rel line:motion:style (
+    rel npr:motion:style (
         customData = {
             string userDocBrief = "The LineStyle of the lines behind what moves, and where it was."
         }
         displayName = "Motion Style"
         doc = "The LineStyle of the lines behind what moves, and where it was."
     )
-    rel line:outline:style (
+    rel npr:outline:style (
         customData = {
             string userDocBrief = "The LineStyle of the lines where a surface turns away from the camera."
         }
         displayName = "Outline Style"
         doc = "The LineStyle of the lines where a surface turns away from the camera."
     )
-    rel line:reflection:style (
+    rel npr:reflection:style (
         customData = {
             string userDocBrief = "The LineStyle of the lines in flat mirrors, which it shows."
         }
         displayName = "Reflection Style"
         doc = "The LineStyle of the lines in flat mirrors, which it shows."
     )
-    rel line:style (
+    rel npr:style (
         customData = {
             string userDocBrief = "The LineStyle of all lines."
         }
         displayName = "Style"
         doc = "The LineStyle of all lines. No target asks for no style, whatever the prims above say."
     )
-    rel line:through:style (
+    rel npr:through:style (
         customData = {
             string userDocBrief = "The LineStyle of the lines behind clear surfaces, which it shows."
         }
         displayName = "Through Style"
         doc = "The LineStyle of the lines behind clear surfaces, which it shows."
     )
-    rel line:under:style (
+    rel npr:under:style (
         customData = {
             string userDocBrief = "The LineStyle of another line under each visible one, such as a wash under a pen."
         }
@@ -384,35 +384,35 @@ class "LineMotionAPI" (
     doc = "What shows that a prim moves, for itself and all below it."
 )
 {
-    token line:motion (
+    token npr:motion (
         allowedTokens = ["none", "lines", "multiples", "smear"]
         customData = {
             string userDocBrief = "Lines behind it, its outline again where it was, or a smear: every renderer that has the filter usdccSmear draws it long."
         }
         doc = "Lines behind it, its outline again where it was, or a smear: every renderer that has the filter usdccSmear draws it long. Without a value the prims above say it, and then the setting."
     )
-    token[] line:motion:joints (
+    token[] npr:motion:joints (
         customData = {
             string userDocBrief = "For multiples and a smear of a skeleton: the joints that are drawn again or go long, by one part of their path each."
         }
         displayName = "Joints"
         doc = "For multiples and a smear of a skeleton: the joints that are drawn again or go long, by one part of their path each. For a smear they are read from the prim that says smear."
     )
-    float line:motion:lead = 0.5 (
+    float npr:motion:lead = 0.5 (
         customData = {
             string userDocBrief = "Frames that the front of a smear runs ahead."
         }
         displayName = "Smear Lead"
         doc = "Frames that the front of a smear runs ahead. Read from the prim that says smear."
     )
-    float line:motion:length = 3 (
+    float npr:motion:length = 3 (
         customData = {
             string userDocBrief = "Frames that the rear of a smear lags behind."
         }
         displayName = "Smear Length"
         doc = "Frames that the rear of a smear lags behind. Read from the prim that says smear. Lines and copies take their length from the settings."
     )
-    float line:motion:smearThreshold = 0 (
+    float npr:motion:smearThreshold = 0 (
         customData = {
             string userDocBrief = "Units of the scene a frame."
         }
@@ -428,21 +428,21 @@ class "LineVolumeAPI" (
     doc = "How the smoke of a Volume is painted, for itself and all volumes below it. Its border is an outline and those between its tones are creases, so its lines have the styles of those."
 )
 {
-    color3f[] line:volume:colors = [(0.045, 0.06, 0.11), (0.25, 0.29, 0.38), (0.8, 0.78, 0.72)] (
+    color3f[] npr:volume:colors = [(0.045, 0.06, 0.11), (0.25, 0.29, 0.38), (0.8, 0.78, 0.72)] (
         customData = {
             string userDocBrief = "One for each tone, from shadow to light."
         }
         displayName = "Colors"
         doc = "One for each tone, from shadow to light."
     )
-    float[] line:volume:cuts = [0.3, 0.5] (
+    float[] npr:volume:cuts = [0.3, 0.5] (
         customData = {
             string userDocBrief = "How lit smoke is, from 0 to 1, where one tone ends and the next one begins: one less than there are colors."
         }
         displayName = "Cuts"
         doc = "How lit smoke is, from 0 to 1, where one tone ends and the next one begins: one less than there are colors. Without them they are spread evenly."
     )
-    token line:volume:fill = "none" (
+    token npr:volume:fill = "none" (
         allowedTokens = ["none", "shapes", "strokes"]
         customData = {
             string userDocBrief = "What is between its lines: nothing, each of its tones as a shape of one color, or strokes of a brush that go with the smoke."
@@ -450,63 +450,63 @@ class "LineVolumeAPI" (
         displayName = "Fill"
         doc = "What is between its lines: nothing, each of its tones as a shape of one color, or strokes of a brush that go with the smoke. Strokes have no lines between the tones."
     )
-    rel line:volume:fill:style (
+    rel npr:volume:fill:style (
         customData = {
             string userDocBrief = "The LineStyle of the paint: its medium with the numbers of that, its opacity, and its width for the brush."
         }
         displayName = "Fill Style"
         doc = "The LineStyle of the paint: its medium with the numbers of that, its opacity, and its width for the brush. Without one shapes are ink and strokes are oil."
     )
-    int line:volume:frames = 1 (
+    int npr:volume:frames = 1 (
         customData = {
             string userDocBrief = "With 3 the tones are a mix of this frame and those before and after it, so that what is there for one frame only does not flicker."
         }
         displayName = "Frames"
         doc = "With 3 the tones are a mix of this frame and those before and after it, so that what is there for one frame only does not flicker. For that the files of those are read too."
     )
-    color3f line:volume:hotColor = (1, 0.75, 0.35) (
+    color3f npr:volume:hotColor = (1, 0.75, 0.35) (
         customData = {
             string userDocBrief = "Of what is hot, if the volume has a field temperature, heat or flame."
         }
         displayName = "Hot Color"
         doc = "Of what is hot, if the volume has a field temperature, heat or flame."
     )
-    float line:volume:hottest = 0 (
+    float npr:volume:hottest = 0 (
         customData = {
             string userDocBrief = "The heat that counts as hot as can be, in the unit of the file."
         }
         displayName = "Hottest"
         doc = "The heat that counts as hot as can be, in the unit of the file. With 0 that is the hottest place of each picture, and in an animation the border of what is hot would move with that."
     )
-    asset line:volume:places (
+    asset npr:volume:places (
         customData = {
             string userDocBrief = "A file for where the strokes of each frame begin."
         }
         displayName = "Places"
         doc = "A file for where the strokes of each frame begin. A host that renders frames in order writes it, and any frame can be drawn by itself then, as it was. Without it only a frame that follows another one goes on with its strokes."
     )
-    int line:volume:resolution = 256 (
+    int npr:volume:resolution = 256 (
         customData = {
             string userDocBrief = "The most voxels along a side that are read of a file, up to 512."
         }
         displayName = "Resolution"
         doc = "The most voxels along a side that are read of a file, up to 512. A finer one is read in larger steps."
     )
-    float line:volume:smooth = 2.2 (
+    float npr:volume:smooth = 2.2 (
         customData = {
             string userDocBrief = "Pixels by which the tones are blurred before they are cut, in a picture as high as the reference height."
         }
         displayName = "Smooth"
         doc = "Pixels by which the tones are blurred before they are cut, in a picture as high as the reference height."
     )
-    float line:volume:strength = 0 (
+    float npr:volume:strength = 0 (
         customData = {
             string userDocBrief = "How much smoke hides: all but exp(-strength) of what is behind it, for a density of 1 over one unit of the scene."
         }
         displayName = "Strength"
         doc = "How much smoke hides: all but exp(-strength) of what is behind it, for a density of 1 over one unit of the scene. With 0 every picture finds its own, with which the body of the smoke just hides what is behind it. In an animation the shapes would swell and shrink with that."
     )
-    float line:volume:strokes = 8 (
+    float npr:volume:strokes = 8 (
         customData = {
             string userDocBrief = "How many strokes lie over each other, on average."
         }
@@ -522,204 +522,204 @@ class "LineSettingsAPI" (
     doc = "Which lines there are, and how wide each type is. LineTypeAPI has the rest of the look of a type."
 )
 {
-    bool line:authored:show = 1 (
+    bool npr:authored:show = 1 (
         customData = {
-            string userDocBrief = "Whether to draw the lines on an edge of primvars:line:forcedEdges."
+            string userDocBrief = "Whether to draw the lines on an edge of primvars:npr:forcedEdges."
         }
         displayName = "Show Authored Lines"
-        doc = "Whether to draw the lines on an edge of primvars:line:forcedEdges."
+        doc = "Whether to draw the lines on an edge of primvars:npr:forcedEdges."
     )
-    float line:authored:width = 0 (
+    float npr:authored:width = 0 (
         customData = {
-            string userDocBrief = "Pixels at the reference height, of the lines on an edge of primvars:line:forcedEdges."
+            string userDocBrief = "Pixels at the reference height, of the lines on an edge of primvars:npr:forcedEdges."
         }
         displayName = "Authored Width"
-        doc = "Pixels at the reference height, of the lines on an edge of primvars:line:forcedEdges. 0 is the width of all lines."
+        doc = "Pixels at the reference height, of the lines on an edge of primvars:npr:forcedEdges. 0 is the width of all lines."
     )
-    bool line:border:show = 1 (
+    bool npr:border:show = 1 (
         customData = {
             string userDocBrief = "Whether to draw the lines on the open edge of a surface."
         }
         displayName = "Show Border Lines"
         doc = "Whether to draw the lines on the open edge of a surface."
     )
-    float line:border:width = 0 (
+    float npr:border:width = 0 (
         customData = {
             string userDocBrief = "Pixels at the reference height, of the lines on the open edge of a surface."
         }
         displayName = "Border Width"
         doc = "Pixels at the reference height, of the lines on the open edge of a surface. 0 is the width of all lines."
     )
-    bool line:crease:show = 1 (
+    bool npr:crease:show = 1 (
         customData = {
             string userDocBrief = "Whether to draw the lines on a sharp edge, or one between two parts of a mesh."
         }
         displayName = "Show Crease Lines"
         doc = "Whether to draw the lines on a sharp edge, or one between two parts of a mesh."
     )
-    float line:crease:width = 0 (
+    float npr:crease:width = 0 (
         customData = {
             string userDocBrief = "Pixels at the reference height, of the lines on a sharp edge, or one between two parts of a mesh."
         }
         displayName = "Crease Width"
         doc = "Pixels at the reference height, of the lines on a sharp edge, or one between two parts of a mesh. 0 is the width of all lines."
     )
-    float line:creaseAngle = 30 (
+    float npr:creaseAngle = 30 (
         customData = {
             string userDocBrief = "Degrees between two faces' normals."
         }
         doc = "Degrees between two faces' normals. The edge of a larger one is a crease."
     )
-    float line:curveTolerance = 0.1 (
+    float npr:curveTolerance = 0.1 (
         customData = {
             string userDocBrief = "Pixels of the picture, whatever its height, that a curved surface may be off, where straight pieces stand for it."
         }
         doc = "Pixels of the picture, whatever its height, that a curved surface may be off, where straight pieces stand for it."
     )
-    bool line:depthOfField = 0 (
+    bool npr:depthOfField = 0 (
         customData = {
             string userDocBrief = "Blurs lines as the camera's lens does."
         }
         doc = "Blurs lines as the camera's lens does."
     )
-    bool line:hidden:show = 0 (
+    bool npr:hidden:show = 0 (
         customData = {
             string userDocBrief = "Whether to draw hidden lines too."
         }
         displayName = "Show Hidden Lines"
         doc = "Whether to draw hidden lines too."
     )
-    float line:hidden:width = 0 (
+    float npr:hidden:width = 0 (
         customData = {
             string userDocBrief = "Pixels at the reference height."
         }
         displayName = "Hidden Width"
         doc = "Pixels at the reference height. 0 is half the width of all lines."
     )
-    bool line:hideOccluded = 1 (
+    bool npr:hideOccluded = 1 (
         customData = {
             string userDocBrief = "Hidden line removal."
         }
         doc = "Hidden line removal. Without it every line counts as visible."
     )
-    bool line:intersection:show = 1 (
+    bool npr:intersection:show = 1 (
         customData = {
             string userDocBrief = "Whether to draw the lines where two surfaces run through each other."
         }
         displayName = "Show Intersection Lines"
         doc = "Whether to draw the lines where two surfaces run through each other."
     )
-    float line:intersection:width = 0 (
+    float npr:intersection:width = 0 (
         customData = {
             string userDocBrief = "Pixels at the reference height, of the lines where two surfaces run through each other."
         }
         displayName = "Intersection Width"
         doc = "Pixels at the reference height, of the lines where two surfaces run through each other. 0 is the width of all lines."
     )
-    bool line:motion:show = 1 (
+    bool npr:motion:show = 1 (
         customData = {
             string userDocBrief = "Whether to draw the lines behind what moves, and where it was."
         }
         displayName = "Show Motion Lines"
         doc = "Whether to draw the lines behind what moves, and where it was."
     )
-    float line:motion:width = 0 (
+    float npr:motion:width = 0 (
         customData = {
             string userDocBrief = "Pixels at the reference height, of the lines behind what moves, and where it was."
         }
         displayName = "Motion Width"
         doc = "Pixels at the reference height, of the lines behind what moves, and where it was. 0 is the width of all lines."
     )
-    bool line:outline:show = 1 (
+    bool npr:outline:show = 1 (
         customData = {
             string userDocBrief = "Whether to draw the lines where a surface turns away from the camera."
         }
         displayName = "Show Outline Lines"
         doc = "Whether to draw the lines where a surface turns away from the camera."
     )
-    float line:outline:width = 0 (
+    float npr:outline:width = 0 (
         customData = {
             string userDocBrief = "Pixels at the reference height, of the lines where a surface turns away from the camera."
         }
         displayName = "Outline Width"
         doc = "Pixels at the reference height, of the lines where a surface turns away from the camera. 0 is the width of all lines."
     )
-    bool line:pickSurfaces = 1 (
+    bool npr:pickSurfaces = 1 (
         customData = {
             string userDocBrief = "In a viewport, a click between the lines of something picks it, and it hides what a host draws behind it."
         }
         doc = "In a viewport, a click between the lines of something picks it, and it hides what a host draws behind it. The depth and the ids are those of the surfaces then, where there is no line. Final renders have those of the lines alone."
     )
-    bool line:preview = 0 (
+    bool npr:preview = 0 (
         customData = {
             string userDocBrief = "Draws pictures faster, with coarser curves and no depth of field."
         }
         doc = "Draws pictures faster, with coarser curves and no depth of field. SVG files stay the same."
     )
-    int line:reflection:mirrors = 8 (
+    int npr:reflection:mirrors = 8 (
         customData = {
             string userDocBrief = "The most mirrors that show lines, up to 64: the largest ones of the scene."
         }
         displayName = "Most Mirrors"
         doc = "The most mirrors that show lines, up to 64: the largest ones of the scene."
     )
-    bool line:reflection:show = 0 (
+    bool npr:reflection:show = 0 (
         customData = {
             string userDocBrief = "Whether to draw lines in flat mirrors too."
         }
         displayName = "Show Lines in Mirrors"
         doc = "Whether to draw lines in flat mirrors too."
     )
-    float line:reflection:width = 0 (
+    float npr:reflection:width = 0 (
         customData = {
             string userDocBrief = "Pixels at the reference height."
         }
         displayName = "Width in Mirrors"
         doc = "Pixels at the reference height. 0 is as wide as the visible line."
     )
-    token line:roundMeshes = "svg" (
+    token npr:roundMeshes = "svg" (
         allowedTokens = ["svg", "always", "never"]
         customData = {
             string userDocBrief = "Where lines are round that a coarse mesh stands for: in SVG files only, always or never."
         }
         doc = "Where lines are round that a coarse mesh stands for: in SVG files only, always or never."
     )
-    float line:through:fade = 1 (
+    float npr:through:fade = 1 (
         customData = {
             string userDocBrief = "How much paler a line is behind a clear surface."
         }
         displayName = "Fade behind Clear Surfaces"
         doc = "How much paler a line is behind a clear surface. 1 is by what the surface holds back, 0 not at all."
     )
-    bool line:through:show = 0 (
+    bool npr:through:show = 0 (
         customData = {
             string userDocBrief = "Whether to draw lines behind clear surfaces too."
         }
         displayName = "Show Lines behind Clear Surfaces"
         doc = "Whether to draw lines behind clear surfaces too."
     )
-    float line:through:width = 0 (
+    float npr:through:width = 0 (
         customData = {
             string userDocBrief = "Pixels at the reference height."
         }
         displayName = "Width behind Clear Surfaces"
         doc = "Pixels at the reference height. 0 is as wide as the visible line."
     )
-    bool line:under:show = 0 (
+    bool npr:under:show = 0 (
         customData = {
             string userDocBrief = "Whether to draw another line under each visible one, such as a wash under a pen."
         }
         displayName = "Show Lines Under"
         doc = "Whether to draw another line under each visible one, such as a wash under a pen."
     )
-    float line:under:width = 0 (
+    float npr:under:width = 0 (
         customData = {
             string userDocBrief = "Pixels at the reference height."
         }
         displayName = "Under Width"
         doc = "Pixels at the reference height. 0 is as wide as the visible line."
     )
-    token line:visibility = "rounding" (
+    token npr:visibility = "rounding" (
         allowedTokens = ["rounding", "clip"]
         customData = {
             string userDocBrief = "How hidden lines are found."
@@ -735,7 +735,7 @@ class "LinePaperAPI" (
     doc = "What pencil, crayon and paint lie on: one sheet for the whole picture."
 )
 {
-    token line:grain:anchor = "paper" (
+    token npr:grain:anchor = "paper" (
         allowedTokens = ["paper", "line"]
         customData = {
             string userDocBrief = "Whether the grain stays in its place in the picture, or moves with the lines."
@@ -743,28 +743,28 @@ class "LinePaperAPI" (
         displayName = "Grain Stays On"
         doc = "Whether the grain stays in its place in the picture, or moves with the lines."
     )
-    int line:grain:seed = 0 (
+    int npr:grain:seed = 0 (
         customData = {
             string userDocBrief = "Another number gives another sheet."
         }
         displayName = "Grain Seed"
         doc = "Another number gives another sheet."
     )
-    float line:grain:size = 1.5 (
+    float npr:grain:size = 1.5 (
         customData = {
             string userDocBrief = "Pixels at the reference height from a bump of the paper to the next hollow, or from one thread or rib to the next."
         }
         displayName = "Grain Size"
         doc = "Pixels at the reference height from a bump of the paper to the next hollow, or from one thread or rib to the next."
     )
-    color3f line:paper:color = (0.93, 0.92, 0.87) (
+    color3f npr:paper:color = (0.93, 0.92, 0.87) (
         customData = {
             string userDocBrief = "Of the sheet, linear."
         }
         displayName = "Paper Color"
         doc = "Of the sheet, linear."
     )
-    token line:paper:kind = "plain" (
+    token npr:paper:kind = "plain" (
         allowedTokens = ["plain", "coldPressed", "rough", "laid", "canvas"]
         customData = {
             string userDocBrief = "What pencil and paint lie on."
@@ -772,7 +772,7 @@ class "LinePaperAPI" (
         displayName = "Paper"
         doc = "What pencil and paint lie on."
     )
-    bool line:paper:show = 0 (
+    bool npr:paper:show = 0 (
         customData = {
             string userDocBrief = "Whether to draw the sheet under the lines."
         }
@@ -788,98 +788,98 @@ class "LineMotionSettingsAPI" (
     doc = "Lines and copies behind what moves."
 )
 {
-    token line:motion = "none" (
+    token npr:motion = "none" (
         allowedTokens = ["none", "lines", "multiples"]
         customData = {
             string userDocBrief = "What shows that something moves: lines behind it, or its outline again where it was."
         }
         doc = "What shows that something moves: lines behind it, or its outline again where it was. A prim with LineMotionAPI may say otherwise for itself."
     )
-    int line:motion:count = 3 (
+    int npr:motion:count = 3 (
         customData = {
             string userDocBrief = "How many copies multiples draws, up to 16."
         }
         displayName = "Multiples"
         doc = "How many copies multiples draws, up to 16."
     )
-    int line:motion:group = 3 (
+    int npr:motion:group = 3 (
         customData = {
             string userDocBrief = "Lines come in groups of this many."
         }
         displayName = "Group"
         doc = "Lines come in groups of this many."
     )
-    float line:motion:groupSpacing = 3 (
+    float npr:motion:groupSpacing = 3 (
         customData = {
             string userDocBrief = "How many spacings are between two groups."
         }
         displayName = "Group Spacing"
         doc = "How many spacings are between two groups."
     )
-    float line:motion:length = 3 (
+    float npr:motion:length = 3 (
         customData = {
             string userDocBrief = "Frames to look back."
         }
         displayName = "Length"
         doc = "Frames to look back. The lines are as long as the way of that time, and the furthest copy is that old."
     )
-    float line:motion:lengthDisarray = 0.6 (
+    float npr:motion:lengthDisarray = 0.6 (
         customData = {
             string userDocBrief = "How much shorter a line may be than the longest, from 0 to 1."
         }
         displayName = "Length Disarray"
         doc = "How much shorter a line may be than the longest, from 0 to 1."
     )
-    float line:motion:offset = 3 (
+    float npr:motion:offset = 3 (
         customData = {
             string userDocBrief = "Pixels at the reference height between the outline and where a line starts."
         }
         displayName = "Offset"
         doc = "Pixels at the reference height between the outline and where a line starts."
     )
-    bool line:motion:replace = 0 (
+    bool npr:motion:replace = 0 (
         customData = {
             string userDocBrief = "Leaves out the rear outline where lines stand for it."
         }
         displayName = "Replace Rear Outline"
         doc = "Leaves out the rear outline where lines stand for it."
     )
-    float line:motion:spacing = 7 (
+    float npr:motion:spacing = 7 (
         customData = {
             string userDocBrief = "Pixels at the reference height from one line to the next, along the outline."
         }
         displayName = "Spacing"
         doc = "Pixels at the reference height from one line to the next, along the outline."
     )
-    float line:motion:spacingDisarray = 0.6 (
+    float npr:motion:spacingDisarray = 0.6 (
         customData = {
             string userDocBrief = "How uneven that is, from 0 to 1."
         }
         displayName = "Spacing Disarray"
         doc = "How uneven that is, from 0 to 1."
     )
-    int line:motion:subframes = 1 (
+    int npr:motion:subframes = 1 (
         customData = {
             string userDocBrief = "Times that are looked at in each frame, up to 16."
         }
         displayName = "Subframes"
         doc = "Times that are looked at in each frame, up to 16. More follow a fast turn better."
     )
-    float line:motion:threshold = 4 (
+    float npr:motion:threshold = 4 (
         customData = {
             string userDocBrief = "Pixels a frame, at the reference height."
         }
         displayName = "Threshold"
         doc = "Pixels a frame, at the reference height. What is slower has no lines and no copies, and lines get shorter towards it."
     )
-    bool line:motion:whole = 0 (
+    bool npr:motion:whole = 0 (
         customData = {
             string userDocBrief = "The prims of one figure count as one, so no motion line runs over it."
         }
         displayName = "Whole Figures"
-        doc = "The prims of one figure count as one, so no motion line runs over it. The figure is the prim that has line:motion, with all below it."
+        doc = "The prims of one figure count as one, so no motion line runs over it. The figure is the prim that has npr:motion, with all below it."
     )
-    float line:motion:widthDisarray = 0.5 (
+    float npr:motion:widthDisarray = 0.5 (
         customData = {
             string userDocBrief = "How much thinner a line may be than the style says, from 0 to 1."
         }
@@ -895,224 +895,224 @@ class "LineTypeAPI" (
     doc = "The look of one type of line, for lines that have no style: the instance name says which. What is left out is as for all lines, and in mirrors the opacity is 0.5. The attributes are those of a LineStyle, but for show and width, which LineSettingsAPI has."
 )
 {
-    float line:__INSTANCE_NAME__:bleed = 0 (
+    float npr:__INSTANCE_NAME__:bleed = 0 (
         customData = {
             string userDocBrief = "For ink: how far it runs out of a line at most, as a multiple of the width, up to 4."
         }
         doc = "For ink: how far it runs out of a line at most, as a multiple of the width, up to 4."
     )
-    float line:__INSTANCE_NAME__:breakAngle = 180 (
+    float npr:__INSTANCE_NAME__:breakAngle = 180 (
         customData = {
             string userDocBrief = "Degrees."
         }
         doc = "Degrees. A sharper turn ends one stroke and starts another."
     )
-    float line:__INSTANCE_NAME__:bristles = 0.5 (
+    float npr:__INSTANCE_NAME__:bristles = 0.5 (
         customData = {
             string userDocBrief = "For oil and watercolor: how unevenly the hairs hold paint, which makes the streaks along a stroke."
         }
         doc = "For oil and watercolor: how unevenly the hairs hold paint, which makes the streaks along a stroke. Watercolor has 0 where nothing is said."
     )
-    bool line:__INSTANCE_NAME__:buildup = 0 (
+    bool npr:__INSTANCE_NAME__:buildup = 0 (
         customData = {
             string userDocBrief = "Strokes that are not opaque get darker where they overlap."
         }
         doc = "Strokes that are not opaque get darker where they overlap."
     )
-    color3f line:__INSTANCE_NAME__:color = (0, 0, 0) (
+    color3f npr:__INSTANCE_NAME__:color = (0, 0, 0) (
         customData = {
             string userDocBrief = "Linear."
         }
         doc = "Linear."
     )
-    int line:__INSTANCE_NAME__:copies = 1 (
+    int npr:__INSTANCE_NAME__:copies = 1 (
         customData = {
             string userDocBrief = "How often a line is drawn, up to 16 times."
         }
         doc = "How often a line is drawn, up to 16 times. Without a wobble the copies lie on each other."
     )
-    float line:__INSTANCE_NAME__:darkness = 0.88 (
+    float npr:__INSTANCE_NAME__:darkness = 0.88 (
         customData = {
             string userDocBrief = "How dark one stroke gets at most."
         }
         doc = "How dark one stroke gets at most. A pastel and a crayon have 0.97 where nothing is said."
     )
-    float[] line:__INSTANCE_NAME__:dashes = [] (
+    float[] npr:__INSTANCE_NAME__:dashes = [] (
         customData = {
             string userDocBrief = "The lengths of dashes and gaps in turn, as multiples of the width."
         }
         doc = "The lengths of dashes and gaps in turn, as multiples of the width. Empty is a solid line, and a dash of length 0 a round dot: [10, 3, 0, 3] is a center line."
     )
-    float line:__INSTANCE_NAME__:distanceWeight = 0 (
+    float npr:__INSTANCE_NAME__:distanceWeight = 0 (
         customData = {
             string userDocBrief = "How much lines get thinner with distance, from 0 to 1."
         }
         doc = "How much lines get thinner with distance, from 0 to 1. With 1, one twice as far is half as wide."
     )
-    float line:__INSTANCE_NAME__:extend = 0 (
+    float npr:__INSTANCE_NAME__:extend = 0 (
         customData = {
             string userDocBrief = "How far a line goes past a corner."
         }
         doc = "How far a line goes past a corner. A negative one stops before it."
     )
-    bool line:__INSTANCE_NAME__:flatEnds = 0 (
+    bool npr:__INSTANCE_NAME__:flatEnds = 0 (
         customData = {
             string userDocBrief = "Ends are cut off square."
         }
         doc = "Ends are cut off square."
     )
-    float line:__INSTANCE_NAME__:fullDistance = 0 (
+    float npr:__INSTANCE_NAME__:fullDistance = 0 (
         customData = {
             string userDocBrief = "Where a line has its own width then, in the scene's unit."
         }
         doc = "Where a line has its own width then, in the scene's unit. 0 is as far as the scene's middle."
     )
-    float line:__INSTANCE_NAME__:gap = 0 (
+    float npr:__INSTANCE_NAME__:gap = 0 (
         customData = {
             string userDocBrief = "What stays free where a line goes behind another one."
         }
         doc = "What stays free where a line goes behind another one."
     )
-    float line:__INSTANCE_NAME__:gloss = 0.15 (
+    float npr:__INSTANCE_NAME__:gloss = 0.15 (
         customData = {
             string userDocBrief = "For oil and crayon: how much it shines where it faces the light, from 0 to 1."
         }
         doc = "For oil and crayon: how much it shines where it faces the light, from 0 to 1. A crayon has 0.3 where nothing is said."
     )
-    float line:__INSTANCE_NAME__:granulation = 0.5 (
+    float npr:__INSTANCE_NAME__:granulation = 0.5 (
         customData = {
             string userDocBrief = "For watercolor: how much of the pigment sinks into the hollows of the paper."
         }
         doc = "For watercolor: how much of the pigment sinks into the hollows of the paper. 0 stains it evenly."
     )
-    float line:__INSTANCE_NAME__:load = 1 (
+    float npr:__INSTANCE_NAME__:load = 1 (
         customData = {
             string userDocBrief = "How much paint the brush or the can holds, up to 4."
         }
         doc = "How much paint the brush or the can holds, up to 4. For watercolor, how wet the brush is."
     )
-    token line:__INSTANCE_NAME__:medium = "ink" (
+    token npr:__INSTANCE_NAME__:medium = "ink" (
         allowedTokens = ["ink", "pencil", "pastel", "crayon", "oil", "watercolor", "airbrush"]
         customData = {
             string userDocBrief = "What the lines are drawn with."
         }
         doc = "What the lines are drawn with. All but ink and airbrush feel the paper."
     )
-    float line:__INSTANCE_NAME__:mix = 0 (
+    float npr:__INSTANCE_NAME__:mix = 0 (
         customData = {
             string userDocBrief = "For oil: how much of a second color is on the brush, not mixed through."
         }
         doc = "For oil: how much of a second color is on the brush, not mixed through."
     )
-    color3f line:__INSTANCE_NAME__:mixColor = (1, 1, 1) (
+    color3f npr:__INSTANCE_NAME__:mixColor = (1, 1, 1) (
         customData = {
             string userDocBrief = "For oil: that second color, linear."
         }
         doc = "For oil: that second color, linear."
     )
-    float line:__INSTANCE_NAME__:nibAngle = 40 (
+    float npr:__INSTANCE_NAME__:nibAngle = 40 (
         customData = {
             string userDocBrief = "Degrees from the horizontal, of the nib's long side."
         }
         doc = "Degrees from the horizontal, of the nib's long side."
     )
-    float line:__INSTANCE_NAME__:nibContrast = 0 (
+    float npr:__INSTANCE_NAME__:nibContrast = 0 (
         customData = {
             string userDocBrief = "0 for a round nib, 1 for a flat one without a thickness."
         }
         doc = "0 for a round nib, 1 for a flat one without a thickness."
     )
-    float line:__INSTANCE_NAME__:opacity = 1 (
+    float npr:__INSTANCE_NAME__:opacity = 1 (
         customData = {
             string userDocBrief = "From 0 to 1."
         }
         doc = "From 0 to 1. For watercolor it is how much pigment is in the water."
     )
-    float line:__INSTANCE_NAME__:pressure = 0 (
+    float npr:__INSTANCE_NAME__:pressure = 0 (
         customData = {
             string userDocBrief = "How much the width goes up and down, from 0 to 1."
         }
         doc = "How much the width goes up and down, from 0 to 1."
     )
-    float line:__INSTANCE_NAME__:relief = 1 (
+    float npr:__INSTANCE_NAME__:relief = 1 (
         customData = {
             string userDocBrief = "For oil and crayon: how high it stands, up to 4."
         }
         doc = "For oil and crayon: how high it stands, up to 4. 0 lies flat, and no light falls on it."
     )
-    float line:__INSTANCE_NAME__:runOut = 0 (
+    float npr:__INSTANCE_NAME__:runOut = 0 (
         customData = {
             string userDocBrief = "For oil and watercolor: how much of that is gone at the end of a stroke, from 0 to 1."
         }
         doc = "For oil and watercolor: how much of that is gone at the end of a stroke, from 0 to 1."
     )
-    int line:__INSTANCE_NAME__:seed = 0 (
+    int npr:__INSTANCE_NAME__:seed = 0 (
         customData = {
             string userDocBrief = "Another number gives another wobble."
         }
         doc = "Another number gives another wobble. One that changes with the frame makes lines boil."
     )
-    float line:__INSTANCE_NAME__:shapeWeight = 0 (
+    float npr:__INSTANCE_NAME__:shapeWeight = 0 (
         customData = {
             string userDocBrief = "From -1 to 1: how much of the width a line loses by the shape of the surface."
         }
         doc = "From -1 to 1: how much of the width a line loses by the shape of the surface."
     )
-    float line:__INSTANCE_NAME__:smudge = 0 (
+    float npr:__INSTANCE_NAME__:smudge = 0 (
         customData = {
             string userDocBrief = "For pencil and pastel: how much of the dust is loose and spreads, from 0 to 1."
         }
         doc = "For pencil and pastel: how much of the dust is loose and spreads, from 0 to 1."
     )
-    float line:__INSTANCE_NAME__:smudgeLength = 1 (
+    float npr:__INSTANCE_NAME__:smudgeLength = 1 (
         customData = {
             string userDocBrief = "How far most of the dust gets, as a multiple of the width."
         }
         doc = "How far most of the dust gets, as a multiple of the width."
     )
-    float line:__INSTANCE_NAME__:softness = 0.8 (
+    float npr:__INSTANCE_NAME__:softness = 0.8 (
         customData = {
             string userDocBrief = "For airbrush: the part of the width on which it gets thinner to the sides."
         }
         doc = "For airbrush: the part of the width on which it gets thinner to the sides. 0 is a sharp border."
     )
-    float line:__INSTANCE_NAME__:speckle = 0.1 (
+    float npr:__INSTANCE_NAME__:speckle = 0.1 (
         customData = {
             string userDocBrief = "For airbrush: how much of the paint comes in drops, from 0 to 1."
         }
         doc = "For airbrush: how much of the paint comes in drops, from 0 to 1."
     )
-    float line:__INSTANCE_NAME__:taper = 0 (
+    float npr:__INSTANCE_NAME__:taper = 0 (
         customData = {
             string userDocBrief = "The length on which an end runs out."
         }
         doc = "The length on which an end runs out. An end that something hides stays wide."
     )
-    float line:__INSTANCE_NAME__:tip = 0 (
+    float npr:__INSTANCE_NAME__:tip = 0 (
         customData = {
             string userDocBrief = "How wide a line is at such an end, as a part of its width."
         }
         doc = "How wide a line is at such an end, as a part of its width."
     )
-    float line:__INSTANCE_NAME__:touch = 0.6 (
+    float npr:__INSTANCE_NAME__:touch = 0.6 (
         customData = {
             string userDocBrief = "How hard the stick is pressed: the part of the paper it touches in the middle of a line."
         }
         doc = "How hard the stick is pressed: the part of the paper it touches in the middle of a line. A pastel has 0.75 where nothing is said."
     )
-    bool line:__INSTANCE_NAME__:wetInWet = 0 (
+    bool npr:__INSTANCE_NAME__:wetInWet = 0 (
         customData = {
             string userDocBrief = "For watercolor: laid while the watercolor before it is still wet, so that the two run into each other."
         }
         doc = "For watercolor: laid while the watercolor before it is still wet, so that the two run into each other."
     )
-    float line:__INSTANCE_NAME__:wobble = 0 (
+    float npr:__INSTANCE_NAME__:wobble = 0 (
         customData = {
             string userDocBrief = "How far a line strays to each side."
         }
         doc = "How far a line strays to each side."
     )
-    float line:__INSTANCE_NAME__:wobbleLength = 50 (
+    float npr:__INSTANCE_NAME__:wobbleLength = 50 (
         customData = {
             string userDocBrief = "From one bulge of the wobble, or of the pressure, to the next."
         }

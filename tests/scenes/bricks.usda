@@ -51,7 +51,7 @@ def Xform "World"
         int[] faceVertexCounts = [4, 4]
         int[] faceVertexIndices = [0, 1, 4, 3, 1, 2, 5, 4]
         point3f[] points = [(-2, 0.2, 1.01), (0, 0.2, 1.01), (2, 0.2, 1.01), (-2, 1, 1.01), (0, 1, 1.01), (2, 1, 1.01)]
-        int[] primvars:line:forcedEdges = [1, 4] (
+        int[] primvars:npr:forcedEdges = [1, 4] (
             elementSize = 2
             interpolation = "constant"
         )

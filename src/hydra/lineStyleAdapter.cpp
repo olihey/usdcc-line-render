@@ -32,7 +32,7 @@ PXR_NAMESPACE_OPEN_SCOPE
 
 namespace {
 
-const std::string kPrefix = "line:";
+const std::string kPrefix = "npr:";
 
 bool IsLineStyle(UsdPrim const& prim)
 {
@@ -133,12 +133,12 @@ private:
 // What any prim may say in an attribute for itself and the prims below it: about its motion, and how smoke is painted.
 bool IsInherited(TfToken const& name)
 {
-    return name == HdUlrLineTokens->motion || name == HdUlrLineTokens->motionJoints ||
-           (name != HdUlrLineTokens->volumeFillStyle && TfStringStartsWith(name.GetString(), "volume:"));
+    return name == HdUsdccNprLineTokens->motion || name == HdUsdccNprLineTokens->motionJoints ||
+           (name != HdUsdccNprLineTokens->volumeFillStyle && TfStringStartsWith(name.GetString(), "volume:"));
 }
 
 // The attributes of a prim that has a look, or the relationships of any other one, that are in the
-// namespace `line`. Of any other one also what it says about its motion and about smoke.
+// namespace `npr`. Of any other one also what it says about its motion and about smoke.
 class LineDataSource final : public HdContainerDataSource
 {
 public:
@@ -147,7 +147,8 @@ public:
     TfTokenVector GetNames() override
     {
         TfTokenVector names;
-        for (UsdProperty const& property : _prim.GetAuthoredPropertiesInNamespace(HdUlrLineTokens->line.GetString()))
+        for (UsdProperty const& property :
+             _prim.GetAuthoredPropertiesInNamespace(HdUsdccNprLineTokens->npr.GetString()))
         {
             const TfToken name(property.GetName().GetString().substr(kPrefix.size()));
             if (property.Is<UsdAttribute>() == HasLook(_prim))
@@ -155,8 +156,8 @@ public:
             else if (!HasLook(_prim) && IsInherited(name))
             {
                 names.push_back(name);
-                if (name == HdUlrLineTokens->motion)
-                    names.push_back(HdUlrLineTokens->motionFigure);
+                if (name == HdUsdccNprLineTokens->motion)
+                    names.push_back(HdUsdccNprLineTokens->motionFigure);
             }
         }
         return names;
@@ -165,10 +166,11 @@ public:
     HdDataSourceBaseHandle Get(TfToken const& name) override
     {
         const TfToken property(kPrefix + name.GetString());
-        if (!HasLook(_prim) && name == HdUlrLineTokens->motionFigure)
+        if (!HasLook(_prim) && name == HdUsdccNprLineTokens->motionFigure)
         {
             // The prims below one that says how it moves are one figure.
-            UsdAttribute const attribute = _prim.GetAttribute(TfToken(kPrefix + HdUlrLineTokens->motion.GetString()));
+            UsdAttribute const attribute =
+                _prim.GetAttribute(TfToken(kPrefix + HdUsdccNprLineTokens->motion.GetString()));
             return attribute && attribute.HasAuthoredValue()
                        ? HdRetainedTypedSampledDataSource<SdfPath>::New(_prim.GetPath())
                        : nullptr;
@@ -179,13 +181,14 @@ public:
             // Not so if it is blocked, or was never given a value.
             if (!attribute || !attribute.HasAuthoredValue())
                 return nullptr;
-            if (name == HdUlrLineTokens->volumePlaces && attribute.GetTypeName() == SdfValueTypeNames->Asset)
+            if (name == HdUsdccNprLineTokens->volumePlaces && attribute.GetTypeName() == SdfValueTypeNames->Asset)
                 return NewFileDataSource::New(attribute);
             // Also if there is no value at this time: there may be one at the next.
             if (attribute.ValueMightBeTimeVarying())
                 _stageGlobals.FlagAsTimeVarying(
                     _prim.GetPath(),
-                    HdDataSourceLocator(HasLook(_prim) ? HdUlrLineTokens->line : HdUlrLineTokens->lineBinding, name));
+                    HdDataSourceLocator(HasLook(_prim) ? HdUsdccNprLineTokens->npr : HdUsdccNprLineTokens->lineBinding,
+                                        name));
             VtValue value;
             return attribute.Get(&value, _stageGlobals.GetTime()) ? AttributeDataSource::New(attribute, _stageGlobals)
                                                                   : nullptr;
@@ -207,14 +210,14 @@ private:
 
 }  // namespace
 
-class HdUlr_LineStyleAdapter final : public UsdImagingAPISchemaAdapter
+class HdUsdccNpr_LineStyleAdapter final : public UsdImagingAPISchemaAdapter
 {
 public:
     using BaseAdapter = UsdImagingAPISchemaAdapter;
 
     TfToken GetImagingSubprimType(UsdPrim const& prim, TfToken const& subprim, TfToken const&) override
     {
-        return subprim.IsEmpty() && IsLineStyle(prim) ? HdUlrLineTokens->lineStyle : TfToken();
+        return subprim.IsEmpty() && IsLineStyle(prim) ? HdUsdccNprLineTokens->lineStyle : TfToken();
     }
 
     HdContainerDataSourceHandle GetImagingSubprimData(UsdPrim const& prim, TfToken const& subprim, TfToken const&,
@@ -224,9 +227,9 @@ public:
             return nullptr;
         // Also where there is nothing yet: a prim that was read without this container would not get
         // it when its first style is authored.
-        return HdRetainedContainerDataSource::New(
-            HasLook(prim) ? HdUlrLineTokens->line : HdUlrLineTokens->lineBinding,
-            LineDataSource::New(prim, stageGlobals));
+        return HdRetainedContainerDataSource::New(HasLook(prim) ? HdUsdccNprLineTokens->npr
+                                                                : HdUsdccNprLineTokens->lineBinding,
+                                                  LineDataSource::New(prim, stageGlobals));
     }
 
     HdDataSourceLocatorSet InvalidateImagingSubprim(UsdPrim const& prim, TfToken const& subprim, TfToken const&,
@@ -240,14 +243,14 @@ public:
             if (TfStringStartsWith(property.GetString(), kPrefix))
                 // As a whole: properties come and go.
                 locators.insert(
-                    HdDataSourceLocator(HasLook(prim) ? HdUlrLineTokens->line : HdUlrLineTokens->lineBinding));
+                    HdDataSourceLocator(HasLook(prim) ? HdUsdccNprLineTokens->npr : HdUsdccNprLineTokens->lineBinding));
         return locators;
     }
 };
 
 TF_REGISTRY_FUNCTION(TfType)
 {
-    using Adapter = HdUlr_LineStyleAdapter;
+    using Adapter = HdUsdccNpr_LineStyleAdapter;
     TfType type = TfType::Define<Adapter, TfType::Bases<Adapter::BaseAdapter>>();
     type.SetFactory<UsdImagingAPISchemaAdapterFactory<Adapter>>();
 }

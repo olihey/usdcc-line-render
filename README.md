@@ -1,4 +1,4 @@
-# usdcc Line
+# usdcc NPR
 
 A Hydra render delegate for OpenUSD that draws the lines of a stage and nothing else: technical
 drawings, building instructions, comics. Surfaces hide lines but are never drawn, and only
@@ -16,7 +16,7 @@ These come with the renderer, in [styles](styles), and an object asks for one by
 [Lines by hand](#lines-by-hand) for the ink, and [Pencil](#pencil), [Pastel and smudging](#pastel-and-smudging),
 [Wax crayon](#wax-crayon), [Paint](#paint), [Watercolor](#watercolor), [Line and wash](#line-and-wash) and
 [Airbrush](#airbrush) for the others, with the [paper](#paper) that suits them. The picture shows
-[tests/scenes/ink.usda](tests/scenes/ink.usda) with `line:paper:show`. Six more are for smoke, see [Volumes](#volumes).
+[tests/scenes/ink.usda](tests/scenes/ink.usda) with `npr:paper:show`. Six more are for smoke, see [Volumes](#volumes).
 
 ## What works
 
@@ -28,9 +28,9 @@ These come with the renderer, in [styles](styles), and an object asks for one by
   subdivision surfaces on the surface itself, with their creases, corners, borders and holes. Both
   get as many pieces as their size in the picture asks for.
 - Authored edges on a mesh, each a constant `int[]` of point pairs with `elementSize = 2`:
-  - `primvars:line:forcedEdges`: always drawn, also between points that no face joins.
-  - `primvars:line:conditionalEdges`: drawn only as a contour.
-  - `primvars:line:suppressedEdges`: never drawn, whatever else applies.
+  - `primvars:npr:forcedEdges`: always drawn, also between points that no face joins.
+  - `primvars:npr:conditionalEdges`: drawn only as a contour.
+  - `primvars:npr:suppressedEdges`: never drawn, whatever else applies.
 - [Styles](#line-styles) by the type of a line and by object: width, color, opacity and dashes, also
   for hidden lines.
 - [Line and wash](#line-and-wash): two media over each other from one line.
@@ -59,7 +59,7 @@ These come with the renderer, in [styles](styles), and an object asks for one by
   are worked out on the CPU, again for every frame.
 - The AOVs `color` (premultiplied), `depth`, `primId`, `instanceId` and `elementId`. In a viewport a click
   [picks](#picking) a line, or between the lines the surface that is seen there. The depth of a line is that of 4
-  pixels before its place, so that a grid or a surface it lies on does not cut it into dots. `line:reflection` and `line:direct`
+  pixels before its place, so that a grid or a surface it lies on does not cut it into dots. `npr:reflection` and `npr:direct`
   are [two parts of the color](#over-a-floor-that-shines).
 - Renders on a thread of its own, and starts again after an edit.
 
@@ -70,51 +70,51 @@ a host has changed from the default wins over the prim. Styles of objects win ov
 
 | Setting | Default | |
 |---|---|---|
-| `line:width` | 1.5 | Pixels, in a picture as high as `line:referenceHeight` |
-| `line:referenceHeight` | 1080 | The height of the picture, in pixels, in which widths and the other lengths in pixels are right. 0: they are pixels of any picture. See [Picture size](#picture-size) |
-| `line:color` | `0 0 0` | Linear red, green and blue: a text, or a color |
-| `line:opacity` | 1 | |
-| `line:dashes` | | See below. Empty is solid |
-| `line:<type>:show` | true | `<type>` is `outline`, `authored`, `border`, `crease` or `intersection` |
-| `line:taper`, `line:wobble` and others | | See [Lines by hand](#lines-by-hand). For one type or for hidden lines too |
-| `line:<type>:width`, `:color`, `:opacity`, `:dashes` | | As the line's own, for one type. A width of 0 is the line's |
-| `line:hidden:show` | false | Draws hidden lines too |
-| `line:hidden:width` | 0 | Pixels. 0 is half of `line:width` |
-| `line:hidden:color`, `:opacity`, `:dashes` | | As the visible line's, but dashed |
-| `line:under:show` | false | Draws another line under each visible one. See [Line and wash](#line-and-wash) |
-| `line:under:width`, `:color`, `:medium` and others | | As the visible line's |
-| `line:reflection:show` | false | Draws lines in flat mirrors too. See [Lines in mirrors](#lines-in-mirrors) |
-| `line:reflection:width` | 0 | Pixels. 0 is as wide as the visible line |
-| `line:reflection:opacity` | 0.5 | 0.5 is for lines that are laid over a picture. In an [AOV of their own](#over-a-floor-that-shines) they are whole |
-| `line:reflection:color`, `:dashes`, `:medium` and others | | As the visible line's |
-| `line:reflection:mirrors` | 8 | The most mirrors that show lines: the largest ones of the scene. Up to 64 |
-| `line:through:show` | false | Draws lines behind clear surfaces too. See [Lines behind clear surfaces](#lines-behind-clear-surfaces) |
-| `line:through:width` | 0 | Pixels. 0 is as wide as the visible line |
-| `line:through:fade` | 1 | How much paler a line is behind a clear surface. 1: by what the surface holds back. 0: not at all |
-| `line:through:color`, `:opacity`, `:dashes`, `:medium` and others | | As the visible line's |
-| `line:creaseAngle` | 30 | Degrees between two faces' normals |
-| `line:medium`, `line:touch`, `line:darkness` | | See [Pencil](#pencil). For one type or for hidden lines too |
-| `line:smudge`, `line:smudgeLength` | | See [Pastel](#pastel-and-smudging). For one type or for hidden lines too |
-| `line:load`, `line:runOut`, `line:bristles`, `line:relief`, `line:gloss`, `line:mix`, `line:mixColor` | | See [Paint](#paint). For one type or for hidden lines too |
-| `line:granulation`, `line:wetInWet` | | See [Watercolor](#watercolor). For one type or for hidden lines too |
-| `line:bleed` | 0 | See [Ink that bleeds](#ink-that-bleeds). For one type or for hidden lines too |
-| `line:softness`, `line:speckle` | | See [Airbrush](#airbrush). For one type or for hidden lines too |
-| `line:paper:kind` | `plain` | What pencil and paint lie on: `plain`, `coldPressed`, `rough`, `laid` or `canvas`. See [Paper](#paper) |
-| `line:paper:show` | false | Draws the sheet under the lines. The picture is opaque then |
-| `line:paper:color` | `0.93 0.92 0.87` | Of the sheet, linear |
-| `line:grain:size` | 1.5 | Pixels at the reference height from a bump of the paper to the next hollow, or from one thread or rib to the next |
-| `line:grain:anchor` | `paper` | Whether the grain stays in its place in the picture, or moves with the lines: `line` |
-| `line:grain:seed` | 0 | Another number gives another sheet |
-| `line:curveTolerance` | 0.1 | Pixels of the picture, whatever its height, that a curved surface may be off, where straight pieces stand for it |
-| `line:roundMeshes` | `svg` | Where lines are round that a coarse mesh stands for: `svg` files only, `always` or `never`. See [Coarse meshes](#coarse-meshes) |
-| `line:hideOccluded` | true | Hidden line removal. Without it every line counts as visible |
-| `line:visibility` | `rounding` | `rounding`, or `clip`: slower, and the same at any resolution |
-| `line:depthOfField` | false | Blurs lines as the camera's lens does. See [Depth of field](#depth-of-field) |
-| `line:preview` | false | Draws faster, with coarser curves and no depth of field. See [Preview](#preview) |
-| `line:pickSurfaces` | true | In a viewport, the depth and the ids are those of the surfaces where there is no line. See [Picking](#picking) |
-| `line:motion` | `none` | What shows that something moves: `none`, `lines` or `multiples`, and on a prim also `smear`. See [Motion](#motion) |
-| `line:motion:length`, `:subframes`, `:threshold` and others | | See [Motion](#motion) |
-| `line:svgFile` | | Where the command `writeSvg` writes to |
+| `npr:width` | 1.5 | Pixels, in a picture as high as `npr:referenceHeight` |
+| `npr:referenceHeight` | 1080 | The height of the picture, in pixels, in which widths and the other lengths in pixels are right. 0: they are pixels of any picture. See [Picture size](#picture-size) |
+| `npr:color` | `0 0 0` | Linear red, green and blue: a text, or a color |
+| `npr:opacity` | 1 | |
+| `npr:dashes` | | See below. Empty is solid |
+| `npr:<type>:show` | true | `<type>` is `outline`, `authored`, `border`, `crease` or `intersection` |
+| `npr:taper`, `npr:wobble` and others | | See [Lines by hand](#lines-by-hand). For one type or for hidden lines too |
+| `npr:<type>:width`, `:color`, `:opacity`, `:dashes` | | As the line's own, for one type. A width of 0 is the line's |
+| `npr:hidden:show` | false | Draws hidden lines too |
+| `npr:hidden:width` | 0 | Pixels. 0 is half of `npr:width` |
+| `npr:hidden:color`, `:opacity`, `:dashes` | | As the visible line's, but dashed |
+| `npr:under:show` | false | Draws another line under each visible one. See [Line and wash](#line-and-wash) |
+| `npr:under:width`, `:color`, `:medium` and others | | As the visible line's |
+| `npr:reflection:show` | false | Draws lines in flat mirrors too. See [Lines in mirrors](#lines-in-mirrors) |
+| `npr:reflection:width` | 0 | Pixels. 0 is as wide as the visible line |
+| `npr:reflection:opacity` | 0.5 | 0.5 is for lines that are laid over a picture. In an [AOV of their own](#over-a-floor-that-shines) they are whole |
+| `npr:reflection:color`, `:dashes`, `:medium` and others | | As the visible line's |
+| `npr:reflection:mirrors` | 8 | The most mirrors that show lines: the largest ones of the scene. Up to 64 |
+| `npr:through:show` | false | Draws lines behind clear surfaces too. See [Lines behind clear surfaces](#lines-behind-clear-surfaces) |
+| `npr:through:width` | 0 | Pixels. 0 is as wide as the visible line |
+| `npr:through:fade` | 1 | How much paler a line is behind a clear surface. 1: by what the surface holds back. 0: not at all |
+| `npr:through:color`, `:opacity`, `:dashes`, `:medium` and others | | As the visible line's |
+| `npr:creaseAngle` | 30 | Degrees between two faces' normals |
+| `npr:medium`, `npr:touch`, `npr:darkness` | | See [Pencil](#pencil). For one type or for hidden lines too |
+| `npr:smudge`, `npr:smudgeLength` | | See [Pastel](#pastel-and-smudging). For one type or for hidden lines too |
+| `npr:load`, `npr:runOut`, `npr:bristles`, `npr:relief`, `npr:gloss`, `npr:mix`, `npr:mixColor` | | See [Paint](#paint). For one type or for hidden lines too |
+| `npr:granulation`, `npr:wetInWet` | | See [Watercolor](#watercolor). For one type or for hidden lines too |
+| `npr:bleed` | 0 | See [Ink that bleeds](#ink-that-bleeds). For one type or for hidden lines too |
+| `npr:softness`, `npr:speckle` | | See [Airbrush](#airbrush). For one type or for hidden lines too |
+| `npr:paper:kind` | `plain` | What pencil and paint lie on: `plain`, `coldPressed`, `rough`, `laid` or `canvas`. See [Paper](#paper) |
+| `npr:paper:show` | false | Draws the sheet under the lines. The picture is opaque then |
+| `npr:paper:color` | `0.93 0.92 0.87` | Of the sheet, linear |
+| `npr:grain:size` | 1.5 | Pixels at the reference height from a bump of the paper to the next hollow, or from one thread or rib to the next |
+| `npr:grain:anchor` | `paper` | Whether the grain stays in its place in the picture, or moves with the lines: `line` |
+| `npr:grain:seed` | 0 | Another number gives another sheet |
+| `npr:curveTolerance` | 0.1 | Pixels of the picture, whatever its height, that a curved surface may be off, where straight pieces stand for it |
+| `npr:roundMeshes` | `svg` | Where lines are round that a coarse mesh stands for: `svg` files only, `always` or `never`. See [Coarse meshes](#coarse-meshes) |
+| `npr:hideOccluded` | true | Hidden line removal. Without it every line counts as visible |
+| `npr:visibility` | `rounding` | `rounding`, or `clip`: slower, and the same at any resolution |
+| `npr:depthOfField` | false | Blurs lines as the camera's lens does. See [Depth of field](#depth-of-field) |
+| `npr:preview` | false | Draws faster, with coarser curves and no depth of field. See [Preview](#preview) |
+| `npr:pickSurfaces` | true | In a viewport, the depth and the ids are those of the surfaces where there is no line. See [Picking](#picking) |
+| `npr:motion` | `none` | What shows that something moves: `none`, `lines` or `multiples`, and on a prim also `smear`. See [Motion](#motion) |
+| `npr:motion:length`, `:subframes`, `:threshold` and others | | See [Motion](#motion) |
+| `npr:svgFile` | | Where the command `writeSvg` writes to |
 
 A color, an opacity or dashes for one type only have a setting once a host sets it: they are not in the
 list a host shows in its UI.
@@ -124,16 +124,16 @@ On a prim, with every type written out, and values that may change with the fram
 ```usda
 def RenderSettings "Settings"
 {
-    float line:width = 2
-    float line:outline:width = 4
-    bool line:hidden:show = true
-    float[] line:hidden:dashes = [6, 4]
-    float line:curveTolerance = 0.02
+    float npr:width = 2
+    float npr:outline:width = 4
+    bool npr:hidden:show = true
+    float[] npr:hidden:dashes = [6, 4]
+    float npr:curveTolerance = 0.02
 }
 ```
 
 The active prim is the one in the stage's metadata `renderSettingsPrimPath`, or the one a host chooses, such
-as `usdrecord` with `--renderSettingsPrimPath`. `line:svgFile` is a setting for hosts only.
+as `usdrecord` with `--renderSettingsPrimPath`. `npr:svgFile` is a setting for hosts only.
 
 With the [schemas](#schemas) a host can list these attributes, so that nobody has to know their names.
 
@@ -158,19 +158,19 @@ hosts show the list as it is, and nothing else depends on the file.
 The file also says how usdcc asks for the file of the command [Write SVG](#svg-files), under `commands`. A usdcc that
 knows this opens a dialog for it and leaves out the group SVG File; an older one ignores it.
 
-A new setting in `HdUlrSettingDescriptors()` or a new command needs a place in the file: the test `hints` fails without one.
+A new setting in `HdUsdccNprSettingDescriptors()` or a new command needs a place in the file: the test `hints` fails without one.
 
 ## Picture size
 
 A picture looks the same at any size, so a preview of 720 rows shows what the picture of 2160 rows will look like.
 
-- Lengths in pixels are those of a picture `line:referenceHeight` pixels high, which is 1080 unless a setting
+- Lengths in pixels are those of a picture `npr:referenceHeight` pixels high, which is 1080 unless a setting
   says otherwise. In a picture of another height each of them is as much longer or shorter: a width of 1.5 covers
-  3 pixels of 2160 rows, and 1 pixel of 720. These lengths are the widths, `line:grain:size`, and of the
-  [motion](#motion) `line:motion:threshold`, `line:motion:spacing` and `line:motion:offset`. Everything else is a
+  3 pixels of 2160 rows, and 1 pixel of 720. These lengths are the widths, `npr:grain:size`, and of the
+  [motion](#motion) `npr:motion:threshold`, `npr:motion:spacing` and `npr:motion:offset`. Everything else is a
   multiple of a width, or has no length.
-- `line:referenceHeight = 0` makes them pixels of whatever picture is drawn.
-- A `LineStyle` may have a `line:referenceHeight` of its own, which goes for its width. So a style from a library
+- `npr:referenceHeight = 0` makes them pixels of whatever picture is drawn.
+- A `LineStyle` may have a `npr:referenceHeight` of its own, which goes for its width. So a style from a library
   that was made for 1080 rows is right in a stage whose settings say 2160. 0 there is a width in pixels of any
   picture, such as a hairline. If the settings say 0, every width is in pixels, whatever a style says. The
   [styles](#styles) that come with the renderer say 1080.
@@ -178,7 +178,7 @@ A picture looks the same at any size, so a preview of 720 rows shows what the pi
   draw a tile of it, show more around it, or draw it with fewer pixels to be faster, and the lines fit the whole
   picture each time. A host that says nothing about it has the height of its buffer, and a `RenderProduct` for an
   [SVG file](#svg-files) has its own resolution.
-- `line:curveTolerance` stays in pixels of the picture that is drawn: it says how exact that one is.
+- `npr:curveTolerance` stays in pixels of the picture that is drawn: it says how exact that one is.
 
 Some things still differ with the size:
 
@@ -193,12 +193,12 @@ Some things still differ with the size:
 
 ## Preview
 
-`line:preview` draws pictures faster, for playing an animation or turning the camera in a viewport. It is one setting
+`npr:preview` draws pictures faster, for playing an animation or turning the camera in a viewport. It is one setting
 for the whole renderer, and nothing changes on prims or line styles.
 
-- Curves may be a pixel off, or more if `line:curveTolerance` says so. Now and then a line that lies close behind
+- Curves may be a pixel off, or more if `npr:curveTolerance` says so. Now and then a line that lies close behind
   a curved surface shows through it.
-- No line is blurred, even if the stage asks for `line:depthOfField`.
+- No line is blurred, even if the stage asks for `npr:depthOfField`.
 - All types of lines are drawn, with their own styles, and anti-aliased: that costs next to nothing.
 - [SVG files](#svg-files) are the same as without it.
 
@@ -228,35 +228,35 @@ same: surfaces are still not drawn.
   low complexity, the outline of a selected ball is faint in places.
 - A picture that is rendered for good has the depth and the ids of the lines alone, whatever the setting says.
 
-`line:pickSurfaces = false` turns it off: then only lines are picked, and what a host draws behind something shows
+`npr:pickSurfaces = false` turns it off: then only lines are picked, and what a host draws behind something shows
 between its lines.
 
 ## Schemas
 
-The plugin `usdccLine` beside the delegate has codeless schemas for all of this. Where a host finds it, its editor can
+The plugin `usdccNpr` beside the delegate has codeless schemas for all of this. Where a host finds it, its editor can
 list the attributes with their types, defaults, choices and a text for each. The delegate does not need it, and files are the
 same with and without it.
 
 | Schema | For | |
 |---|---|---|
 | `LineStyle` | a prim type | All attributes of a [style](#line-styles) |
-| `LineStyleBindingAPI` | any prim | `line:style`, `line:outline:style` and the other relationships |
-| `LineMotionAPI` | any prim | `line:motion`, `line:motion:joints` and the numbers of a [smear](#smear-frames) |
-| `LineVolumeAPI` | any prim | `line:volume:*` for the [volumes](#volumes) in it |
+| `LineStyleBindingAPI` | any prim | `npr:style`, `npr:outline:style` and the other relationships |
+| `LineMotionAPI` | any prim | `npr:motion`, `npr:motion:joints` and the numbers of a [smear](#smear-frames) |
+| `LineVolumeAPI` | any prim | `npr:volume:*` for the [volumes](#volumes) in it |
 | `LineSettingsAPI` | `RenderSettings` | Which lines there are, how wide each type is, and how they are found |
 | `LineLookAPI`, `LineHandAPI`, `LineDryMediaAPI`, `LinePaintAPI` | `RenderSettings` | The look of all lines. A `LineStyle` has these built in |
 | `LineTypeAPI:<type>` | `RenderSettings` | The look of one type: `outline`, `hidden`, `under` and so on |
-| `LinePaperAPI` | `RenderSettings` | `line:paper:*` and `line:grain:*` |
-| `LineMotionSettingsAPI` | `RenderSettings` | `line:motion` and `line:motion:*` |
+| `LinePaperAPI` | `RenderSettings` | `npr:paper:*` and `npr:grain:*` |
+| `LineMotionSettingsAPI` | `RenderSettings` | `npr:motion` and `npr:motion:*` |
 
 - An editor shows the default of an attribute that nobody set. That is what applies if nothing else says otherwise: a style
-  without a `line:width` shows 1.5, and still takes its width from the [styles and settings](#line-styles) further up.
-- Some defaults depend on the medium, such as `line:darkness`. The text of the attribute says so.
+  without a `npr:width` shows 1.5, and still takes its width from the [styles and settings](#line-styles) further up.
+- Some defaults depend on the medium, such as `npr:darkness`. The text of the attribute says so.
 - A value of another type than the schema's still counts, such as a `double` for a width.
-- There are none for the `primvars:line:*` of a mesh and for `line:productType`.
+- There are none for the `primvars:npr:*` of a mesh and for `npr:productType`.
 - USD reads schemas when it starts, so a host has to be started again after they are installed.
 
-[schemas/usdccLine/schema.usda](schemas/usdccLine/schema.usda) is the source. After an edit, this writes the other two files
+[schemas/usdccNpr/schema.usda](schemas/usdccNpr/schema.usda) is the source. After an edit, this writes the other two files
 of the folder. It needs OpenUSD's Python and the package `jinja2`:
 
 ```bash
@@ -266,11 +266,11 @@ PYTHONPATH=$HOME/deps/usd-26.11/lib/python3.13/site-packages python3 tools/gener
 ## Coarse meshes
 
 A stud with 16 sides stands for a round one, and an SVG file has it round. Pictures keep the lines on the mesh
-unless `line:roundMeshes` is `always`: its faces stay as they are, and where another renderer shades them under
+unless `npr:roundMeshes` is `always`: its faces stay as they are, and where another renderer shades them under
 the lines, a round line is beside their border, by several pixels where few sides make a large circle. With
 `never` files have the lines of the mesh too.
 
-A line goes round where the surface beside it bends without a crease, so `line:creaseAngle` decides: at 30
+A line goes round where the surface beside it bends without a crease, so `npr:creaseAngle` decides: at 30
 degrees a cylinder with 16 sides gets round rims, and a hexagonal nut keeps its corners. The rim of a hole in a
 flat sheet has nothing beside it that bends, and is round if it has 11 sides or more.
 
@@ -285,7 +285,7 @@ the top one down, with lines in mirrors below all of them, and hidden lines at t
 | Type | |
 |---|---|
 | `outline` | Where a surface turns away from the camera |
-| `authored` | An edge of `primvars:line:forcedEdges` |
+| `authored` | An edge of `primvars:npr:forcedEdges` |
 | `border` | The open edge of a surface |
 | `crease` | A sharp edge, or one between two parts of a mesh |
 | `intersection` | Where two surfaces run through each other |
@@ -297,41 +297,41 @@ for everything below that prim, until another one there says otherwise. No schem
 ```usda
 def Xform "World"
 {
-    rel line:style = </Styles/Thin>
-    rel line:outline:style = </Styles/Thick>
-    rel line:hidden:style = </Styles/Hidden>
+    rel npr:style = </Styles/Thin>
+    rel npr:outline:style = </Styles/Thick>
+    rel npr:hidden:style = </Styles/Hidden>
 }
 
 def Scope "Styles"
 {
     def LineStyle "Thin"
     {
-        float line:width = 1
+        float npr:width = 1
     }
     def LineStyle "Thick"
     {
-        float line:width = 4
+        float npr:width = 4
     }
     def LineStyle "Hidden"
     {
-        color3f line:color = (0.2, 0.2, 0.2)
-        float[] line:dashes = [6, 4]
+        color3f npr:color = (0.2, 0.2, 0.2)
+        float[] npr:dashes = [6, 4]
     }
 }
 ```
 
-- The attributes are `line:show`, `line:width`, `line:referenceHeight` (see [Picture size](#picture-size)),
-  `line:color`, `line:opacity`, `line:dashes` and those for [lines by
+- The attributes are `npr:show`, `npr:width`, `npr:referenceHeight` (see [Picture size](#picture-size)),
+  `npr:color`, `npr:opacity`, `npr:dashes` and those for [lines by
   hand](#lines-by-hand), for the [pencil](#pencil) and for [paint](#paint). What a style leaves out comes from the
-  next one of these: the style for the type, `line:style`, the setting for the type, the setting for all lines.
-- `line:dashes` has the lengths of dashes and gaps in turn, as multiples of the line's width. A dash
+  next one of these: the style for the type, `npr:style`, the setting for the type, the setting for all lines.
+- `npr:dashes` has the lengths of dashes and gaps in turn, as multiples of the line's width. A dash
   of length 0 is a round dot, so `[10, 3, 0, 3]` is a center line. In a setting it may also be a
   text, such as `"6 4"`.
 - A relationship without a target asks for no style, whatever the prims above say.
 - A style on a native instance, or above it, goes for the prims inside it too, unless those have
   one of their own. A point instancer hands nothing to prototypes that are elsewhere in the stage.
-- A style for hidden lines shows them, whatever `line:hidden:show` says. The same goes for `line:under:style`,
-  `line:reflection:style` and `line:through:style`.
+- A style for hidden lines shows them, whatever `npr:hidden:show` says. The same goes for `npr:under:style`,
+  `npr:reflection:style` and `npr:through:style`.
 - An `intersection` line belongs to both objects. The wider of their two styles is drawn, or nothing if
   one of them shows none.
 - Edges that meet are joined into strokes, and dashes run on around their corners.
@@ -350,7 +350,7 @@ in the layer that is edited.
   renderer. Its `LineStyle` prims are copied into the stage, to `LineStyles/<preset>` below the default
   prim, so the stage needs no other file. A preset that is in the stage already is used as it is there. The ones under
   Smoke and fire go to the volumes of the selection only, and leave their strength and heat.
-- **Lines** has a row for each relationship, from `line:style` to `line:through:style`. A row says
+- **Lines** has a row for each relationship, from `npr:style` to `npr:through:style`. A row says
   what the prims above ask for, and sets a style of the stage, a new one, or no style.
 - **Motion** says what shows that the selection moves: [lines, multiples](#motion) or a [smear](#smear-frames), none,
   or what the prims above say. Joints, and the length, lead and threshold of a smear, are there on the prim that
@@ -369,25 +369,25 @@ in the layer that is edited.
 - The Attribute Editor's dialog for a target of these relationships offers `LineStyle` prims only.
 
 It is installed in `plugin/usdcc/line_styles`. A usdcc that knows of such a folder loads it with the pack, as a part of
-the plugin usdcc Line. Any other loads it from a checkout, see [Run](#run).
+the plugin usdcc NPR. Any other loads it from a checkout, see [Run](#run).
 
 ## Line and wash
 
-A line can have another one under it, at the same place but with a look of its own. `line:under:style` asks for it:
+A line can have another one under it, at the same place but with a look of its own. `npr:under:style` asks for it:
 
 ```usda
 def Xform "World"
 {
-    rel line:style = </Styles/Pen>
-    rel line:under:style = </Styles/Wash>
+    rel npr:style = </Styles/Pen>
+    rel npr:under:style = </Styles/Wash>
 }
 ```
 
 [styles/linewash.usda](styles/linewash.usda) has `LineAndWash`, a pen over watercolor, and `PencilAndWash`. They want
-[paper](#paper) that is `coldPressed` with a `line:grain:size` of 5 to 6.
+[paper](#paper) that is `coldPressed` with a `npr:grain:size` of 5 to 6.
 
 - Any two media go together, and two inks too: a wide pale line under a thin dark one is a halo.
-- What the style leaves out comes from the settings `line:under:*` and then from the visible line. So a wash
+- What the style leaves out comes from the settings `npr:under:*` and then from the visible line. So a wash
   under a line that tapers does the same unless its style says otherwise. Mind that lengths are multiples of
   its own width.
 - One style goes for all types of lines of a prim. Hidden lines have nothing under them.
@@ -399,7 +399,7 @@ def Xform "World"
 ## Lines by hand
 
 [styles/ink.usda](styles/ink.usda) has seven styles: `TechnicalPen`, `GPen`, `CalligraphyNib`, `BrushPen`,
-`ArchitectSketch`, `FeltMarker` and `BleedingInk`. It is installed in `plugin/usd/hdUlr/resources/styles`. Reference
+`ArchitectSketch`, `FeltMarker` and `BleedingInk`. It is installed in `plugin/usd/hdUsdccNpr/resources/styles`. Reference
 one on the prim whose lines it is for:
 
 ```usda
@@ -411,7 +411,7 @@ def Xform "World" (
     {
         over "Outline"
         {
-            float line:width = 5
+            float npr:width = 5
         }
     }
 }
@@ -422,32 +422,32 @@ lengths are multiples of the line's width: one number scales the whole look.
 
 | Attribute | Default | |
 |---|---|---|
-| `line:taper` | 0 | The length on which an end runs out. An end that something hides stays wide |
-| `line:tip` | 0 | How wide a line is at such an end, as a part of its width |
-| `line:gap` | 0 | What stays free where a line goes behind another one |
-| `line:extend` | 0 | How far a line goes past a corner. A negative one stops before it |
-| `line:breakAngle` | 180 | Degrees. A sharper turn ends one stroke and starts another |
-| `line:pressure` | 0 | How much the width goes up and down, from 0 to 1 |
-| `line:wobble` | 0 | How far a line strays to each side |
-| `line:wobbleLength` | 50 | From one bulge of the wobble, or of the pressure, to the next |
-| `line:nibContrast` | 0 | 0 for a round nib, 1 for a flat one without a thickness |
-| `line:nibAngle` | 40 | Degrees from the horizontal, of the nib's long side |
-| `line:distanceWeight` | 0 | How much lines get thinner with distance. With 1, one twice as far is half as wide |
-| `line:fullDistance` | 0 | Where a line has its own width then, in the scene's unit. 0 is as far as the scene's middle |
-| `line:shapeWeight` | 0 | From -1 to 1: how much of the width a line loses by the shape of the surface |
-| `line:copies` | 1 | How often a line is drawn, up to 16 times. Without a wobble the copies lie on each other |
-| `line:seed` | 0 | Another number gives another wobble. One that changes with the frame makes lines boil |
-| `line:flatEnds` | false | Ends are cut off square |
-| `line:buildup` | false | Strokes that are not opaque get darker where they overlap |
+| `npr:taper` | 0 | The length on which an end runs out. An end that something hides stays wide |
+| `npr:tip` | 0 | How wide a line is at such an end, as a part of its width |
+| `npr:gap` | 0 | What stays free where a line goes behind another one |
+| `npr:extend` | 0 | How far a line goes past a corner. A negative one stops before it |
+| `npr:breakAngle` | 180 | Degrees. A sharper turn ends one stroke and starts another |
+| `npr:pressure` | 0 | How much the width goes up and down, from 0 to 1 |
+| `npr:wobble` | 0 | How far a line strays to each side |
+| `npr:wobbleLength` | 50 | From one bulge of the wobble, or of the pressure, to the next |
+| `npr:nibContrast` | 0 | 0 for a round nib, 1 for a flat one without a thickness |
+| `npr:nibAngle` | 40 | Degrees from the horizontal, of the nib's long side |
+| `npr:distanceWeight` | 0 | How much lines get thinner with distance. With 1, one twice as far is half as wide |
+| `npr:fullDistance` | 0 | Where a line has its own width then, in the scene's unit. 0 is as far as the scene's middle |
+| `npr:shapeWeight` | 0 | From -1 to 1: how much of the width a line loses by the shape of the surface |
+| `npr:copies` | 1 | How often a line is drawn, up to 16 times. Without a wobble the copies lie on each other |
+| `npr:seed` | 0 | Another number gives another wobble. One that changes with the frame makes lines boil |
+| `npr:flatEnds` | false | Ends are cut off square |
+| `npr:buildup` | false | Strokes that are not opaque get darker where they overlap |
 
 - Wobble and pressure belong to the object and not to the frame. A line keeps its shape when the camera
   moves or a part of it gets hidden, lines that meet at a corner stay together, and each frame can be
   rendered by itself. Only outlines of round shapes change slowly while they slide over the surface.
 - Gaps and ends still come and go when a line appears from behind something. A gap and what goes past a corner
   take at most a quarter of the line's length each, so a gap opens bit by bit.
-- With `line:distanceWeight`, a line close to the camera gets at most twice its width. Without a perspective
-  nothing changes. If the scene grows or moves, so does its middle: `line:fullDistance` keeps widths the same.
-- `line:shapeWeight` looks at how a surface turns away at its outline, and at the angle of a crease. Above 0, lines
+- With `npr:distanceWeight`, a line close to the camera gets at most twice its width. Without a perspective
+  nothing changes. If the scene grows or moves, so does its middle: `npr:fullDistance` keeps widths the same.
+- `npr:shapeWeight` looks at how a surface turns away at its outline, and at the angle of a crease. Above 0, lines
   are thin where that is gentle: small details and sharp edges stand out, and shallow creases step back. Below 0,
   outlines are thin where a surface turns sharply, as if light came from the camera: large round forms get the
   weight, and edges keep theirs. Each [type](#line-styles) of line can have its own value.
@@ -460,15 +460,15 @@ lengths are multiples of the line's width: one number scales the whole look.
 
 ## Ink that bleeds
 
-`line:bleed` lets ink run out of a line, as a fountain pen does on cheap paper. It is how far at most, as a multiple
-of `line:width`, up to 4. The border frays: wide bulges with thin threads that run out of them, paler further out.
+`npr:bleed` lets ink run out of a line, as a fountain pen does on cheap paper. It is how far at most, as a multiple
+of `npr:width`, up to 4. The border frays: wide bulges with thin threads that run out of them, paler further out.
 `BleedingInk` in [styles/ink.usda](styles/ink.usda) has it.
 
 - The line itself stays as it is, so picking finds it where it was.
 - Nothing is simulated, and the [paper](#paper) makes no difference. The fraying belongs to a stroke and to the place
   in the picture, so it changes when an object moves.
 - It is for the medium `ink` only. Watercolor has its own way to [flow](#watercolor).
-- A line with `line:flatEnds` runs out at its sides, but not at its ends.
+- A line with `npr:flatEnds` runs out at its sides, but not at its ends.
 - An [SVG file](#svg-files) has the line without it.
 
 ## Pencil
@@ -479,15 +479,15 @@ lines by hand:
 
 | Attribute | Default | |
 |---|---|---|
-| `line:medium` | `ink` | `pencil` |
-| `line:touch` | 0.6 | How hard the pencil is pressed: the part of the paper it touches in the middle of a line |
-| `line:darkness` | 0.88 | How dark one stroke gets at most. Less is a harder lead |
+| `npr:medium` | `ink` | `pencil` |
+| `npr:touch` | 0.6 | How hard the pencil is pressed: the part of the paper it touches in the middle of a line |
+| `npr:darkness` | 0.88 | How dark one stroke gets at most. Less is a harder lead |
 
 [styles/drymedia.usda](styles/drymedia.usda) has `Charcoal`, `Chalk` and `ColoredPencil`: the same medium with wider
 lines, more pressure and other colors. It has `SmudgedCharcoal`, `Pastel` and `WaxCrayon` too, see
-[below](#pastel-and-smudging). They want these [settings](#settings), and `line:paper:show` draws the ground too:
+[below](#pastel-and-smudging). They want these [settings](#settings), and `npr:paper:show` draws the ground too:
 
-| Style | `line:paper:kind` | `line:grain:size` | `line:paper:color` |
+| Style | `npr:paper:kind` | `npr:grain:size` | `npr:paper:color` |
 |---|---|---|---|
 | `Charcoal`, `SmudgedCharcoal` | `rough` | 3.5 | |
 | `Chalk` | `plain` | 2.5 | `0.045 0.085 0.065`, or another dark one |
@@ -502,7 +502,7 @@ lines, more pressure and other colors. It has `SmudgedCharcoal`, `Pastel` and `W
   they are in pixels of a picture as high as the [reference](#picture-size), so a larger picture has the same
   grain under the same lines. The tone stays the same at any size.
 - A line of 3 pixels is mostly grey. The grain begins to show at about 5 pixels, and is clear at 8.
-- For a still, grain belongs on the paper. In motion, lines slide through it then. With `line:grain:anchor = "line"`
+- For a still, grain belongs on the paper. In motion, lines slide through it then. With `npr:grain:anchor = "line"`
   it moves with the lines, but more of the picture changes from frame to frame.
 - An [SVG file](#svg-files) has no grain. A line by a pencil has its mean tone there.
 - How fast the lead gets dark, and how its pressure falls to the sides, are not measured from real pencils yet.
@@ -512,7 +512,7 @@ lines, more pressure and other colors. It has `SmudgedCharcoal`, `Pastel` and `W
 
 A pastel is a soft stick of nearly pure pigment. It works as a [pencil](#pencil) does, with these differences:
 
-- `line:medium = "pastel"`. `line:touch` is 0.75 and `line:darkness` 0.97 unless a style says otherwise.
+- `npr:medium = "pastel"`. `npr:touch` is 0.75 and `npr:darkness` 0.97 unless a style says otherwise.
 - It hides what it covers: a light color shows on a dark one, where a pencil finds no place any more.
 - It presses as hard at its sides as in the middle, and grains in the stick leave streaks along a stroke.
 
@@ -520,8 +520,8 @@ What a pencil or a pastel left can be rubbed with a finger:
 
 | Attribute | Default | |
 |---|---|---|
-| `line:smudge` | 0 | How much of the dust is loose and spreads, from 0 to 1 |
-| `line:smudgeLength` | 1 | How far most of it gets, as a multiple of the line's width |
+| `npr:smudge` | 0 | How much of the dust is loose and spreads, from 0 to 1 |
+| `npr:smudgeLength` | 1 | How far most of it gets, as a multiple of the line's width |
 
 - What spreads is dust and not opacity. A line that looks solid holds more than it needs to, so it stays dark while a
   haze appears beside it. The haze fills hollows that the stick did not reach.
@@ -533,14 +533,14 @@ What a pencil or a pastel left can be rubbed with a finger:
 
 ## Wax crayon
 
-`line:medium = "crayon"` is a hard stick that leaves a layer of wax:
+`npr:medium = "crayon"` is a hard stick that leaves a layer of wax:
 
 | Attribute | Default | |
 |---|---|---|
-| `line:touch` | 0.6 | How hard it is pressed: the part of the paper it touches |
-| `line:darkness` | 0.97 | How much of the paper the wax hides where it touches |
-| `line:relief` | 1 | How high the wax stands, up to 4. 0 lies flat, and no light falls on it |
-| `line:gloss` | 0.3 | How much it shines where it faces the light |
+| `npr:touch` | 0.6 | How hard it is pressed: the part of the paper it touches |
+| `npr:darkness` | 0.97 | How much of the paper the wax hides where it touches |
+| `npr:relief` | 1 | How high the wax stands, up to 4. 0 lies flat, and no light falls on it |
+| `npr:gloss` | 0.3 | How much it shines where it faces the light |
 
 - It touches the bumps of the paper and nothing else, so a line is bright wax with holes in it. Their borders
   are sharper than the grain of a pencil.
@@ -558,19 +558,19 @@ hand:
 
 | Attribute | Default | |
 |---|---|---|
-| `line:medium` | `ink` | Or `oil`. For `watercolor` see [below](#watercolor) |
-| `line:load` | 1 | How much paint the brush holds, up to 4. Below about 0.8 it leaves the hollows of the ground open |
-| `line:runOut` | 0 | How much of the paint is gone at the end of a stroke. At 1 most hairs give out before it |
-| `line:bristles` | 0.5 (0 for watercolor) | How unevenly the hairs hold paint, which makes the streaks along a stroke. 0 is an even coat |
-| `line:relief` | 1 | How high the paint stands, up to 4. 0 lies flat, and no light falls on it |
-| `line:gloss` | 0.15 | How much it shines where it faces the light |
-| `line:mixColor`, `line:mix` | white, 0 | A second color on the brush that is not mixed through, and how much of it |
+| `npr:medium` | `ink` | Or `oil`. For `watercolor` see [below](#watercolor) |
+| `npr:load` | 1 | How much paint the brush holds, up to 4. Below about 0.8 it leaves the hollows of the ground open |
+| `npr:runOut` | 0 | How much of the paint is gone at the end of a stroke. At 1 most hairs give out before it |
+| `npr:bristles` | 0.5 (0 for watercolor) | How unevenly the hairs hold paint, which makes the streaks along a stroke. 0 is an even coat |
+| `npr:relief` | 1 | How high the paint stands, up to 4. 0 lies flat, and no light falls on it |
+| `npr:gloss` | 0.15 | How much it shines where it faces the light |
+| `npr:mixColor`, `npr:mix` | white, 0 | A second color on the brush that is not mixed through, and how much of it |
 
 - No texture lies over a line. A brush is a row of 4 to 14 hairs, one for every 2.6 pixels of its width at the
   [reference height](#picture-size). How much paint a
   hair holds, and where it gives out, follows from where a pixel is on its stroke. Nothing flows and nothing is
   remembered, so a picture takes about as long as one by a pencil.
-- A stroke is what [lines by hand](#lines-by-hand) make of a line: `line:breakAngle`, `line:extend` and the others
+- A stroke is what [lines by hand](#lines-by-hand) make of a line: `npr:breakAngle`, `npr:extend` and the others
   apply. The brush is set down where a stroke begins and leaves more paint there. Each stroke is a coat that covers
   the ones before it.
 - Paint has a body. What the brush pushes aside stands as a ridge along both borders of a stroke, and a wide brush
@@ -592,33 +592,33 @@ A style of your own:
 
 | Attribute | Default | |
 |---|---|---|
-| `line:medium` | `ink` | `watercolor` |
-| `line:color` | black | What an even wash of the pigment looks like on white paper |
-| `line:opacity` | 1 | How much pigment is in the water. Less is a paler wash, not a clearer one |
-| `line:load` | 1 | How wet the brush is. Below 1 it skips the hollows of the paper, the more the drier it is |
-| `line:runOut` | 0 | How much of the water is gone at the end of a stroke |
-| `line:bristles` | 0 | How much the hairs of the brush part where it gets dry, and how unevenly they hold pigment |
-| `line:granulation` | 0.5 | How much of the pigment sinks into the hollows of the paper. 0 stains it evenly |
-| `line:wetInWet` | false | Laid while the watercolor before it is still wet, so that the two run into each other |
+| `npr:medium` | `ink` | `watercolor` |
+| `npr:color` | black | What an even wash of the pigment looks like on white paper |
+| `npr:opacity` | 1 | How much pigment is in the water. Less is a paler wash, not a clearer one |
+| `npr:load` | 1 | How wet the brush is. Below 1 it skips the hollows of the paper, the more the drier it is |
+| `npr:runOut` | 0 | How much of the water is gone at the end of a stroke |
+| `npr:bristles` | 0 | How much the hairs of the brush part where it gets dry, and how unevenly they hold pigment |
+| `npr:granulation` | 0.5 | How much of the pigment sinks into the hollows of the paper. 0 stains it evenly |
+| `npr:wetInWet` | false | Laid while the watercolor before it is still wet, so that the two run into each other |
 
 - A brush leaves water with pigment in it. The water then flows, soaks into the paper and dries, in up to 320
   steps, and the pigment goes with it. Water dries first at the border of a wash and draws more water there, which
   leaves the dark line along a stroke's borders. Pigment settles more in the hollows of the paper.
 - A coat is what is wet at one time: the lines of one style, which do not build up where they cross, and of the
-  styles after it that have `line:wetInWet`. A coat dries before the next one is laid, and the next one does not move
+  styles after it that have `npr:wetInWet`. A coat dries before the next one is laid, and the next one does not move
   it. Up to 8 pigments can be wet at one time; a ninth starts a new coat.
-- With `line:bristles` the brush leaves streaks of bare paper along a stroke, the more the drier it is: so it goes
-  with a `line:load` below 1 or with `line:runOut`. The lines of such a style do build up where they cross, or the
-  bare streaks of one would show in another. `SumiE` wants `plain` paper with a `line:grain:size` of about 2.
+- With `npr:bristles` the brush leaves streaks of bare paper along a stroke, the more the drier it is: so it goes
+  with a `npr:load` below 1 or with `npr:runOut`. The lines of such a style do build up where they cross, or the
+  bare streaks of one would show in another. `SumiE` wants `plain` paper with a `npr:grain:size` of about 2.
 - Dry pigment is a filter over the paper, not a cover: two coats give the color that both let through, yellow over
   blue a green. Each pigment absorbs and scatters light after Kubelka and Munk, with numbers that follow from
-  `line:color`.
+  `npr:color`.
 - Watercolor lies under ink, pencil and oil paint, whichever is drawn first, and under them the sheet. With
-  `line:paper:show` the wash filters the light of the sheet as it is lit. Without it the picture stays clear, and a
-  wash has the colors and the opacity that are right over `line:paper:color`: over another ground it is a little
+  `npr:paper:show` the wash filters the light of the sheet as it is lit. Without it the picture stays clear, and a
+  wash has the colors and the opacity that are right over `npr:paper:color`: over another ground it is a little
   off.
 - It wants paper: `coldPressed` or `rough` with bumps 5 to 8 pixels apart ([Paper](#paper)), and lines from about
-  10 pixels of width on. Watercolor always feels the sheet, also with `line:grain:anchor = "line"`.
+  10 pixels of width on. Watercolor always feels the sheet, also with `npr:grain:anchor = "line"`.
 - It is slower than everything else here, and takes as long as the paper is wet. 60 lines of 1300 by 16 pixels
   take 1.8 s, where oil takes 0.03 s, and a sheet that is wet all over about 5 s for a coat at 1400 by 1400.
   A viewport stops a coat when the scene changes.
@@ -628,7 +628,7 @@ A style of your own:
   strokes.
 - The same picture comes out each time, with any number of threads. Like paint it is for stills: where something
   in front cuts a stroke at another place, the wash changes.
-- An [SVG file](#svg-files) has no water. A line there has its color, with `line:opacity` as its opacity.
+- An [SVG file](#svg-files) has no water. A line there has its color, with `npr:opacity` as its opacity.
 - A coat does not lift the dry ones under it, there are no back-runs to speak of, and nothing is measured from
   real pigments.
 
@@ -638,13 +638,13 @@ A style of your own:
 
 | Attribute | Default | |
 |---|---|---|
-| `line:medium` | `ink` | `airbrush` |
-| `line:load` | 1 | How much paint arrives, up to 4 |
-| `line:softness` | 0.8 | The part of the width on which it gets thinner to the sides. 0 is a sharp border |
-| `line:speckle` | 0.1 | How much of the paint comes in drops |
+| `npr:medium` | `ink` | `airbrush` |
+| `npr:load` | 1 | How much paint arrives, up to 4 |
+| `npr:softness` | 0.8 | The part of the width on which it gets thinner to the sides. 0 is a sharp border |
+| `npr:speckle` | 0.1 | How much of the paint comes in drops |
 
 - Nothing touches the [paper](#paper), so its grain does not show. The sheet is drawn under it all the same.
-- No paint gets further than half of `line:width` from the middle of a line, and little gets that far: lines look
+- No paint gets further than half of `npr:width` from the middle of a line, and little gets that far: lines look
   thinner than they are. Give them about twice the width they would have in ink.
 - Each stroke adds to the ones before it, so corners and crossings are denser.
 - Drops are about 2 pixels apart at the [reference height](#picture-size), or 9 % of a wide line's width. They belong to a stroke, not to an object: paint
@@ -656,14 +656,14 @@ A style of your own:
 
 A `Volume` prim with an `OpenVDBAsset` is drawn as smoke is in a comic. By itself it gets lines: its border is an `outline`,
 and the borders between its light, its middle tone and its shadow are `crease`s. They have the [styles](#line-styles)
-of those. With `line:volume:fill = "shapes"` each tone is also an area of one color, and with `"strokes"` it is painted
+of those. With `npr:volume:fill = "shapes"` each tone is also an area of one color, and with `"strokes"` it is painted
 with [strokes of a brush](#strokes-of-smoke):
 
 ```usda
 def Volume "Smoke" (prepend apiSchemas = ["LineVolumeAPI"])
 {
-    token line:volume:fill = "shapes"
-    rel line:volume:fill:style = </Styles/Gouache>
+    token npr:volume:fill = "shapes"
+    rel npr:volume:fill:style = </Styles/Gouache>
     rel field:density = </Smoke/density>
     rel field:temperature = </Smoke/temperature>
     def OpenVDBAsset "density"
@@ -686,18 +686,18 @@ Six looks come with the renderer, in [styles/volumes.usda](styles/volumes.usda).
 
 | Attribute | Default | |
 |---|---|---|
-| `line:volume:fill` | `none` | `none`, `shapes` or `strokes` |
-| `line:volume:fill:style` | | A relationship to the `LineStyle` of the paint: its medium with the numbers of that, its opacity, and its width for the brush. Without one shapes are ink and strokes are oil |
-| `line:volume:colors` | three | One for each tone, from shadow to light |
-| `line:volume:hotColor` | yellow | Of what is hot |
-| `line:volume:cuts` | 0.3, 0.5 | How lit smoke is, from 0 to 1, where one tone ends and the next one begins. Without them they are spread evenly |
-| `line:volume:strength` | 0 | How much smoke hides: all but exp(-strength) of what is behind it, for a density of 1 over one unit of the scene. With 0 each picture finds its own |
-| `line:volume:hottest` | 0 | The heat that counts as hot as can be, in the unit of the file. With 0 that is the hottest place of each picture |
-| `line:volume:smooth` | 2.2 | Pixels at the [reference height](#picture-size) by which the tones are blurred before they are cut |
-| `line:volume:frames` | 1 | With 3 the tones are a mix of this frame and those before and after it |
-| `line:volume:resolution` | 256 | The most voxels along a side that are read, up to 512. A finer file is read in larger steps |
-| `line:volume:strokes` | 8 | How many strokes lie over each other, on average |
-| `line:volume:places` | | A file that keeps where the strokes of each frame begin |
+| `npr:volume:fill` | `none` | `none`, `shapes` or `strokes` |
+| `npr:volume:fill:style` | | A relationship to the `LineStyle` of the paint: its medium with the numbers of that, its opacity, and its width for the brush. Without one shapes are ink and strokes are oil |
+| `npr:volume:colors` | three | One for each tone, from shadow to light |
+| `npr:volume:hotColor` | yellow | Of what is hot |
+| `npr:volume:cuts` | 0.3, 0.5 | How lit smoke is, from 0 to 1, where one tone ends and the next one begins. Without them they are spread evenly |
+| `npr:volume:strength` | 0 | How much smoke hides: all but exp(-strength) of what is behind it, for a density of 1 over one unit of the scene. With 0 each picture finds its own |
+| `npr:volume:hottest` | 0 | The heat that counts as hot as can be, in the unit of the file. With 0 that is the hottest place of each picture |
+| `npr:volume:smooth` | 2.2 | Pixels at the [reference height](#picture-size) by which the tones are blurred before they are cut |
+| `npr:volume:frames` | 1 | With 3 the tones are a mix of this frame and those before and after it |
+| `npr:volume:resolution` | 256 | The most voxels along a side that are read, up to 512. A finer file is read in larger steps |
+| `npr:volume:strokes` | 8 | How many strokes lie over each other, on average |
+| `npr:volume:places` | | A file that keeps where the strokes of each frame begin |
 
 What a prim says goes for all volumes below it, unless one says otherwise.
 
@@ -707,12 +707,12 @@ What a prim says goes for all volumes below it, unless one says otherwise.
 - Smoke hides a line where it hides more than half of it. Surfaces hide smoke, and get their own outline there.
 - Areas lie under all lines, those of the far volume first. [Watercolor](#watercolor) lies under everything, so smoke in
   watercolor is under smoke in ink whichever is nearer.
-- For an animation, set `line:volume:strength`, and `line:volume:hottest` for fire. Without them the shapes swell and
+- For an animation, set `npr:volume:strength`, and `npr:volume:hottest` for fire. Without them the shapes swell and
   shrink with what each picture finds. [In usdcc](#styles-in-usdcc) a button takes those of one frame for all. Elsewhere
   the render stats have them as `volumeStrengths` and `volumeHottest`, by the path of the volume, and the renderer's
   command `writeVolumes` writes them to its `file`:
   `{"volumes": {"/World/Smoke": {"strength": 8.8, "hottest": 1200}}}`.
-- Smoke that is rough and changes with every frame flickers all the same, and `line:volume:frames = 3` takes most of that
+- Smoke that is rough and changes with every frame flickers all the same, and `npr:volume:frames = 3` takes most of that
   away. What is there for one frame only is not drawn. It reads the files of the frames before and after, one new file for
   each frame of a sequence that is played, and looks at the smoke three times. Smoke that moves smoothly does not need it.
 - Volumes are not in [SVG files](#svg-files), and not seen in [mirrors](#lines-in-mirrors).
@@ -721,22 +721,22 @@ What a prim says goes for all volumes below it, unless one says otherwise.
 
 ### Strokes of smoke
 
-With `line:volume:fill = "strokes"` each stroke belongs to a place in the smoke. It has the tone of the picture there, goes
+With `npr:volume:fill = "strokes"` each stroke belongs to a place in the smoke. It has the tone of the picture there, goes
 along the forms, and keeps its brush for as long as it is there. If the volume has a field `vel`, `velocity` or `v` its
 places go with that:
 
 ```usda
 def Volume "Smoke" (prepend apiSchemas = ["LineVolumeAPI"])
 {
-    token line:volume:fill = "strokes"
-    asset line:volume:places = @./smoke.places@
+    token npr:volume:fill = "strokes"
+    asset npr:volume:places = @./smoke.places@
     rel field:density = </Smoke/density>
     rel field:vel = </Smoke/vel>
 }
 ```
 
 - **A frame goes on from the one before it.** So a frame that is drawn by itself has other strokes than the same one in a
-  sequence. For frames that are drawn out of order, or on several machines, name a file with `line:volume:places` and draw
+  sequence. For frames that are drawn out of order, or on several machines, name a file with `npr:volume:places` and draw
   them once in order: from then on each has the strokes it had, whichever is drawn first.
 - That file is written by a host that renders for good, such as `usdrecord`, and not by a viewport, which only reads it.
   Its path goes from the layer that names it. Frames that are drawn in order again bring it up to date. Delete it if the
@@ -749,9 +749,9 @@ def Volume "Smoke" (prepend apiSchemas = ["LineVolumeAPI"])
 - Strokes change more from frame to frame than flat shapes. When the camera moves they go with the smoke, and what comes
   into view gets new ones. Around still smoke that changes the paint no more than smoke that moves does by itself: about
   4 % a frame at 2.5 degrees a frame. In a fast move it is more.
-- The lightest strokes take on some of `line:volume:hotColor` near what is hot, unless the style of the paint has a
-  `line:mixColor`.
-- There are no lines between the tones, and strokes go a little beyond the outline. A style with `line:show = false` for the
+- The lightest strokes take on some of `npr:volume:hotColor` near what is hot, unless the style of the paint has a
+  `npr:mixColor`.
+- There are no lines between the tones, and strokes go a little beyond the outline. A style with `npr:show = false` for the
   `outline` takes that away.
 - [Watercolor](#watercolor) has no strokes, as it gets darker where they lie over each other. It has shapes.
 
@@ -762,17 +762,17 @@ one for the whole picture:
 
 | Setting | Default | |
 |---|---|---|
-| `line:paper:kind` | `plain` | `plain`: even grain. `coldPressed`: rounded bumps with creases between them. `rough`: the same with deep pits. `laid`: fine ribs, and a wider line across them every 24. `canvas`: threads that go over and under each other |
-| `line:grain:size` | 1.5 | Pixels at the [reference height](#picture-size) from a bump to the next hollow, from one rib to the next, or from one thread to the next |
-| `line:grain:seed` | 0 | Another number gives another sheet |
-| `line:paper:show` | false | Draws the sheet under the lines |
-| `line:paper:color` | `0.93 0.92 0.87` | Linear red, green and blue, as numbers or as a text |
+| `npr:paper:kind` | `plain` | `plain`: even grain. `coldPressed`: rounded bumps with creases between them. `rough`: the same with deep pits. `laid`: fine ribs, and a wider line across them every 24. `canvas`: threads that go over and under each other |
+| `npr:grain:size` | 1.5 | Pixels at the [reference height](#picture-size) from a bump to the next hollow, from one rib to the next, or from one thread to the next |
+| `npr:grain:seed` | 0 | Another number gives another sheet |
+| `npr:paper:show` | false | Draws the sheet under the lines |
+| `npr:paper:color` | `0.93 0.92 0.87` | Linear red, green and blue, as numbers or as a text |
 
 - On every kind the same part of the sheet is high: a pencil has the same tone on each, in another pattern.
-- With `line:paper:show` the picture is opaque: it can't lie over the picture of another renderer any more. The
+- With `npr:paper:show` the picture is opaque: it can't lie over the picture of another renderer any more. The
   sheet is lit from the upper left, as paint is. Depth and ids stay those of the lines, so picking is the same.
 - A sheet repeats after about 1024 pixels at the reference height, without a seam.
-- With `line:grain:anchor = "line"` pencil and paint feel the plain grain whatever the kind: threads can't move with
+- With `npr:grain:anchor = "line"` pencil and paint feel the plain grain whatever the kind: threads can't move with
   a line. The sheet that is drawn keeps its kind.
 - A sheet is made once and kept. Of the kinds other than `plain` that takes up to a second for a fine grain.
 - An [SVG file](#svg-files) has no sheet.
@@ -780,7 +780,7 @@ one for the whole picture:
 
 ## Depth of field
 
-With `line:depthOfField` a line is as blurred as what it is on. That is for lines over the picture of a renderer that
+With `npr:depthOfField` a line is as blurred as what it is on. That is for lines over the picture of a renderer that
 has depth of field itself: sharp lines on a blurred ground look pasted on.
 
 - The camera says how much: its `fStop`, `focusDistance` and `focalLength`, with the lens that usdcc Render has too.
@@ -790,7 +790,7 @@ has depth of field itself: sharp lines on a blurred ground look pasted on.
   drawn, and the grain of a pencil with them. The [sheet](#paper) is not: the drawing is blurred, and then lies on it.
   Watercolor has the colors then that it has without a sheet.
 - A surface in front of a line and less blurred than it cuts the blur off: the lines of a blurred background do not
-  run into a sharp figure. With hidden lines shown, or without `line:hideOccluded`, surfaces hide nothing here either.
+  run into a sharp figure. With hidden lines shown, or without `npr:hideOccluded`, surfaces hide nothing here either.
 - Depth and ids stay those of the sharp line, so picking finds it where it was.
 - Nothing is spread by more than an eighth of the picture's height.
 - What is beyond the picture's borders is not known: the picture counts as mirrored there.
@@ -803,7 +803,7 @@ has depth of field itself: sharp lines on a blurred ground look pasted on.
 
 ## Motion
 
-With `line:motion` a picture shows that something moves, in one of the two ways that drawn films and comics have
+With `npr:motion` a picture shows that something moves, in one of the two ways that drawn films and comics have
 for it. Nothing is blurred.
 
 - `lines`: lines behind what moves, from its rear outline back along the way it came. They bend with that way,
@@ -812,55 +812,55 @@ for it. Nothing is blurred.
   drawn again, and they hide nothing: what is behind them shows through. What they belong to lies over them.
 
 The setting goes for the whole picture. A prim may say otherwise for itself and all below it, with the attribute
-`line:motion`, and both may change with the frame, so a shot has motion for the frames that need it:
+`npr:motion`, and both may change with the frame, so a shot has motion for the frames that need it:
 
 ```usda
 def RenderSettings "Settings"
 {
-    float line:motion:length = 2
-    bool line:motion:whole = true
+    float npr:motion:length = 2
+    bool npr:motion:whole = true
 }
 
 def Xform "Dancer"
 {
-    token line:motion.timeSamples = { 4720: "lines", 4765: "none" }
-    rel line:motion:style = </Styles/Motion>
+    token npr:motion.timeSamples = { 4720: "lines", 4765: "none" }
+    rel npr:motion:style = </Styles/Motion>
 }
 
 def Xform "Drummer"
 {
-    token line:motion = "multiples"
-    token[] line:motion:joints = ["LeftHand", "RightHand"]
+    token npr:motion = "multiples"
+    token[] npr:motion:joints = ["LeftHand", "RightHand"]
 }
 ```
 
 | Setting | Default | |
 |---|---|---|
-| `line:motion` | `none` | `none`, `lines` or `multiples`. On a prim also `smear`, see [below](#smear-frames). As a setting that is `none` |
-| `line:motion:length` | 3 | Frames to look back. The lines are as long as the way of that time, and the furthest copy is that old |
-| `line:motion:subframes` | 1 | Times that are looked at in each frame. More follow a fast turn better |
-| `line:motion:threshold` | 4 | Pixels a frame, at the [reference height](#picture-size). What is slower has no lines and no copies, and lines get shorter towards it |
-| `line:motion:spacing` | 7 | Pixels at the reference height from one line to the next, along the outline |
-| `line:motion:spacingDisarray` | 0.6 | How uneven that is, from 0 to 1 |
-| `line:motion:group`, `:groupSpacing` | 3, 3 | Lines come in groups of this many, with this many spacings between two groups |
-| `line:motion:lengthDisarray` | 0.6 | How much shorter a line may be than the longest, from 0 to 1 |
-| `line:motion:offset` | 3 | Pixels at the reference height between the outline and where a line starts |
-| `line:motion:widthDisarray` | 0.5 | How much thinner a line may be than the style says, from 0 to 1 |
-| `line:motion:replace` | false | Leaves out the rear outline where lines stand for it |
-| `line:motion:whole` | false | See below |
-| `line:motion:count` | 3 | How many copies `multiples` draws, up to 16 |
+| `npr:motion` | `none` | `none`, `lines` or `multiples`. On a prim also `smear`, see [below](#smear-frames). As a setting that is `none` |
+| `npr:motion:length` | 3 | Frames to look back. The lines are as long as the way of that time, and the furthest copy is that old |
+| `npr:motion:subframes` | 1 | Times that are looked at in each frame. More follow a fast turn better |
+| `npr:motion:threshold` | 4 | Pixels a frame, at the [reference height](#picture-size). What is slower has no lines and no copies, and lines get shorter towards it |
+| `npr:motion:spacing` | 7 | Pixels at the reference height from one line to the next, along the outline |
+| `npr:motion:spacingDisarray` | 0.6 | How uneven that is, from 0 to 1 |
+| `npr:motion:group`, `:groupSpacing` | 3, 3 | Lines come in groups of this many, with this many spacings between two groups |
+| `npr:motion:lengthDisarray` | 0.6 | How much shorter a line may be than the longest, from 0 to 1 |
+| `npr:motion:offset` | 3 | Pixels at the reference height between the outline and where a line starts |
+| `npr:motion:widthDisarray` | 0.5 | How much thinner a line may be than the style says, from 0 to 1 |
+| `npr:motion:replace` | false | Leaves out the rear outline where lines stand for it |
+| `npr:motion:whole` | false | See below |
+| `npr:motion:count` | 3 | How many copies `multiples` draws, up to 16 |
 
 - Motion lines and copies are lines of the type `motion`, with a [style](#line-styles) like any other type:
-  `line:motion:width`, `:color`, `:opacity` and `:show` as settings, and `line:motion:style` on a prim. A motion line
+  `npr:motion:width`, `:color`, `:opacity` and `:show` as settings, and `npr:motion:style` on a prim. A motion line
   is as wide as its style says a little behind its start and thins out to its end. A copy has the opacity of the
   style times 3/4, 1/2 and 1/4 for three copies. Both are drawn below all other visible lines.
 - Where something was comes from the stage: transforms at the times before the frame, and the points of meshes
   that a skeleton, blend shapes or time samples move. The lines are the same in every run.
-- A line starts where the outline has nothing of the same object behind it. With `line:motion:whole` that is nothing
-  of the whole figure, which is the prim that has `line:motion` with all below it: a hand before the chest has no
+- A line starts where the outline has nothing of the same object behind it. With `npr:motion:whole` that is nothing
+  of the whole figure, which is the prim that has `npr:motion` with all below it: a hand before the chest has no
   lines then. What is in front of a motion line hides it, like any line.
 - `multiples` draws a mesh again that moves as a whole. Of one that bends, only the faces that are faster than the
-  threshold are drawn again, cut off where the rest begins. `line:motion:joints` on a prim names joints of its
+  threshold are drawn again, cut off where the rest begins. `npr:motion:joints` on a prim names joints of its
   skeleton instead: what follows one of them by half or more is drawn again whole when it is fast, and nothing else
   is. A name is one part of a joint's path, so a hand has its fingers with it.
 - The figure hides its own copies, and so does anything in front of them. Nothing else does.
@@ -874,8 +874,8 @@ What it does not do:
 
 - The camera counts as standing still. One that follows a figure leaves that figure its lines.
 - A point instancer counts as standing still too: only what its prototypes do in themselves is seen. A
-  `line:motion` on one native instance does not go for that instance alone.
-- Between two keys of a skeleton, points go straight. `line:motion:subframes` helps only as far as the stage
+  `npr:motion` on one native instance does not go for that instance alone.
+- Between two keys of a skeleton, points go straight. `npr:motion:subframes` helps only as far as the stage
   has keys.
 - Spheres and the other round shapes move but do not bend.
 - The lines of each copy are found in a pass of their own over the whole scene, so `multiples` takes longer the
@@ -884,31 +884,31 @@ What it does not do:
 
 ### Smear frames
 
-`line:motion = "smear"` on a prim draws the meshes below it long: their rear lags behind, and their front runs a
+`npr:motion = "smear"` on a prim draws the meshes below it long: their rear lags behind, and their front runs a
 little ahead, along the way they came. That changes the shape and not the lines, so it is not the delegate that does
 it. The plugin `usdccSmear` beside it is a Hydra filter in front of every renderer: Storm, or whichever renderer
-draws the surfaces, gets the same long mesh as usdcc Line, and the lines lie on it.
+draws the surfaces, gets the same long mesh as usdcc NPR, and the lines lie on it.
 
 ```usda
 def Xform "Ball"
 {
-    token line:motion.timeSamples = { 1: "smear", 18: "none" }
-    float line:motion:length = 2
+    token npr:motion.timeSamples = { 1: "smear", 18: "none" }
+    float npr:motion:length = 2
 }
 
 def SkelRoot "Dancer"
 {
-    token line:motion.timeSamples = { 4720: "smear", 4765: "none" }
-    token[] line:motion:joints = ["LeftHand", "RightHand"]
+    token npr:motion.timeSamples = { 4720: "smear", 4765: "none" }
+    token[] npr:motion:joints = ["LeftHand", "RightHand"]
 }
 ```
 
 | Attribute of the prim that says `smear` | Default | |
 |---|---|---|
-| `line:motion:joints` | | Joints whose parts go long, by one part of their path each. Without any, each mesh does |
-| `line:motion:length` | 3 | Frames that the rear lags behind |
-| `line:motion:lead` | 0.5 | Frames that the front runs ahead |
-| `line:motion:smearThreshold` | 0 | Units of the scene a frame. What is slower is not smeared, and the smear grows from there |
+| `npr:motion:joints` | | Joints whose parts go long, by one part of their path each. Without any, each mesh does |
+| `npr:motion:length` | 3 | Frames that the rear lags behind |
+| `npr:motion:lead` | 0.5 | Frames that the front runs ahead |
+| `npr:motion:smearThreshold` | 0 | Units of the scene a frame. What is slower is not smeared, and the smear grows from there |
 
 - A prim has lines, copies or a smear, and never two of them. A part may say otherwise than its figure.
 - Without joints, how far a point goes depends on where the surface looks there: straight back is the whole length, and
@@ -916,7 +916,7 @@ def SkelRoot "Dancer"
 - With joints, what follows a joint goes as one piece, whichever meshes below that prim it is in, so a hand stays a hand
   and keeps its glove on. A point goes as far as the joint holds it. The rest of the figure stays as it is.
 - The plugin has to be there wherever a picture of the stage is made. A renderer without it draws the short shape, and
-  usdcc Line does so too. It does not need the delegate, so a machine that only renders surfaces can have it alone.
+  usdcc NPR does so too. It does not need the delegate, so a machine that only renders surfaces can have it alone.
 - Nothing says so when it is missing on one of several machines: a peer of usdcc without it sends short shapes between
   the long ones of the others.
 - The `extent` of a file grows with the shape. Its `normals`, `velocities` and `accelerations` are left out while a mesh
@@ -929,7 +929,7 @@ In usdcc, the [Line Styles panel](#styles-in-usdcc) sets all of this but the fra
 
 ## Lines in mirrors
 
-With `line:reflection:show`, flat mirrors show the lines of what they reflect. Those lines are where a renderer that
+With `npr:reflection:show`, flat mirrors show the lines of what they reflect. Those lines are where a renderer that
 traces rays has the reflection. They end at the border of the mirror, and go behind what stands in front of it.
 
 Materials are only read while a frame draws these lines or the [lines behind clear surfaces](#lines-behind-clear-surfaces),
@@ -943,32 +943,32 @@ A flat part of a mesh is a mirror if its material makes it one:
 - The surface is a `UsdPreviewSurface`, or a MaterialX `standard_surface` or OpenPBR surface. Its values are numbers. Where a
   texture or another node gives one that matters, there is no mirror.
 
-`primvars:line:mirror`, a constant `bool`, decides instead of the material for a whole mesh:
+`primvars:npr:mirror`, a constant `bool`, decides instead of the material for a whole mesh:
 
 ```usda
 def Mesh "Floor"
 {
-    uniform bool primvars:line:mirror = true
+    uniform bool primvars:npr:mirror = true
 }
 ```
 
-An object can look different in mirrors, or stay out of them with a style that has `line:show = false`:
+An object can look different in mirrors, or stay out of them with a style that has `npr:show = false`:
 
 ```usda
 def Xform "Dancer"
 {
-    rel line:style = </Styles/Pen>
-    rel line:reflection:style = </Styles/PenInFloor>
+    rel npr:style = </Styles/Pen>
+    rel npr:reflection:style = </Styles/PenInFloor>
 }
 ```
 
-What that style leaves out comes from `line:reflection:*`, and then from the visible line of the same type. Such a style
-shows the lines of its object in mirrors, whatever `line:reflection:show` says.
+What that style leaves out comes from `npr:reflection:*`, and then from the visible line of the same type. Such a style
+shows the lines of its object in mirrors, whatever `npr:reflection:show` says.
 
 - The right opacity depends on the ground. On a dark floor a black line in the reflection is as black as a real one, so 1 is
   right there. On a light one it would be far too strong.
 - All mirrors in one plane count as one, so a floor of tiles is one mirror. If there are more than
-  `line:reflection:mirrors`, a warning says so and names the first one that is left out.
+  `npr:reflection:mirrors`, a warning says so and names the first one that is left out.
 - The front of a face mirrors, and the back too if the mesh is `doubleSided`.
 - Curved surfaces are no mirrors, even if they are made of flat faces. The flat ends of a cylinder or a cone are, and so
   are flat parts of a subdivision surface, but for the faces next to a bend.
@@ -990,21 +990,21 @@ beside `color`:
 
 | AOV | |
 |---|---|
-| `line:reflection` | The lines in mirrors, whole where others lie over them |
-| `line:direct` | All the others, the hidden ones too if they are shown |
+| `npr:reflection` | The lines in mirrors, whole where others lie over them |
+| `npr:direct` | All the others, the hidden ones too if they are shown |
 
 Both are premultiplied like `color`, and never have the [sheet](#paper) in them. With the light that came by the mirror
 as a picture of its own, which many renderers can write, black lines go over a picture like this:
 
 ```
-result = line:direct + (1 - alpha of line:direct) * (picture - alpha of line:reflection * reflected light)
+result = npr:direct + (1 - alpha of npr:direct) * (picture - alpha of npr:reflection * reflected light)
 ```
 
 In usdcc Render the reflected light is the AOV `lpe:C<R[SG]>.*[LO]`. All of it has to be in linear light, before bloom and
 tone mapping.
 
-- `line:reflection` has the lines as strong as the visible ones of their type, and not half as strong, unless
-  `line:reflection:opacity` or a style gives them an opacity. What the mirror reflects is what makes them pale.
+- `npr:reflection` has the lines as strong as the visible ones of their type, and not half as strong, unless
+  `npr:reflection:opacity` or a style gives them an opacity. What the mirror reflects is what makes them pale.
 - Asking for them does not change `color`. The lines are drawn once more for them, but not found again.
 - The render stats have the number of `mirrors` that show lines. While it is 0 there is nothing to take away, and a host
   need not ask another renderer for its reflected light.
@@ -1015,7 +1015,7 @@ tone mapping.
 
 ## Lines behind clear surfaces
 
-With `line:through:show`, a surface that lets light through does not hide the lines behind it. They are paler by what
+With `npr:through:show`, a surface that lets light through does not hide the lines behind it. They are paler by what
 all such surfaces on the way hold back: half as strong behind a pane that lets through half, a quarter behind two.
 
 [tests/scenes/glass.usda](tests/scenes/glass.usda) has a case of glass, a tinted pane and a ball of glass, and
@@ -1038,38 +1038,38 @@ Its values are numbers or come from a texture, by a `UsdUVTexture` or a Material
   there or it is a hole, with a sharp border. Any other texture counts in eighths from place to place.
 - The outline of a cut-out is a line of the type `border`: a leaf on a square card is drawn as a leaf. The card's own
   lines end where it is cut away, except for [`authored`](#line-styles) ones.
-- A hole is as clear glass. What is behind it is drawn only with `line:through:show` or such a style, and looks as
-  `line:through:*` says. Without these the whole card hides, and has its square border.
+- A hole is as clear glass. What is behind it is drawn only with `npr:through:show` or such a style, and looks as
+  `npr:through:*` says. Without these the whole card hides, and has its square border.
 - A texture that a pixel has many values of is read in a smaller size, so that a tree far away is not noise.
 
 Where any other node gives a value, or the texture or its coordinates are missing, the surface lets nothing through.
 There is a warning for it if a frame asks for lines behind clear surfaces. The same goes for tiles (`<UDIM>`), for
 several textures that do not lie on the mesh in the same way, and for a texture that changes with time.
 
-`primvars:line:transmission`, a constant `float` from 0 to 1, decides instead of the materials for a whole mesh:
+`primvars:npr:transmission`, a constant `float` from 0 to 1, decides instead of the materials for a whole mesh:
 
 ```usda
 def Mesh "Pane"
 {
-    uniform float primvars:line:transmission = 0.5
+    uniform float primvars:npr:transmission = 0.5
 }
 ```
 
-An object can look different behind clear surfaces, or be hidden there with a style that has `line:show = false`:
+An object can look different behind clear surfaces, or be hidden there with a style that has `npr:show = false`:
 
 ```usda
 def Xform "Engine"
 {
-    rel line:style = </Styles/Pen>
-    rel line:through:style = </Styles/PenBehindGlass>
+    rel npr:style = </Styles/Pen>
+    rel npr:through:style = </Styles/PenBehindGlass>
 }
 ```
 
-What that style leaves out comes from `line:through:*`, and then from the visible line of the same type. Such a style
-shows the lines of its object behind clear surfaces, whatever `line:through:show` says.
+What that style leaves out comes from `npr:through:*`, and then from the visible line of the same type. Such a style
+shows the lines of its object behind clear surfaces, whatever `npr:through:show` says.
 
 - The opacity of the line is multiplied by what the surfaces let through, rounded to eighths. Less than a sixteenth
-  hides the line. `line:through:fade` makes the lines less pale, and with 0 they are as strong as all others.
+  hides the line. `npr:through:fade` makes the lines less pale, and with 0 they are as strong as all others.
 - Every surface on the way counts. A solid of glass has two, so what is behind it is as pale as behind two panes.
 - Nothing is bent. That is right for a thin sheet. Behind a solid of glass, a renderer that traces rays has the lines
   elsewhere.
@@ -1087,7 +1087,7 @@ shows the lines of its object behind clear surfaces, whatever `line:through:show
 An SVG file has the visible lines, those in mirrors, those behind clear surfaces and the hidden ones if they are shown, in their colors, widths and
 dashes, over nothing. One unit is one pixel. There are two ways to get one:
 
-- A `RenderProduct` with `line:productType = "svg"`, for a host that renders files, such as `usdrecord`.
+- A `RenderProduct` with `npr:productType = "svg"`, for a host that renders files, such as `usdrecord`.
   The product's `productName` is the file. It has its own camera, resolution and data window, and
   its name may change with the frame. A viewport writes no products.
 
@@ -1103,13 +1103,13 @@ dashes, over nothing. One unit is one pixel. There are two ways to get one:
       def RenderProduct "Drawing"
       {
           token productName = "drawing.svg"
-          token line:productType = "svg"
+          token npr:productType = "svg"
       }
   }
   ```
 
 - The renderer's command `writeSvg` ("Write SVG" in a host's menu) writes what a viewport shows, to its
-  argument `file`, or without one to the file in the setting `line:svgFile`. usdcc asks for the file; the
+  argument `file`, or without one to the file in the setting `npr:svgFile`. usdcc asks for the file; the
   setting is for hosts that run a command without arguments.
 
 An existing file is replaced, and a folder that is not there is made.
@@ -1126,14 +1126,14 @@ for its round ends and its dots.
 Where lines lie on each other, such as the edge two objects share, the file has one. A line goes where
 another one covers it: one that is drawn over it or has the same color, and is at least as wide. So a thin
 line on a wide one of another color stays. Of two equal lines the longer one stays whole. Lines count as
-lying on each other when they are no more than `line:curveTolerance` apart, for at least 20 times that and
+lying on each other when they are no more than `npr:curveTolerance` apart, for at least 20 times that and
 at least their width.
 
 Lines that meet end to end, as close as that, are one path if they look the same and are of one type, also
 when they belong to different objects. Where more than two meet, the straightest pairs go on into each
 other. Dashes run on along the whole path, so they can be elsewhere than in the picture.
 
-The lines are always found with `clip`, whatever `line:visibility` says, so the file does not depend on
+The lines are always found with `clip`, whatever `npr:visibility` says, so the file does not depend on
 how fine the pixels are. With a [reference height](#picture-size) widths and dashes do not either: the file of a
 larger picture is the same one, larger. What counts as a curve still does. For a large print, ask for a high
 resolution or a small tolerance.
@@ -1166,7 +1166,7 @@ resolution or a small tolerance.
   steps finer than rounding, and what goes into each other by less than two and a half times the rounding only touches.
 - A mesh that changes its shape is compared with its neighbours and itself again for every picture. For
   one of half a million triangles that takes half as long again as without, and
-  `line:intersection:show` turns it off.
+  `npr:intersection:show` turns it off.
 - Points of a mesh that differ only by rounding count as one, but wider gaps do not. A row of points
   along one side of a gap and none along the other gives border lines, also where the file closes it
   with triangles that have no area.
@@ -1176,11 +1176,11 @@ resolution or a small tolerance.
 
 ## Build
 
-Needs CMake 3.24, OpenUSD 26.11 or later with imaging, and Embree 4. `ULR_PXR_ROOT` is the folder
+Needs CMake 3.24, OpenUSD 26.11 or later with imaging, and Embree 4. `USDCC_NPR_PXR_ROOT` is the folder
 that holds `pxrConfig.cmake`. If that OpenUSD was built with `--openvdb`, the renderer draws [volumes](#volumes).
 
 ```bash
-cmake -S . -B build -G Ninja -DULR_PXR_ROOT=$HOME/deps/usd-26.11
+cmake -S . -B build -G Ninja -DUSDCC_NPR_PXR_ROOT=$HOME/deps/usd-26.11
 ```
 
 ```bash
@@ -1200,7 +1200,7 @@ except for pull requests from forks.
 ## Release
 
 usdcc offers the delegate as an optional pack, pinned to a commit in its
-`deps/usd-plugins/usdcc-line-render.json`. Publishing a GitHub release here, such as `26.12.1`, builds
+`deps/usd-plugins/usdcc-npr-render.json`. Publishing a GitHub release here, such as `26.12.1`, builds
 and tests it on all platforms, and then opens a pull request in usdcc that moves the pin. That needs
 the secret `USDCC_BUMP_TOKEN` in this repository: a fine-grained token with read and write access to
 contents and pull requests of `olihey/usdcc`.
@@ -1208,34 +1208,34 @@ contents and pull requests of `olihey/usdcc`.
 ## Run
 
 The build tree is a plugin folder already. Put it on `PXR_PLUGINPATH_NAME` and choose the renderer
-"usdcc Line" in the host. Without a window, from the repository's root:
+"usdcc NPR" in the host. Without a window, from the repository's root:
 
 ```bash
-PXR_PLUGINPATH_NAME=$PWD/build/plugin/usd PYTHONPATH=$HOME/deps/usd-26.11/lib/python3.13/site-packages $HOME/deps/usd-26.11/bin/usdrecord -r "usdcc Line" --camera /World/Camera --imageWidth 900 tests/scenes/bricks.usda bricks.png
+PXR_PLUGINPATH_NAME=$PWD/build/plugin/usd PYTHONPATH=$HOME/deps/usd-26.11/lib/python3.13/site-packages $HOME/deps/usd-26.11/bin/usdrecord -r "usdcc NPR" --camera /World/Camera --imageWidth 900 tests/scenes/bricks.usda bricks.png
 ```
 
 Shapes in oil paint on canvas, with the canvas drawn too:
 
 ```bash
-PXR_PLUGINPATH_NAME=$PWD/build/plugin/usd PYTHONPATH=$HOME/deps/usd-26.11/lib/python3.13/site-packages $HOME/deps/usd-26.11/bin/usdrecord -r "usdcc Line" --camera /Camera --imageWidth 1400 --renderSettingsPrimPath /Render/Settings tests/scenes/paint.usda paint.png
+PXR_PLUGINPATH_NAME=$PWD/build/plugin/usd PYTHONPATH=$HOME/deps/usd-26.11/lib/python3.13/site-packages $HOME/deps/usd-26.11/bin/usdrecord -r "usdcc NPR" --camera /Camera --imageWidth 1400 --renderSettingsPrimPath /Render/Settings tests/scenes/paint.usda paint.png
 ```
 
 The same shapes in watercolor on cold pressed paper:
 
 ```bash
-PXR_PLUGINPATH_NAME=$PWD/build/plugin/usd PYTHONPATH=$HOME/deps/usd-26.11/lib/python3.13/site-packages $HOME/deps/usd-26.11/bin/usdrecord -r "usdcc Line" --camera /Camera --imageWidth 1400 --renderSettingsPrimPath /Render/Settings tests/scenes/watercolor.usda watercolor.png
+PXR_PLUGINPATH_NAME=$PWD/build/plugin/usd PYTHONPATH=$HOME/deps/usd-26.11/lib/python3.13/site-packages $HOME/deps/usd-26.11/bin/usdrecord -r "usdcc NPR" --camera /Camera --imageWidth 1400 --renderSettingsPrimPath /Render/Settings tests/scenes/watercolor.usda watercolor.png
 ```
 
 The first scene with its styles, as an SVG file. `usdrecord` still wants a name for a picture, but writes
 only `styles.svg`:
 
 ```bash
-PXR_PLUGINPATH_NAME=$PWD/build/plugin/usd PYTHONPATH=$HOME/deps/usd-26.11/lib/python3.13/site-packages $HOME/deps/usd-26.11/bin/usdrecord -r "usdcc Line" --camera /World/Camera --renderSettingsPrimPath /Render/Settings tests/scenes/styles.usda unused.png
+PXR_PLUGINPATH_NAME=$PWD/build/plugin/usd PYTHONPATH=$HOME/deps/usd-26.11/lib/python3.13/site-packages $HOME/deps/usd-26.11/bin/usdrecord -r "usdcc NPR" --camera /World/Camera --renderSettingsPrimPath /Render/Settings tests/scenes/styles.usda unused.png
 ```
 
 In [usdcc](https://github.com/olihey/usdcc) 26.12.10 on macOS it draws in viewports, with settings, styles,
 picking, edits, undo, playback and `writeSvg`, and in final renders. These do not write SVG files: usdcc
-renders a product with `line:productType = "svg"` as one more picture.
+renders a product with `npr:productType = "svg"` as one more picture.
 
 The [Line Styles panel](#styles-in-usdcc) loads from this checkout, also beside a pack without it.
 It is then in View > Side Panels. Tried in usdcc 26.12.11 on macOS:

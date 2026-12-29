@@ -17,7 +17,7 @@
 
 using namespace pxr;
 
-namespace ulr {
+namespace usdcc_npr {
 
 namespace {
 
@@ -450,4 +450,4 @@ std::string toSvg(const Strokes& strokes, const StyleTable& styles, const GfRect
     return text + "</svg>\n";
 }
 
-}  // namespace ulr
+}  // namespace usdcc_npr

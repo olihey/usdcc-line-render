@@ -8,7 +8,7 @@ refraction are not part of it.
 
 ## What a user sees
 
-With `line:reflection:show`, lines appear in every flat mirror of the scene, where a renderer that traces rays has the
+With `npr:reflection:show`, lines appear in every flat mirror of the scene, where a renderer that traces rays has the
 reflection. They are paler than the real ones, end at the border of the mirror, and go behind whatever stands in front
 of it.
 
@@ -18,24 +18,24 @@ They work as those for hidden lines do: on a `RenderSettings` prim, or set by a 
 
 | Setting | Default | |
 |---|---|---|
-| `line:reflection:show` | false | Draws lines in mirrors too |
-| `line:reflection:width` | 0 | Pixels. 0 is as wide as the visible line |
-| `line:reflection:opacity` | 0.5 | In the AOV of these lines alone they are whole unless something gives an opacity |
-| `line:reflection:color`, `:dashes`, `:medium` and others | | As the visible line's |
-| `line:reflection:fresnel` | false | Step 3. Multiplies the opacity by how much the mirror reflects at that angle |
-| `line:reflection:mirrors` | 8 | The most mirrors in a scene that count: the largest ones |
+| `npr:reflection:show` | false | Draws lines in mirrors too |
+| `npr:reflection:width` | 0 | Pixels. 0 is as wide as the visible line |
+| `npr:reflection:opacity` | 0.5 | In the AOV of these lines alone they are whole unless something gives an opacity |
+| `npr:reflection:color`, `:dashes`, `:medium` and others | | As the visible line's |
+| `npr:reflection:fresnel` | false | Step 3. Multiplies the opacity by how much the mirror reflects at that angle |
+| `npr:reflection:mirrors` | 8 | The most mirrors in a scene that count: the largest ones |
 
-An object can have its own look in mirrors, as it can for hidden lines. A style with `line:show = false` keeps it out:
+An object can have its own look in mirrors, as it can for hidden lines. A style with `npr:show = false` keeps it out:
 
 ```usda
 def Xform "Dancer"
 {
-    rel line:style = </Styles/Pen>
-    rel line:reflection:style = </Styles/PenInFloor>
+    rel npr:style = </Styles/Pen>
+    rel npr:reflection:style = </Styles/PenInFloor>
 }
 ```
 
-What a style leaves out comes from `line:reflection:*` and then from the visible line of the same type.
+What a style leaves out comes from `npr:reflection:*` and then from the visible line of the same type.
 
 ### What counts as a mirror
 
@@ -46,7 +46,7 @@ A flat part of a mesh, if its material says so. All three must hold, with number
   glass with its 4 % does not.
 - The terminal is `UsdPreviewSurface`, `standard_surface` or OpenPBR. A coat on it counts like the surface itself.
 
-`primvars:line:mirror`, a constant `bool` on the mesh, decides instead of the material: `true` for a mirror without
+`primvars:npr:mirror`, a constant `bool` on the mesh, decides instead of the material: `true` for a mirror without
 one, or with one the renderer can't read, and `false` for none.
 
 All mirroring triangles in one plane are one mirror, whether they touch or not, so a floor of tiles is one. "Flat"
@@ -113,13 +113,13 @@ frame to frame as the others do.
 ## Limits
 
 - **One reflection.** Mirrors in mirrors are blank.
-- **Flat mirrors only.** A scene may have hundreds: `line:reflection:mirrors` stops that, and a warning
+- **Flat mirrors only.** A scene may have hundreds: `npr:reflection:mirrors` stops that, and a warning
   names the first one that is left out. The choice goes by size in the scene and not in the picture, so
   no mirror comes and goes as the camera moves.
-- **Without `line:hideOccluded`** nothing hides lines in a mirror either, but they still end at its border.
+- **Without `npr:hideOccluded`** nothing hides lines in a mirror either, but they still end at its border.
 - **No hidden lines in mirrors**, and nothing under reflected ones ([line and wash](../README.md#line-and-wash)).
 - **No normal maps or bumps.** The reflection of a renderer that has them ripples, and the lines stay straight.
-- **A textured roughness** is not read, nor is any other value that matters and comes from a texture or a node. Such a floor needs `primvars:line:mirror`.
+- **A textured roughness** is not read, nor is any other value that matters and comes from a texture or a node. Such a floor needs `primvars:npr:mirror`.
 - **A mirror on a part of a mesh** can come from the material of a face subset, but the primvar goes for the whole
   mesh.
 - **Nothing of refraction** follows from this. Lines seen through a pane of glass need the occluders on the way, which
@@ -147,7 +147,7 @@ On a stage with a dancer, at 1280 by 720 and with the floor as the mirror, 20 fr
 - The two parts of the color: one over the other is the picture, bleeding ink included. Neither has the
   sheet, and a lens blurs both.
 - Depth and ids at a reflected line, and picking. An SVG file with the lines in groups of their own.
-- With `line:reflection:show` off again, the picture is the one from before.
+- With `npr:reflection:show` off again, the picture is the one from before.
 
 By hand: 23 pictures of the test scenes and the corpus with the setting off are the same as before the change, to the byte. On
 a stage with a dancer on a polished floor, the lines lie on the reflection of usdcc Render.
@@ -156,14 +156,14 @@ a stage with a dancer on a polished floor, the lines lie on the reflection of us
 
 Each can be reviewed and used without the next.
 
-1. Mirrors by `primvars:line:mirror`, with settings, styles, both kinds of visibility and SVG files.
+1. Mirrors by `primvars:npr:mirror`, with settings, styles, both kinds of visibility and SVG files.
 2. Mirrors by their materials, and the lines in mirrors as an AOV.
-3. Depth of field, and `line:reflection:fresnel`, which needs the materials.
+3. Depth of field, and `npr:reflection:fresnel`, which needs the materials.
 
 ## Open questions
 
-1. Should `line:reflection:show` be on by default once it has proved itself? The design says no: old stages would
+1. Should `npr:reflection:show` be on by default once it has proved itself? The design says no: old stages would
    look different.
 2. Should there be a choice of types, such as outlines only? Pencil+ has it, and a busy stage gets very full. Until
-   then `line:reflection:style` can turn off whole objects, but not types.
+   then `npr:reflection:style` can turn off whole objects, but not types.
 3. Should picking a reflected line select the mirror, as designed, or the object?

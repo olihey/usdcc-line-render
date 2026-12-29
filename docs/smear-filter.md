@@ -7,25 +7,25 @@ quotes.
 
 A smear changes the shape of a surface, so lines alone cannot have it: lines of a long hand over a picture of a
 short one lie beside it. The smear therefore sits in front of all renderers, as a Hydra scene index filter that
-hands every one of them the same long mesh. usdcc Render, Storm, Embree and usdcc Line then agree by themselves.
+hands every one of them the same long mesh. usdcc Render, Storm, Embree and usdcc NPR then agree by themselves.
 
 ## What a user sees
 
-`line:motion` gets a fourth value. On a prim it goes for that prim and all below it, and it may change with the
+`npr:motion` gets a fourth value. On a prim it goes for that prim and all below it, and it may change with the
 frame, as now:
 
 ```usda
 def Xform "Dancer"
 {
-    token line:motion.timeSamples = { 4720: "smear", 4765: "none" }
-    token[] line:motion:joints = ["LeftHand", "RightHand"]
-    float line:motion:length = 2
+    token npr:motion.timeSamples = { 4720: "smear", 4765: "none" }
+    token[] npr:motion:joints = ["LeftHand", "RightHand"]
+    float npr:motion:length = 2
 }
 ```
 
 - `smear`: the rear of what moves lags behind, and its front runs a little ahead, along the way it came. Every
   renderer that is asked for the stage draws it so, the surface and the lines.
-- With `line:motion:joints`, what follows one of the named joints goes as one piece, whichever meshes it is in. A hand
+- With `npr:motion:joints`, what follows one of the named joints goes as one piece, whichever meshes it is in. A hand
   is long and stays a hand, with its glove on. Nothing else of the figure changes.
 - Without joints, each mesh is smeared by where its faces look: those that look back lag, those that look ahead
   lead. That suits a ball or a crate, and tears a body that bends.
@@ -34,48 +34,48 @@ def Xform "Dancer"
 
 | Attribute of a prim | Default | |
 |---|---|---|
-| `line:motion` | | `smear` beside `none`, `lines` and `multiples` |
-| `line:motion:joints` | | As for `multiples`: names of joints, each one part of a joint's path |
-| `line:motion:length` | 3 | Frames that the rear lags behind. For a smear it is read from the prim that says `smear`. Lines and multiples go on taking it from the settings of the picture |
-| `line:motion:lead` | 0.5 | Frames that the front runs ahead |
-| `line:motion:smearThreshold` | 0 | Units of the scene a frame. What is slower is not smeared, and the smear grows from there |
+| `npr:motion` | | `smear` beside `none`, `lines` and `multiples` |
+| `npr:motion:joints` | | As for `multiples`: names of joints, each one part of a joint's path |
+| `npr:motion:length` | 3 | Frames that the rear lags behind. For a smear it is read from the prim that says `smear`. Lines and multiples go on taking it from the settings of the picture |
+| `npr:motion:lead` | 0.5 | Frames that the front runs ahead |
+| `npr:motion:smearThreshold` | 0 | Units of the scene a frame. What is slower is not smeared, and the smear grows from there |
 
 A smear is asked for on prims only. As a setting of the picture, on a `RenderSettings` prim or from a host,
 `smear` counts as `none`: the filter sees the stage and not what a host tells one renderer.
 
 ### One effect for a prim
 
-A prim has one `line:motion`, so it has lines, multiples or a smear, and never two of them. That is the whole
-rule, and it needs no check. The spike showed why: usdcc Line reads the points of earlier frames through the
+A prim has one `npr:motion`, so it has lines, multiples or a smear, and never two of them. That is the whole
+rule, and it needs no check. The spike showed why: usdcc NPR reads the points of earlier frames through the
 filter, and gets the smeared points of those frames. On a hand that turns and changes its speed the motion lines
 came out as short hooks, and the multiples as long hands inside the long hand.
 
-- usdcc Line draws no motion lines and no multiples for a prim that says `smear`. It does not ask for its
+- usdcc NPR draws no motion lines and no multiples for a prim that says `smear`. It does not ask for its
   earlier frames either, so the filter costs it no more than it costs any renderer.
 - A part can differ from its figure: `lines` on the dancer and `smear` on a hand below it give lines behind the
   body and a long hand without lines.
-- Without the filter, `smear` is `none` everywhere: usdcc Line draws the mesh as it is, and so do the others.
+- Without the filter, `smear` is `none` everywhere: usdcc NPR draws the mesh as it is, and so do the others.
 
 ## Where it lives
 
-In this repository, as a library of its own beside `hdUlr`, with its own plugin folder. It registers for every
+In this repository, as a library of its own beside `hdUsdccNpr`, with its own plugin folder. It registers for every
 renderer, which Hydra spells as an empty renderer name.
 
 - It has to be loaded wherever a picture of the stage is made. A node that renders surfaces without it and
   another that renders lines with it give pictures that do not fit. With the line renderer it comes in one pack,
   and its own folder lets a machine that only renders surfaces have it alone.
 - The tests that matter need both: lines that lie on the smeared surface, and no motion lines where a smear is.
-- It reads `line:motion` from the stage itself, with a small adapter of its own, and does not link `hdUlr`. The
-  two share the names of the attributes and nothing else. The adapter of `hdUlr` brings `line:motion` to Hydra too,
+- It reads `npr:motion` from the stage itself, with a small adapter of its own, and does not link `hdUsdccNpr`. The
+  two share the names of the attributes and nothing else. The adapter of `hdUsdccNpr` brings `npr:motion` to Hydra too,
   but it is in the library that a machine may not have, it leaves out the numbers of a smear, and what it brings is
-  handed down the hierarchy by a filter for usdcc Line alone, in phase 0. So the filter has a container of its own,
+  handed down the hierarchy by a filter for usdcc NPR alone, in phase 0. So the filter has a container of its own,
   `lineSmear`, and looks for the nearest prim above by itself.
-- The schema `LineMotionAPI` in the plugin `usdccLine` declares the attributes. The filter does not need it.
+- The schema `LineMotionAPI` in the plugin `usdccNpr` declares the attributes. The filter does not need it.
 - usdcc needs no change. Version 26.12.11 has it from the pack of the line renderer or from the plugin folders of its
   settings, see [step 4](#in-steps).
 
-The other homes, and why not: inside `hdUlr` it could not be installed without the line renderer. In a repository
-of its own it would be free of the name `line:`, at the price of a second release and of tests that cannot see
+The other homes, and why not: inside `hdUsdccNpr` it could not be installed without the line renderer. In a repository
+of its own it would be free of the name `npr:`, at the price of a second release and of tests that cannot see
 the lines. In usdcc itself, `usdrecord` and other hosts would not have it.
 
 ## How it works
@@ -84,10 +84,10 @@ the lines. In usdcc itself, `usdrecord` and other hosts would not have it.
 
 Hydra builds the filters of a renderer after the stage has been turned into prims: transforms are whole by then,
 and meshes that a skeleton moves know their computation. Filters are added for a renderer in phases, and those of
-usdcc Line are in phase 0. The filter is in phase -1, so each renderer's own filters see the long mesh. The
+usdcc NPR are in phase 0. The filter is in phase -1, so each renderer's own filters see the long mesh. The
 spike is in phase 0 too, where the order is not said.
 
-1. For each mesh it finds its `line:motion`, from the prim itself or the nearest one above that has it, and the
+1. For each mesh it finds its `npr:motion`, from the prim itself or the nearest one above that has it, and the
    prim that said so: its figure.
 2. A mesh that says `smear` gets other points. All other prims pass through as they are.
 3. Points that a skeleton or blend shapes compute are computed in the filter, for smeared meshes only, so that it
@@ -135,7 +135,7 @@ The points of a mesh at a frame depend on:
 |---|---|
 | Its points, also those a skeleton or blend shapes compute | The mesh |
 | Its transform, with all above it | The mesh |
-| Its `line:motion` and what belongs to it | The mesh, and its figure |
+| Its `npr:motion` and what belongs to it | The mesh, and its figure |
 | Its faces, without joints: they and the points say where the surface looks | The mesh |
 | Its joints and how much each point follows them | The mesh |
 | The points and transforms of every mesh that shares a piece with it | Those meshes |
@@ -146,12 +146,12 @@ The points of a mesh at a frame depend on:
   `extent` are new too.
 - For pieces the filter keeps, for each figure and joint, the meshes that are in the piece. A change of points or
   transform on one of them makes the points of all of them new, and throws away what was worked out for the
-  piece. Hydra has a way to state such dependencies, and Storm passes them on. Embree, usdcc Render and usdcc Line
+  piece. Hydra has a way to state such dependencies, and Storm passes them on. Embree, usdcc Render and usdcc NPR
   do not, so the filter does it by itself.
 - Other frames need nothing more with a stage from USD. What gives a mesh different points at another frame is
   an attribute with time samples, and all of those are called new whenever the frame changes, and when one of
   their keys is edited. Going to a frame where the smear is off and back gave the same files in usdcc's viewport,
-  for Storm and for usdcc Line.
+  for Storm and for usdcc NPR.
 - A skeleton tells its meshes when it moves, on the mesh. The filter shows that as a change of `points`.
 - A host that feeds Hydra without USD, and calls a value new only when it differs at this frame, is not covered.
 
@@ -178,19 +178,19 @@ In the spike the filter took about 0.02 s a frame for the 26 meshes of a charact
 ## Tests
 
 - The points: a box that moves evenly has its rear `length` frames back and its front `lead` frames ahead. A
-  frame where it stands still, or where `line:motion` is `none`, has the points of the file.
+  frame where it stands still, or where `npr:motion` is `none`, has the points of the file.
 - A piece: two meshes that follow one joint have points at the same place after the smear where they had them
   before. That is the glove.
 - Changes: after going to another frame and back, and after a key is edited, the points are those of a new
   start.
-- usdcc Line: the picture of a smeared scene differs from the plain one, a frame without a smear is the same
+- usdcc NPR: the picture of a smeared scene differs from the plain one, a frame without a smear is the same
   file as without the filter, and a prim that says `smear` has no motion lines and no multiples in the stats.
 - Not a test yet, and looked at by hand in step 4: with Embree, where a build has it, the outline of its picture and the
-  lines of usdcc Line cover each other. Storm needs a graphics card, which the build machines do not have.
+  lines of usdcc NPR cover each other. Storm needs a graphics card, which the build machines do not have.
 
 ## In steps
 
-1. **Built.** The library with its adapter, `line:motion = "smear"` without joints, and changes passed on exactly.
+1. **Built.** The library with its adapter, `npr:motion = "smear"` without joints, and changes passed on exactly.
    The line renderer treats `smear` as `none` for its own lines.
 2. **Built.** Pieces by joint and figure, kept per time.
 3. **Built.** `extent`, normals and velocities.
@@ -199,9 +199,9 @@ In the spike the filter took about 0.02 s a frame for the 26 meshes of a charact
 
    | Where | With the test stage |
    |---|---|
-   | The pack, in `usdcc_node render` | Long in Storm, Embree and usdcc Line, lines on the surfaces. The frame that stands still is the same file as without the filter in Storm and usdcc Line, and differs by Embree's own noise in Embree |
+   | The pack, in `usdcc_node render` | Long in Storm, Embree and usdcc NPR, lines on the surfaces. The frame that stands still is the same file as without the filter in Storm and usdcc NPR, and differs by Embree's own noise in Embree |
    | The filter alone, from the plugin folders of the settings | The same file as from the pack |
-   | The viewport, Storm with usdcc Line as a layer | Long. Another frame and back, playing and back, and `line:motion` or its length edited and back all end in the same picture |
+   | The viewport, Storm with usdcc NPR as a layer | Long. Another frame and back, playing and back, and `npr:motion` or its length edited and back all end in the same picture |
    | A peer that renders for the app | Long with the filter, and short without it. Nothing says so |
 
    The release of this repository checks that the library is in the pack and loads. The pull request that moves the pin
@@ -211,8 +211,8 @@ In the spike the filter took about 0.02 s a frame for the 26 meshes of a charact
 
 By the owner, on 27 December 2026:
 
-- **The name** is `line:motion = "smear"`. It gives one switch that cannot hold two effects. The price is a
-  setting under `line:` that changes surfaces. A name of its own, such as `motion:effect`, would have needed a rule
+- **The name** is `npr:motion = "smear"`. It gives one switch that cannot hold two effects. The price is a
+  setting under `npr:` that changes surfaces. A name of its own, such as `motion:effect`, would have needed a rule
   for a prim that asks for both.
 - **It lives here**, as a library of its own. This project draws lines and leaves surfaces to usdcc, and that
   stays so: the filter draws nothing. It changes what every renderer draws, so that the lines fit.

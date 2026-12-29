@@ -19,7 +19,7 @@
 
 using namespace pxr;
 
-namespace ulr {
+namespace usdcc_npr {
 
 namespace {
 
@@ -1065,4 +1065,4 @@ bool addVolumes(Scene& scene, const Frame& frame, const std::function<bool()>& c
     return true;
 }
 
-}  // namespace ulr
+}  // namespace usdcc_npr

@@ -13,14 +13,14 @@ struct Lead
 {
     double pixelsPerMm = 8.0;
     double grain = 0.22;  // mm
-    double fine = double(ulr::Paper().fine);
-    double touch = double(ulr::Pencil().touch), darkness = double(ulr::Pencil().darkness);
-    double load = double(ulr::Pencil().load), soft = double(ulr::Pencil().soft), round = double(ulr::Pencil().round);
+    double fine = double(usdcc_npr::Paper().fine);
+    double touch = double(usdcc_npr::Pencil().touch), darkness = double(usdcc_npr::Pencil().darkness);
+    double load = double(usdcc_npr::Pencil().load), soft = double(usdcc_npr::Pencil().soft), round = double(usdcc_npr::Pencil().round);
     int seed = 0;
 
-    void apply(ulr::StyleSettings* settings) const
+    void apply(usdcc_npr::StyleSettings* settings) const
     {
-        settings->line.medium = ulr::Medium::kPencil;
+        settings->line.medium = usdcc_npr::Medium::kPencil;
         settings->line.pencil = {float(touch), float(darkness), float(load), float(soft), float(round)};
         settings->paper.grain = float(grain * pixelsPerMm);
         settings->paper.fine = float(fine);

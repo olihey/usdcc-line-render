@@ -11,47 +11,47 @@ lines it is for:
 values. All lengths but the width are multiples of the width, so the width alone scales a look. The paper is one for
 the whole picture, with these settings:
 
-    Charcoal        line:paper:kind = "rough", line:grain:size = 3.5, and the same for SmudgedCharcoal
-    Chalk           line:paper:kind = "plain", line:grain:size = 2.5, line:paper:color = (0.045, 0.085, 0.065)
-    ColoredPencil   line:paper:kind = "coldPressed", line:grain:size = 2.5
-    Pastel          line:paper:kind = "coldPressed", line:grain:size = 3.5, line:paper:color = (0.42, 0.36, 0.3)
-    WaxCrayon       line:paper:kind = "plain", line:grain:size = 3.5
+    Charcoal        npr:paper:kind = "rough", npr:grain:size = 3.5, and the same for SmudgedCharcoal
+    Chalk           npr:paper:kind = "plain", npr:grain:size = 2.5, npr:paper:color = (0.045, 0.085, 0.065)
+    ColoredPencil   npr:paper:kind = "coldPressed", npr:grain:size = 2.5
+    Pastel          npr:paper:kind = "coldPressed", npr:grain:size = 3.5, npr:paper:color = (0.42, 0.36, 0.3)
+    WaxCrayon       npr:paper:kind = "plain", npr:grain:size = 3.5
 
-line:paper:show draws that paper too. Chalk needs a dark ground, that one or a host's."""
+npr:paper:show draws that paper too. Chalk needs a dark ground, that one or a host's."""
 )
 
 def "Charcoal" (
     doc = "A broad stick, pressed hard enough to be black where it touches."
 )
 {
-    rel line:style = <LineStyles/Line>
-    rel line:outline:style = <LineStyles/Outline>
+    rel npr:style = <LineStyles/Line>
+    rel npr:outline:style = <LineStyles/Outline>
 
     def Scope "LineStyles"
     {
         def LineStyle "Line"
         {
-            token line:medium = "pencil"
-            color3f line:color = (0.012, 0.011, 0.011)
-            float line:width = 13
-            float line:referenceHeight = 1080
-            float line:touch = 0.85
-            float line:darkness = 1
-            float line:extend = 0.6
-            float line:breakAngle = 45
-            float line:taper = 2
-            float line:tip = 0.5
-            float line:pressure = 0.35
-            float line:wobble = 0.3
-            float line:wobbleLength = 14
+            token npr:medium = "pencil"
+            color3f npr:color = (0.012, 0.011, 0.011)
+            float npr:width = 13
+            float npr:referenceHeight = 1080
+            float npr:touch = 0.85
+            float npr:darkness = 1
+            float npr:extend = 0.6
+            float npr:breakAngle = 45
+            float npr:taper = 2
+            float npr:tip = 0.5
+            float npr:pressure = 0.35
+            float npr:wobble = 0.3
+            float npr:wobbleLength = 14
         }
         def LineStyle "Outline" (
             inherits = <../Line>
         )
         {
-            float line:width = 20
-            float line:referenceHeight = 1080
-            float line:touch = 0.95
+            float npr:width = 20
+            float npr:referenceHeight = 1080
+            float npr:touch = 0.95
         }
     }
 }
@@ -60,34 +60,34 @@ def "Chalk" (
     doc = "White and yellow chalk for a blackboard."
 )
 {
-    rel line:style = <LineStyles/Line>
-    rel line:outline:style = <LineStyles/Outline>
+    rel npr:style = <LineStyles/Line>
+    rel npr:outline:style = <LineStyles/Outline>
 
     def Scope "LineStyles"
     {
         def LineStyle "Line"
         {
-            token line:medium = "pencil"
-            color3f line:color = (0.9, 0.9, 0.86)
-            float line:width = 9
-            float line:referenceHeight = 1080
-            float line:touch = 0.62
-            float line:darkness = 0.97
-            float line:extend = 0.3
-            float line:breakAngle = 50
-            float line:taper = 1
-            float line:tip = 0.7
-            float line:pressure = 0.25
-            float line:wobble = 0.22
-            float line:wobbleLength = 16
+            token npr:medium = "pencil"
+            color3f npr:color = (0.9, 0.9, 0.86)
+            float npr:width = 9
+            float npr:referenceHeight = 1080
+            float npr:touch = 0.62
+            float npr:darkness = 0.97
+            float npr:extend = 0.3
+            float npr:breakAngle = 50
+            float npr:taper = 1
+            float npr:tip = 0.7
+            float npr:pressure = 0.25
+            float npr:wobble = 0.22
+            float npr:wobbleLength = 16
         }
         def LineStyle "Outline" (
             inherits = <../Line>
         )
         {
-            color3f line:color = (0.92, 0.72, 0.22)
-            float line:width = 13
-            float line:referenceHeight = 1080
+            color3f npr:color = (0.92, 0.72, 0.22)
+            float npr:width = 13
+            float npr:referenceHeight = 1080
         }
     }
 }
@@ -96,36 +96,36 @@ def "ColoredPencil" (
     doc = "A few strokes over each other for every edge, in red and blue."
 )
 {
-    rel line:style = <LineStyles/Line>
-    rel line:outline:style = <LineStyles/Outline>
+    rel npr:style = <LineStyles/Line>
+    rel npr:outline:style = <LineStyles/Outline>
 
     def Scope "LineStyles"
     {
         def LineStyle "Line"
         {
-            token line:medium = "pencil"
-            color3f line:color = (0.5, 0.03, 0.08)
-            float line:width = 5
-            float line:referenceHeight = 1080
-            float line:touch = 0.75
-            float line:darkness = 0.92
-            int line:copies = 2
-            float line:extend = 1.5
-            float line:breakAngle = 45
-            float line:taper = 8
-            float line:tip = 0.4
-            float line:pressure = 0.35
-            float line:wobble = 0.4
-            float line:wobbleLength = 40
+            token npr:medium = "pencil"
+            color3f npr:color = (0.5, 0.03, 0.08)
+            float npr:width = 5
+            float npr:referenceHeight = 1080
+            float npr:touch = 0.75
+            float npr:darkness = 0.92
+            int npr:copies = 2
+            float npr:extend = 1.5
+            float npr:breakAngle = 45
+            float npr:taper = 8
+            float npr:tip = 0.4
+            float npr:pressure = 0.35
+            float npr:wobble = 0.4
+            float npr:wobbleLength = 40
         }
         def LineStyle "Outline" (
             inherits = <../Line>
         )
         {
-            color3f line:color = (0.02, 0.1, 0.32)
-            float line:width = 7
-            float line:referenceHeight = 1080
-            int line:copies = 3
+            color3f npr:color = (0.02, 0.1, 0.32)
+            float npr:width = 7
+            float npr:referenceHeight = 1080
+            int npr:copies = 3
         }
     }
 }
@@ -134,36 +134,36 @@ def "SmudgedCharcoal" (
     doc = "Charcoal that a finger went over: a grey haze around every line."
 )
 {
-    rel line:style = <LineStyles/Line>
-    rel line:outline:style = <LineStyles/Outline>
+    rel npr:style = <LineStyles/Line>
+    rel npr:outline:style = <LineStyles/Outline>
 
     def Scope "LineStyles"
     {
         def LineStyle "Line"
         {
-            token line:medium = "pencil"
-            color3f line:color = (0.012, 0.011, 0.011)
-            float line:width = 13
-            float line:referenceHeight = 1080
-            float line:touch = 0.9
-            float line:darkness = 1
-            float line:smudge = 0.5
-            float line:smudgeLength = 1.1
-            float line:extend = 0.6
-            float line:breakAngle = 45
-            float line:taper = 2
-            float line:tip = 0.5
-            float line:pressure = 0.35
-            float line:wobble = 0.3
-            float line:wobbleLength = 14
+            token npr:medium = "pencil"
+            color3f npr:color = (0.012, 0.011, 0.011)
+            float npr:width = 13
+            float npr:referenceHeight = 1080
+            float npr:touch = 0.9
+            float npr:darkness = 1
+            float npr:smudge = 0.5
+            float npr:smudgeLength = 1.1
+            float npr:extend = 0.6
+            float npr:breakAngle = 45
+            float npr:taper = 2
+            float npr:tip = 0.5
+            float npr:pressure = 0.35
+            float npr:wobble = 0.3
+            float npr:wobbleLength = 14
         }
         def LineStyle "Outline" (
             inherits = <../Line>
         )
         {
-            float line:width = 20
-            float line:referenceHeight = 1080
-            float line:touch = 0.98
+            float npr:width = 20
+            float npr:referenceHeight = 1080
+            float npr:touch = 0.98
         }
     }
 }
@@ -172,35 +172,35 @@ def "Pastel" (
     doc = "Soft sticks in two colors that hide the paper, a little rubbed."
 )
 {
-    rel line:style = <LineStyles/Line>
-    rel line:outline:style = <LineStyles/Outline>
+    rel npr:style = <LineStyles/Line>
+    rel npr:outline:style = <LineStyles/Outline>
 
     def Scope "LineStyles"
     {
         def LineStyle "Line"
         {
-            token line:medium = "pastel"
-            color3f line:color = (0.68, 0.12, 0.05)
-            float line:width = 17
-            float line:referenceHeight = 1080
-            float line:touch = 0.78
-            float line:smudge = 0.3
-            float line:smudgeLength = 0.6
-            float line:extend = 0.4
-            float line:breakAngle = 50
-            float line:taper = 1
-            float line:tip = 0.75
-            float line:pressure = 0.25
-            float line:wobble = 0.2
-            float line:wobbleLength = 16
+            token npr:medium = "pastel"
+            color3f npr:color = (0.68, 0.12, 0.05)
+            float npr:width = 17
+            float npr:referenceHeight = 1080
+            float npr:touch = 0.78
+            float npr:smudge = 0.3
+            float npr:smudgeLength = 0.6
+            float npr:extend = 0.4
+            float npr:breakAngle = 50
+            float npr:taper = 1
+            float npr:tip = 0.75
+            float npr:pressure = 0.25
+            float npr:wobble = 0.2
+            float npr:wobbleLength = 16
         }
         def LineStyle "Outline" (
             inherits = <../Line>
         )
         {
-            color3f line:color = (0.05, 0.14, 0.42)
-            float line:width = 25
-            float line:referenceHeight = 1080
+            color3f npr:color = (0.05, 0.14, 0.42)
+            float npr:width = 25
+            float npr:referenceHeight = 1080
         }
     }
 }
@@ -209,34 +209,34 @@ def "WaxCrayon" (
     doc = "A child's wax crayons: bright, greasy and full of holes."
 )
 {
-    rel line:style = <LineStyles/Line>
-    rel line:outline:style = <LineStyles/Outline>
+    rel npr:style = <LineStyles/Line>
+    rel npr:outline:style = <LineStyles/Outline>
 
     def Scope "LineStyles"
     {
         def LineStyle "Line"
         {
-            token line:medium = "crayon"
-            color3f line:color = (0.75, 0.03, 0.02)
-            float line:width = 13
-            float line:referenceHeight = 1080
-            float line:touch = 0.74
-            float line:extend = 0.3
-            float line:breakAngle = 60
-            float line:taper = 0.6
-            float line:tip = 0.9
-            float line:pressure = 0.3
-            float line:wobble = 0.35
-            float line:wobbleLength = 14
+            token npr:medium = "crayon"
+            color3f npr:color = (0.75, 0.03, 0.02)
+            float npr:width = 13
+            float npr:referenceHeight = 1080
+            float npr:touch = 0.74
+            float npr:extend = 0.3
+            float npr:breakAngle = 60
+            float npr:taper = 0.6
+            float npr:tip = 0.9
+            float npr:pressure = 0.3
+            float npr:wobble = 0.35
+            float npr:wobbleLength = 14
         }
         def LineStyle "Outline" (
             inherits = <../Line>
         )
         {
-            color3f line:color = (0.02, 0.09, 0.5)
-            float line:width = 19
-            float line:referenceHeight = 1080
-            float line:touch = 0.8
+            color3f npr:color = (0.02, 0.09, 0.5)
+            float npr:width = 19
+            float npr:referenceHeight = 1080
+            float npr:touch = 0.8
         }
     }
 }

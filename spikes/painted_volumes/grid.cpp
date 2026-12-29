@@ -205,21 +205,21 @@ bool makeSmoke(const std::string& path, int size, int seed, std::string* error, 
                         flow[i] = openvdb::Vec3f(float(drift->velocity[0]), float(drift->velocity[1]), float(drift->velocity[2]));
                     // The lobes are not quite round, and their borders are thin.
                     const GfVec3d q = p - risen;
-                    distance += 0.02 * ulr::kNoiseScale * ulr::noise(q * 3.3, uint32_t(seed) + 1u) +
-                                0.01 * ulr::kNoiseScale * ulr::noise(q * 8.0, uint32_t(seed) + 2u);
+                    distance += 0.02 * usdcc_npr::kNoiseScale * usdcc_npr::noise(q * 3.3, uint32_t(seed) + 1u) +
+                                0.01 * usdcc_npr::kNoiseScale * usdcc_npr::noise(q * 8.0, uint32_t(seed) + 2u);
                     if (rough > 0.0)
-                        distance += 0.1 * rough * ulr::kNoiseScale * ulr::noise(p * 6.0, moment);
+                        distance += 0.1 * rough * usdcc_npr::kNoiseScale * usdcc_npr::noise(p * 6.0, moment);
                     const double inside = std::clamp(-distance / 0.05, 0.0, 1.0);
                     if (inside <= 0.0)
                         continue;
-                    const double thin = (0.8 + 0.2 * ulr::kNoiseScale * ulr::noise(q * 5.0, uint32_t(seed) + 3u)) *
+                    const double thin = (0.8 + 0.2 * usdcc_npr::kNoiseScale * usdcc_npr::noise(q * 5.0, uint32_t(seed) + 3u)) *
                                         (drift ? drift->thin : 1.0) *
-                                        (rough > 0.0 ? std::max(0.0, 1.0 + rough * ulr::kNoiseScale * ulr::noise(p * 9.0, moment + 1u)) : 1.0);
+                                        (rough > 0.0 ? std::max(0.0, 1.0 + rough * usdcc_npr::kNoiseScale * usdcc_npr::noise(p * 9.0, moment + 1u)) : 1.0);
                     density[i] = float(std::clamp(inside * thin, 0.0, 1.0));
                     // Hot at the foot of the stem, and less so higher up and further out.
                     const double out = std::hypot(p[0] + 0.1, p[2]);
                     const double hot = std::clamp(1.25 - p[1] / 0.95, 0.0, 1.0) * std::clamp(1.3 - out / 0.26, 0.0, 1.0) *
-                                       (0.8 + 0.5 * ulr::kNoiseScale * ulr::noise(p * 6.0, uint32_t(seed) + 4u));
+                                       (0.8 + 0.5 * usdcc_npr::kNoiseScale * usdcc_npr::noise(p * 6.0, uint32_t(seed) + 4u));
                     heat[i] = float(std::clamp(hot * inside, 0.0, 1.0));
                 }
     });
