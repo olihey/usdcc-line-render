@@ -44,9 +44,9 @@ constexpr float kSettles = 0.012f, kStains = 4.0f;
 constexpr int kRounds = 60;
 // What an even wash reflects over black, as a part of what it reflects over white: watercolor is transparent.
 constexpr double kOverBlack = 0.1;
-// How far the border of a stroke goes back where the paper is low, in pixels.
+// How far the border of a stroke goes back where the paper is low, in pixels of the reference.
 constexpr double kRagged = 0.8;
-// Hairs of a brush that parts: pixels from one to the next, and how few and how many there are.
+// Hairs of a brush that parts: pixels of the reference from one to the next, and how few and how many there are.
 constexpr double kHairWidth = 2.4, kFewestHairs = 6.0, kMostHairs = 30.0;
 
 constexpr int kNext[4][2] = {{1, 0}, {-1, 0}, {0, 1}, {0, -1}};
@@ -224,9 +224,11 @@ float Wash::lay(int x, int y, size_t pigment, const Watercolor& look, double str
         return 0.0f;
     const size_t at = _index(x, y);
     const double height = double(_paper[at]), along = touch.along;
+    // What a brush does along its way is as long in any picture: places on it are in pixels of the reference.
+    const double scale = std::max(touch.scale, 1e-6), alongBrush = along / scale;
     // The border follows the hand a little, and the paper a little.
-    const double ragged = 0.1 * (layers(along / 9.0, touch.side > 0.0 ? 3.0 : 9.0, touch.key, 2) - 0.5);
-    const double half = touch.half * (1.0 + ragged) + kRagged * (height - 1.0);
+    const double ragged = 0.1 * (layers(alongBrush / 9.0, touch.side > 0.0 ? 3.0 : 9.0, touch.key, 2) - 0.5);
+    const double half = touch.half * (1.0 + ragged) + kRagged * scale * (height - 1.0);
     const double cover = std::min(touch.coverage, std::clamp(half - touch.distance + 0.5, 0.0, 1.0));
     if (cover <= 0.0)
         return 0.0f;
@@ -235,7 +237,7 @@ float Wash::lay(int x, int y, size_t pigment, const Watercolor& look, double str
     double touched = 1.0;
     if (load < 1.0)
     {
-        const double hair = layers(touch.side / 1.3, along / 60.0, touch.key + 5u, 2);
+        const double hair = layers(touch.side / (1.3 * scale), alongBrush / 60.0, touch.key + 5u, 2);
         const double level = (1.0 - load) * (1.15 + 1.1 * (hair - 0.5));
         touched = double(between(float(level - 0.07), float(level + 0.07), float(height)));
     }
@@ -246,7 +248,7 @@ float Wash::lay(int x, int y, size_t pigment, const Watercolor& look, double str
     if (look.bristles > 0.0f)
     {
         const double bristles = double(look.bristles), usual = std::max(touch.usual, 1.0);
-        const double hair = 0.5 * (across + 1.0) * std::clamp(usual / kHairWidth, kFewestHairs, kMostHairs);
+        const double hair = 0.5 * (across + 1.0) * std::clamp(usual / (kHairWidth * scale), kFewestHairs, kMostHairs);
         const double bundle = flatNoise(hair / 3.7, along / (7.0 * usual), touch.key + 13u);
         const double single = flatNoise(hair, along / (3.0 * usual), touch.key + 14u);
         const double level = bristles * (0.2 + 1.1 * std::clamp(1.0 - load, 0.0, 1.0));
@@ -258,7 +260,7 @@ float Wash::lay(int x, int y, size_t pigment, const Watercolor& look, double str
         return 0.0f;
     const double wet = std::clamp(load, 0.0, 1.5);
     _water[_now][at] = std::min(_water[_now][at] + float(amount * wet), kDeepest);
-    const float left = float(amount * strength * tone * (0.85 + 0.3 * layers(along / 40.0, 0.1, touch.key + 9u, 2)));
+    const float left = float(amount * strength * tone * (0.85 + 0.3 * layers(alongBrush / 40.0, 0.1, touch.key + 9u, 2)));
     _afloat[_now][pigment][at] += left;
     _damp[_now][at] = std::max(_damp[_now][at], float(0.6 * double(capacityOf(float(height))) * touched));
     return left;

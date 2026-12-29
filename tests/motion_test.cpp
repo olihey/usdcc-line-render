@@ -166,6 +166,19 @@ void testLines()
     check(render(viewport, 15).motionLines == 0, "none of what has stopped");
     check(render(viewport, 6).motionLines == moving.motionLines, "the same lines for the same frame");
 
+    // Lengths are pixels of a picture as high as the reference: half as high as this one.
+    viewport.set("line:referenceHeight", VtValue(float(kSize / 2)));
+    // The same threshold as before, in the pixels of this picture.
+    viewport.set("line:motion:threshold", VtValue(2.0f));
+    const Result apart = render(viewport, 6);
+    check(apart.motionLines > 1 && apart.motionLines < moving.motionLines * 3 / 4,
+          "lines are further apart in a larger picture: " + std::to_string(apart.motionLines) + " of " +
+              std::to_string(moving.motionLines));
+    viewport.set("line:motion:threshold", VtValue(10.0f));
+    check(render(viewport, 6).motionLines == 0, "and the threshold is higher");
+    viewport.set("line:motion:threshold", VtValue(4.0f));
+    viewport.set("line:referenceHeight", VtValue(0.0f));
+
     viewport.set("line:motion:subframes", VtValue(4));
     const Result fine = render(viewport, 6);
     check(fine.motionLines > 3 && changeOf(still, fine, 52, 79, 78, 121).outside == 0, "with times between the frames");

@@ -51,6 +51,13 @@ class "LineLookAPI" (
         }
         doc = "From 0 to 1. For watercolor it is how much pigment is in the water."
     )
+    float line:referenceHeight = 1080 (
+        customData = {
+            string userDocBrief = "The height of the picture, in pixels, in which the width is right."
+        }
+        displayName = "Reference Height"
+        doc = "The height of the picture, in pixels, in which the width is right. In a picture of another height the line is as much wider or thinner, so it looks the same at any size. 0 is a width in pixels of any picture. On a RenderSettings prim it goes for all lengths in pixels, and for the styles that have none: with 0 there, every width is in pixels of the picture."
+    )
     bool line:show = 1 (
         customData = {
             string userDocBrief = "Whether the lines are drawn."
@@ -59,9 +66,9 @@ class "LineLookAPI" (
     )
     float line:width = 1.5 (
         customData = {
-            string userDocBrief = "Pixels."
+            string userDocBrief = "Pixels, in a picture as high as line:referenceHeight."
         }
-        doc = "Pixels. All other lengths of a style are multiples of it, so it scales the whole look."
+        doc = "Pixels, in a picture as high as line:referenceHeight. All other lengths of a style are multiples of it, so it scales the whole look."
     )
 }
 
@@ -430,10 +437,10 @@ class "LineSettingsAPI" (
     )
     float line:authored:width = 0 (
         customData = {
-            string userDocBrief = "Pixels, of the lines on an edge of primvars:line:forcedEdges."
+            string userDocBrief = "Pixels at the reference height, of the lines on an edge of primvars:line:forcedEdges."
         }
         displayName = "Authored Width"
-        doc = "Pixels, of the lines on an edge of primvars:line:forcedEdges. 0 is the width of all lines."
+        doc = "Pixels at the reference height, of the lines on an edge of primvars:line:forcedEdges. 0 is the width of all lines."
     )
     bool line:border:show = 1 (
         customData = {
@@ -444,10 +451,10 @@ class "LineSettingsAPI" (
     )
     float line:border:width = 0 (
         customData = {
-            string userDocBrief = "Pixels, of the lines on the open edge of a surface."
+            string userDocBrief = "Pixels at the reference height, of the lines on the open edge of a surface."
         }
         displayName = "Border Width"
-        doc = "Pixels, of the lines on the open edge of a surface. 0 is the width of all lines."
+        doc = "Pixels at the reference height, of the lines on the open edge of a surface. 0 is the width of all lines."
     )
     bool line:crease:show = 1 (
         customData = {
@@ -458,10 +465,10 @@ class "LineSettingsAPI" (
     )
     float line:crease:width = 0 (
         customData = {
-            string userDocBrief = "Pixels, of the lines on a sharp edge, or one between two parts of a mesh."
+            string userDocBrief = "Pixels at the reference height, of the lines on a sharp edge, or one between two parts of a mesh."
         }
         displayName = "Crease Width"
-        doc = "Pixels, of the lines on a sharp edge, or one between two parts of a mesh. 0 is the width of all lines."
+        doc = "Pixels at the reference height, of the lines on a sharp edge, or one between two parts of a mesh. 0 is the width of all lines."
     )
     float line:creaseAngle = 30 (
         customData = {
@@ -471,9 +478,9 @@ class "LineSettingsAPI" (
     )
     float line:curveTolerance = 0.1 (
         customData = {
-            string userDocBrief = "Pixels that a curved surface may be off, where straight pieces stand for it."
+            string userDocBrief = "Pixels of the picture, whatever its height, that a curved surface may be off, where straight pieces stand for it."
         }
-        doc = "Pixels that a curved surface may be off, where straight pieces stand for it."
+        doc = "Pixels of the picture, whatever its height, that a curved surface may be off, where straight pieces stand for it."
     )
     bool line:depthOfField = 0 (
         customData = {
@@ -490,10 +497,10 @@ class "LineSettingsAPI" (
     )
     float line:hidden:width = 0 (
         customData = {
-            string userDocBrief = "Pixels."
+            string userDocBrief = "Pixels at the reference height."
         }
         displayName = "Hidden Width"
-        doc = "Pixels. 0 is half the width of all lines."
+        doc = "Pixels at the reference height. 0 is half the width of all lines."
     )
     bool line:hideOccluded = 1 (
         customData = {
@@ -510,10 +517,10 @@ class "LineSettingsAPI" (
     )
     float line:intersection:width = 0 (
         customData = {
-            string userDocBrief = "Pixels, of the lines where two surfaces run through each other."
+            string userDocBrief = "Pixels at the reference height, of the lines where two surfaces run through each other."
         }
         displayName = "Intersection Width"
-        doc = "Pixels, of the lines where two surfaces run through each other. 0 is the width of all lines."
+        doc = "Pixels at the reference height, of the lines where two surfaces run through each other. 0 is the width of all lines."
     )
     bool line:motion:show = 1 (
         customData = {
@@ -524,10 +531,10 @@ class "LineSettingsAPI" (
     )
     float line:motion:width = 0 (
         customData = {
-            string userDocBrief = "Pixels, of the lines behind what moves, and where it was."
+            string userDocBrief = "Pixels at the reference height, of the lines behind what moves, and where it was."
         }
         displayName = "Motion Width"
-        doc = "Pixels, of the lines behind what moves, and where it was. 0 is the width of all lines."
+        doc = "Pixels at the reference height, of the lines behind what moves, and where it was. 0 is the width of all lines."
     )
     bool line:outline:show = 1 (
         customData = {
@@ -538,10 +545,10 @@ class "LineSettingsAPI" (
     )
     float line:outline:width = 0 (
         customData = {
-            string userDocBrief = "Pixels, of the lines where a surface turns away from the camera."
+            string userDocBrief = "Pixels at the reference height, of the lines where a surface turns away from the camera."
         }
         displayName = "Outline Width"
-        doc = "Pixels, of the lines where a surface turns away from the camera. 0 is the width of all lines."
+        doc = "Pixels at the reference height, of the lines where a surface turns away from the camera. 0 is the width of all lines."
     )
     bool line:preview = 0 (
         customData = {
@@ -565,10 +572,10 @@ class "LineSettingsAPI" (
     )
     float line:reflection:width = 0 (
         customData = {
-            string userDocBrief = "Pixels."
+            string userDocBrief = "Pixels at the reference height."
         }
         displayName = "Width in Mirrors"
-        doc = "Pixels. 0 is as wide as the visible line."
+        doc = "Pixels at the reference height. 0 is as wide as the visible line."
     )
     token line:roundMeshes = "svg" (
         allowedTokens = ["svg", "always", "never"]
@@ -593,10 +600,10 @@ class "LineSettingsAPI" (
     )
     float line:through:width = 0 (
         customData = {
-            string userDocBrief = "Pixels."
+            string userDocBrief = "Pixels at the reference height."
         }
         displayName = "Width behind Clear Surfaces"
-        doc = "Pixels. 0 is as wide as the visible line."
+        doc = "Pixels at the reference height. 0 is as wide as the visible line."
     )
     bool line:under:show = 0 (
         customData = {
@@ -607,10 +614,10 @@ class "LineSettingsAPI" (
     )
     float line:under:width = 0 (
         customData = {
-            string userDocBrief = "Pixels."
+            string userDocBrief = "Pixels at the reference height."
         }
         displayName = "Under Width"
-        doc = "Pixels. 0 is as wide as the visible line."
+        doc = "Pixels at the reference height. 0 is as wide as the visible line."
     )
     token line:visibility = "rounding" (
         allowedTokens = ["rounding", "clip"]
@@ -645,10 +652,10 @@ class "LinePaperAPI" (
     )
     float line:grain:size = 1.5 (
         customData = {
-            string userDocBrief = "Pixels from a bump of the paper to the next hollow, or from one thread or rib to the next."
+            string userDocBrief = "Pixels at the reference height from a bump of the paper to the next hollow, or from one thread or rib to the next."
         }
         displayName = "Grain Size"
-        doc = "Pixels from a bump of the paper to the next hollow, or from one thread or rib to the next."
+        doc = "Pixels at the reference height from a bump of the paper to the next hollow, or from one thread or rib to the next."
     )
     color3f line:paper:color = (0.93, 0.92, 0.87) (
         customData = {
@@ -725,10 +732,10 @@ class "LineMotionSettingsAPI" (
     )
     float line:motion:offset = 3 (
         customData = {
-            string userDocBrief = "Pixels between the outline and where a line starts."
+            string userDocBrief = "Pixels at the reference height between the outline and where a line starts."
         }
         displayName = "Offset"
-        doc = "Pixels between the outline and where a line starts."
+        doc = "Pixels at the reference height between the outline and where a line starts."
     )
     bool line:motion:replace = 0 (
         customData = {
@@ -739,10 +746,10 @@ class "LineMotionSettingsAPI" (
     )
     float line:motion:spacing = 7 (
         customData = {
-            string userDocBrief = "Pixels from one line to the next, along the outline."
+            string userDocBrief = "Pixels at the reference height from one line to the next, along the outline."
         }
         displayName = "Spacing"
-        doc = "Pixels from one line to the next, along the outline."
+        doc = "Pixels at the reference height from one line to the next, along the outline."
     )
     float line:motion:spacingDisarray = 0.6 (
         customData = {
@@ -760,10 +767,10 @@ class "LineMotionSettingsAPI" (
     )
     float line:motion:threshold = 4 (
         customData = {
-            string userDocBrief = "Pixels a frame."
+            string userDocBrief = "Pixels a frame, at the reference height."
         }
         displayName = "Threshold"
-        doc = "Pixels a frame. What is slower has no lines and no copies, and lines get shorter towards it."
+        doc = "Pixels a frame, at the reference height. What is slower has no lines and no copies, and lines get shorter towards it."
     )
     bool line:motion:whole = 0 (
         customData = {

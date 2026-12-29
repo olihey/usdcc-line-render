@@ -17,7 +17,7 @@ namespace {
 
 constexpr double kBack = 2.5;      // pixels behind a point, where the test for the rear looks
 constexpr double kPiece = 3.0;     // pixels from one point of a line to the next
-constexpr double kShortest = 9.0;  // pixels: a shorter piece of a line is a speck
+constexpr double kShortest = 9.0;  // pixels of the reference: a shorter piece of a line is a speck
 // The sine of the least angle between a line and the motion for which the line has a rear side.
 constexpr double kAcross = 0.26;
 // What follows a joint at least this much is a part of it.
@@ -190,8 +190,8 @@ class Drawing
 {
 public:
     Drawing(Scene& scene, const Frame& frame, const std::vector<int>& styleBases, StyleTable* styles)
-        : _scene(scene), _frame(frame), _settings(frame.settings.motion), _styleBases(styleBases), _styles(*styles),
-          _screen(frame)
+        : _scene(scene), _frame(frame), _settings(frame.settings.motion.scaled(styles->scale())),
+          _styleBases(styleBases), _styles(*styles), _screen(frame)
     {
         const std::vector<Instance>& instances = scene.instances();
         for (size_t i = 0; i < instances.size() && i < styleBases.size(); ++i)
@@ -647,7 +647,7 @@ private:
                              0x9E3779B9ull * uint64_t(uint32_t(points[0].instanceId)) + uint64_t(style.seed);
         uint64_t draw = 0;
         const auto random = [&] { return chance(key, draw++); };
-        const double spacing = std::max(double(_settings.spacing), 0.5);
+        const double spacing = std::max(double(_settings.spacing), 0.5);  // no closer than pixels can show
         const int group = std::max(_settings.group, 1);
         const auto nextGap = [&](bool isBetweenGroups) {
             const double uneven = 1.0 + double(_settings.spacingDisarray) * (2.0 * random() - 1.0);
@@ -742,7 +742,7 @@ private:
             {
                 piece.end = added->points.size();
                 piece.ends[1] = isSeen ? kEndPoint : kEndHidden;
-                if (piece.end - piece.begin > 1 && double(added->points.back().distance) >= kShortest)
+                if (piece.end - piece.begin > 1 && double(added->points.back().distance) >= kShortest * _styles.scale())
                 {
                     added->strokes.push_back(piece);
                     ++pieces;
@@ -864,7 +864,7 @@ private:
 
     Scene& _scene;
     const Frame& _frame;
-    const MotionSettings& _settings;
+    const MotionSettings _settings;  // with lengths in pixels of this picture
     const std::vector<int>& _styleBases;
     StyleTable& _styles;
     Screen _screen;

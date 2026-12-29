@@ -33,6 +33,7 @@ private:
     VtDictionary _stageSettings;
     GfMatrix4d _view{0.0}, _projection{0.0};
     GfRect2i _window;
+    double _fullHeight = 0.0;
     int _width = 0, _height = 0;
     TfTokenVector _renderTags;
     ulr::Lens _lens;

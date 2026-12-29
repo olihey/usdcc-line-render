@@ -24,6 +24,7 @@ def "Pencil" (
         {
             token line:medium = "pencil"
             float line:width = 3
+            float line:referenceHeight = 1080
             float line:touch = 0.6
             float line:extend = 1.5
             float line:breakAngle = 40
@@ -40,6 +41,7 @@ def "Pencil" (
         )
         {
             float line:width = 4
+            float line:referenceHeight = 1080
             int line:copies = 2
             float line:wobble = 0.45
             float line:shapeWeight = -0.15
@@ -60,6 +62,7 @@ def "SoftPencil" (
         {
             token line:medium = "pencil"
             float line:width = 5
+            float line:referenceHeight = 1080
             float line:touch = 0.7
             float line:darkness = 0.93
             float line:extend = 0.5
@@ -77,6 +80,7 @@ def "SoftPencil" (
         )
         {
             float line:width = 8
+            float line:referenceHeight = 1080
             float line:touch = 0.8
             float line:shapeWeight = -0.25
         }
@@ -96,6 +100,7 @@ def "PencilSketch" (
         {
             token line:medium = "pencil"
             float line:width = 2.5
+            float line:referenceHeight = 1080
             float line:touch = 0.45
             float line:darkness = 0.75
             int line:copies = 2
@@ -114,6 +119,7 @@ def "PencilSketch" (
         )
         {
             float line:width = 3
+            float line:referenceHeight = 1080
             float line:touch = 0.55
             int line:copies = 3
             float line:shapeWeight = -0.15

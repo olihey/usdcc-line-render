@@ -32,6 +32,7 @@ PXR_NAMESPACE_OPEN_SCOPE
     ((throughStyle, "through:style"))       \
     (show)                                  \
     (width)                                 \
+    (referenceHeight)                       \
     (color)                                 \
     (opacity)                               \
     (dashes)                                \

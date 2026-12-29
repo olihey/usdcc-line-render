@@ -11,7 +11,7 @@ namespace {
 
 // How much paint the middle of a line gets with a load of 1, where 1 hides about two thirds of the ground.
 constexpr double kPaint = 2.4;
-// Pixels from one drop to the next, at least, and as a part of the line's width.
+// Pixels of the reference from one drop to the next, at least, and as a part of the line's width.
 constexpr double kDropSpace = 2.2, kDropPart = 0.09;
 
 }  // namespace
@@ -24,7 +24,7 @@ double mistAt(const Spray& spray, double distance, double half)
     return 1.0 - ease(std::clamp((distance / half - (1.0 - soft)) / soft, 0.0, 1.0));
 }
 
-double hiddenAt(const Spray& spray, double mist, int x, int y, double usual, uint32_t key)
+double hiddenAt(const Spray& spray, double mist, int x, int y, double usual, uint32_t key, double scale)
 {
     if (!(mist > 0.0))
         return 0.0;
@@ -34,7 +34,7 @@ double hiddenAt(const Spray& spray, double mist, int x, int y, double usual, uin
     const double chance = speckle * std::min(load, 1.5) * std::sqrt(mist);
     if (chance > 0.0)
     {
-        const double space = std::max(kDropSpace, kDropPart * usual);
+        const double space = std::max(kDropSpace * scale, kDropPart * usual);
         const double atX = (double(x) + 0.5) / space, atY = (double(y) + 0.5) / space;
         for (int j = -1; j <= 1; ++j)
             for (int i = -1; i <= 1; ++i)

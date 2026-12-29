@@ -64,6 +64,7 @@ bool FrameProduct(HdRenderProductSchema product, HdCamera const& camera, ulr::Fr
     frame->width = dataWindow.GetWidth();
     frame->height = dataWindow.GetHeight();
     frame->window = GfRect2i(GfVec2i(0), frame->width, frame->height);
+    frame->fullHeight = double(size[1]);
     return true;
 }
 

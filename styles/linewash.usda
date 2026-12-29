@@ -26,6 +26,7 @@ def "LineAndWash" (
         {
             color3f line:color = (0.015, 0.013, 0.02)
             float line:width = 2.2
+            float line:referenceHeight = 1080
             float line:extend = 2
             float line:breakAngle = 40
             float line:taper = 8
@@ -39,6 +40,7 @@ def "LineAndWash" (
         )
         {
             float line:width = 3.4
+            float line:referenceHeight = 1080
         }
         def LineStyle "Wash"
         {
@@ -46,6 +48,7 @@ def "LineAndWash" (
             color3f line:color = (0.3, 0.52, 0.62)
             float line:opacity = 0.55
             float line:width = 34
+            float line:referenceHeight = 1080
             float line:granulation = 0.5
             float line:extend = 0.2
             float line:breakAngle = 60
@@ -76,6 +79,7 @@ def "PencilAndWash" (
             token line:medium = "pencil"
             color3f line:color = (0.03, 0.028, 0.03)
             float line:width = 4
+            float line:referenceHeight = 1080
             float line:touch = 0.75
             float line:darkness = 0.95
             float line:extend = 1.5
@@ -91,6 +95,7 @@ def "PencilAndWash" (
         )
         {
             float line:width = 5.5
+            float line:referenceHeight = 1080
             int line:copies = 2
         }
         def LineStyle "Wash"
@@ -99,6 +104,7 @@ def "PencilAndWash" (
             color3f line:color = (0.78, 0.5, 0.25)
             float line:opacity = 0.5
             float line:width = 36
+            float line:referenceHeight = 1080
             float line:granulation = 0.5
             float line:extend = 0.2
             float line:breakAngle = 60

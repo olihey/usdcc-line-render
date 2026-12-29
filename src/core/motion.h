@@ -22,7 +22,8 @@ enum class MotionKind
     kMultiples,  // its outline again where it was, fainter the longer ago
 };
 
-// What the renderer's settings say about motion. Lengths are pixels, times are frames.
+// What the renderer's settings say about motion. Lengths are pixels of a picture as high as the reference (see
+// StyleSettings::referenceHeight), times are frames.
 struct MotionSettings
 {
     MotionKind kind = MotionKind::kNone;  // for prims that say nothing themselves
@@ -39,6 +40,16 @@ struct MotionSettings
     float widthDisarray = 0.5f;   // how much thinner some lines are, 0 to 1
     bool replace = false;  // the lines stand for the rear outline, which is left out
     bool whole = false;    // the prims of one figure count as one for what is rear, and no line runs over them
+
+    // The same with its lengths in pixels of a picture where each of them is `scale` pixels.
+    MotionSettings scaled(double scale) const
+    {
+        MotionSettings other = *this;
+        other.threshold = float(double(threshold) * scale);
+        other.spacing = float(double(spacing) * scale);
+        other.offset = float(double(offset) * scale);
+        return other;
+    }
 
     // How far apart the times are, and how many of them before the frame.
     double step() const { return 1.0 / double(std::clamp(subframes, 1, 16)); }

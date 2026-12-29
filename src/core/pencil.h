@@ -78,18 +78,19 @@ double coatAt(const Pencil& pencil, double touch, const Height& height);
 // What a pixel is covered by after another coat: the more there is, the less sticks.
 double addCoat(double before, double coat);
 
-// How much harder a pastel presses at a place than elsewhere, `across` from -1 to 1 between its borders: the same
-// for all of a stroke with that key. Its mean is 1.
+// How much harder a pastel presses at a place than elsewhere, `along` pixels of the reference from where its stroke
+// begins and `across` from -1 to 1 between its borders: the same for all of a stroke with that key. Its mean is 1.
 double streakAt(double along, double across, uint32_t key);
 
 // What a crayon leaves at a place, where wax of that thickness lies already: wax fills the hollows, so the next
-// stroke finds more to stick to.
+// stroke finds more to stick to. Its lumps are `scale` times as large (see StyleTable::scale()).
 struct WaxDab
 {
     double cover = 0.0;  // how much of the pixel it covers
     double thick = 0.0;  // about 1 at most, in lumps
 };
-WaxDab waxAt(const Pencil& crayon, double touch, const Height& height, double before, int x, int y);
+WaxDab waxAt(const Pencil& crayon, double touch, const Height& height, double before, int x, int y,
+             double scale = 1.0);
 
 // The color of wax over what lies there, which shows through a little: `covered` is how much of it there is.
 pxr::GfVec3f waxColor(const pxr::GfVec3f& color, const pxr::GfVec3f& under, double covered);

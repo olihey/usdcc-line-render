@@ -41,6 +41,7 @@ struct BrushTouch
     double usual = 0.0;     // the width of its style
     double distance = 0.0;  // pixels to its middle, which is more than to the side beyond its ends
     double coverage = 0.0;  // how much of the pixel the stroke covers
+    double scale = 1.0;     // how many pixels each of the reference's is: see StyleTable::scale()
     uint32_t key = 0;       // the same for all of a stroke
 };
 

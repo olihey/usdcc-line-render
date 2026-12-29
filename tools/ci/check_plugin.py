@@ -67,12 +67,14 @@ def main():
     recorder.Record(stage, camera, Usd.TimeCode.Default(), picture)
     dt = time.time() - t0
 
-    # The lines are black and the rest is transparent, so the alpha is what there is to see.
+    # The lines are black and the rest is transparent, so the alpha is what there is to see. Lines are as wide
+    # as line:referenceHeight makes them, 1.5 pixels of 1080 rows, so they cover the same part of a picture of
+    # any size: about a hundredth of this scene.
     width, height, channels, rows = read_png(picture)
     assert channels == 4, f"The picture has {channels} channels, and no alpha"
     alpha = sum(sum(line[3::4]) for line in rows) / (width * height * 255.0)
-    print(f"{os.path.basename(scene)} rendered {width}x{height} in {dt:.1f}s: mean alpha={alpha:.3f}")
-    assert 0.01 <= alpha <= 0.2, f"Too few lines or too many: mean alpha={alpha:.3f}"
+    print(f"{os.path.basename(scene)} rendered {width}x{height} in {dt:.1f}s: mean alpha={alpha:.4f}")
+    assert 0.002 <= alpha <= 0.05, f"Too few lines or too many: mean alpha={alpha:.4f}"
 
 
 if __name__ == "__main__":

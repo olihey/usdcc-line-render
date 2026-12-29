@@ -99,6 +99,9 @@ ulr::StyleEdits ReadStyle(SettingFinder const& settings, std::string const& kind
     // But for the line itself, a width of 0 stands for one that is left out.
     if (!kind.empty() && style.width && !(*style.width > 0.0f))
         style.width.reset();
+    // One reference height goes for all the settings.
+    if (!kind.empty())
+        style.referenceHeight.reset();
     return style;
 }
 
@@ -150,6 +153,8 @@ HdRenderSettingDescriptorList HdUlrSettingDescriptors()
     const std::string black = "0 0 0";
     HdRenderSettingDescriptorList list = {
         {"Line Width", StyleSetting("", HdUlrLineTokens->width), VtValue(line.width)},
+        {"Reference Height (of the picture in which widths are pixels; 0: of any)",
+         StyleSetting("", HdUlrLineTokens->referenceHeight), VtValue(defaults.styles.referenceHeight)},
         {"Line Color (linear red, green, blue)", StyleSetting("", HdUlrLineTokens->color), VtValue(black)},
         {"Line Opacity", StyleSetting("", HdUlrLineTokens->opacity), VtValue(line.opacity)},
         {"Line Dashes", StyleSetting("", HdUlrLineTokens->dashes), VtValue(solid)},
@@ -181,7 +186,7 @@ HdRenderSettingDescriptorList HdUlrSettingDescriptors()
                     VtValue(0.0f)});
     list.push_back({"Fade behind Clear Surfaces (0: not at all, 1: by what they hold back)",
                     HdUlrSettingsTokens->throughFade, VtValue(defaults.styles.throughFade)});
-    list.push_back({"Paper Grain (pixels)", HdUlrSettingsTokens->grainSize, VtValue(defaults.styles.paper.grain)});
+    list.push_back({"Paper Grain (pixels at the reference height)", HdUlrSettingsTokens->grainSize, VtValue(defaults.styles.paper.grain)});
     list.push_back({"Grain Stays On (paper, line)", HdUlrSettingsTokens->grainAnchor,
                     VtValue(HdUlrSettingsTokens->paper)});
     list.push_back({"Paper (plain, coldPressed, rough, laid, canvas)", HdUlrSettingsTokens->paperKind,
@@ -189,7 +194,7 @@ HdRenderSettingDescriptorList HdUlrSettingDescriptors()
     list.push_back({"Show Paper", HdUlrSettingsTokens->paperShow, VtValue(defaults.styles.paper.show)});
     list.push_back({"Paper Color (linear red, green, blue)", HdUlrSettingsTokens->paperColor, VtValue(kPaperColor)});
     list.push_back({"Crease Angle", HdUlrSettingsTokens->creaseAngle, VtValue(defaults.creaseAngle)});
-    list.push_back({"Curve Tolerance (pixels)", HdUlrSettingsTokens->curveTolerance, VtValue(defaults.curveTolerance)});
+    list.push_back({"Curve Tolerance (pixels of the picture)", HdUlrSettingsTokens->curveTolerance, VtValue(defaults.curveTolerance)});
     list.push_back({"Round Coarse Meshes (svg, always, never)", HdUlrSettingsTokens->roundMeshes,
                     VtValue(HdUlrSettingsTokens->svg)});
     list.push_back({"Hide Occluded Lines", HdUlrSettingsTokens->hideOccluded, VtValue(defaults.hideOccluded)});
@@ -203,9 +208,9 @@ HdRenderSettingDescriptorList HdUlrSettingDescriptors()
     list.push_back({"Motion (none, lines, multiples)", HdUlrSettingsTokens->motion, VtValue(HdUlrLineTokens->none)});
     list.push_back({"Motion Length (frames)", HdUlrSettingsTokens->motionLength, VtValue(motion.length)});
     list.push_back({"Motion Subframes", HdUlrSettingsTokens->motionSubframes, VtValue(motion.subframes)});
-    list.push_back({"Motion Threshold (pixels a frame)", HdUlrSettingsTokens->motionThreshold,
+    list.push_back({"Motion Threshold (pixels a frame, at the reference height)", HdUlrSettingsTokens->motionThreshold,
                     VtValue(motion.threshold)});
-    list.push_back({"Motion Line Spacing (pixels)", HdUlrSettingsTokens->motionSpacing, VtValue(motion.spacing)});
+    list.push_back({"Motion Line Spacing (pixels at the reference height)", HdUlrSettingsTokens->motionSpacing, VtValue(motion.spacing)});
     list.push_back({"Motion Lines Replace the Rear Outline", HdUlrSettingsTokens->motionReplace,
                     VtValue(motion.replace)});
     list.push_back({"Motion of Whole Figures", HdUlrSettingsTokens->motionWhole, VtValue(motion.whole)});
@@ -251,7 +256,10 @@ ulr::Settings HdUlrReadSettings(HdRenderDelegate const& delegate, VtDictionary c
 {
     const SettingFinder finder(delegate, stageSettings);
     ulr::Settings settings;
-    ReadStyle(finder, "").apply(&settings.styles.line);
+    const ulr::StyleEdits line = ReadStyle(finder, "");
+    line.apply(&settings.styles.line);
+    if (line.referenceHeight)
+        settings.styles.referenceHeight = *line.referenceHeight;
     for (int t = 0; t < ulr::kLineTypeCount; ++t)
         settings.styles.types[size_t(t)] = ReadStyle(finder, ulr::lineTypeName(ulr::LineType(t)));
     settings.styles.hidden = ReadStyle(finder, "hidden");

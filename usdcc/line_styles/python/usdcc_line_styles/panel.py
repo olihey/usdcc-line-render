@@ -239,6 +239,8 @@ class StylePanel(QtWidgets.QWidget):
         self.width_box.setRange(0, 1000)
         self.width_box.setSingleStep(0.5)
         self.width_box.setSuffix(" px")
+        self.width_box.setToolTip("Pixels in a picture as high as the reference height: the style's own "
+                                  "line:referenceHeight, or else the one in the renderer's settings.")
         self.opacity_box = QtWidgets.QDoubleSpinBox()
         self.opacity_box.setRange(0, 1)
         self.opacity_box.setSingleStep(0.05)

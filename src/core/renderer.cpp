@@ -22,9 +22,9 @@ namespace ulr {
 
 namespace {
 
-StyleTable makeStyles(const Scene& scene, const StyleSettings& settings)
+StyleTable makeStyles(const Scene& scene, const StyleSettings& settings, const Frame& frame)
 {
-    return StyleTable(settings, [&scene](const pxr::SdfPath& id) { return scene.findStyle(id); });
+    return StyleTable(settings, [&scene](const pxr::SdfPath& id) { return scene.findStyle(id); }, frame.fullHeight);
 }
 
 // The strokes of a picture, not yet in dashes. `bases` gets the first style of each of the scene's instances.
@@ -190,7 +190,7 @@ bool render(Scene& scene, const Frame& wanted, const std::function<bool()>& canc
     StyleSettings look = frame.settings.styles;
     if (isBlurred)
         look.paper.show = false;
-    StyleTable styles = makeStyles(scene, look);
+    StyleTable styles = makeStyles(scene, look, frame);
     Strokes strokes;
     std::vector<int> styleBases;
     if (!findStrokes(scene, frame, cancelled, &styles, &strokes, stats, &styleBases))
@@ -220,7 +220,11 @@ bool render(Scene& scene, const Frame& wanted, const std::function<bool()>& canc
             return false;
     }
     if (isBlurred && frame.settings.styles.paper.show)
-        laySheet(frame.settings.styles.paper, frame.window, image);
+    {
+        Paper sheet = styles.paper();
+        sheet.show = true;
+        laySheet(sheet, frame.window, image);
+    }
     liftLines(frame, image);
     stats->seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
     return true;
@@ -230,7 +234,7 @@ bool renderSvg(Scene& scene, const Frame& frame, const std::function<bool()>& ca
 {
     Frame clipped = frame;
     clipped.settings.visibility = Visibility::kClip;
-    StyleTable styles = makeStyles(scene, clipped.settings.styles);
+    StyleTable styles = makeStyles(scene, clipped.settings.styles, clipped);
     Strokes strokes;
     RenderStats stats;
     std::vector<int> styleBases;
