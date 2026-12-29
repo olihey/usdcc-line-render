@@ -8,6 +8,7 @@
 
 #include <pxr/base/arch/fileSystem.h>
 #include <pxr/base/gf/frustum.h>
+#include <pxr/base/gf/rotation.h>
 #include <pxr/base/tf/fileUtils.h>
 #include <pxr/base/tf/pathUtils.h>
 
@@ -639,6 +640,48 @@ void testStrokes()
     check(two.carried - two.fresh == one.carried && two.fresh * 10 < two.carried,
           "without a flow all of them stay: " + std::to_string(one.carried) + ", and " + std::to_string(two.fresh) +
               " come");
+
+    // Something hot changes the light by it, and not on the other side.
+    auto burning = std::make_shared<Volume>(ball());
+    burning->heat.assign(burning->density.size(), 0.0f);
+    for (int z = 0; z < burning->size[2]; ++z)
+        for (int y = 0; y < burning->size[1]; ++y)
+            for (int x = burning->size[0] * 3 / 4; x < burning->size[0]; ++x)
+                burning->heat[burning->index(x, y, z)] = 1.0f;
+    Scene cold, hot;
+    for (Scene* const one : {&cold, &hot})
+    {
+        VolumePlacement placement = placed(GfVec3d(0.0), VolumeLook::Fill::kStrokes);
+        placement.look.strength = 5.0;
+        one->setVolume(SdfPath("/Smoke"), one == &hot ? burning : std::make_shared<Volume>(ball()), placement);
+    }
+    const Drawn plain = at(&cold, 1.0), lit = at(&hot, 1.0);
+    float left = 0.0f, side = 0.0f;
+    for (int y = 0; y < 400; ++y)
+        for (int x = 0; x < 400; ++x)
+        {
+            float& most = x < 180 ? left : side;
+            most = std::max(most, (plain.color(x, y) - lit.color(x, y)).GetLength());
+        }
+    check(left < 1e-3f && side > 0.1f, "what is hot changes the paint by it only: " + std::to_string(left));
+
+    // A shot begins with as many strokes as it goes on with.
+    Scene seen;
+    seen.setVolume(SdfPath("/Smoke"), std::make_shared<const Volume>(ball()),
+                   placed(GfVec3d(0.0), VolumeLook::Fill::kStrokes));
+    Frame around = frame;
+    size_t began = 0, most = 0;
+    for (int i = 0; i < 12; ++i)
+    {
+        around.time = double(i + 1);
+        around.view = GfMatrix4d().SetRotate(GfRotation(GfVec3d(0, 1, 0), 5.0 * i)) * frame.view;
+        const size_t count = draw(&seen, around).stats.volumes.carried;
+        began = i == 0 ? count : began;
+        most = std::max(most, count);
+    }
+    check(double(most) < 1.25 * double(began),
+          "a camera that goes around begins with " + std::to_string(began) + " strokes, and has " +
+              std::to_string(most) + " at most");
 
     // A part of a picture has the strokes of the whole. In ink, as paint feels the canvas, which begins with the image.
     Scene whole, part;
