@@ -1,6 +1,9 @@
 // Volume prims with OpenVDB files: from a stage to a picture.
 #include "viewport.h"
 
+#include <pxr/base/js/json.h>
+#include <pxr/base/js/value.h>
+
 #include <pxr/usd/usd/prim.h>
 #include <pxr/usd/usd/relationship.h>
 #include <pxr/usd/usdGeom/pointInstancer.h>
@@ -337,6 +340,23 @@ void testFrames()
         return VtDictionaryGet<double>(all, kSmoke.GetString(), VtDefault = 0.0);
     };
     check(isNear(hottest(), 400.0, 1.0), "the renderer says how hot it is: " + std::to_string(hottest()));
+    // The same for a plugin of the host, in a file.
+    const fs::path numbers = folder / "numbers.json";
+    fs::remove(numbers);  // of the last run
+    check(viewport.invoke("writeVolumes", {{"file", VtValue(numbers.generic_string())}}), "it writes that to a file");
+    std::ifstream written(numbers);
+    const JsValue said = JsParseStream(written);
+    const auto in = [](const JsValue& all, const std::string& key) {
+        const JsObject object = all.IsObject() ? all.GetJsObject() : JsObject();
+        const auto found = object.find(key);
+        return found == object.end() ? JsValue() : found->second;
+    };
+    const JsValue own = in(in(said, "volumes"), kSmoke.GetString());
+    check(in(own, "strength").IsReal() && in(own, "strength").GetReal() == 2.0, "with the strength");
+    check(in(own, "hottest").IsReal() && in(own, "hottest").GetReal() == hottest(), "and the heat");
+    check(!viewport.invoke("writeVolumes"), "which it needs the name of");
+    check(!viewport.invoke("writeVolumes", {{"file", VtValue((numbers / "x.json").generic_string())}}),
+          "and says when it can't");
     say(prim, "line:volume:hottest", SdfValueTypeNames->Float, 100.0f);
     viewport.render();
     check(hottest() == 100.0, "or takes the number it is given");
