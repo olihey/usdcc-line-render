@@ -357,6 +357,3 @@ foreach(scene ${corpus_scenes})
         ulr_test_env(sweep.${method}.${name})
     endforeach()
 endforeach()
-
-add_executable(crash_test crash_test.cpp)
-add_test(NAME temporary.crash COMMAND crash_test)
