@@ -3,8 +3,7 @@
 #include <pxr/base/work/loops.h>
 
 #include <algorithm>
-#include <unordered_map>
-#include <unordered_set>
+#include <cstring>
 #include <utility>
 
 using namespace pxr;
@@ -100,21 +99,69 @@ Field blur(const Field& field, double sigma)
     }
     for (float& weight : weights)
         weight /= sum;
-    const auto pass = [&](const Field& from, int dx, int dy) {
-        Field to(from.width, from.height);
-        WorkParallelForN(size_t(from.height), [&](size_t begin, size_t end) {
-            for (int y = int(begin); y < int(end); ++y)
-                for (int x = 0; x < from.width; ++x)
-                {
-                    float value = weights[0] * from.at(x, y);
-                    for (int i = 1; i <= reach; ++i)
-                        value += weights[size_t(i)] * (from.at(x - i * dx, y - i * dy) + from.at(x + i * dx, y + i * dy));
-                    to.set(x, y) = value;
-                }
-        });
-        return to;
-    };
-    return pass(pass(field, 1, 0), 0, 1);
+
+    // Most of a picture has nothing in it, and nothing stays nothing: only what is near something is looked at. Pixels
+    // are taken side by side, and what lies around them one distance after the other, which a compiler makes use of.
+    const int width = field.width, height = field.height;
+    Field across(width, height);
+    std::vector<int> firsts(size_t(height), width), lasts(size_t(height), -1);  // of a row: where it has something
+    WorkParallelForN(size_t(height), [&](size_t begin, size_t end) {
+        std::vector<float> row(size_t(width) + 2 * size_t(reach));
+        for (size_t y = begin; y < end; ++y)
+        {
+            const float* const from = &field.values[y * size_t(width)];
+            int first = 0, last = width - 1;
+            while (first < width && from[first] == 0.0f)
+                ++first;
+            if (first == width)
+                continue;
+            while (from[last] == 0.0f)
+                --last;
+            // Beyond the picture it goes on as at its sides.
+            std::fill_n(row.begin(), reach, from[0]);
+            std::copy_n(from, width, row.begin() + reach);
+            std::fill_n(row.begin() + reach + width, reach, from[width - 1]);
+            first = firsts[y] = std::max(first - reach, 0);
+            last = lasts[y] = std::min(last + reach, width - 1);
+            const float* const middle = row.data() + reach;
+            float* const to = &across.values[y * size_t(width)];
+            for (int x = first; x <= last; ++x)
+                to[x] = weights[0] * middle[x];
+            for (int i = 1; i <= reach; ++i)
+            {
+                const float weight = weights[size_t(i)];
+                const float *const before = middle - i, *const after = middle + i;
+                for (int x = first; x <= last; ++x)
+                    to[x] += weight * (before[x] + after[x]);
+            }
+        }
+    });
+    const int first = *std::min_element(firsts.begin(), firsts.end());
+    const int last = *std::max_element(lasts.begin(), lasts.end());
+    Field out(width, height);
+    WorkParallelForN(size_t(height), [&](size_t begin, size_t end) {
+        for (int y = int(begin); y < int(end); ++y)
+        {
+            const int low = std::max(y - reach, 0), high = std::min(y + reach, height - 1);
+            if (std::all_of(lasts.begin() + low, lasts.begin() + high + 1, [](int x) { return x < 0; }))
+                continue;
+            const auto rowAt = [&](int row) {
+                return &across.values[size_t(std::clamp(row, 0, height - 1)) * size_t(width)];
+            };
+            const float* const middle = rowAt(y);
+            float* const to = &out.values[size_t(y) * size_t(width)];
+            for (int x = first; x <= last; ++x)
+                to[x] = weights[0] * middle[x];
+            for (int i = 1; i <= reach; ++i)
+            {
+                const float weight = weights[size_t(i)];
+                const float *const before = rowAt(y - i), *const after = rowAt(y + i);
+                for (int x = first; x <= last; ++x)
+                    to[x] += weight * (before[x] + after[x]);
+            }
+        }
+    });
+    return out;
 }
 
 double areaOf(const Border& border)
@@ -141,55 +188,87 @@ std::vector<Border> findBorders(const Field& field, float level, double leastAre
     struct Crossing
     {
         GfVec2f p;
-        size_t next;
+        size_t side, next;  // the number of its side, and that of the side where the border goes on
     };
-    std::unordered_map<size_t, Crossing> crossings;
-    std::vector<size_t> order;  // as they are found, so that all borders start at the same place in every run
-    for (int y = 0; y + 1 < height; ++y)
-        for (int x = 0; x + 1 < width; ++x)
+    // Few rows have a border in them, and in those it is in few places.
+    std::vector<std::vector<Crossing>> rows(size_t(height) - 1);
+    WorkParallelForN(rows.size(), [&](size_t begin, size_t end) {
+        std::vector<char> isInside[2];  // the corners of a row of squares, below and above
+        const auto look = [&](int y, std::vector<char>* inside) {
+            inside->assign(size_t(width), 0);
+            if (y < 1 || y > field.height)
+                return;
+            const float* const from = &field.values[size_t(y - 1) * size_t(field.width)];
+            char* const to = inside->data() + 1;
+            for (int x = 0; x < field.width; ++x)
+                to[x] = from[x] - level >= 0.0f;
+        };
+        look(int(begin), &isInside[0]);
+        for (int y = int(begin); y < int(end); ++y, isInside[0].swap(isInside[1]))
         {
-            // Counterclockwise. A side goes from the corner with its number to the next one.
-            const float v[4] = {value(x, y), value(x + 1, y), value(x + 1, y + 1), value(x, y + 1)};
-            const auto isIn = [&](int corner) { return v[corner % 4] >= 0.0f; };
-            const int count = isIn(0) + isIn(1) + isIn(2) + isIn(3);
-            if (count == 0 || count == 4)
-                continue;
-            const GfVec2f corners[4] = {GfVec2f(float(x), float(y)), GfVec2f(float(x + 1), float(y)),
-                                        GfVec2f(float(x + 1), float(y + 1)), GfVec2f(float(x), float(y + 1))};
-            const size_t pixel = size_t(y) * size_t(width) + size_t(x);
-            const size_t ids[4] = {2 * pixel, 2 * (pixel + 1) + 1, 2 * (pixel + size_t(width)), 2 * pixel + 1};
-            // Two corners across from each other are one shape if the middle is in it, too.
-            const bool isSaddle = count == 2 && isIn(0) == isIn(2);
-            const bool isJoined = v[0] + v[1] + v[2] + v[3] >= 0.0f;
-            for (int side = 0; side < 4; ++side)
+            look(y + 1, &isInside[1]);
+            const char *const low = isInside[0].data(), *const high = isInside[1].data();
+            for (int x = 0; x + 1 < width; ++x)
             {
-                // With the shape to its left a border comes in where a side leaves the shape, and goes out where one
-                // enters it.
-                if (!isIn(side) || isIn(side + 1))
+                // Many squares at once, as long as nothing changes.
+                constexpr int kMany = 32;
+                while (x + kMany < width && std::memcmp(low + x, low + x + 1, kMany) == 0 &&
+                       std::memcmp(low + x, high + x, kMany) == 0 && std::memcmp(high + x, high + x + 1, kMany) == 0)
+                    x += kMany;
+                if (x + 1 >= width)
+                    break;
+                const int count = low[x] + low[x + 1] + high[x] + high[x + 1];
+                if (count == 0 || count == 4)
                     continue;
-                int out = (side + (isSaddle && !isJoined ? 3 : 1)) % 4;
-                while (isIn(out) || !isIn(out + 1))
-                    out = (out + 1) % 4;
-                const float a = v[side], b = v[(side + 1) % 4];
-                // What is beyond the picture is no number to measure with.
-                const float t = b == kBeyond ? 0.5f : a / (a - b);
-                // The first pixel of the field is the second one here, and its middle is at half a pixel.
-                const GfVec2f p = corners[side] + (corners[(side + 1) % 4] - corners[side]) * t - GfVec2f(0.5f);
-                crossings[ids[side]] = {p, ids[out]};
-                order.push_back(ids[side]);
+                // Counterclockwise. A side goes from the corner with its number to the next one.
+                const float v[4] = {value(x, y), value(x + 1, y), value(x + 1, y + 1), value(x, y + 1)};
+                const auto isIn = [&](int corner) { return v[corner % 4] >= 0.0f; };
+                const GfVec2f corners[4] = {GfVec2f(float(x), float(y)), GfVec2f(float(x + 1), float(y)),
+                                            GfVec2f(float(x + 1), float(y + 1)), GfVec2f(float(x), float(y + 1))};
+                const size_t pixel = size_t(y) * size_t(width) + size_t(x);
+                const size_t ids[4] = {2 * pixel, 2 * (pixel + 1) + 1, 2 * (pixel + size_t(width)), 2 * pixel + 1};
+                // Two corners across from each other are one shape if the middle is in it, too.
+                const bool isSaddle = count == 2 && isIn(0) == isIn(2);
+                const bool isJoined = v[0] + v[1] + v[2] + v[3] >= 0.0f;
+                for (int side = 0; side < 4; ++side)
+                {
+                    // With the shape to its left a border comes in where a side leaves the shape, and goes out where
+                    // one enters it.
+                    if (!isIn(side) || isIn(side + 1))
+                        continue;
+                    int out = (side + (isSaddle && !isJoined ? 3 : 1)) % 4;
+                    while (isIn(out) || !isIn(out + 1))
+                        out = (out + 1) % 4;
+                    const float a = v[side], b = v[(side + 1) % 4];
+                    // What is beyond the picture is no number to measure with.
+                    const float t = b == kBeyond ? 0.5f : a / (a - b);
+                    // The first pixel of the field is the second one here, and its middle is at half a pixel.
+                    const GfVec2f p = corners[side] + (corners[(side + 1) % 4] - corners[side]) * t - GfVec2f(0.5f);
+                    rows[size_t(y)].push_back({p, ids[side], ids[out]});
+                }
             }
         }
+    });
+    // In this order all borders start at the same place in every run.
+    std::vector<Crossing> crossings;
+    for (const std::vector<Crossing>& row : rows)
+        crossings.insert(crossings.end(), row.begin(), row.end());
+    std::vector<std::pair<size_t, size_t>> bySide(crossings.size());
+    for (size_t i = 0; i < crossings.size(); ++i)
+        bySide[i] = {crossings[i].side, i};
+    std::sort(bySide.begin(), bySide.end());
 
     std::vector<Border> borders;
-    std::unordered_set<size_t> isDone;
-    for (const size_t start : order)
+    std::vector<char> isDone(crossings.size(), 0);
+    for (size_t start = 0; start < crossings.size(); ++start)
     {
         Border border;
-        for (size_t here = start; isDone.insert(here).second;)
+        for (size_t here = start; !isDone[here];)
         {
-            const Crossing& crossing = crossings.at(here);
-            border.push_back(crossing.p);
-            here = crossing.next;
+            isDone[here] = 1;
+            border.push_back(crossings[here].p);
+            const auto next = std::make_pair(crossings[here].next, size_t(0));
+            here = std::lower_bound(bySide.begin(), bySide.end(), next)->second;
         }
         if (border.size() < 3 || std::abs(areaOf(border)) < leastArea)
             continue;
@@ -212,67 +291,108 @@ Field depthInside(const Field& field, float level)
         for (int x = 0; x < field.width; ++x)
             if (field.at(x, y) >= level)
                 at(x + 1, y + 1) = 1e12f;
-    const size_t longest = size_t(std::max(width, height));
-    std::vector<float> from(longest), to(longest), starts(longest + 1);
-    std::vector<int> lowest(longest);
-    for (int x = 0; x < width; ++x)
-    {
-        for (int y = 0; y < height; ++y)
-            from[size_t(y)] = at(x, y);
-        findDistances(from, height, &to, &lowest, &starts);
-        for (int y = 0; y < height; ++y)
-            at(x, y) = to[size_t(y)];
-    }
+    // Where nothing in a column or a row is inside, all of it stays 0.
+    WorkParallelForN(size_t(width), [&](size_t begin, size_t end) {
+        std::vector<float> from(static_cast<size_t>(height)), to(from.size()), starts(from.size() + 1);
+        std::vector<int> lowest(from.size());
+        for (int x = int(begin); x < int(end); ++x)
+        {
+            float most = 0.0f;
+            for (int y = 0; y < height; ++y)
+                most = std::max(most, from[size_t(y)] = at(x, y));
+            if (most == 0.0f)
+                continue;
+            findDistances(from, height, &to, &lowest, &starts);
+            for (int y = 0; y < height; ++y)
+                at(x, y) = to[size_t(y)];
+        }
+    });
     Field out(field.width, field.height);
-    for (int y = 1; y <= field.height; ++y)
-    {
-        for (int x = 0; x < width; ++x)
-            from[size_t(x)] = at(x, y);
-        findDistances(from, width, &to, &lowest, &starts);
-        for (int x = 1; x <= field.width; ++x)
-            // The border is half a pixel before the first pixel that is not inside.
-            out.set(x - 1, y - 1) = std::max(0.0f, std::sqrt(to[size_t(x)]) - 0.5f);
-    }
+    WorkParallelForN(size_t(field.height), [&](size_t begin, size_t end) {
+        std::vector<float> from(static_cast<size_t>(width)), to(from.size()), starts(from.size() + 1);
+        std::vector<int> lowest(from.size());
+        for (int y = int(begin) + 1; y <= int(end); ++y)
+        {
+            float most = 0.0f;
+            for (int x = 0; x < width; ++x)
+                most = std::max(most, from[size_t(x)] = at(x, y));
+            if (most == 0.0f)
+                continue;
+            findDistances(from, width, &to, &lowest, &starts);
+            for (int x = 1; x <= field.width; ++x)
+                // The border is half a pixel before the first pixel that is not inside.
+                out.set(x - 1, y - 1) = std::max(0.0f, std::sqrt(to[size_t(x)]) - 0.5f);
+        }
+    });
     return out;
 }
 
 Field withoutSpecks(Field field, double leastArea)
 {
+    // Pixels side by side in a row, and the first of those that they are in one part with.
+    struct Run
+    {
+        int begin, end;
+        size_t first, pixels;
+    };
+    std::vector<std::vector<Run>> rows(static_cast<size_t>(field.height));
+    std::vector<Run> runs;
+    const auto firstOf = [&](size_t run) {
+        while (runs[run].first != run)
+            run = runs[run].first = runs[runs[run].first].first;
+        return run;
+    };
     // First the shapes, then what is a hole without them.
     for (const bool isShape : {true, false})
     {
-        std::vector<char> seen(field.values.size(), 0);
-        std::vector<size_t> part;
-        for (size_t start = 0; start < seen.size(); ++start)
-        {
-            if (seen[start] || (field.values[start] >= 0.0f) != isShape)
-                continue;
-            part.assign(1, start);
-            seen[start] = 1;
-            const auto add = [&](size_t next) {
-                if (!seen[next] && (field.values[next] >= 0.0f) == isShape)
-                {
-                    seen[next] = 1;
-                    part.push_back(next);
-                }
-            };
-            const size_t width = size_t(field.width);
-            for (size_t k = 0; k < part.size(); ++k)
+        WorkParallelForN(rows.size(), [&](size_t begin, size_t end) {
+            for (size_t y = begin; y < end; ++y)
             {
-                const size_t here = part[k], x = here % width;
-                if (x > 0)
-                    add(here - 1);
-                if (x + 1 < width)
-                    add(here + 1);
-                if (here >= width)
-                    add(here - width);
-                if (here + width < seen.size())
-                    add(here + width);
+                rows[y].clear();
+                const float* const row = &field.values[y * size_t(field.width)];
+                for (int x = 0; x < field.width; ++x)
+                {
+                    if ((row[x] >= 0.0f) != isShape)
+                        continue;
+                    const int first = x;
+                    while (x < field.width && (row[x] >= 0.0f) == isShape)
+                        ++x;
+                    rows[y].push_back({first, x, 0, size_t(x - first)});
+                }
             }
-            if (double(part.size()) < leastArea)
-                for (const size_t p : part)
-                    field.values[p] = isShape ? std::min(-field.values[p], -1e-6f) : -field.values[p];
+        });
+        runs.clear();
+        size_t below = 0;  // the first run of the row before
+        for (const std::vector<Run>& row : rows)
+        {
+            const size_t begin = runs.size();
+            for (Run run : row)
+            {
+                run.first = runs.size();
+                runs.push_back(run);
+                // Those of the row before that have a pixel below one of these.
+                while (below < begin && runs[below].end <= run.begin)
+                    ++below;
+                for (size_t k = below; k < begin && runs[k].begin < run.end; ++k)
+                {
+                    const size_t a = firstOf(k), b = firstOf(runs.size() - 1);
+                    if (a == b)
+                        continue;
+                    runs[std::max(a, b)].first = std::min(a, b);
+                    runs[std::min(a, b)].pixels += runs[std::max(a, b)].pixels;
+                }
+            }
+            below = begin;
         }
+        size_t k = 0;
+        for (size_t y = 0; y < rows.size(); ++y)
+            for (size_t i = 0; i < rows[y].size(); ++i, ++k)
+                if (double(runs[firstOf(k)].pixels) < leastArea)
+                    for (int x = runs[k].begin; x < runs[k].end; ++x)
+                    {
+                        float& value = field.set(x, int(y));
+                        value = isShape ? std::min(-value, -1e-6f) : -value;
+                    }
     }
     return field;
 }

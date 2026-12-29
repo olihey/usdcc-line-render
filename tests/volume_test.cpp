@@ -845,6 +845,81 @@ void testDepthInside()
     check(worst < 1e-3, "the depth inside a shape is right to " + std::to_string(worst));
 }
 
+// What is taken in parts, and left out where there is nothing, is the same as each pixel by itself.
+void testWhole()
+{
+    const int width = 90, height = 70;
+    for (const uint32_t seed : {1u, 2u, 3u})
+    {
+        // Rough on one side, up to the picture's, and with nothing on the other.
+        Field field(width, height);
+        for (int y = 0; y < height; ++y)
+            for (int x = int(seed) * 14; x < width; ++x)
+                if (const double value = unitOf(uint32_t(x), uint32_t(y), seed); value > 0.45)
+                    field.set(x, y) = float(value);
+        const std::string name = "field " + std::to_string(seed) + ": ";
+
+        const double sigma = 2.3;
+        const Field soft = blur(field, sigma);
+        double most = 0.0;
+        for (int y = 0; y < height; ++y)
+            for (int x = 0; x < width; ++x)
+            {
+                double sum = 0.0, weights = 0.0;
+                for (int j = -7; j <= 7; ++j)
+                    for (int i = -7; i <= 7; ++i)
+                    {
+                        const double weight = std::exp(-0.5 * (i * i + j * j) / (sigma * sigma));
+                        sum += weight * double(field.at(x + i, y + j));
+                        weights += weight;
+                    }
+                most = std::max(most, std::abs(sum / weights - double(soft.at(x, y))));
+            }
+        check(most < 1e-5, name + "blurred, off by " + std::to_string(most));
+
+        Field shape = field;
+        for (float& value : shape.values)
+            value -= 0.5f;
+        // From pixel to pixel, as far as the sign is the same.
+        const auto partsOf = [&](const Field& of, bool isShape) {
+            std::vector<std::vector<size_t>> parts;
+            std::vector<char> seen(of.values.size(), 0);
+            for (size_t start = 0; start < seen.size(); ++start)
+            {
+                if (seen[start] || (of.values[start] >= 0.0f) != isShape)
+                    continue;
+                seen[start] = 1;
+                std::vector<size_t> part = {start};
+                for (size_t k = 0; k < part.size(); ++k)
+                    for (const GfVec2i& way : {GfVec2i(1, 0), GfVec2i(-1, 0), GfVec2i(0, 1), GfVec2i(0, -1)})
+                    {
+                        const int x = int(part[k]) % width + way[0], y = int(part[k]) / width + way[1];
+                        const size_t next = size_t(y * width + x);
+                        if (x < 0 || y < 0 || x >= width || y >= height || seen[next] ||
+                            (of.values[next] >= 0.0f) != isShape)
+                            continue;
+                        seen[next] = 1;
+                        part.push_back(next);
+                    }
+                parts.push_back(part);
+            }
+            return parts;
+        };
+        Field wanted = shape;
+        size_t specks = 0;
+        for (const bool isShape : {true, false})
+            for (const std::vector<size_t>& part : partsOf(wanted, isShape))
+                if (part.size() < 9)
+                {
+                    ++specks;
+                    for (const size_t p : part)
+                        wanted.values[p] = isShape ? std::min(-wanted.values[p], -1e-6f) : -wanted.values[p];
+                }
+        check(specks > 20 && withoutSpecks(shape, 9.0).values == wanted.values,
+              name + "without " + std::to_string(specks) + " specks and holes");
+    }
+}
+
 void testBlur()
 {
     Field dot(41, 41);
@@ -867,7 +942,7 @@ int main(int argc, char** argv)
         {"tones", testTones},     {"depth", testDepth},     {"surfaces", testSurfaces}, {"parts", testParts},
         {"nothing", testNothing}, {"borders", testBorders}, {"inside", testDepthInside}, {"blur", testBlur},
         {"shapes", testShapes},   {"hides", testHides}, {"frames", testFrames},
-        {"strokes", testStrokes}, {"places", testPlaces}};
+        {"strokes", testStrokes}, {"places", testPlaces},   {"whole", testWhole}};
     const auto found = argc > 1 ? cases.find(argv[1]) : cases.end();
     if (found == cases.end())
     {

@@ -296,6 +296,16 @@ void hideBehind(const std::vector<const Moments*>& smokes, const Projection& pro
     *strokes = std::move(out);
 }
 
+// Runs a function for each pixel of a picture: many at once, so it may write to that pixel only.
+template <class Do>
+void forPixels(const Field& field, Do&& run)
+{
+    WorkParallelForN(size_t(field.height), [&](size_t begin, size_t end) {
+        for (size_t i = begin * size_t(field.width); i < end * size_t(field.width); ++i)
+            run(i);
+    });
+}
+
 // What the tones are cut from: the tone map, blurred a little.
 struct Soft
 {
@@ -307,11 +317,9 @@ Soft soften(const ToneMap& map, double smooth)
     const Field alpha = blur(map.alpha, smooth), whole = blur(map.whole, smooth);
     // With the smoke as the weight, so that nothing gets darker towards the border.
     const auto weighted = [&](Field field, const Field& weight, const Field& blurred) {
-        for (size_t i = 0; i < field.values.size(); ++i)
-            field.values[i] *= weight.values[i];
+        forPixels(field, [&](size_t i) { field.values[i] *= weight.values[i]; });
         field = blur(field, smooth);
-        for (size_t i = 0; i < field.values.size(); ++i)
-            field.values[i] /= std::max(blurred.values[i], 1e-4f);
+        forPixels(field, [&](size_t i) { field.values[i] /= std::max(blurred.values[i], 1e-4f); });
         return field;
     };
     return {alpha, whole, weighted(map.lit, map.whole, whole), weighted(map.heat, map.whole, whole),
@@ -331,7 +339,6 @@ bool softOf(const Moments& moments, const Frame& frame, const Scene& scene, doub
     };
     if (moments.all.size() == 1)
         return softAt(0, out);
-    const size_t count = size_t(frame.width) * size_t(frame.height);
     *out = Soft();
     for (Field* const field : {&out->alpha, &out->whole, &out->lit, &out->heat, &out->depth})
         *field = Field(frame.width, frame.height);
@@ -342,23 +349,21 @@ bool softOf(const Moments& moments, const Frame& frame, const Scene& scene, doub
             return false;
         // What there is no smoke of has no light and no depth to add.
         const float weight = float(moments.all[i].second);
-        for (size_t p = 0; p < count; ++p)
-        {
+        forPixels(out->alpha, [&](size_t p) {
             const float seen = weight * soft.alpha.values[p], whole = weight * soft.whole.values[p];
             out->alpha.values[p] += seen;
             out->whole.values[p] += whole;
             out->lit.values[p] += whole * soft.lit.values[p];
             out->heat.values[p] += whole * soft.heat.values[p];
             out->depth.values[p] += seen * soft.depth.values[p];
-        }
+        });
     }
-    for (size_t p = 0; p < count; ++p)
-    {
+    forPixels(out->alpha, [&](size_t p) {
         const float seen = std::max(out->alpha.values[p], 1e-4f), whole = std::max(out->whole.values[p], 1e-4f);
         out->lit.values[p] /= whole;
         out->heat.values[p] /= whole;
         out->depth.values[p] /= seen;
-    }
+    });
     return true;
 }
 
@@ -375,8 +380,9 @@ Shapes shapesOf(const Soft& soft, const VolumeLook& look, double scale)
 {
     const auto within = [&](auto&& tone) {
         Field field(soft.alpha.width, soft.alpha.height);
-        for (size_t i = 0; i < field.values.size(); ++i)
+        forPixels(field, [&](size_t i) {
             field.values[i] = std::min(kSteep * (soft.alpha.values[i] - float(kHides)), float(tone(i)));
+        });
         // Before anything is drawn of them, so that no paint is where there is no border.
         return withoutSpecks(std::move(field), kLeastArea * scale * scale);
     };
@@ -583,8 +589,7 @@ public:
 
         // Strokes go along the forms: across the way in which smoke and light change.
         Field form = _soft.alpha;
-        for (size_t i = 0; i < form.values.size(); ++i)
-            form.values[i] *= 1.0f + 1.5f * _soft.lit.values[i];
+        forPixels(form, [&](size_t i) { form.values[i] *= 1.0f + 1.5f * _soft.lit.values[i]; });
         form = blur(form, kFormSmooth * double(_scale));
         const float apart = std::max(3.0f * _scale, 1.0f);
         const auto alongAt = [&](const GfVec2f& p) {
@@ -758,10 +763,11 @@ public:
             for (size_t tone = 0; tone < tones; ++tone)
             {
                 Field shape = tone == 0 ? shapes.smoke : shapes.above[tone - 1];
-                for (size_t i = 0; i < shape.values.size(); ++i)
+                forPixels(shape, [&](size_t i) {
                     if ((tone + 1 < tones && _soft.lit.values[i] > look.cuts[tone]) ||
                         (shapes.hasHot && _soft.heat.values[i] > kHot))
                         shape.values[i] = std::min(shape.values[i], depth.values[i] - kInset);
+                });
                 _fill(shape, paint, look.colors[tone], order++, out);
             }
             if (shapes.hasHot)
@@ -812,13 +818,26 @@ private:
         const float deepest = depth.values.empty() ? 0.0f : *std::max_element(depth.values.begin(), depth.values.end());
         // The middle of a stroke is well within what the one before it covers, so wherever something is left open
         // there is a place for the next one. The blur has taken up to a pixel from where the shape is deepest.
+        struct Layer
+        {
+            float middle, width;
+            std::vector<Border> borders;
+        };
+        std::vector<Layer> layers;
         for (float covered = edge; covered < deepest + 1.0f;)
         {
             const float middle = covered - std::min(overlap, 0.4f * covered), width = std::min(brush, 2.0f * middle);
-            for (const Border& border : findBorders(depth, middle, 0.0, std::max(_spacing(), 0.2f * width)))
-                _add(border, true, styleOf(width), kEndPoint, out);
+            layers.push_back({middle, width, {}});
             covered = middle + 0.5f * width;
         }
+        WorkParallelForN(layers.size(), [&](size_t begin, size_t end) {
+            for (size_t i = begin; i < end; ++i)
+                layers[i].borders =
+                    findBorders(depth, layers[i].middle, 0.0, std::max(_spacing(), 0.2f * layers[i].width));
+        });
+        for (const Layer& layer : layers)
+            for (const Border& border : layer.borders)
+                _add(border, true, styleOf(layer.width), kEndPoint, out);
     }
 
     // Whether a surface in the smoke, or before it, takes the smoke away at a pixel.
