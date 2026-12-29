@@ -23,6 +23,7 @@ add_library(ulr_core STATIC
     core/shadows.cpp
     core/shapes.cpp
     core/visibility.cpp
+    core/volumePaint.cpp
     core/style.cpp
     core/subdivision.cpp
     core/surface.cpp

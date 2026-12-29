@@ -333,6 +333,26 @@ int StyleTable::addNone()
     return _none;
 }
 
+int StyleTable::addArea(const LineStyle& look, int order)
+{
+    const int base = int(_styles.size());
+    LineStyle none = look;
+    none.show = false;
+    _styles.resize(_styles.size() + size_t(kPerBinding), none);
+    const int style = base + index(kLineOutline, false);
+    _styles[size_t(style)] = look;
+    _areas[base] = order;
+    return style;
+}
+
+LineStyle StyleTable::edited(const LineStyle& look, const SdfPath& style) const
+{
+    LineStyle out = look;
+    if (const StyleEdits* const edits = style.IsEmpty() ? nullptr : _find(style))
+        _apply(*edits, &out);
+    return out;
+}
+
 bool StyleTable::showReflectionsWhole()
 {
     bool isChanged = false;
@@ -391,8 +411,12 @@ std::vector<StyleLayer> StyleTable::layers() const
         const LineStyle& s = _styles[size_t(i)];
         return std::make_tuple(s.color[0], s.color[1], s.color[2], s.opacity, buildsUp(s), mediumOf(s));
     };
+    const auto place = [&](int i) {
+        const auto area = _areas.find(i - i % kPerBinding);
+        return area == _areas.end() ? std::make_pair(1, drawOrder(i)) : std::make_pair(0, area->second);
+    };
     std::stable_sort(order.begin(), order.end(), [&](int x, int y) {
-        const int orderX = drawOrder(x), orderY = drawOrder(y);
+        const std::pair<int, int> orderX = place(x), orderY = place(y);
         return orderX != orderY ? orderX < orderY : look(x) < look(y);
     });
     std::vector<StyleLayer> layers;

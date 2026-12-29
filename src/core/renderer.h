@@ -3,6 +3,7 @@
 
 #include "core/frame.h"
 #include "core/scene.h"
+#include "core/volumePaint.h"
 
 #include <functional>
 #include <string>
@@ -16,6 +17,7 @@ struct RenderStats
     size_t motionLines = 0, multiples = 0;  // pieces of lines behind what moves, and meshes drawn again
     size_t mirrors = 0;  // in the picture that show lines
     std::string leftOutMirrors;  // see Scene
+    VolumeStats volumes;
     double seconds = 0.0;
 };
 
@@ -25,7 +27,7 @@ bool render(Scene& scene, const Frame& frame, const std::function<bool()>& cance
 
 // The same lines as an SVG document of the frame's window. They are found by clipping, whatever the
 // settings say: a file may be enlarged, and nothing about it depends on the size of a pixel then but
-// the pieces that stand for curves. False when `cancelled` stopped it.
+// the pieces that stand for curves. There is no smoke in it. False when `cancelled` stopped it.
 bool renderSvg(Scene& scene, const Frame& frame, const std::function<bool()>& cancelled, std::string* svg);
 
 }  // namespace ulr

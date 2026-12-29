@@ -309,8 +309,11 @@ bool render(Scene& scene, const Frame& wanted, const std::function<bool()>& canc
         roundLines(frame.settings.curveTolerance, &strokes);
     if (!addMotion(scene, frame, styleBases, cancelled, &styles, &strokes, stats))
         return false;
+    stats->volumes = {};
+    if (!addVolumes(scene, frame, cancelled, &styles, &strokes, &stats->volumes))
+        return false;
     addUnderlines(styles, &strokes);
-    if (hasHand)
+    if (styles.hasHand())
         drawByHand(styles, pixelSize(frame), middleDistance(scene, frame), &strokes);
     cutDashes(styles, &strokes);
     if (!drawLines(scene, frame, strokes, styles, cancelled, image))

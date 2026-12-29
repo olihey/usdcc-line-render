@@ -1,9 +1,14 @@
 // Smoke, fire and the like: numbers in a box of voxels. Whoever has a file or a simulation fills one in.
 #pragma once
 
+#include "core/style.h"
+
 #include <pxr/pxr.h>
 #include <pxr/base/gf/matrix4d.h>
 #include <pxr/base/gf/vec3d.h>
+#include <pxr/base/gf/vec3f.h>
+#include <pxr/base/tf/token.h>
+#include <pxr/usd/sdf/path.h>
 
 #include <algorithm>
 #include <cstddef>
@@ -52,6 +57,40 @@ struct Volume
         const float back = along(slab) + (along(slab + row) - along(slab)) * t[1];
         return front + (back - front) * t[2];
     }
+};
+
+// How smoke is painted.
+struct VolumeLook
+{
+    enum class Fill
+    {
+        kNone,    // only its outlines are drawn
+        kShapes,  // each tone is an area of one color
+    };
+    Fill fill = Fill::kNone;
+    // What it is filled with: the medium of this style and the numbers of that, its opacity, and its width for the
+    // brush. Empty for ink. What a style says of a hand is for lines, and does nothing here.
+    pxr::SdfPath style;
+    // Of the tones, from shadow to light. Linear.
+    std::vector<pxr::GfVec3f> colors = {pxr::GfVec3f(0.045f, 0.06f, 0.11f), pxr::GfVec3f(0.25f, 0.29f, 0.38f),
+                                        pxr::GfVec3f(0.80f, 0.78f, 0.72f)};
+    pxr::GfVec3f hotColor = pxr::GfVec3f(1.0f, 0.75f, 0.35f);
+    // How lit smoke is, from 0 to 1, where one tone ends and the next one begins: one less than there are tones.
+    std::vector<float> cuts = {0.3f, 0.5f};
+    double strength = 0.0;  // see ToneMap. 0 finds one for each picture
+    // Pixels by which the tones are blurred before they are cut, in a picture as high as
+    // StyleSettings::referenceHeight.
+    float smooth = 2.2f;
+};
+
+struct VolumePlacement
+{
+    std::vector<pxr::GfMatrix4d> instances;
+    // For its lines: the border of the smoke is an outline, and those between its tones are creases.
+    StyleBinding styles;
+    int primId = -1;
+    pxr::TfToken renderTag;
+    VolumeLook look;
 };
 
 }  // namespace ulr
