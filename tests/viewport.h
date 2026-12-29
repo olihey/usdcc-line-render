@@ -98,6 +98,9 @@ public:
 
     void set(const char* setting, const VtValue& value) { _engine.SetRendererSetting(TfToken(setting), value); }
 
+    // One of the numbers the renderer tells about itself, or -1.
+    int stat(const char* name) { return VtDictionaryGet<int>(_engine.GetRenderStats(), name, VtDefault = -1); }
+
     void setFrame(double frame) { _params.frame = UsdTimeCode(frame); }
 
     // The RenderSettings prim whose products are wanted.

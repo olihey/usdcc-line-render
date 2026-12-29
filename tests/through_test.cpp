@@ -511,6 +511,54 @@ void testMaterials()
     check(strengthOf(viewport.render(), true) == 0.0, "or all the others");
 }
 
+// A material is read when a frame draws what it is for, and not before: a host puts together all of its network
+// for that, which takes long in a scene with many.
+void testUnread()
+{
+    const Look glass{"glass", kStandard, {{"transmission", VtValue(1.0f)}}, 1.0};
+    const auto readOf = [](Viewport& viewport) { return viewport.stat("materialsRead"); };
+    {
+        Stage scene;
+        Viewport viewport(scene.stage, SdfPath("/Camera"));
+        viewport.set("line:width", VtValue(3.0f));
+        const auto binding = UsdShadeMaterialBindingAPI::Apply(scene.pane.GetPrim());
+        binding.Bind(addMaterial(scene.stage, "/Looks/Glass", glass));
+        for (int i = 0; i < 20; ++i)
+            addMaterial(scene.stage, "/Looks/Other" + std::to_string(i), glass);
+        check(strengthOf(viewport.render(), true) == 0.0, "without the setting the pane hides");
+        check(readOf(viewport) == 0, "and no material is read: " + std::to_string(readOf(viewport)));
+        viewport.set(kShow, VtValue(true));
+        check(strengthOf(viewport.render(), true) > 0.99, "with it the pane is glass");
+        check(readOf(viewport) == 21, "and each is read once: " + std::to_string(readOf(viewport)));
+        binding.Bind(addMaterial(scene.stage, "/Looks/Half", {"", kStandard, {{"transmission", VtValue(0.5f)}}, 0.5}));
+        check(std::abs(strengthOf(viewport.render(), true) - 0.5) < 0.01, "a new one is read");
+        check(readOf(viewport) == 22, "and only that one: " + std::to_string(readOf(viewport)));
+
+        std::printf("-- off and on again\n");
+        viewport.set(kShow, VtValue(false));
+        check(strengthOf(viewport.render(), true) == 0.0, "without the setting it hides again");
+        UsdShadeShader(scene.stage->GetPrimAtPath(SdfPath("/Looks/Half/Surface")))
+            .GetInput(TfToken("transmission"))
+            .Set(0.25f);
+        check(strengthOf(viewport.render(), true) == 0.0, "whatever the material is now");
+        check(readOf(viewport) == 22, "and what changes is not read: " + std::to_string(readOf(viewport)));
+        viewport.set(kShow, VtValue(true));
+        check(std::abs(strengthOf(viewport.render(), true) - 0.25) < 0.01, "but is before the next frame that asks");
+        check(readOf(viewport) == 23, "and only that one: " + std::to_string(readOf(viewport)));
+    }
+
+    std::printf("-- a style asks\n");
+    Stage scene;
+    Viewport viewport(scene.stage, SdfPath("/Camera"));
+    viewport.set("line:width", VtValue(3.0f));
+    UsdShadeMaterialBindingAPI::Apply(scene.pane.GetPrim()).Bind(addMaterial(scene.stage, "/Looks/Glass", glass));
+    check(strengthOf(viewport.render(), true) == 0.0 && readOf(viewport) == 0, "nothing is read by itself");
+    scene.style("/Thin");
+    scene.bind(scene.card.GetPrim(), "/Thin");
+    check(strengthOf(viewport.render(), true) > 0.99, "an object asks for lines behind glass");
+    check(readOf(viewport) == 1, "and the material is read: " + std::to_string(readOf(viewport)));
+}
+
 }  // namespace
 
 int main(int argc, char** argv)
@@ -522,6 +570,7 @@ int main(int argc, char** argv)
         {"pane", testPane},     {"levels", testLevels},     {"seams", testSeams},   {"solid", testSolid},
         {"ball", testBall},     {"bindings", testBindings}, {"mirror", testMirror}, {"table", testTable},
         {"picture", testPicture}, {"styles", testStyles},   {"materials", testMaterials},
+        {"unread", testUnread},
     };
     const auto found = cases.find(name);
     if (found == cases.end())
