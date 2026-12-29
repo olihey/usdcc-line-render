@@ -45,6 +45,18 @@ PXR_NAMESPACE_OPEN_SCOPE
     ((motionWidthDisarray, "npr:motion:widthDisarray")) \
     ((motionReplace, "npr:motion:replace"))  \
     ((motionWhole, "npr:motion:whole"))      \
+    ((styleMode, "npr:style:mode"))          \
+    ((styleBaseSamples, "npr:style:baseSamples")) \
+    ((styleBaseDenoise, "npr:style:baseDenoise")) \
+    ((styleLineMix, "npr:style:lineMix"))    \
+    ((styleSeed, "npr:style:seed"))          \
+    ((styleBrushSize, "npr:style:brushSize")) \
+    ((styleGranulation, "npr:style:granulation")) \
+    ((styleEdgeDarkening, "npr:style:edgeDarkening")) \
+    ((styleWetness, "npr:style:wetness"))    \
+    ((stylePaperScale, "npr:style:paperScale")) \
+    ((styleLightSteps, "npr:style:lightSteps")) \
+    ((styleShadowCoolness, "npr:style:shadowCoolness")) \
     (plain)                                   \
     (coldPressed)                             \
     (rough)                                   \
@@ -56,7 +68,20 @@ PXR_NAMESPACE_OPEN_SCOPE
     (always)                                  \
     (never)                                   \
     (paper)                                   \
-    (line)
+    (line)                                    \
+    (off)                                     \
+    (watercolor)                              \
+    (painterly)                               \
+    (comic)                                   \
+    (cel)                                     \
+    (ligneClaire)                             \
+    (gouache)                                 \
+    (oil)                                     \
+    (sumie)                                   \
+    (hatching)                                \
+    (woodblock)                               \
+    (pastel)                                  \
+    (pixel)
 
 TF_DECLARE_PUBLIC_TOKENS(HdUsdccNprSettingsTokens, HDUSDCCNPR_SETTINGS_TOKENS);
 

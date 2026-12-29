@@ -1,4 +1,17 @@
 # The line pipeline: edges, visibility, rasterizing. No Hydra headers here.
+set(_usdcc_npr_style_sources
+    core/styleFrame.cpp
+)
+if(APPLE)
+    list(APPEND _usdcc_npr_style_sources
+        core/styleMetal.mm
+    )
+else()
+    list(APPEND _usdcc_npr_style_sources
+        core/styleMetalStub.cpp
+    )
+endif()
+
 add_library(usdcc_npr_core STATIC
     core/boxtree.cpp
     core/clearMap.cpp
@@ -36,11 +49,47 @@ add_library(usdcc_npr_core STATIC
     core/weight.cpp
     core/renderer.cpp
     core/wash.cpp
+    ${_usdcc_npr_style_sources}
 )
 target_include_directories(usdcc_npr_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_include_directories(usdcc_npr_core SYSTEM PUBLIC "${USDCC_NPR_EMBREE_INCLUDE}")
 target_link_libraries(usdcc_npr_core PUBLIC gf vt sdf tf work pxOsd "${USDCC_NPR_EMBREE_LIBRARY}")
 set_target_properties(usdcc_npr_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
+
+if(APPLE)
+    set_source_files_properties(core/styleMetal.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
+    target_link_libraries(usdcc_npr_core PUBLIC
+        "-framework Metal"
+        "-framework Foundation"
+    )
+    set(_usdcc_npr_metal_src "${CMAKE_CURRENT_SOURCE_DIR}/core/styleKernels.metal")
+    set(_usdcc_npr_metallib "${USDCC_NPR_PLUGIN_DIR}/hdUsdccNpr/resources/usdcc_npr_style.metallib")
+    target_compile_definitions(usdcc_npr_core PRIVATE
+        USDCC_NPR_STYLE_METAL_SOURCE_PATH="${_usdcc_npr_metal_src}"
+        USDCC_NPR_STYLE_METALLIB_PATH="${_usdcc_npr_metallib}"
+    )
+
+    execute_process(COMMAND xcrun --no-cache -sdk macosx -f metal OUTPUT_VARIABLE USDCC_NPR_METAL
+                    OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+    execute_process(COMMAND xcrun --no-cache -sdk macosx -f metallib OUTPUT_VARIABLE USDCC_NPR_METALLIB_TOOL
+                    OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
+    if(USDCC_NPR_METAL AND USDCC_NPR_METALLIB_TOOL)
+        set(_usdcc_npr_air "${CMAKE_CURRENT_BINARY_DIR}/styleKernels.air")
+        add_custom_command(
+            OUTPUT "${_usdcc_npr_metallib}"
+            COMMAND ${CMAKE_COMMAND} -E make_directory "${USDCC_NPR_PLUGIN_DIR}/hdUsdccNpr/resources"
+            COMMAND "${USDCC_NPR_METAL}" -c "${_usdcc_npr_metal_src}" -o "${_usdcc_npr_air}" -Wall -Werror
+            COMMAND "${USDCC_NPR_METALLIB_TOOL}" "${_usdcc_npr_air}" -o "${_usdcc_npr_metallib}"
+            DEPENDS "${_usdcc_npr_metal_src}"
+            COMMENT "Compiling Metal stylization kernels (usdcc_npr_style.metallib)"
+            VERBATIM
+        )
+        add_custom_target(usdcc_npr_style_metallib ALL DEPENDS "${_usdcc_npr_metallib}")
+        add_dependencies(usdcc_npr_core usdcc_npr_style_metallib)
+        install(FILES "${_usdcc_npr_metallib}" DESTINATION plugin/usd/hdUsdccNpr/resources)
+    endif()
+    install(FILES "${_usdcc_npr_metal_src}" DESTINATION plugin/usd/hdUsdccNpr/resources)
+endif()
 
 # The Hydra render delegate, a USD plugin.
 add_library(hdUsdccNpr SHARED
@@ -51,6 +100,7 @@ add_library(hdUsdccNpr SHARED
     hydra/renderJob.cpp
     hydra/renderSettings.cpp
     hydra/renderProducts.cpp
+    hydra/baseRenderer.cpp
     hydra/material.cpp
     hydra/mesh.cpp
     hydra/instancer.cpp

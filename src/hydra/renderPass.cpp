@@ -20,8 +20,12 @@ PXR_NAMESPACE_OPEN_SCOPE
 
 HdUsdccNprRenderPass::HdUsdccNprRenderPass(HdRenderIndex* index, HdRprimCollection const& collection,
                                            HdUsdccNprRenderParam* renderParam, HdRenderThread* renderThread,
-                                           HdUsdccNprRenderJob* job)
-    : HdRenderPass(index, collection), _renderParam(renderParam), _renderThread(renderThread), _job(job)
+                                           HdUsdccNprRenderJob* job, HdUsdccNprBaseRenderer* baseRenderer)
+    : HdRenderPass(index, collection),
+      _renderParam(renderParam),
+      _renderThread(renderThread),
+      _job(job),
+      _baseRenderer(baseRenderer)
 {
 }
 
@@ -112,6 +116,14 @@ void HdUsdccNprRenderPass::_Execute(HdRenderPassStateSharedPtr const& renderPass
     std::string problems;
     const bool isViewport = delegate->GetRenderSetting(HdRenderSettingsTokens->enableInteractive, true);
     frame.writesPlaces = !isViewport;
+    frame.settings = HdUsdccNprReadSettings(*delegate, stageSettings);
+    // A picture that is rendered for good has the depth and the ids of its lines alone, as a file of it says.
+    frame.settings.pickSurfaces = frame.settings.pickSurfaces && isViewport;
+    const bool styleActive = frame.settings.frameStyle.mode != usdcc_npr::FrameStyleMode::kOff;
+    if (styleActive && _baseRenderer)
+        _baseRenderer->SetTerminalSceneIndex(GetRenderIndex()->GetTerminalSceneIndex());
+    const int baseSceneVersion = (styleActive && _baseRenderer) ? _baseRenderer->GetSceneVersion() : 0;
+
     if (!isViewport)
         files = HdUsdccNprFindSvgProducts(GetRenderIndex(), *renderPassState, frame, &problems);
     // Once, although a host comes here again and again until the image is whole.
@@ -123,8 +135,8 @@ void HdUsdccNprRenderPass::_Execute(HdRenderPassStateSharedPtr const& renderPass
         fullHeight == _fullHeight && width == _width && height == _height && renderTags == _renderTags && aovBindings == _aovBindings &&
         files == _files)
     {
-        if (sceneVersion == _sceneVersion && view == _view && projection == _projection && frame.lens == _lens &&
-            time == _time)
+        if (sceneVersion == _sceneVersion && baseSceneVersion == _baseSceneVersion && view == _view &&
+            projection == _projection && frame.lens == _lens && time == _time)
         {
             if (_isBehind)
                 _job->KeepFrame();
@@ -132,7 +144,8 @@ void HdUsdccNprRenderPass::_Execute(HdRenderPassStateSharedPtr const& renderPass
             return;
         }
         // A file shows the view it was asked for, so nothing else may be drawn first.
-        if (files.empty() && _renderThread->IsRendering() && _job->FinishBefore(frame))
+        // For full-frame stylization, cancel immediately on camera move so the interactive preview updates cleanly.
+        if (!styleActive && files.empty() && _renderThread->IsRendering() && _job->FinishBefore(frame))
         {
             _isBehind = true;
             return;
@@ -141,6 +154,7 @@ void HdUsdccNprRenderPass::_Execute(HdRenderPassStateSharedPtr const& renderPass
 
     _renderThread->StopRender();
     _sceneVersion = sceneVersion;
+    _baseSceneVersion = baseSceneVersion;
     _settingsVersion = settingsVersion;
     _stageSettings = stageSettings;
     _view = view;
@@ -155,10 +169,6 @@ void HdUsdccNprRenderPass::_Execute(HdRenderPassStateSharedPtr const& renderPass
     _aovBindings = aovBindings;
     _files = files;
     _isBehind = false;
-
-    frame.settings = HdUsdccNprReadSettings(*delegate, stageSettings);
-    // A picture that is rendered for good has the depth and the ids of its lines alone, as a file of it says.
-    frame.settings.pickSurfaces = frame.settings.pickSurfaces && isViewport;
     // A mesh has read where it was before these settings were known to have changed: without a new frame nothing
     // tells it. It reads again before the next pass, and that one draws: a picture of now would be a wrong one,
     // and could be taken for the finished one.
@@ -194,7 +204,30 @@ void HdUsdccNprRenderPass::_Execute(HdRenderPassStateSharedPtr const& renderPass
     _wasUnread = false;
     for (HdUsdccNprSvgFile& file : files)
         file.frame.settings = frame.settings;
-    _job->Set(frame, aovBindings, files);
+
+    // Track whether any non-`npr:style:*` setting changed so RenderJob can reuse cached lines on style-slider tweaks.
+    VtDictionary nonStyle;
+    for (HdRenderSettingDescriptor const& desc : HdUsdccNprSettingDescriptors())
+    {
+        const std::string k = desc.key.GetString();
+        if (k.rfind("npr:style:", 0) == 0)
+            continue;
+        nonStyle[k] = delegate->GetRenderSetting(desc.key);
+    }
+    for (auto const& [k, v] : stageSettings)
+    {
+        if (k.rfind("npr:style:", 0) == 0)
+            continue;
+        nonStyle["stage:" + k] = v;
+    }
+    if (nonStyle != _nonStyleSettings)
+    {
+        _nonStyleSettings = std::move(nonStyle);
+        ++_lineSettingsVersion;
+    }
+
+    _job->Set(frame, aovBindings, files, renderPassState, isViewport, sceneVersion, baseSceneVersion,
+              _lineSettingsVersion);
     for (HdRenderPassAovBinding const& binding : aovBindings)
         if (binding.renderBuffer)
             static_cast<HdUsdccNprRenderBuffer*>(binding.renderBuffer)->SetConverged(false);

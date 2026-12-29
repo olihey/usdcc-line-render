@@ -363,6 +363,17 @@ add_test(NAME svg.ink COMMAND svg_test ink "${CMAKE_CURRENT_BINARY_DIR}/svg_ink"
     "${CMAKE_CURRENT_SOURCE_DIR}/scenes/ink.usda")
 usdcc_npr_test_env(svg.ink)
 
+# Full-frame stylization (Metal classical watercolor/painterly + optional hdUcr integration).
+add_executable(style_frame_test style_frame_test.cpp)
+target_link_libraries(style_frame_test PRIVATE usdcc_npr_core usdImagingGL cameraUtil usdGeom usdLux usdRender usd hd)
+set_target_properties(style_frame_test PROPERTIES BUILD_RPATH "${USDCC_NPR_PXR_ROOT}/lib")
+add_dependencies(style_frame_test hdUsdccNpr)
+foreach(case metal_watercolor metal_painterly metal_all_styles hydra_watercolor hydra_painterly)
+    add_test(NAME style_frame.${case} COMMAND style_frame_test ${case})
+    usdcc_npr_test_env(style_frame.${case})
+    set_tests_properties(style_frame.${case} PROPERTIES SKIP_RETURN_CODE 77)
+endforeach()
+
 # Scenes that are hard to hide lines in, each compared with an exact answer.
 add_executable(corpus_test corpus_test.cpp exact_lines.cpp)
 target_link_libraries(corpus_test PRIVATE usdImagingGL usdGeom usd hd hio work)

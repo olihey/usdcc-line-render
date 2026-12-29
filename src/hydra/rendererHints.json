@@ -73,6 +73,24 @@
       "keys": ["npr:pickSurfaces"]
     },
     {
+      "name": "Full-Frame Style",
+      "keys": [
+        "npr:style:mode",
+        "npr:style:baseSamples",
+        "npr:style:baseDenoise",
+        "npr:style:lineMix",
+        "npr:style:seed",
+        "npr:style:brushSize",
+        "npr:style:granulation",
+        "npr:style:edgeDarkening",
+        "npr:style:wetness",
+        "npr:style:paperScale",
+        "npr:style:lightSteps",
+        "npr:style:shadowCoolness"
+      ],
+      "expanded": false
+    },
+    {
       "name": "SVG File",
       "keys": ["npr:svgFile"]
     }
@@ -307,6 +325,87 @@
       "label": "File",
       "help": "Where the command Write SVG writes what the viewport shows. An existing file is replaced.",
       "hidden": true
+    },
+    "npr:style:mode": {
+      "label": "Mode",
+      "help": "Full-frame stylization powered by usdcc Render (hdUcr) at runtime.",
+      "choices": [
+        "off",
+        "watercolor",
+        "painterly",
+        "comic",
+        "cel",
+        "ligneClaire",
+        "gouache",
+        "oil",
+        "sumie",
+        "hatching",
+        "woodblock",
+        "pastel",
+        "pixel"
+      ]
+    },
+    "npr:style:baseSamples": {
+      "label": "Base Samples",
+      "help": "Path-traced samples per pixel requested from hdUcr before stylization.",
+      "min": 1,
+      "max": 4096
+    },
+    "npr:style:baseDenoise": {
+      "label": "Base Denoise",
+      "help": "Denoise the base render from hdUcr with Open Image Denoise before stylizing."
+    },
+    "npr:style:lineMix": {
+      "label": "Line Overlay",
+      "help": "How strongly usdcc NPR lines composite on top of the stylized frame.",
+      "min": 0,
+      "max": 1
+    },
+    "npr:style:seed": {
+      "label": "Seed",
+      "help": "Deterministic seed for paper grain, brush breakup, and halftone/hatch patterns."
+    },
+    "npr:style:brushSize": {
+      "label": "Brush Size",
+      "help": "Stroke radius in pixels for wash, painterly, gouache and oil modes, stroke width for hatching, or cell size for pixel mode.",
+      "min": 1,
+      "max": 32
+    },
+    "npr:style:granulation": {
+      "label": "Granulation",
+      "help": "Strength of surface texture: paper granulation, canvas/bristle grain, halftone dots, cross-hatching, wood grain, pastel tooth, or pixel dithering.",
+      "min": 0,
+      "max": 1
+    },
+    "npr:style:edgeDarkening": {
+      "label": "Edge Darkening",
+      "help": "Edge emphasis along silhouettes, creases and depth jumps: watercolor/sumi-e pigment pooling, comic/cel/woodblock ink rims, or oil palette-knife ridges.",
+      "min": 0,
+      "max": 1
+    },
+    "npr:style:wetness": {
+      "label": "Wetness",
+      "help": "Secondary medium effect: wet-in-wet bleed (watercolor, sumi-e), color-plate offset (comic, woodblock), impasto relief (oil), smudge (pastel), tint (hatching), or bloom (cel).",
+      "min": 0,
+      "max": 1
+    },
+    "npr:style:paperScale": {
+      "label": "Paper Scale",
+      "help": "Scale in pixels for paper/canvas grain, halftone dot pitch, cross-hatch spacing, or woodblock grain.",
+      "min": 0.5,
+      "max": 64
+    },
+    "npr:style:lightSteps": {
+      "label": "Light Steps",
+      "help": "Quantized light or tonal bands across stylized modes (0 for smooth lighting).",
+      "min": 0,
+      "max": 16
+    },
+    "npr:style:shadowCoolness": {
+      "label": "Shadow Coolness",
+      "help": "Warm-highlight / cool-shadow color shift (or mineral accent tint in sumi-e).",
+      "min": 0,
+      "max": 1
     }
   },
   "commands": {

@@ -691,3 +691,51 @@ class "LineTypeAPI" (
         doc = "For airbrush: how much of the paint comes in drops, from 0 to 1."
     )
 }
+
+class "LineFrameStyleAPI" (
+    inherits = </APISchemaBase>
+    doc = "Full-frame stylization powered by usdcc Render (hdUcr) at runtime."
+    customData = {
+        token apiSchemaType = "singleApply"
+        token[] apiSchemaCanOnlyApplyTo = ["RenderSettings"]
+    }
+)
+{
+    token npr:style:mode = "off" (
+        allowedTokens = ["off", "watercolor", "painterly", "comic", "cel", "ligneClaire", "gouache", "oil", "sumie", "hatching", "woodblock", "pastel", "pixel"]
+        doc = "Full-frame stylization mode."
+    )
+    int npr:style:baseSamples = 32 (
+        doc = "Path-traced samples per pixel requested from hdUcr."
+    )
+    bool npr:style:baseDenoise = true (
+        doc = "Denoise the base render from hdUcr with Open Image Denoise."
+    )
+    float npr:style:lineMix = 0.7 (
+        doc = "How strongly usdcc NPR lines composite on top of the stylized frame."
+    )
+    int npr:style:seed = 0 (
+        doc = "Deterministic seed for paper grain, brush breakup, and halftone/hatch patterns."
+    )
+    float npr:style:brushSize = 5 (
+        doc = "Stroke radius in pixels for wash, painterly, gouache and oil modes, stroke width for hatching, or cell size for pixel mode."
+    )
+    float npr:style:granulation = 0.45 (
+        doc = "Strength of paper granulation, canvas/bristle grain, halftone dots, cross-hatching, wood grain, pastel tooth, or pixel dithering."
+    )
+    float npr:style:edgeDarkening = 0.55 (
+        doc = "Edge emphasis along silhouettes, creases and depth jumps: pigment pooling, ink rims, key-block outlines, or palette-knife ridges."
+    )
+    float npr:style:wetness = 0.35 (
+        doc = "Wet-in-wet bleed (watercolor, sumi-e), color-plate offset (comic, woodblock), impasto relief (oil), smudge (pastel), tint (hatching), or bloom (cel)."
+    )
+    float npr:style:paperScale = 4 (
+        doc = "Scale in pixels for paper/canvas grain, halftone dot pitch, cross-hatch spacing, or woodblock grain."
+    )
+    int npr:style:lightSteps = 4 (
+        doc = "Quantized light or tonal bands across stylized modes (0 for smooth lighting)."
+    )
+    float npr:style:shadowCoolness = 0.35 (
+        doc = "Warm-highlight / cool-shadow color shift (or mineral accent tint in sumi-e)."
+    )
+}

@@ -197,7 +197,13 @@ TfTokenVector HdUsdccNprRenderDelegate::GetMaterialRenderContexts() const
 HdRenderPassSharedPtr HdUsdccNprRenderDelegate::CreateRenderPass(HdRenderIndex* index,
                                                                  HdRprimCollection const& collection)
 {
-    return std::make_shared<HdUsdccNprRenderPass>(index, collection, _renderParam.get(), &_renderThread, &_job);
+    return std::make_shared<HdUsdccNprRenderPass>(index, collection, _renderParam.get(), &_renderThread, &_job,
+                                                  &_baseRenderer);
+}
+
+void HdUsdccNprRenderDelegate::SetTerminalSceneIndex(HdSceneIndexBaseRefPtr const& terminalSceneIndex)
+{
+    _baseRenderer.SetTerminalSceneIndex(terminalSceneIndex);
 }
 
 HdInstancer* HdUsdccNprRenderDelegate::CreateInstancer(HdSceneDelegate* delegate, SdfPath const& id)

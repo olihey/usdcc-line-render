@@ -43,6 +43,9 @@ These come with the renderer, in [styles](styles), and an object asks for one by
 - [Watercolor](#watercolor) that flows before it dries: dark borders, pigment in the hollows of the paper, and
   colors that run into each other, with three styles, and two for ink washes and sumi-e.
 - [An airbrush and a spray can](#airbrush), with soft borders and drops.
+- [Full-frame styles](#full-frame-styles) (opt-in, macOS Metal): 12 GPU-accelerated styles (`watercolor`, `painterly`,
+  `comic`, `cel`, `ligneClaire`, `gouache`, `oil`, `sumie`, `hatching`, `woodblock`, `pastel`, `pixel`) driven at
+  runtime by `usdcc Render` (`hdUcr`) G-buffers and Light Path Expressions, composited under usdcc NPR's lines.
 - [Volumes](#volumes) from OpenVDB files: smoke as outlines, or painted in a few flat tones or with strokes that go with it.
 - [Paper](#paper) of five kinds, canvas among them, that pencil and paint feel, and that can be drawn too.
 - Hidden line removal with Embree, and anti-aliased lines from a deterministic CPU rasterizer.
@@ -114,6 +117,8 @@ a host has changed from the default wins over the prim. Styles of objects win ov
 | `npr:pickSurfaces` | true | In a viewport, the depth and the ids are those of the surfaces where there is no line. See [Picking](#picking) |
 | `npr:motion` | `none` | What shows that something moves: `none`, `lines` or `multiples`, and on a prim also `smear`. See [Motion](#motion) |
 | `npr:motion:length`, `:subframes`, `:threshold` and others | | See [Motion](#motion) |
+| `npr:style:mode` | `off` | Full-frame stylization mode (`off`, `watercolor`, `painterly`, `comic`, `cel`, `ligneClaire`, `gouache`, `oil`, `sumie`, `hatching`, `woodblock`, `pastel`, `pixel`). See [Full-frame styles](#full-frame-styles) |
+| `npr:style:baseSamples`, `:baseDenoise`, `:lineMix` and others | | See [Full-frame styles](#full-frame-styles) |
 | `npr:svgFile` | | Where the command `writeSvg` writes to |
 
 A color, an opacity or dashes for one type only have a setting once a host sets it: they are not in the
@@ -153,6 +158,8 @@ hosts show the list as it is, and nothing else depends on the file.
 | Motion | Motion lines and multiples, with a folded group for what only one of them has |
 | Paper | The sheet and its grain |
 | Quality | Preview, depth of field, and how round curves are |
+| Viewport | Surface picking between lines |
+| Full-Frame Style | Opt-in full-frame stylization mode and look controls (requires `usdcc Render`) |
 | SVG File | Where Write SVG writes to. Only in a usdcc that does not ask for the file yet |
 
 The file also says how usdcc asks for the file of the command [Write SVG](#svg-files), under `commands`. A usdcc that
@@ -248,6 +255,7 @@ same with and without it.
 | `LineTypeAPI:<type>` | `RenderSettings` | The look of one type: `outline`, `hidden`, `under` and so on |
 | `LinePaperAPI` | `RenderSettings` | `npr:paper:*` and `npr:grain:*` |
 | `LineMotionSettingsAPI` | `RenderSettings` | `npr:motion` and `npr:motion:*` |
+| `LineFrameStyleAPI` | `RenderSettings` | `npr:style:mode` and `npr:style:*` for [full-frame stylization](#full-frame-styles) |
 
 - An editor shows the default of an attribute that nobody set. That is what applies if nothing else says otherwise: a style
   without a `npr:width` shows 1.5, and still takes its width from the [styles and settings](#line-styles) further up.
@@ -262,6 +270,51 @@ of the folder. It needs OpenUSD's Python and the package `jinja2`:
 ```bash
 PYTHONPATH=$HOME/deps/usd-26.11/lib/python3.13/site-packages python3 tools/generate_schemas.py
 ```
+
+## Full-frame styles
+
+By default `npr:style:mode` is `off` and `usdcc NPR` draws only lines over a transparent background. Turning on any
+other mode attaches `usdcc Render` (`hdUcr`) lazily at runtime via OpenUSD's Hydra plugin registry — with zero
+compile-time dependency on `hdUcr` — renders the shaded base frame, G-buffers (`albedo`, `Neye`, `depth`, `primId`),
+and Light Path Expressions (`lpe:C<RD>L`, `lpe:C<RD>.+L`, `lpe:C<RS>.*L`), stylizes the frame on Metal, and composites
+`usdcc NPR`'s geometric lines on top.
+
+| Mode | Look |
+|---|---|
+| `watercolor` | Separable bilateral wash, curl-noise wet-in-wet bleed, pigment edge pooling, cold-press paper granulation |
+| `painterly` | Arcane-inspired LPE light stepping, warm/cool shadow scripting, 8-sector Anisotropic Kuwahara brushwork |
+| `comic` | Ben-Day halftone dots in midtones/highlights, tangent-aligned shadow hatching, specular pops, CMYK print offset |
+| `cel` | Crisp anime stepped lighting with warm terminator glow, luminous GI, clipped specular and Fresnel rim highlights |
+| `ligneClaire` | Flat albedo with clean binary cast-shadow shapes and crisp uniform contours |
+| `gouache` | `primId`-locked matte opaque brushwork, lifted blacks, chalky dry-brush paper tooth |
+| `oil` | Thick Anisotropic Kuwahara strokes with 3D directional impasto brush-ridge relief and raking highlights |
+| `sumie` | Five-tone sumi charcoal ink wash on long-fiber rice paper with wet bleed and dry-brush streaks |
+| `hatching` | 4-tier copperplate engraving and cross-hatching aligned to 3D surface flow over antique paper |
+| `woodblock` | Quantized ukiyo-e color plates, subtle per-object/channel plate misregistration, horizontal wood grain |
+| `pastel` | Heavy laid/charcoal paper tooth, chalky value lift, diagonal smudge and powdery edges |
+| `pixel` | `primId`-aware pixel grid snapping with 4×4 Bayer ordered dithering and retro palette quantization |
+
+| Setting | Default | |
+|---|---|---|
+| `npr:style:mode` | `off` | Any mode from the table above |
+| `npr:style:baseSamples` | 32 | Path-traced samples per pixel requested from `hdUcr` |
+| `npr:style:baseDenoise` | true | Denoise the final beauty buffer with Open Image Denoise (LPEs are pre-filtered on GPU) |
+| `npr:style:lineMix` | 0.7 | Opacity of `usdcc NPR`'s lines composited over the stylized frame (0 skips line rendering) |
+| `npr:style:seed` | 0 | Deterministic seed for grain, brushwork and halftone/hatch patterns |
+| `npr:style:brushSize` | 5 | Stroke radius (wash, painterly, gouache, oil), stroke width (hatching), or cell size (pixel) |
+| `npr:style:granulation` | 0.45 | Strength of paper/canvas/wood grain, halftone dots, hatching, pastel tooth, or pixel dithering |
+| `npr:style:edgeDarkening` | 0.55 | Pigment pooling, ink rims, key-block outlines, or palette-knife edge contrast |
+| `npr:style:wetness` | 0.35 | Wet bleed, CMYK/woodblock plate offset, impasto relief, pastel smudge, etching tint, or cel bloom |
+| `npr:style:paperScale` | 4 | Scale in pixels for paper/canvas/wood grain, halftone pitch, or cross-hatch spacing |
+| `npr:style:lightSteps` | 4 | Quantized light or tonal bands (0 for smooth lighting) |
+| `npr:style:shadowCoolness` | 0.35 | Warm-highlight / cool-shadow color shift (or subtle mineral accent in `sumie`) |
+
+- **Interactive viewport:** Renders a fast half-resolution 1-spp stylized preview first, then refines progressively to
+  `npr:style:baseSamples`. Base buffers and lines are cached independently so adjusting look sliders re-runs only the
+  Metal pass in a few milliseconds.
+- **Requirements:** `hdUcr` (`usdcc Render`) must be discoverable on `PXR_PLUGINPATH_NAME` (no fallback if missing).
+  The GPU stylization kernels currently target **macOS Metal**; on Linux and Windows the delegate builds cleanly and
+  warns if a full-frame style mode is enabled.
 
 ## Coarse meshes
 

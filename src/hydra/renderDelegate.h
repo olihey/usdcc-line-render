@@ -1,12 +1,14 @@
 // The render delegate: lines from the edges of meshes, over nothing.
 #pragma once
 
+#include "hydra/baseRenderer.h"
 #include "hydra/renderJob.h"
 #include "hydra/renderParam.h"
 
 #include <pxr/pxr.h>
 #include <pxr/imaging/hd/renderDelegate.h>
 #include <pxr/imaging/hd/renderThread.h>
+#include <pxr/imaging/hd/sceneIndex.h>
 
 #include <memory>
 
@@ -51,6 +53,7 @@ public:
     HdBprim* CreateFallbackBprim(TfToken const& typeId) override;
     void DestroyBprim(HdBprim* bprim) override;
     void CommitResources(HdChangeTracker*) override {}
+    void SetTerminalSceneIndex(HdSceneIndexBaseRefPtr const& terminalSceneIndex) override;
 
 private:
     void _Initialize();
@@ -58,7 +61,8 @@ private:
 
     HdResourceRegistrySharedPtr _resourceRegistry;
     usdcc_npr::Scene _scene;
-    HdUsdccNprRenderJob _job{&_scene};
+    HdUsdccNprBaseRenderer _baseRenderer;
+    HdUsdccNprRenderJob _job{&_scene, &_baseRenderer};
     HdRenderThread _renderThread;
     std::unique_ptr<HdUsdccNprRenderParam> _renderParam;
 };

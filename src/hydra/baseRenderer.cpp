@@ -1,0 +1,504 @@
+#include "hydra/baseRenderer.h"
+
+#include <pxr/base/gf/vec3f.h>
+#include <pxr/base/gf/vec3i.h>
+#include <pxr/base/gf/vec4f.h>
+#include <pxr/base/tf/diagnostic.h>
+#include <pxr/base/tf/staticTokens.h>
+#include <pxr/base/work/loops.h>
+#include <pxr/imaging/cameraUtil/framing.h>
+#include <pxr/imaging/hd/rendererPluginRegistry.h>
+#include <pxr/imaging/hd/sceneIndexPluginRegistry.h>
+#include <pxr/imaging/hd/tokens.h>
+
+#include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstring>
+#include <iterator>
+
+PXR_NAMESPACE_OPEN_SCOPE
+
+namespace {
+
+TF_DEFINE_PRIVATE_TOKENS(_tokens,
+    ((ucrPluginId, "HdUcrRendererPlugin"))
+    ((ucrBackend, "ucr:backend"))
+    ((ucrMaxSamples, "ucr:maxSamples"))
+    ((ucrMinSamples, "ucr:minSamples"))
+    ((ucrMaxBounces, "ucr:maxBounces"))
+    ((ucrNoiseThreshold, "ucr:noiseThreshold"))
+    ((ucrDenoise, "ucr:denoise"))
+    ((ucrViewportDenoise, "ucr:viewportDenoise"))
+    ((ucrInteractiveDenoise, "ucr:interactiveDenoise"))
+    ((ucrFrameBudgetMs, "ucr:frameBudgetMs"))
+    ((ucrSeed, "ucr:seed"))
+    ((albedo, "albedo"))
+    ((Neye, "Neye"))
+    ((lpeDirectDiffuse, "lpe:C<RD>L"))
+    ((lpeIndirectDiffuse, "lpe:C<RD>.+L"))
+    ((lpeSpecular, "lpe:C<RS>.*L"))
+);
+
+// Reads an HdRenderBuffer of Float32 components into a float vector without redundant zero-fill.
+void CopyFloatBuffer(HdRenderBuffer* buffer, int components, std::vector<float>* dst)
+{
+    if (!buffer || !dst)
+        return;
+    buffer->Resolve();
+    const size_t pixels = size_t(buffer->GetWidth()) * size_t(buffer->GetHeight());
+    dst->resize(pixels * size_t(components));
+    void* raw = buffer->Map();
+    if (!raw)
+    {
+        std::fill(dst->begin(), dst->end(), 0.0f);
+        return;
+    }
+    const HdFormat fmt = buffer->GetFormat();
+    const size_t srcComps = HdGetComponentCount(fmt);
+    const HdFormat compFmt = HdGetComponentFormat(fmt);
+    const int copyComps = std::min(components, int(srcComps));
+    if (compFmt == HdFormatFloat32)
+    {
+        const float* src = static_cast<const float*>(raw);
+        if (int(srcComps) == components)
+            std::memcpy(dst->data(), src, pixels * size_t(components) * sizeof(float));
+        else
+            for (size_t p = 0; p < pixels; ++p)
+            {
+                for (int c = 0; c < copyComps; ++c)
+                    (*dst)[p * size_t(components) + size_t(c)] = src[p * srcComps + size_t(c)];
+                for (int c = copyComps; c < components; ++c)
+                    (*dst)[p * size_t(components) + size_t(c)] = 0.0f;
+            }
+    }
+    else
+    {
+        std::fill(dst->begin(), dst->end(), 0.0f);
+    }
+    buffer->Unmap();
+}
+
+void CopyIntBuffer(HdRenderBuffer* buffer, std::vector<int32_t>* dst)
+{
+    if (!buffer || !dst)
+        return;
+    buffer->Resolve();
+    const size_t pixels = size_t(buffer->GetWidth()) * size_t(buffer->GetHeight());
+    dst->resize(pixels);
+    void* raw = buffer->Map();
+    if (!raw)
+    {
+        std::fill(dst->begin(), dst->end(), -1);
+        return;
+    }
+    if (buffer->GetFormat() == HdFormatInt32)
+        std::memcpy(dst->data(), raw, pixels * sizeof(int32_t));
+    else
+        std::fill(dst->begin(), dst->end(), -1);
+    buffer->Unmap();
+}
+
+// Applies hdUcr's renderer-specific scene index plugins without re-running app/all-renderer
+// scene indices that already ran upstream of the host's terminal scene index.
+HdSceneIndexBaseRefPtr AppendUcrSceneIndices(HdSceneIndexBaseRefPtr scene)
+{
+    auto& reg = HdSceneIndexPluginRegistry::GetInstance();
+    static const TfToken plugins[] = {
+        TfToken("HdUcr_ExtComputationSceneIndexPlugin"),
+        TfToken("HdUcr_ConvertedGeometrySceneIndexPlugin"),
+        TfToken("HdUcr_ImplicitSurfaceSceneIndexPlugin"),
+        TfToken("HdUcr_VelocityMotionSceneIndexPlugin"),
+        TfToken("HdUcr_LightLinkingSceneIndexPlugin"),
+        TfToken("HdUcr_RenderPassSceneIndexPlugin"),
+    };
+    for (TfToken const& id : plugins)
+        scene = reg.AppendSceneIndex(id, scene, nullptr);
+    return scene;
+}
+
+}  // namespace
+
+HdUsdccNprBaseRenderer::HdUsdccNprBaseRenderer() = default;
+
+HdUsdccNprBaseRenderer::~HdUsdccNprBaseRenderer()
+{
+    if (_terminalSceneIndex)
+        _terminalSceneIndex->RemoveObserver(HdSceneIndexObserverPtr(&_observer));
+    _ReleasePool(&_fullPool);
+    _ReleasePool(&_previewPool);
+    _ucrRenderPass.reset();
+    _ucrRenderIndex.reset();
+    _ucrDelegate = HdPluginRenderDelegateUniqueHandle();
+}
+
+void HdUsdccNprBaseRenderer::SetTerminalSceneIndex(HdSceneIndexBaseRefPtr const& terminalSceneIndex)
+{
+    // Lock ONLY the tiny _sceneIndexMutex so the main UI thread never blocks on _renderMutex!
+    std::lock_guard<std::mutex> lock(_sceneIndexMutex);
+    if (_terminalSceneIndex == terminalSceneIndex)
+        return;
+    if (_terminalSceneIndex)
+        _terminalSceneIndex->RemoveObserver(HdSceneIndexObserverPtr(&_observer));
+    _terminalSceneIndex = terminalSceneIndex;
+    if (_terminalSceneIndex)
+        _terminalSceneIndex->AddObserver(HdSceneIndexObserverPtr(&_observer));
+    ++_sceneVersion;
+}
+
+bool HdUsdccNprBaseRenderer::_EnsureInitialized(HdSceneIndexBaseRefPtr const& terminalSceneIndex)
+{
+    if (_initAttempted)
+    {
+        if (_available && terminalSceneIndex && terminalSceneIndex != _attachedSceneIndex && _ucrRenderIndex &&
+            _ucrDelegate)
+        {
+            if (_ucrSceneIndex)
+                _ucrRenderIndex->RemoveSceneIndex(_ucrSceneIndex);
+            _attachedSceneIndex = terminalSceneIndex;
+            _ucrSceneIndex = AppendUcrSceneIndices(_attachedSceneIndex);
+            _ucrRenderIndex->InsertSceneIndex(_ucrSceneIndex, SdfPath::AbsoluteRootPath());
+            _ucrDelegate->SetTerminalSceneIndex(_ucrRenderIndex->GetTerminalSceneIndex());
+            _hasCompletedRender = false;
+        }
+        return _available;
+    }
+    _initAttempted = true;
+
+    if (!terminalSceneIndex)
+    {
+        TF_WARN("usdcc NPR: full-frame stylization requires a Hydra 2.0 scene index.");
+        return false;
+    }
+
+    _ucrDelegate = HdRendererPluginRegistry::GetInstance().CreateRenderDelegate(_tokens->ucrPluginId);
+    if (!_ucrDelegate)
+    {
+        TF_WARN("usdcc NPR: full-frame stylization requires the 'usdcc Render' (hdUcr) plugin on "
+                "PXR_PLUGINPATH_NAME, but HdUcrRendererPlugin was not found.");
+        return false;
+    }
+
+    // Configure hdUcr for clean, fast Metal base renders without interactive MetalFX downscaling.
+    _SetUcrSettingIfChanged(_tokens->ucrBackend, VtValue(std::string("auto")));
+    _SetUcrSettingIfChanged(_tokens->ucrViewportDenoise, VtValue(false));
+    _SetUcrSettingIfChanged(_tokens->ucrInteractiveDenoise, VtValue(false));
+    _SetUcrSettingIfChanged(_tokens->ucrFrameBudgetMs, VtValue(250));
+
+    _ucrRenderIndex.reset(HdRenderIndex::New(_ucrDelegate.Get(), HdDriverVector{}));
+    _attachedSceneIndex = terminalSceneIndex;
+    _ucrSceneIndex = AppendUcrSceneIndices(_attachedSceneIndex);
+    _ucrRenderIndex->InsertSceneIndex(_ucrSceneIndex, SdfPath::AbsoluteRootPath());
+    _ucrDelegate->SetTerminalSceneIndex(_ucrRenderIndex->GetTerminalSceneIndex());
+
+    const HdRprimCollection collection(HdTokens->geometry, HdReprSelector(HdReprTokens->smoothHull));
+    _ucrRenderPass = _ucrDelegate->CreateRenderPass(_ucrRenderIndex.get(), collection);
+    _available = _ucrRenderPass != nullptr;
+    if (_available)
+        TF_STATUS("usdcc NPR: attached 'usdcc Render' (hdUcr) for full-frame stylization.");
+    return _available;
+}
+
+void HdUsdccNprBaseRenderer::_SetUcrSettingIfChanged(TfToken const& key, VtValue const& value)
+{
+    if (!_ucrDelegate)
+        return;
+    const std::string k = key.GetString();
+    auto it = _cachedUcrSettings.find(k);
+    if (it != _cachedUcrSettings.end() && it->second == value)
+        return;
+    _cachedUcrSettings[k] = value;
+    _ucrDelegate->SetRenderSetting(key, value);
+}
+
+void HdUsdccNprBaseRenderer::_ReleasePool(BufferPool* pool)
+{
+    if (_ucrDelegate && pool)
+    {
+        for (AovSlot& slot : pool->slots)
+            if (slot.buffer)
+                _ucrDelegate->DestroyBprim(slot.buffer);
+    }
+    if (pool)
+    {
+        pool->slots.clear();
+        pool->width = 0;
+        pool->height = 0;
+        pool->hasLpes = false;
+    }
+}
+
+bool HdUsdccNprBaseRenderer::_AllocatePool(BufferPool* pool, const char* prefix, int width, int height, bool needLpes)
+{
+    if (pool->width == width && pool->height == height && pool->hasLpes == needLpes && !pool->slots.empty())
+        return true;
+
+    _ReleasePool(pool);
+
+    std::vector<std::pair<TfToken, HdFormat>> wanted = {
+        {HdAovTokens->color, HdFormatFloat32Vec4},
+        {_tokens->albedo, HdFormatFloat32Vec3},
+        {_tokens->Neye, HdFormatFloat32Vec3},
+        {HdAovTokens->depth, HdFormatFloat32},
+        {HdAovTokens->primId, HdFormatInt32},
+    };
+    if (needLpes)
+    {
+        wanted.push_back({_tokens->lpeDirectDiffuse, HdFormatFloat32Vec3});
+        wanted.push_back({_tokens->lpeIndirectDiffuse, HdFormatFloat32Vec3});
+        wanted.push_back({_tokens->lpeSpecular, HdFormatFloat32Vec3});
+    }
+
+    const GfVec3i dims(width, height, 1);
+    for (size_t i = 0; i < wanted.size(); ++i)
+    {
+        const SdfPath id(std::string(prefix) + std::to_string(i));
+        HdBprim* bprim = _ucrDelegate->CreateBprim(HdPrimTypeTokens->renderBuffer, id);
+        auto* buffer = dynamic_cast<HdRenderBuffer*>(bprim);
+        if (!buffer || !buffer->Allocate(dims, wanted[i].second, false))
+        {
+            if (bprim)
+                _ucrDelegate->DestroyBprim(bprim);
+            _ReleasePool(pool);
+            return false;
+        }
+        pool->slots.push_back({wanted[i].first, wanted[i].second, buffer});
+    }
+    pool->width = width;
+    pool->height = height;
+    pool->hasLpes = needLpes;
+    return true;
+}
+
+void HdUsdccNprBaseRenderer::_CopyPoolToBuffers(const BufferPool& pool, usdcc_npr::StyleBuffers* out) const
+{
+    static std::atomic<uint64_t> nextGeneration{1};
+    out->width = pool.width;
+    out->height = pool.height;
+    out->baseGeneration = nextGeneration.fetch_add(1, std::memory_order_relaxed);
+    if (!pool.hasLpes)
+    {
+        out->directDiffuse.clear();
+        out->indirectDiffuse.clear();
+        out->specular.clear();
+    }
+    // Copy sequentially across slots because HdUcrRenderBuffer::Map() invokes device->film() and
+    // parallelizes each channel internally via WorkParallelForN.
+    for (AovSlot const& slot : pool.slots)
+    {
+        if (slot.name == HdAovTokens->color)
+            CopyFloatBuffer(slot.buffer, 4, &out->color);
+        else if (slot.name == _tokens->albedo)
+            CopyFloatBuffer(slot.buffer, 3, &out->albedo);
+        else if (slot.name == _tokens->Neye)
+            CopyFloatBuffer(slot.buffer, 3, &out->normal);
+        else if (slot.name == HdAovTokens->depth)
+            CopyFloatBuffer(slot.buffer, 1, &out->depth);
+        else if (slot.name == HdAovTokens->primId)
+            CopyIntBuffer(slot.buffer, &out->primId);
+        else if (slot.name == _tokens->lpeDirectDiffuse)
+            CopyFloatBuffer(slot.buffer, 3, &out->directDiffuse);
+        else if (slot.name == _tokens->lpeIndirectDiffuse)
+            CopyFloatBuffer(slot.buffer, 3, &out->indirectDiffuse);
+        else if (slot.name == _tokens->lpeSpecular)
+            CopyFloatBuffer(slot.buffer, 3, &out->specular);
+    }
+}
+
+bool HdUsdccNprBaseRenderer::Render(HdRenderPassStateSharedPtr const& sourcePassState, TfTokenVector const& renderTags,
+                                    int width, int height, const usdcc_npr::FrameStyleSettings& styleSettings,
+                                    bool isViewport, const std::function<bool()>& cancelled,
+                                    usdcc_npr::StyleBuffers* outBuffers, const ProgressCallback& onProgress)
+{
+    HdSceneIndexBaseRefPtr terminalSceneIndex;
+    {
+        std::lock_guard<std::mutex> lock(_sceneIndexMutex);
+        terminalSceneIndex = _terminalSceneIndex;
+    }
+    std::lock_guard<std::mutex> lock(_renderMutex);
+    if (!outBuffers || width <= 0 || height <= 0 || !sourcePassState)
+        return false;
+    if (!_EnsureInitialized(terminalSceneIndex))
+        return false;
+
+    const bool needLpes = usdcc_npr::frameStyleNeedsLpes(styleSettings.mode);
+    const int samples = std::clamp(styleSettings.baseSamples, 1, 4096);
+    const GfMatrix4d view = sourcePassState->GetWorldToViewMatrix();
+    const GfMatrix4d projection = sourcePassState->GetProjectionMatrix();
+
+    RenderKey key;
+    key.width = width;
+    key.height = height;
+    key.sceneVersion = _sceneVersion.load();
+    key.samples = samples;
+    key.seed = styleSettings.seed;
+    key.denoise = styleSettings.baseDenoise;
+    key.needLpes = needLpes;
+    key.view = view;
+    key.projection = projection;
+
+    const bool canReuseConverged = _hasCompletedRender && (key == _lastKey) && _ucrRenderPass->IsConverged();
+
+    // Snapshot pass state: delegates view/projection/camera/framing cleanly even for free cameras.
+    class SnapshotPassState final : public HdRenderPassState
+    {
+    public:
+        SnapshotPassState(GfMatrix4d const& v, GfMatrix4d const& p) : _view(v), _projection(p) {}
+        GfMatrix4d GetWorldToViewMatrix() const override { return _view; }
+        GfMatrix4d GetProjectionMatrix() const override { return _projection; }
+
+    private:
+        GfMatrix4d _view;
+        GfMatrix4d _projection;
+    };
+
+    const auto makeBindings = [](const BufferPool& pool) {
+        HdRenderPassAovBindingVector bindings;
+        bindings.reserve(pool.slots.size());
+        for (AovSlot const& slot : pool.slots)
+        {
+            HdRenderPassAovBinding binding;
+            binding.aovName = slot.name;
+            binding.renderBufferId = slot.buffer->GetId();
+            binding.renderBuffer = slot.buffer;
+            if (slot.name == HdAovTokens->color)
+                binding.clearValue = VtValue(GfVec4f(0.0f));
+            else if (slot.name == HdAovTokens->depth)
+                binding.clearValue = VtValue(1.0f);
+            else if (slot.name == HdAovTokens->primId)
+                binding.clearValue = VtValue(-1);
+            else
+                binding.clearValue = VtValue(GfVec3f(0.0f));
+            bindings.push_back(binding);
+        }
+        return bindings;
+    };
+
+    const auto makePassState = [&](int w, int h, bool halfScale, const BufferPool& pool) {
+        auto ps = std::make_shared<SnapshotPassState>(view, projection);
+        ps->SetCamera(sourcePassState->GetCamera());
+        ps->SetOverrideWindowPolicy(sourcePassState->GetOverrideWindowPolicy());
+        if (sourcePassState->GetFraming().IsValid())
+        {
+            CameraUtilFraming f = sourcePassState->GetFraming();
+            if (halfScale)
+            {
+                const float sx = float(w) / float(width);
+                const float sy = float(h) / float(height);
+                f.displayWindow = GfRange2f(
+                    GfVec2f(f.displayWindow.GetMin()[0] * sx, f.displayWindow.GetMin()[1] * sy),
+                    GfVec2f(f.displayWindow.GetMax()[0] * sx, f.displayWindow.GetMax()[1] * sy));
+                f.dataWindow = GfRect2i(
+                    GfVec2i(int(std::floor(f.dataWindow.GetMinX() * sx)),
+                            int(std::floor(f.dataWindow.GetMinY() * sy))),
+                    std::max(1, int(std::round(f.dataWindow.GetWidth() * sx))),
+                    std::max(1, int(std::round(f.dataWindow.GetHeight() * sy))));
+            }
+            ps->SetFraming(f);
+        }
+        else
+        {
+            ps->SetViewport(GfVec4d(0.0, 0.0, double(w), double(h)));
+        }
+        ps->SetAovBindings(makeBindings(pool));
+        return ps;
+    };
+
+    // Viewport fast 1-spp half-resolution preview for instant camera-orbit feedback.
+    const bool doPreview = isViewport && onProgress && !canReuseConverged && samples > 2 && width >= 512 &&
+                           height >= 512;
+    if (doPreview)
+    {
+        const int pw = std::max(1, width / 2);
+        const int ph = std::max(1, height / 2);
+        if (_AllocatePool(&_previewPool, "/HdUsdccNprPreviewAov/buf_", pw, ph, needLpes))
+        {
+            _SetUcrSettingIfChanged(_tokens->ucrMaxSamples, VtValue(1));
+            _SetUcrSettingIfChanged(_tokens->ucrMinSamples, VtValue(1));
+            _SetUcrSettingIfChanged(_tokens->ucrMaxBounces, VtValue(4));
+            _SetUcrSettingIfChanged(_tokens->ucrNoiseThreshold, VtValue(0.0f));
+            _SetUcrSettingIfChanged(_tokens->ucrSeed, VtValue(styleSettings.seed));
+            _SetUcrSettingIfChanged(_tokens->ucrDenoise, VtValue(std::string("off")));
+            _SetUcrSettingIfChanged(_tokens->ucrFrameBudgetMs, VtValue(33));
+
+            auto previewPassState = makePassState(pw, ph, true, _previewPool);
+            _ucrDelegate->Update();
+            _hasCompletedRender = false;
+            for (int iter = 0; iter < 64; ++iter)
+            {
+                if (cancelled && cancelled())
+                    return false;
+                _ucrRenderPass->Execute(previewPassState, renderTags);
+                if (_ucrRenderPass->IsConverged())
+                    break;
+            }
+            if (cancelled && cancelled())
+                return false;
+
+            usdcc_npr::StyleBuffers previewBuffers;
+            _CopyPoolToBuffers(_previewPool, &previewBuffers);
+            onProgress(previewBuffers, 1, false);
+        }
+    }
+
+    if (!_AllocatePool(&_fullPool, "/HdUsdccNprBaseAov/buf_", width, height, needLpes))
+        return false;
+
+    _SetUcrSettingIfChanged(_tokens->ucrMaxSamples, VtValue(samples));
+    _SetUcrSettingIfChanged(_tokens->ucrMinSamples, VtValue(std::min(samples, 16)));
+    _SetUcrSettingIfChanged(_tokens->ucrMaxBounces, VtValue(8));
+    _SetUcrSettingIfChanged(_tokens->ucrNoiseThreshold, VtValue(0.02f));
+    _SetUcrSettingIfChanged(_tokens->ucrSeed, VtValue(styleSettings.seed));
+    // Only denoise beauty color in OIDN; LPEs are pre-filtered in <1ms on Metal using clean G-buffer guides.
+    _SetUcrSettingIfChanged(
+        _tokens->ucrDenoise,
+        VtValue(std::string(styleSettings.baseDenoise ? "color" : "off")));
+    _SetUcrSettingIfChanged(_tokens->ucrFrameBudgetMs, VtValue(isViewport ? 33 : 250));
+
+    auto passState = makePassState(width, height, false, _fullPool);
+    _ucrDelegate->Update();
+
+    // Progressive sample milestones in viewport mode (e.g., 4 -> 12 -> final).
+    static const int kMilestones[] = {4, 12, 32, 64, 128};
+    size_t nextMilestoneIdx = 0;
+    auto lastEmit = std::chrono::steady_clock::now();
+
+    for (int iter = 0; iter < 10000; ++iter)
+    {
+        if (cancelled && cancelled())
+            return false;
+        _ucrRenderPass->Execute(passState, renderTags);
+        if (_ucrRenderPass->IsConverged())
+            break;
+
+        if (isViewport && onProgress && !canReuseConverged)
+        {
+            const VtDictionary stats = _ucrDelegate->GetRenderStats();
+            const int curSamples = VtDictionaryGet<int>(stats, "samples", VtDefault = 0);
+            const auto now = std::chrono::steady_clock::now();
+            const double elapsedMs = std::chrono::duration<double, std::milli>(now - lastEmit).count();
+
+            bool hitMilestone = false;
+            while (nextMilestoneIdx < std::size(kMilestones) && curSamples >= kMilestones[nextMilestoneIdx])
+            {
+                hitMilestone = true;
+                ++nextMilestoneIdx;
+            }
+            if ((hitMilestone || (curSamples > 0 && elapsedMs >= 250.0)) && curSamples < samples)
+            {
+                _CopyPoolToBuffers(_fullPool, outBuffers);
+                onProgress(*outBuffers, curSamples, false);
+                lastEmit = std::chrono::steady_clock::now();
+            }
+        }
+    }
+    if (cancelled && cancelled())
+        return false;
+
+    _lastKey = key;
+    _hasCompletedRender = true;
+    _CopyPoolToBuffers(_fullPool, outBuffers);
+    return true;
+}
+
+PXR_NAMESPACE_CLOSE_SCOPE

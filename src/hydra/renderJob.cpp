@@ -1,21 +1,34 @@
 #include "hydra/renderJob.h"
 
+#include "core/styleMetal.h"
 #include "hydra/renderBuffer.h"
 #include "hydra/renderSettings.h"
 
 #include <pxr/base/gf/vec3f.h>
 #include <pxr/base/gf/vec4f.h>
+#include <pxr/base/plug/plugin.h>
+#include <pxr/base/plug/registry.h>
 #include <pxr/base/tf/atomicOfstreamWrapper.h>
 #include <pxr/base/tf/diagnostic.h>
 #include <pxr/base/tf/fileUtils.h>
 #include <pxr/base/tf/pathUtils.h>
+#include <pxr/base/work/loops.h>
 #include <pxr/imaging/hd/tokens.h>
 
+#include <algorithm>
+#include <atomic>
+#include <future>
 #include <vector>
 
 PXR_NAMESPACE_OPEN_SCOPE
 
 namespace {
+
+std::string ResourceDirectory()
+{
+    PlugPluginPtr plugin = PlugRegistry::GetInstance().GetPluginWithName("hdUsdccNpr");
+    return plugin ? plugin->GetResourcePath() : std::string();
+}
 
 // The lines of one of the AOVs that are colors, or null for any other AOV.
 std::vector<float> const* FindColor(TfToken const& name, usdcc_npr::Image const& image)
@@ -69,9 +82,209 @@ void HdUsdccNprRenderJob::Run(HdRenderThread* renderThread)
     }
     const auto cancelled = [renderThread] { return renderThread->IsStopRequested(); };
     const auto draw = [&] {
+        const usdcc_npr::FrameStyleSettings& fs = _frame.settings.frameStyle;
+        const bool styleActive = (fs.mode != usdcc_npr::FrameStyleMode::kOff && _baseRenderer != nullptr);
+        const bool needLines = !styleActive || fs.lineMix > 0.0f || !_files.empty() || _frame.inParts;
+
+        LinesCacheKey linesKey;
+        linesKey.sceneVersion = _sceneVersion;
+        linesKey.lineSettingsVersion = _lineSettingsVersion;
+        linesKey.width = _frame.width;
+        linesKey.height = _frame.height;
+        linesKey.window = _frame.window;
+        linesKey.fullHeight = _frame.fullHeight;
+        linesKey.view = _frame.view;
+        linesKey.projection = _frame.projection;
+        linesKey.renderTags = _frame.renderTags;
+        linesKey.lens = _frame.lens;
+        linesKey.time = _frame.time;
+        linesKey.inParts = _frame.inParts;
+        linesKey.pickSurfaces = _frame.settings.pickSurfaces;
+
+        const bool linesCacheHit = styleActive && needLines && _hasLinesCache && (linesKey == _cachedLinesKey);
+
         usdcc_npr::RenderStats stats;
-        if (!usdcc_npr::render(*_scene, _frame, cancelled, &_image, &stats))
-            return false;
+        if (!styleActive)
+        {
+            if (!usdcc_npr::render(*_scene, _frame, cancelled, &_image, &stats))
+                return false;
+        }
+        else
+        {
+            BaseCacheKey baseKey;
+            baseKey.baseSceneVersion = _baseSceneVersion;
+            baseKey.width = _frame.width;
+            baseKey.height = _frame.height;
+            baseKey.window = _frame.window;
+            baseKey.view = _frame.view;
+            baseKey.projection = _frame.projection;
+            baseKey.renderTags = _frame.renderTags;
+            baseKey.baseSamples = fs.baseSamples;
+            baseKey.baseDenoise = fs.baseDenoise;
+            baseKey.seed = fs.seed;
+            baseKey.needLpes = usdcc_npr::frameStyleNeedsLpes(fs.mode);
+
+            const bool baseCacheHit =
+                _hasBaseCache && (baseKey == _cachedBaseKey) && _styleBuffers.width == _frame.width &&
+                _styleBuffers.height == _frame.height &&
+                _styleBuffers.color.size() == size_t(_frame.width) * size_t(_frame.height) * 4;
+
+            // Overlap CPU line rendering with GPU hdUcr path tracing whenever both are needed.
+            std::atomic<bool> linesReady{false};
+            usdcc_npr::Image asyncLinesImage;
+            usdcc_npr::RenderStats asyncLinesStats;
+            std::future<bool> linesFuture;
+            const std::vector<float>* linesColorForPreview = nullptr;
+
+            if (!needLines)
+            {
+                _image.reset(_frame.width, _frame.height);
+                linesReady.store(true);
+            }
+            else if (linesCacheHit)
+            {
+                _image = _cachedLinesImage;
+                stats = _cachedLinesStats;
+                linesColorForPreview = &_cachedLinesImage.color;
+                linesReady.store(true);
+            }
+            else if (!baseCacheHit)
+            {
+                // Run lines concurrently on a worker thread while hdUcr traces on GPU!
+                linesFuture = std::async(std::launch::async, [&] {
+                    const bool ok = usdcc_npr::render(*_scene, _frame, cancelled, &asyncLinesImage, &asyncLinesStats);
+                    if (ok)
+                        linesReady.store(true, std::memory_order_release);
+                    return ok;
+                });
+            }
+            else
+            {
+                // Base is cached, only lines need rendering.
+                if (!usdcc_npr::render(*_scene, _frame, cancelled, &_cachedLinesImage, &_cachedLinesStats))
+                    return false;
+                _cachedLinesKey = linesKey;
+                _hasLinesCache = true;
+                _image = _cachedLinesImage;
+                stats = _cachedLinesStats;
+                linesColorForPreview = &_cachedLinesImage.color;
+                linesReady.store(true);
+            }
+
+            const std::string resDir = ResourceDirectory();
+
+            bool baseOk = baseCacheHit;
+            if (!baseCacheHit)
+            {
+                HdUsdccNprBaseRenderer::ProgressCallback onProgress;
+                if (_isViewport)
+                {
+                    onProgress = [&](const usdcc_npr::StyleBuffers& progBuf, int, bool) {
+                        if (cancelled())
+                            return;
+                        usdcc_npr::FrameStyleSettings progFs = fs;
+                        const float scale = float(progBuf.width) / float(std::max(_frame.width, 1));
+                        if (scale < 0.99f)
+                        {
+                            progFs.brushSize = std::max(1.0f, fs.brushSize * scale);
+                            progFs.paperScale = std::max(0.5f, fs.paperScale * scale);
+                        }
+                        const usdcc_npr::StylizedResult res = usdcc_npr::stylizeFrameMetal(progBuf, progFs, resDir);
+                        if (!res.ok || cancelled())
+                            return;
+                        std::vector<float> displayColor;
+                        if (progBuf.width != _frame.width || progBuf.height != _frame.height)
+                            usdcc_npr::upsampleRgbaBilinear(res.color, progBuf.width, progBuf.height, _frame.width,
+                                                            _frame.height, &displayColor);
+                        else
+                            displayColor = res.color;
+                        // Composite lines onto preview immediately if ready; never stall preview waiting for slow lines.
+                        if (needLines && linesReady.load(std::memory_order_acquire))
+                        {
+                            const std::vector<float>& lc =
+                                linesColorForPreview ? *linesColorForPreview : asyncLinesImage.color;
+                            usdcc_npr::compositeLinesOver(lc, fs.lineMix, &displayColor);
+                        }
+                        _image.width = _frame.width;
+                        _image.height = _frame.height;
+                        _image.color = std::move(displayColor);
+                        if (_image.depth.size() != size_t(_frame.width) * size_t(_frame.height))
+                        {
+                            const size_t n = size_t(_frame.width) * size_t(_frame.height);
+                            _image.depth.assign(n, 1.0f);
+                            _image.primId.assign(n, -1);
+                            _image.instanceId.assign(n, -1);
+                            _image.elementId.assign(n, -1);
+                        }
+                        _WriteAovs();
+                    };
+                }
+
+                baseOk = _baseRenderer->Render(_renderPassState, _frame.renderTags, _frame.width, _frame.height, fs,
+                                               _isViewport, cancelled, &_styleBuffers, onProgress);
+                if (baseOk)
+                {
+                    _cachedBaseKey = baseKey;
+                    _hasBaseCache = true;
+                }
+            }
+
+            if (linesFuture.valid())
+            {
+                const bool linesOk = linesFuture.get();
+                if (!linesOk)
+                    return false;
+                _cachedLinesImage = std::move(asyncLinesImage);
+                _cachedLinesStats = std::move(asyncLinesStats);
+                _cachedLinesKey = linesKey;
+                _hasLinesCache = true;
+                _image = _cachedLinesImage;
+                stats = _cachedLinesStats;
+            }
+            if (cancelled())
+                return false;
+
+            if (baseOk)
+            {
+                _styleBuffers.linesColor = needLines ? _image.color : std::vector<float>();
+                _styleBuffers.linesDepth = needLines ? _image.depth : std::vector<float>();
+
+                const size_t pixels = _image.depth.size();
+                for (size_t p = 0; p < pixels; ++p)
+                {
+                    if (_image.primId[p] < 0)
+                    {
+                        if (p < _styleBuffers.depth.size())
+                            _image.depth[p] = _styleBuffers.depth[p];
+                        if (p < _styleBuffers.primId.size())
+                            _image.primId[p] = _styleBuffers.primId[p];
+                    }
+                }
+
+                std::vector<float> finalColor;
+                bool linesAlreadyComposited = false;
+                const usdcc_npr::StylizedResult res =
+                    usdcc_npr::stylizeFrameMetal(_styleBuffers, fs, resDir, needLines);
+                if (res.ok)
+                {
+                    finalColor = res.color;
+                    linesAlreadyComposited = needLines;
+                }
+                else
+                {
+                    TF_WARN("usdcc NPR: stylizer failed: %s", res.error.c_str());
+                    finalColor = _styleBuffers.color;
+                }
+
+                if (!finalColor.empty())
+                {
+                    if (needLines && !linesAlreadyComposited)
+                        usdcc_npr::compositeLinesOver(_styleBuffers.linesColor, fs.lineMix, &finalColor);
+                    _image.color = std::move(finalColor);
+                }
+            }
+        }
+
         for (HdUsdccNprSvgFile const& file : _files)
         {
             std::string svg;
@@ -150,14 +363,24 @@ void HdUsdccNprRenderJob::_WriteAovs()
                 // Premultiplied, over the clear color: transparent where a host asks for nothing,
                 // so that another image can lie underneath.
                 const GfVec4f clear = ClearColor(binding.clearValue);
-                std::vector<float> color(pixels * 4);
-                for (size_t p = 0; p < pixels; ++p)
+                if (clear == GfVec4f(0.0f))
                 {
-                    const float* line = &(*lines)[p * 4];
-                    for (int i = 0; i < 4; ++i)
-                        color[p * 4 + size_t(i)] = line[i] + clear[i] * (1.0f - line[3]);
+                    buffer->WriteFloats(lines->data(), 4);
                 }
-                buffer->WriteFloats(color.data(), 4);
+                else
+                {
+                    std::vector<float> color(pixels * 4);
+                    WorkParallelForN(pixels, [&](size_t begin, size_t end) {
+                        for (size_t p = begin; p < end; ++p)
+                        {
+                            const float* line = &(*lines)[p * 4];
+                            const float invA = 1.0f - line[3];
+                            for (int i = 0; i < 4; ++i)
+                                color[p * 4 + size_t(i)] = line[i] + clear[i] * invA;
+                        }
+                    });
+                    buffer->WriteFloats(color.data(), 4);
+                }
             }
             else if (binding.aovName == HdAovTokens->depth)
                 buffer->WriteFloats(_image.depth.data(), 1);
