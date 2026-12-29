@@ -288,6 +288,15 @@ set_target_properties(paint_test PROPERTIES BUILD_RPATH "${ULR_PXR_ROOT}/lib")
 add_test(NAME paint COMMAND paint_test)
 ulr_test_env(paint)
 
+# The tones of smoke and shapes in them, without Hydra.
+add_executable(volume_test volume_test.cpp)
+target_link_libraries(volume_test PRIVATE ulr_core)
+set_target_properties(volume_test PROPERTIES BUILD_RPATH "${ULR_PXR_ROOT}/lib")
+foreach(case tones depth surfaces parts nothing borders inside blur)
+    add_test(NAME volume.${case} COMMAND volume_test ${case})
+    ulr_test_env(volume.${case})
+endforeach()
+
 # Sticks of pigment, what rubs them, spray, lines under lines and ink that bleeds, without Hydra.
 add_executable(media_test media_test.cpp)
 target_link_libraries(media_test PRIVATE ulr_core)

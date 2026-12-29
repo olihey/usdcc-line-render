@@ -1125,6 +1125,8 @@ PYTHONPATH=$HOME/deps/usd-26.11/lib/python3.13/site-packages python3.13 -m unitt
   the sticks from `pencil`, the finger from `smudge`, the drops from `spray`, the frayed borders from `feather`, the
   brush from `paint` and the water from `wash`. For a file, `overlap` makes one line of those that lie on each
   other or meet, `curve` makes them smooth and `svg` writes them.
+  `volume` is smoke, `toneMap` finds how much of it a pixel sees and how lit that is, and `shapes` finds the
+  borders of its tones. Nothing draws those yet.
 - `src/hydra`: the render delegate around it, with `rendererHints.json` for [usdcc](#in-usdcc).
 - `schemas`: the codeless [schemas](#schemas), and `tools/generate_schemas.py` for them.
 - `usdcc/line_styles`: the Line Styles panel for usdcc, in Python. `styles` is what it does to a stage,

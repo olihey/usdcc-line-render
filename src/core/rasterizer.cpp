@@ -479,8 +479,6 @@ void rub(float amount, const Target& target, const Ground& ground, const Bounds&
     });
 }
 
-// Where the light comes from: the upper left, in front of the picture. Rows count from the bottom.
-const GfVec3f kLight = GfVec3f(-0.55f, 0.62f, 0.56f).GetNormalized();
 // Halfway between that and the eye, for what shines.
 const GfVec3f kShine = (kLight + GfVec3f(0.0f, 0.0f, 1.0f)).GetNormalized();
 // How deep the bumps of a sheet are, as a part of their size, and how thick the paint is that buries them.
