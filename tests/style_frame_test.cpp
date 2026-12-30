@@ -229,6 +229,79 @@ int testMetalAllStyles()
     return 0;
 }
 
+int testMetalStylit()
+{
+    if (!usdcc_npr::metalStyleAvailable())
+        return kSkipped;
+    const int w = 160, h = 120;
+    const usdcc_npr::StyleBuffers b = makeSyntheticBuffers(w, h);
+
+    const char* presets[] = {"oil_impasto", "watercolor_wash", "colored_pencil",
+                             "arcane_gouache", "charcoal_sketch", "gold_lacquer"};
+    std::vector<std::vector<float>> outputs;
+    for (const char* preset : presets)
+    {
+        usdcc_npr::FrameStyleSettings s;
+        s.mode = usdcc_npr::FrameStyleMode::kStylit;
+        s.stylitPreset = preset;
+        s.stylitUniformity = 0.5f;
+        s.stylitStyleWeight = 0.45f;
+        s.stylitColorPreserve = 0.75f;
+        s.stylitPatchScale = 1.0f;
+        s.seed = 5;
+
+        const usdcc_npr::StylizedResult r1 = usdcc_npr::stylizeFrameMetal(b, s, {}, true);
+        if (!r1.ok)
+        {
+            std::cerr << "FAIL (stylit/" << preset << "): " << r1.error << "\n";
+            return 1;
+        }
+        const usdcc_npr::StylizedResult r2 = usdcc_npr::stylizeFrameMetal(b, s, {}, true);
+        if (!r2.ok || r1.color != r2.color)
+        {
+            std::cerr << "FAIL (stylit/" << preset << "): non-deterministic output\n";
+            return 1;
+        }
+        int finiteNonBlack = 0;
+        for (size_t p = 0; p < size_t(w) * size_t(h); ++p)
+        {
+            const float* px = &r1.color[p * 4];
+            if (!std::isfinite(px[0]) || !std::isfinite(px[1]) || !std::isfinite(px[2]) || !std::isfinite(px[3]))
+            {
+                std::cerr << "FAIL (stylit/" << preset << "): non-finite pixel\n";
+                return 1;
+            }
+            if (px[3] > 0.5f && (px[0] > 0.02f || px[1] > 0.02f || px[2] > 0.02f))
+                ++finiteNonBlack;
+        }
+        if (finiteNonBlack < 2000)
+        {
+            std::cerr << "FAIL (stylit/" << preset << "): too few colored pixels (" << finiteNonBlack << ")\n";
+            return 1;
+        }
+        for (size_t prev = 0; prev < outputs.size(); ++prev)
+        {
+            if (outputs[prev] == r1.color)
+            {
+                std::cerr << "FAIL (stylit/" << preset << "): identical output to " << presets[prev] << "\n";
+                return 1;
+            }
+        }
+        outputs.push_back(r1.color);
+    }
+
+    usdcc_npr::FrameStyleSettings sPure;
+    sPure.mode = usdcc_npr::FrameStyleMode::kStylit;
+    sPure.stylitPreset = "charcoal_sketch";
+    sPure.stylitColorPreserve = 0.0f;
+    const usdcc_npr::StylizedResult rPure = usdcc_npr::stylizeFrameMetal(b, sPure, {}, false);
+    sPure.stylitColorPreserve = 1.0f;
+    const usdcc_npr::StylizedResult rPreserve = usdcc_npr::stylizeFrameMetal(b, sPure, {}, false);
+    if (!rPure.ok || !rPreserve.ok || rPure.color == rPreserve.color)
+        return fail("stylit colorPreserve had no effect");
+    return 0;
+}
+
 int testHydraUcr(const std::string& modeStr)
 {
     if (!HdRendererPluginRegistry::GetInstance().GetOrCreateRendererPlugin(TfToken("HdUcrRendererPlugin")))
@@ -277,7 +350,7 @@ int testHydraUcr(const std::string& modeStr)
 int main(int argc, char** argv)
 {
     if (argc < 2)
-        return fail("usage: style_frame_test <metal_watercolor|metal_painterly|metal_all_styles|hydra_watercolor|hydra_painterly|hydra_mode <mode>>");
+        return fail("usage: style_frame_test <metal_watercolor|metal_painterly|metal_all_styles|metal_stylit|hydra_watercolor|hydra_painterly|hydra_stylit|hydra_mode <mode>>");
     const std::string which = argv[1];
     if (which == "metal_watercolor")
         return testMetalWatercolor();
@@ -285,10 +358,14 @@ int main(int argc, char** argv)
         return testMetalPainterly();
     if (which == "metal_all_styles")
         return testMetalAllStyles();
+    if (which == "metal_stylit")
+        return testMetalStylit();
     if (which == "hydra_watercolor")
         return testHydraUcr("watercolor");
     if (which == "hydra_painterly")
         return testHydraUcr("painterly");
+    if (which == "hydra_stylit")
+        return testHydraUcr("stylit");
     if (which == "hydra_mode" && argc >= 3)
         return testHydraUcr(argv[2]);
     return fail("unknown test case");

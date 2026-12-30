@@ -91,6 +91,19 @@
       "expanded": false
     },
     {
+      "name": "Full-Frame Style:StyLit",
+      "keys": [
+        "npr:style:exemplarPreset",
+        "npr:style:exemplar",
+        "npr:style:exemplarGuide",
+        "npr:style:uniformity",
+        "npr:style:styleWeight",
+        "npr:style:colorPreserve",
+        "npr:style:patchScale"
+      ],
+      "expanded": false
+    },
+    {
       "name": "SVG File",
       "keys": ["npr:svgFile"]
     }
@@ -342,7 +355,8 @@
         "hatching",
         "woodblock",
         "pastel",
-        "pixel"
+        "pixel",
+        "stylit"
       ]
     },
     "npr:style:baseSamples": {
@@ -406,6 +420,51 @@
       "help": "Warm-highlight / cool-shadow color shift (or mineral accent tint in sumi-e).",
       "min": 0,
       "max": 1
+    },
+    "npr:style:exemplarPreset": {
+      "label": "Exemplar Preset",
+      "help": "Built-in hand-painted exemplar sphere used by StyLit example-based stylization.",
+      "choices": [
+        "oil_impasto",
+        "watercolor_wash",
+        "colored_pencil",
+        "arcane_gouache",
+        "charcoal_sketch",
+        "gold_lacquer",
+        "custom"
+      ]
+    },
+    "npr:style:exemplar": {
+      "label": "Custom Exemplar",
+      "help": "Path to a custom painted exemplar sphere PNG/JPG (painted over template_sphere.png). Overrides the preset when set."
+    },
+    "npr:style:exemplarGuide": {
+      "label": "Custom Guide",
+      "help": "Optional paired guide PNG/JPG matching Custom Exemplar. Leave empty to use the canonical reference sphere lighting."
+    },
+    "npr:style:uniformity": {
+      "label": "Uniformity",
+      "help": "Penalizes overused exemplar patches to prevent repeated brushstrokes and tiling.",
+      "min": 0,
+      "max": 2
+    },
+    "npr:style:styleWeight": {
+      "label": "Style Coherence",
+      "help": "Balances crisp coherent brushstrokes from the exemplar against strict lighting guide matching.",
+      "min": 0,
+      "max": 2
+    },
+    "npr:style:colorPreserve": {
+      "label": "Color Preserve",
+      "help": "0 keeps the pure exemplar sphere palette; 1 adapts brushstrokes to the USD scene's material colors.",
+      "min": 0,
+      "max": 1
+    },
+    "npr:style:patchScale": {
+      "label": "Brush Scale",
+      "help": "Scales the exemplar brushstrokes on screen (larger values produce bolder strokes).",
+      "min": 0.25,
+      "max": 4
     }
   },
   "commands": {

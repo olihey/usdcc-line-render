@@ -715,7 +715,7 @@ class "LineFrameStyleAPI" (
 )
 {
     token npr:style:mode = "off" (
-        allowedTokens = ["off", "watercolor", "painterly", "comic", "cel", "ligneClaire", "gouache", "oil", "sumie", "hatching", "woodblock", "pastel", "pixel"]
+        allowedTokens = ["off", "watercolor", "painterly", "comic", "cel", "ligneClaire", "gouache", "oil", "sumie", "hatching", "woodblock", "pastel", "pixel", "stylit"]
         doc = "Full-frame stylization mode."
     )
     int npr:style:baseSamples = 32 (
@@ -750,5 +750,27 @@ class "LineFrameStyleAPI" (
     )
     float npr:style:shadowCoolness = 0.35 (
         doc = "Warm-highlight / cool-shadow color shift (or mineral accent tint in sumi-e)."
+    )
+    token npr:style:exemplarPreset = "oil_impasto" (
+        allowedTokens = ["oil_impasto", "watercolor_wash", "colored_pencil", "arcane_gouache", "charcoal_sketch", "gold_lacquer", "custom"]
+        doc = "Built-in hand-painted exemplar sphere used by StyLit example-based stylization."
+    )
+    string npr:style:exemplar = "" (
+        doc = "Path to a custom painted exemplar sphere PNG/JPG (painted over template_sphere.png). Overrides the preset when set."
+    )
+    string npr:style:exemplarGuide = "" (
+        doc = "Optional paired guide PNG/JPG matching Custom Exemplar. Empty uses canonical sphere lighting guides."
+    )
+    float npr:style:uniformity = 0.5 (
+        doc = "Penalizes overused exemplar patches in StyLit to prevent repeated brushstrokes."
+    )
+    float npr:style:styleWeight = 0.45 (
+        doc = "Balances coherent exemplar brushstrokes against strict lighting guide matching in StyLit."
+    )
+    float npr:style:colorPreserve = 0.75 (
+        doc = "In StyLit, 0 keeps the pure exemplar palette and 1 adapts brushstrokes to the scene's material colors."
+    )
+    float npr:style:patchScale = 1 (
+        doc = "Scales StyLit exemplar brushstrokes on screen."
     )
 }

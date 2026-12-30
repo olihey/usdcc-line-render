@@ -57,6 +57,13 @@ PXR_NAMESPACE_OPEN_SCOPE
     ((stylePaperScale, "npr:style:paperScale")) \
     ((styleLightSteps, "npr:style:lightSteps")) \
     ((styleShadowCoolness, "npr:style:shadowCoolness")) \
+    ((styleExemplarPreset, "npr:style:exemplarPreset")) \
+    ((styleExemplar, "npr:style:exemplar"))  \
+    ((styleExemplarGuide, "npr:style:exemplarGuide")) \
+    ((styleUniformity, "npr:style:uniformity")) \
+    ((styleStyleWeight, "npr:style:styleWeight")) \
+    ((styleColorPreserve, "npr:style:colorPreserve")) \
+    ((stylePatchScale, "npr:style:patchScale")) \
     (plain)                                   \
     (coldPressed)                             \
     (rough)                                   \
@@ -81,7 +88,15 @@ PXR_NAMESPACE_OPEN_SCOPE
     (hatching)                                \
     (woodblock)                               \
     (pastel)                                  \
-    (pixel)
+    (pixel)                                   \
+    (stylit)                                  \
+    (oil_impasto)                             \
+    (watercolor_wash)                         \
+    (colored_pencil)                          \
+    (arcane_gouache)                          \
+    (charcoal_sketch)                         \
+    (gold_lacquer)                            \
+    (custom)
 
 TF_DECLARE_PUBLIC_TOKENS(HdUsdccNprSettingsTokens, HDUSDCCNPR_SETTINGS_TOKENS);
 

@@ -230,7 +230,7 @@ HdRenderSettingDescriptorList HdUsdccNprSettingDescriptors()
     const usdcc_npr::FrameStyleSettings& fs = defaults.frameStyle;
     list.push_back(
         {"Frame Style Mode (off, watercolor, painterly, comic, cel, ligneClaire, gouache, oil, sumie, hatching, "
-         "woodblock, pastel, pixel)",
+         "woodblock, pastel, pixel, stylit)",
          HdUsdccNprSettingsTokens->styleMode, VtValue(HdUsdccNprSettingsTokens->off)});
     list.push_back({"Style Base Samples (hdUcr)", HdUsdccNprSettingsTokens->styleBaseSamples, VtValue(fs.baseSamples)});
     list.push_back({"Style Base Denoise (hdUcr OIDN)", HdUsdccNprSettingsTokens->styleBaseDenoise,
@@ -246,6 +246,21 @@ HdRenderSettingDescriptorList HdUsdccNprSettingDescriptors()
                     VtValue(fs.lightSteps)});
     list.push_back({"Style Shadow Coolness", HdUsdccNprSettingsTokens->styleShadowCoolness,
                     VtValue(fs.shadowCoolness)});
+    list.push_back({"StyLit Exemplar Preset (oil_impasto, watercolor_wash, colored_pencil, arcane_gouache, "
+                    "charcoal_sketch, gold_lacquer, custom)",
+                    HdUsdccNprSettingsTokens->styleExemplarPreset, VtValue(HdUsdccNprSettingsTokens->oil_impasto)});
+    list.push_back({"StyLit Custom Exemplar Image (PNG/JPG)", HdUsdccNprSettingsTokens->styleExemplar,
+                    VtValue(fs.stylitExemplar)});
+    list.push_back({"StyLit Custom Guide Image (optional PNG/JPG)", HdUsdccNprSettingsTokens->styleExemplarGuide,
+                    VtValue(fs.stylitGuide)});
+    list.push_back({"StyLit Uniformity (anti-repetition)", HdUsdccNprSettingsTokens->styleUniformity,
+                    VtValue(fs.stylitUniformity)});
+    list.push_back({"StyLit Style Coherence Weight", HdUsdccNprSettingsTokens->styleStyleWeight,
+                    VtValue(fs.stylitStyleWeight)});
+    list.push_back({"StyLit Scene Color Preservation", HdUsdccNprSettingsTokens->styleColorPreserve,
+                    VtValue(fs.stylitColorPreserve)});
+    list.push_back({"StyLit Brush / Patch Scale", HdUsdccNprSettingsTokens->stylePatchScale,
+                    VtValue(fs.stylitPatchScale)});
     return list;
 }
 
@@ -377,6 +392,7 @@ usdcc_npr::Settings HdUsdccNprReadSettings(HdRenderDelegate const& delegate, VtD
         {HdUsdccNprSettingsTokens->woodblock, usdcc_npr::FrameStyleMode::kWoodblock},
         {HdUsdccNprSettingsTokens->pastel, usdcc_npr::FrameStyleMode::kPastel},
         {HdUsdccNprSettingsTokens->pixel, usdcc_npr::FrameStyleMode::kPixel},
+        {HdUsdccNprSettingsTokens->stylit, usdcc_npr::FrameStyleMode::kStylit},
     };
     const auto modeFound =
         std::find_if(std::begin(modes), std::end(modes), [&](auto const& m) { return m.first == modeToken; });
@@ -397,6 +413,20 @@ usdcc_npr::Settings HdUsdccNprReadSettings(HdRenderDelegate const& delegate, VtD
     fs.lightSteps = std::clamp(finder.find(HdUsdccNprSettingsTokens->styleLightSteps, fs.lightSteps), 0, 16);
     fs.shadowCoolness =
         std::clamp(finder.find(HdUsdccNprSettingsTokens->styleShadowCoolness, fs.shadowCoolness), 0.0f, 1.0f);
+
+    const TfToken presetToken =
+        findToken(HdUsdccNprSettingsTokens->styleExemplarPreset, HdUsdccNprSettingsTokens->oil_impasto);
+    fs.stylitPreset = presetToken.GetString();
+    fs.stylitExemplar = finder.find(HdUsdccNprSettingsTokens->styleExemplar, fs.stylitExemplar);
+    fs.stylitGuide = finder.find(HdUsdccNprSettingsTokens->styleExemplarGuide, fs.stylitGuide);
+    fs.stylitUniformity =
+        std::clamp(finder.find(HdUsdccNprSettingsTokens->styleUniformity, fs.stylitUniformity), 0.0f, 2.0f);
+    fs.stylitStyleWeight =
+        std::clamp(finder.find(HdUsdccNprSettingsTokens->styleStyleWeight, fs.stylitStyleWeight), 0.0f, 2.0f);
+    fs.stylitColorPreserve =
+        std::clamp(finder.find(HdUsdccNprSettingsTokens->styleColorPreserve, fs.stylitColorPreserve), 0.0f, 1.0f);
+    fs.stylitPatchScale =
+        std::clamp(finder.find(HdUsdccNprSettingsTokens->stylePatchScale, fs.stylitPatchScale), 0.25f, 4.0f);
     return settings;
 }
 

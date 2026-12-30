@@ -61,12 +61,16 @@ if(APPLE)
     target_link_libraries(usdcc_npr_core PUBLIC
         "-framework Metal"
         "-framework Foundation"
+        "-framework ImageIO"
+        "-framework CoreGraphics"
     )
     set(_usdcc_npr_metal_src "${CMAKE_CURRENT_SOURCE_DIR}/core/styleKernels.metal")
+    set(_usdcc_npr_stylit_metal_src "${CMAKE_CURRENT_SOURCE_DIR}/core/stylitKernels.metal")
     set(_usdcc_npr_metallib "${USDCC_NPR_PLUGIN_DIR}/hdUsdccNpr/resources/usdcc_npr_style.metallib")
     target_compile_definitions(usdcc_npr_core PRIVATE
         USDCC_NPR_STYLE_METAL_SOURCE_PATH="${_usdcc_npr_metal_src}"
         USDCC_NPR_STYLE_METALLIB_PATH="${_usdcc_npr_metallib}"
+        USDCC_NPR_EXEMPLARS_DIR="${PROJECT_SOURCE_DIR}/exemplars"
     )
 
     execute_process(COMMAND xcrun --no-cache -sdk macosx -f metal OUTPUT_VARIABLE USDCC_NPR_METAL
@@ -75,12 +79,14 @@ if(APPLE)
                     OUTPUT_STRIP_TRAILING_WHITESPACE ERROR_QUIET)
     if(USDCC_NPR_METAL AND USDCC_NPR_METALLIB_TOOL)
         set(_usdcc_npr_air "${CMAKE_CURRENT_BINARY_DIR}/styleKernels.air")
+        set(_usdcc_npr_stylit_air "${CMAKE_CURRENT_BINARY_DIR}/stylitKernels.air")
         add_custom_command(
             OUTPUT "${_usdcc_npr_metallib}"
             COMMAND ${CMAKE_COMMAND} -E make_directory "${USDCC_NPR_PLUGIN_DIR}/hdUsdccNpr/resources"
             COMMAND "${USDCC_NPR_METAL}" -c "${_usdcc_npr_metal_src}" -o "${_usdcc_npr_air}" -Wall -Werror
-            COMMAND "${USDCC_NPR_METALLIB_TOOL}" "${_usdcc_npr_air}" -o "${_usdcc_npr_metallib}"
-            DEPENDS "${_usdcc_npr_metal_src}"
+            COMMAND "${USDCC_NPR_METAL}" -c "${_usdcc_npr_stylit_metal_src}" -o "${_usdcc_npr_stylit_air}" -Wall -Werror
+            COMMAND "${USDCC_NPR_METALLIB_TOOL}" "${_usdcc_npr_air}" "${_usdcc_npr_stylit_air}" -o "${_usdcc_npr_metallib}"
+            DEPENDS "${_usdcc_npr_metal_src}" "${_usdcc_npr_stylit_metal_src}"
             COMMENT "Compiling Metal stylization kernels (usdcc_npr_style.metallib)"
             VERBATIM
         )
@@ -88,7 +94,7 @@ if(APPLE)
         add_dependencies(usdcc_npr_core usdcc_npr_style_metallib)
         install(FILES "${_usdcc_npr_metallib}" DESTINATION plugin/usd/hdUsdccNpr/resources)
     endif()
-    install(FILES "${_usdcc_npr_metal_src}" DESTINATION plugin/usd/hdUsdccNpr/resources)
+    install(FILES "${_usdcc_npr_metal_src}" "${_usdcc_npr_stylit_metal_src}" DESTINATION plugin/usd/hdUsdccNpr/resources)
 endif()
 
 # The Hydra render delegate, a USD plugin.
@@ -197,6 +203,9 @@ install(FILES "${_usdcc_npr_schemas}/plugInfo.json" "${_usdcc_npr_schemas}/gener
 install(FILES "${_usdcc_npr_schemas}/usdccNpr/schema.usda" DESTINATION plugin/usd/usdccNpr/resources/usdccNpr)
 # Line styles to reference in a stage.
 install(DIRECTORY "${PROJECT_SOURCE_DIR}/styles" DESTINATION plugin/usd/hdUsdccNpr/resources)
+# StyLit painted exemplar spheres (copied to build plugin resources and installed).
+file(COPY "${PROJECT_SOURCE_DIR}/exemplars" DESTINATION "${USDCC_NPR_PLUGIN_DIR}/hdUsdccNpr/resources")
+install(DIRECTORY "${PROJECT_SOURCE_DIR}/exemplars" DESTINATION plugin/usd/hdUsdccNpr/resources)
 # The Line Styles panel, a plugin of usdcc's and not of USD's. usdcc makes it the Python part of the pack.
 install(DIRECTORY "${PROJECT_SOURCE_DIR}/usdcc/line_styles" DESTINATION plugin/usdcc
         PATTERN "__pycache__" EXCLUDE PATTERN ".DS_Store" EXCLUDE)
