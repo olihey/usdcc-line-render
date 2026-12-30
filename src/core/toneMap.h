@@ -7,6 +7,7 @@
 #include "core/volume.h"
 
 #include <pxr/base/gf/matrix4d.h>
+#include <pxr/base/gf/vec2d.h>
 #include <pxr/base/gf/vec3d.h>
 
 #include <functional>
@@ -48,6 +49,9 @@ public:
     double strength() const { return _strength; }  // 0 if there is nothing to see
     double hottest() const { return _volume.glows ? 0.0 : _hottest; }  // 0 if nothing is hot, and of what glows
     pxr::GfVec3d middle() const { return 0.5 * (_corner(0) + _corner(7)); }
+    // Where the smoke is along a direction that is one long, counted from a place in the world: its middle, and how far
+    // it is from that on average (the deviation). Both change as evenly as the smoke does.
+    pxr::GfVec2d spreadOn(const pxr::GfVec3d& from, const pxr::GfVec3d& way) const;
     // How much of the way between two places in the world is clear of it, from 0 to 1.
     double clearOn(const pxr::GfVec3d& from, const pxr::GfVec3d& to) const;
     // The place on that way up to which so much of it is clear. False if it is more to the end.

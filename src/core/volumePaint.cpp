@@ -1,9 +1,12 @@
 #include "core/volumePaint.h"
 
 #include "core/noise.h"
+#include "core/paint.h"
 #include "core/places.h"
 #include "core/shapes.h"
 #include "core/toneMap.h"
+#include "core/volumeForms.h"
+#include "core/volumeMarks.h"
 
 #include <pxr/base/work/loops.h>
 
@@ -32,6 +35,8 @@ constexpr float kSpacing = 2.5f;
 // The brush that fills an area, if its style does not say, and the one along its border as a part of that.
 constexpr float kBrush = 16.0f;
 constexpr float kEdge = 0.25f;
+// The same for shapes with sharp corners: a wide one makes them round.
+constexpr float kSharpEdge = 0.08f;
 // By how much two strokes of an area overlap at least, as a part of the brush.
 constexpr float kOverlap = 0.1f;
 // The thinnest brush that fills an area, in pixels of the picture. Two strokes overlap by a pixel at least, so those of
@@ -42,6 +47,8 @@ constexpr float kLeastBrush = 4.0f;
 constexpr float kInset = 1.25f;
 // Smoke hides what is behind it if this is what it hides of it.
 constexpr double kHides = 0.5;
+// Lines behind mist get thinner until it hides so much. There they end.
+constexpr double kMistHides = 0.94;
 // How fast a shape's number falls at the border of the smoke. Its tones are cut from numbers from 0 to 1 too.
 constexpr float kSteep = 4.0f;
 // Smoke would go on behind a border if it hid this much there without the surfaces in it.
@@ -81,6 +88,23 @@ constexpr float kUsualInCell = 3.5f;
 // A stroke begins where smoke hides at least so much of what is behind it, and where so much is clear before the place.
 // It goes when either is less than the second number, so none comes and goes at the limit.
 constexpr double kHidesForNew = 0.33, kHidesForOld = 0.25, kClearForNew = 0.3, kClearForOld = 0.08;
+
+// Pixels by which the light is blurred for marks at least, and by how much more the form is: a pen that follows every
+// wisp gives a noise of lines.
+constexpr double kMarkCalm = 6.0, kFormCalm = 2.0;
+// The nearest smoke is so many deviations before its middle. That is where a ball ends.
+constexpr double kNearest = 2.24;
+// How lit smoke is where marks are the darkest and where there are none, if no tones say so.
+constexpr float kDarkest = 0.1f, kLightest = 0.7f;
+// How much a facet is lit by the way it faces, over the light of its smoke.
+constexpr float kFacing = 0.45f;
+// Where the outline is left out it gets thinner before that, over so much of a turn, and how uneven that is.
+constexpr float kLosing = 0.45f, kLostStray = 0.3f, kLostCell = 45.0f;
+// Shadows of layers fall to the lower right, in a color of the layer below that is so much darker.
+constexpr float kLayerShadow = 0.4f;
+const GfVec2f kShadowWay(0.66f, -0.75f);
+// The ink of marks without a style.
+const GfVec3f kMarkInk(0.012f, 0.014f, 0.022f);
 
 // The place in the world of a pixel's, and back.
 struct Projection
@@ -150,8 +174,10 @@ Moments momentsOf(const VolumeInstance& instance, const Frame& frame)
 }
 
 // The strokes, without what is behind any of these. That is drawn as hidden lines are, where they are.
+//
+// `most` is what smoke hides of them where they end.
 void hideBehind(const std::vector<const Moments*>& smokes, const Projection& projection, const StyleTable& styles,
-                Strokes* strokes)
+                double most, Strokes* strokes)
 {
     if (smokes.empty() || strokes->strokes.empty())
         return;
@@ -160,7 +186,7 @@ void hideBehind(const std::vector<const Moments*>& smokes, const Projection& pro
         double clear = 1.0;
         for (const Moments* const smoke : smokes)
             clear *= smoke->clearOn(from, to);
-        return clear < 1.0 - kHides;
+        return clear < 1.0 - most;
     };
     // Where each stroke goes behind smoke or comes out of it: a number of a point, and the part of the way to the next.
     struct Looked
@@ -301,6 +327,71 @@ void hideBehind(const std::vector<const Moments*>& smokes, const Projection& pro
     *strokes = std::move(out);
 }
 
+// Makes strokes thinner where they are behind any of these, the more it hides of them. A thin line of ink gets paler.
+void thinBehind(const std::vector<const Moments*>& smokes, const Projection& projection, Strokes* strokes)
+{
+    if (smokes.empty() || strokes->strokes.empty())
+        return;
+    const auto clearAt = [&](const StrokePoint& p) {
+        const GfVec3d from = projection.worldAt(p.p, 0.0), to = projection.worldAt(p.p, double(p.depth));
+        double clear = 1.0;
+        for (const Moments* const smoke : smokes)
+            clear *= smoke->clearOn(from, to);
+        return float(clear);
+    };
+    std::vector<std::vector<StrokePoint>> thinned(strokes->strokes.size());
+    WorkParallelForN(thinned.size(), [&](size_t begin, size_t end) {
+        for (size_t i = begin; i < end; ++i)
+        {
+            const Stroke& stroke = strokes->strokes[i];
+            std::vector<StrokePoint>& out = thinned[i];
+            out.reserve(stroke.end - stroke.begin);
+            const auto add = [&](StrokePoint point, float clear) {
+                const float part = smoothly(float(1.0 - kMistHides) - 0.05f, 0.95f, clear);
+                point.width *= part;
+                point.part *= part;
+                out.push_back(point);
+            };
+            if (StyleTable::isHidden(stroke.style))
+            {
+                out.assign(strokes->points.begin() + std::ptrdiff_t(stroke.begin),
+                           strokes->points.begin() + std::ptrdiff_t(stroke.end));
+                continue;
+            }
+            float before = clearAt(strokes->points[stroke.begin]);
+            add(strokes->points[stroke.begin], before);
+            std::vector<std::pair<StrokePoint, float>> between;
+            for (size_t p = stroke.begin; p + 1 < stroke.end; ++p)
+            {
+                const StrokePoint &a = strokes->points[p], &b = strokes->points[p + 1];
+                const int count = std::max(1, int(std::ceil(double((b.p - a.p).GetLength()) / (2.0 * kLookEvery))));
+                const float after = clearAt(b);
+                between.clear();
+                bool isClear = before > 0.999f && after > 0.999f;
+                for (int k = 1; k < count; ++k)
+                {
+                    const StrokePoint point = mix(a, b, double(k) / count);
+                    between.emplace_back(point, clearAt(point));
+                    isClear = isClear && between.back().second > 0.999f;
+                }
+                if (!isClear)
+                    for (const auto& [point, clear] : between)
+                        add(point, clear);
+                add(b, after);
+                before = after;
+            }
+        }
+    });
+    strokes->points.clear();
+    for (size_t i = 0; i < thinned.size(); ++i)
+    {
+        Stroke& stroke = strokes->strokes[i];
+        stroke.begin = strokes->points.size();
+        strokes->points.insert(strokes->points.end(), thinned[i].begin(), thinned[i].end());
+        stroke.end = strokes->points.size();
+    }
+}
+
 // Runs a function for each pixel of a picture: many at once, so it may write to that pixel only.
 template <class Do>
 void forPixels(const Field& field, Do&& run)
@@ -317,7 +408,8 @@ struct Soft
     Field alpha, whole, lit, heat, depth;
 };
 
-Soft soften(const ToneMap& map, double smooth)
+// `calm` is for the light, and no less than `smooth`.
+Soft soften(const ToneMap& map, double smooth, double calm)
 {
     const Field alpha = blur(map.alpha, smooth), whole = blur(map.whole, smooth);
     // With the smoke as the weight, so that nothing gets darker towards the border.
@@ -327,19 +419,20 @@ Soft soften(const ToneMap& map, double smooth)
         forPixels(field, [&](size_t i) { field.values[i] /= std::max(blurred.values[i], 1e-4f); });
         return field;
     };
-    return {alpha, whole, weighted(map.lit, map.whole, whole), weighted(map.heat, map.whole, whole),
+    Field lit = calm > smooth ? blurWithin(map.lit, map.whole, calm, 0.0f) : weighted(map.lit, map.whole, whole);
+    return {alpha, whole, std::move(lit), weighted(map.heat, map.whole, whole),
             weighted(map.depth, map.alpha, alpha)};
 }
 
 // Of the smoke in one frame and in those beside it. False if cancelled.
-bool softOf(const Moments& moments, const Frame& frame, const Scene& scene, double smooth,
+bool softOf(const Moments& moments, const Frame& frame, const Scene& scene, double smooth, double calm,
             const std::function<bool()>& cancelled, Soft* out)
 {
     const auto softAt = [&](size_t i, Soft* soft) {
         ToneMap map;
         if (!moments.all[i].first->look(frame, &scene, cancelled, &map))
             return false;
-        *soft = soften(map, smooth);
+        *soft = soften(map, smooth, calm);
         return true;
     };
     if (moments.all.size() == 1)
@@ -402,12 +495,22 @@ GfVec3f heatColor(const VolumeLook& look, float heat)
     return look.heatColors[next - 1] * (1.0f - t) + look.heatColors[next] * t;
 }
 
-Shapes shapesOf(const Soft& soft, const VolumeLook& look, double scale)
+// What says otherwise than the tone map where shapes have their borders.
+struct Cut
+{
+    std::optional<Field> border;                           // of the smoke: it is where this is above 0
+    std::optional<Facets> facets;
+    std::vector<float> lit, heat;                          // of each of them
+    std::function<Field(const Field&)> withEdge = nullptr;  // what makes another border for what is hot
+};
+
+Shapes shapesOf(const Soft& soft, const VolumeLook& look, const Cut& cut, double scale)
 {
     const auto within = [&](auto&& tone) {
         Field field(soft.alpha.width, soft.alpha.height);
         forPixels(field, [&](size_t i) {
-            field.values[i] = std::min(kSteep * (soft.alpha.values[i] - float(kHides)), float(tone(i)));
+            const float smoke = cut.border ? cut.border->values[i] : kSteep * (soft.alpha.values[i] - float(kHides));
+            field.values[i] = std::min(smoke, float(tone(i)));
         });
         // Before anything is drawn of them, so that no paint is where there is no border.
         return withoutSpecks(std::move(field), kLeastArea * scale * scale);
@@ -417,6 +520,13 @@ Shapes shapesOf(const Soft& soft, const VolumeLook& look, double scale)
     const size_t cuts = look.colors.empty() ? 0 : std::min(look.cuts.size(), look.colors.size() - 1);
     for (size_t k = 0; k < cuts; ++k)
     {
+        if (cut.facets)
+        {
+            const Field above = cut.facets->above(cut.lit, look.cuts[k]);
+            shapes.above.push_back(within([&](size_t i) { return above.values[i]; }));
+            shapes.below.push_back(within([&](size_t i) { return -above.values[i]; }));
+            continue;
+        }
         shapes.above.push_back(within([&](size_t i) { return soft.lit.values[i] - look.cuts[k]; }));
         shapes.below.push_back(within([&](size_t i) { return look.cuts[k] - soft.lit.values[i]; }));
     }
@@ -425,8 +535,20 @@ Shapes shapesOf(const Soft& soft, const VolumeLook& look, double scale)
         if (soft.alpha.values[i] > float(kHides))
             hottest = std::max(hottest, soft.heat.values[i]);
     for (size_t k = 0; k < heatsOf(look) && hottest > look.heatCuts[k]; ++k)
-        shapes.hot.push_back(within([&](size_t i) { return soft.heat.values[i] - look.heatCuts[k]; }));
-    if (!shapes.hot.empty())
+    {
+        const Field above = cut.facets ? cut.facets->above(cut.heat, look.heatCuts[k]) : Field();
+        Field hot = within([&](size_t i) { return cut.facets ? above.values[i] : soft.heat.values[i] - look.heatCuts[k]; });
+        if (cut.withEdge)
+        {
+            // What is hotter stays within what is less so.
+            hot = cut.withEdge(hot);
+            hot = within([&](size_t i) { return k == 0 ? hot.values[i] : std::min(hot.values[i], shapes.hot[k - 1].values[i]); });
+        }
+        shapes.hot.push_back(std::move(hot));
+    }
+    if (!shapes.hot.empty() && (cut.facets || cut.withEdge))
+        shapes.cold = within([&](size_t i) { return -shapes.hot.front().values[i]; });
+    else if (!shapes.hot.empty())
         shapes.cold = within([&](size_t i) { return look.heatCuts.front() - soft.heat.values[i]; });
     return shapes;
 }
@@ -559,9 +681,9 @@ std::vector<GfVec3f> stepsOf(const std::vector<Spot>& spots, const Volume& volum
 class Painter
 {
 public:
-    Painter(const VolumeInstance& instance, const Projection& projection, const Soft& soft, int margin, double scale,
-            StyleTable* styles)
-        : _instance(instance), _projection(projection), _soft(soft), _margin(margin), _scale(float(scale)),
+    Painter(const VolumeInstance& instance, const Projection& projection, const Soft& soft, int margin,
+            const GfVec2f& anchor, double scale, StyleTable* styles)
+        : _instance(instance), _projection(projection), _soft(soft), _margin(margin), _anchor(anchor), _scale(float(scale)),
           _styles(*styles)
     {
         const GfMatrix4d& transform = instance.placement->instances[size_t(instance.index)];
@@ -593,15 +715,116 @@ public:
         }
         const int outline = base + StyleTable::index(kLineOutline, false);
         // Where a surface ends the smoke that is the surface's outline.
-        if (_styles.draws(outline))
-            _addBorders(shapes.smoke, outline, [&](const GfVec2f& p) { return _soft.whole.sample(p) > kGoesOn; },
-                        kEndHidden, out);
+        if (!_styles.draws(outline))
+            return;
+        const auto isCut = [&](const GfVec2f& p) { return _soft.whole.sample(p) > kGoesOn; };
+        const float lost = std::clamp(placement.look.lost, 0.0f, 1.0f);
+        if (lost <= 0.0f)
+        {
+            _addBorders(shapes.smoke, outline, isCut, kEndHidden, out);
+            return;
+        }
+        // Light eats the line up from its side on, so the paper and the smoke are one there.
+        const Field alpha = blur(_soft.alpha, kFormSmooth * double(_scale));
+        const GfVec2f light = GfVec2f(kLight[0], kLight[1]).GetNormalized();
+        const float apart = std::max(3.0f * _scale, 1.0f), limit = 1.0f + kLostStray - (2.0f + kLostStray + kLosing) * lost;
+        const auto shownAt = [&](const GfVec2f& p) {
+            const GfVec2f x(apart, 0.0f), y(0.0f, apart);
+            const GfVec2f out(alpha.sample(p - x) - alpha.sample(p + x), alpha.sample(p - y) - alpha.sample(p + y));
+            const GfVec2f in = (p - _anchor) / (kLostCell * _scale);
+            const float stray = kLostStray * float(kNoiseScale * 0.5 * noise(GfVec3d(double(in[0]), double(in[1]), 0.5), 91u));
+            return 1.0f - smoothly(limit, limit + kLosing, GfDot(out.GetNormalized(), light) + stray);
+        };
+        const size_t first = out->points.size();
+        _addBorders(shapes.smoke, outline, [&](const GfVec2f& p) { return isCut(p) || shownAt(p) < 0.05f; }, kEndPoint, out);
+        for (size_t i = first; i < out->points.size(); ++i)
+        {
+            const float part = shownAt(out->points[i].p + GfVec2f(float(_margin)));
+            out->points[i].width *= part;
+            out->points[i].part = part;
+        }
     }
 
-    // `order` is that of the first area, and there are fewer than kAreas.
-    static constexpr int kAreas = 128;
+    // Marks of a pen, over all areas of the volume.
+    void addMarks(const Shapes& shapes, const std::vector<Mark>& marks, const LineStyle& pen, int order, Strokes* out)
+    {
+        const VolumeLook& look = _instance.placement->look;
+        std::map<int, int> known;
+        const auto styleOf = [&](int kind, const GfVec3f& color, int over) {
+            const auto [found, isNew] = known.emplace(kind, 0);
+            if (isNew)
+            {
+                LineStyle style = pen;
+                style.color = color;
+                found->second = _styles.addArea(style, order + over);
+            }
+            return found->second;
+        };
+        const bool hasTones = look.marks == VolumeLook::Marks::kRibbons && !look.colors.empty() &&
+                              (look.markStyle.IsEmpty() || !_styles.says(look.markStyle, &StyleEdits::color));
+        for (const Mark& mark : marks)
+        {
+            int style = -1;
+            if (hasTones)
+            {
+                // A ribbon has the colors of the smoke, but not the one it lies on.
+                const GfVec2f& middle = mark.points[mark.points.size() / 2];
+                const int tones = int(look.colors.size()), heats = int(heatsOf(look));
+                int hot = 0, tone = 0;
+                while (hot < std::min(heats, int(shapes.hot.size())) && shapes.hot[size_t(hot)].sample(middle) > 0.0f)
+                    ++hot;
+                while (tone + 1 < tones && tone < int(shapes.above.size()) && shapes.above[size_t(tone)].sample(middle) > 0.0f)
+                    ++tone;
+                if (hot > 0)
+                {
+                    const int to = hot < heats ? hot : hot >= 2 ? hot - 2 : 0;
+                    style = styleOf(100 + to, look.heatColors[size_t(to)], 0);
+                }
+                else
+                {
+                    const bool isDarker = tone > 0 && (tone + 1 == tones || (mark.id & 3u) == 0u);
+                    const int to = isDarker ? tone - 1 : std::min(tone + 1, tones - 1);
+                    style = styleOf(to, look.colors[size_t(to)], 0);
+                }
+            }
+            else
+                style = mark.isPale ? styleOf(1, look.lightColor.value_or(pen.color), 1) : styleOf(0, pen.color, 0);
+            _add(mark.points, false, style, kEndPoint, out);
+            for (size_t i = 0; i < mark.widths.size(); ++i)
+            {
+                StrokePoint& point = out->points[out->strokes.back().begin + i];
+                point.width = mark.widths[i];
+                point.part = mark.widths[i] / pen.width;
+            }
+        }
+    }
+
+    // The pen of a volume's marks. Nothing if it has none.
+    static std::optional<LineStyle> penOf(const VolumeLook& look, const StyleTable& styles, float scale)
+    {
+        float width = 0.0f;
+        switch (look.marks)
+        {
+        case VolumeLook::Marks::kNone: return std::nullopt;
+        case VolumeLook::Marks::kContours: width = 4.2f; break;
+        case VolumeLook::Marks::kEngraving: width = 0.86f * look.markSpacing; break;
+        case VolumeLook::Marks::kHatching: width = 1.9f; break;
+        case VolumeLook::Marks::kDots: width = 1.15f * look.markSpacing; break;
+        case VolumeLook::Marks::kRibbons: width = 0.62f * look.markSpacing; break;
+        }
+        LineStyle pen;
+        pen.width = width * scale;
+        pen.color = kMarkInk;
+        pen = styles.edited(pen, look.markStyle);
+        if (!pen.show || !(pen.width > 0.0f) || !(look.markSpacing > 0.0f))
+            return std::nullopt;
+        return pen;
+    }
+
+    // `order` is that of the first area. What fills a volume has fewer than kFillAreas, and its marks have the rest.
+    static constexpr int kFillAreas = 128, kAreas = kFillAreas + 2;
     // With strokes over areas of both.
-    static constexpr size_t kMostHeats = 16, kMostTones = kAreas / 2 - kMostHeats;
+    static constexpr size_t kMostHeats = 16, kMostTones = kFillAreas / 2 - kMostHeats;
 
     // A stroke at each place, over areas of the same tones: nothing is open between two strokes. What a place has of
     // its stroke is set.
@@ -759,7 +982,7 @@ public:
     // Nothing if nothing is painted.
     static std::optional<LineStyle> paintOf(const VolumeLook& look, const StyleTable& styles, float scale)
     {
-        if (look.fill == VolumeLook::Fill::kNone || look.colors.empty())
+        if (look.fill == VolumeLook::Fill::kNone || look.fill == VolumeLook::Fill::kMist || look.colors.empty())
             return std::nullopt;
         LineStyle paint;
         paint.width = kBrush * scale;
@@ -815,6 +1038,17 @@ public:
                         (heats > 0 && _soft.heat.values[i] > look.heatCuts.front()))
                         shape.values[i] = std::min(shape.values[i], depth.values[i] - kInset);
                 });
+                if (tone > 0 && look.fill == VolumeLook::Fill::kLayers && look.shadow > 0.0f)
+                {
+                    // Of this layer, on those below it.
+                    Field shadow(shape.width, shape.height);
+                    const GfVec2f way = kShadowWay * look.shadow * _scale;
+                    forPixels(shadow, [&](size_t i) {
+                        const GfVec2f p(float(i % size_t(shape.width)) + 0.5f, float(i / size_t(shape.width)) + 0.5f);
+                        shadow.values[i] = std::min(shape.sample(p - way), depth.values[i] - kInset);
+                    });
+                    _fill(shadow, paint, look.colors[tone - 1] * kLayerShadow, order++, out);
+                }
                 _fill(shape, paint, look.colors[tone], order++, out);
             }
             for (size_t heat = 0; heat < heats; ++heat)
@@ -867,7 +1101,7 @@ private:
     void _fill(const Field& shape, LineStyle paint, const GfVec3f& color, int order, Strokes* out)
     {
         paint.color = color;
-        const float brush = std::max(paint.width, kLeastBrush), edge = std::max(kEdge * brush, 1.0f);
+        const float brush = std::max(paint.width, kLeastBrush), edge = std::max((_isSharp() ? kSharpEdge : kEdge) * brush, 1.0f);
         const float overlap = std::max(kOverlap * brush, 1.0f);
         // Paint takes the width of its brush from the style.
         std::map<float, int> known;
@@ -906,6 +1140,14 @@ private:
         for (const Layer& layer : layers)
             for (const Border& border : layer.borders)
                 _add(border, true, styleOf(layer.width), kEndPoint, out);
+    }
+
+    bool _isSharp() const
+    {
+        const VolumeLook& look = _instance.placement->look;
+        return look.fill == VolumeLook::Fill::kFacets ||
+               (look.edgeAmount > 0.0f &&
+                (look.edge == VolumeLook::Edge::kJagged || look.edge == VolumeLook::Edge::kTongues));
     }
 
     // Whether a surface in the smoke, or before it, takes the smoke away at a pixel.
@@ -989,6 +1231,7 @@ private:
     const Projection& _projection;
     const Soft& _soft;
     int _margin;
+    GfVec2f _anchor;  // a pixel that goes with the volume
     float _scale;
     StyleTable& _styles;
     GfMatrix4d _toPlace;
@@ -1010,6 +1253,220 @@ void append(Strokes&& more, Strokes* strokes)
     }
 }
 
+// The numbers of a field where there is little smoke or none, taken from the smoke that is nearest. Far from any it is
+// `none`.
+void goOn(const Field& weight, double sigma, float none, Field* field)
+{
+    const Field wide = blurWithin(*field, weight, sigma, none);
+    forPixels(*field, [&](size_t i) {
+        const float own = smoothly(0.1f, 0.45f, weight.values[i]);
+        field->values[i] = field->values[i] * own + wide.values[i] * (1.0f - own);
+    });
+}
+
+// Whether shapes go by something else than the tone map.
+bool isShaped(const VolumeLook& look)
+{
+    return look.fill == VolumeLook::Fill::kFacets || (look.edge != VolumeLook::Edge::kSmooth && look.edgeAmount > 0.0f);
+}
+
+// The smoke of one volume as shapes and marks need it. Everything is in pixels of the larger picture.
+class Shaper
+{
+public:
+    Shaper(const VolumeInstance& instance, const Smoke& smoke, const Frame& frame, const Projection& projection,
+           const Scene& scene, int margin, double scale)
+        : _instance(instance), _look(instance.placement->look), _smoke(smoke), _frame(frame), _projection(projection),
+          _scene(scene), _margin(margin), _scale(float(scale)), _toWorld(instance.placement->instances[size_t(instance.index)])
+    {
+        // Patterns are counted from the volume's own place, so they go with it and do not when its smoke changes.
+        const GfVec3d origin = _toWorld.ExtractTranslation();
+        GfVec2f pixel;
+        const GfVec2f corner(frame.window.GetMin());
+        _anchor = corner;
+        const double far = -frame.view.Transform(smoke.middle())[2], own = -frame.view.Transform(origin)[2];
+        const bool isParallel = frame.projection[2][3] == 0.0;
+        // If that is a sensible one.
+        const bool isNear = isParallel || (own > 0.25 * far && own < 4.0 * far);
+        if (isNear && projection.pixelOf(origin, &pixel) && (pixel - corner).GetLength() < 1e5f)
+            _anchor = pixel;
+        _anchor += GfVec2f(float(margin));
+        _far = isNear ? own : far;
+        _pixels = 1.0 / (pixelSize(frame) * (isParallel ? 1.0 : _far));
+    }
+
+    const GfVec2f& anchor() const { return _anchor; }
+
+    // How near the smoke is in pixels, from the volume's own place.
+    Field heightOf(const Soft& soft, double sigma) const
+    {
+        const GfMatrix4d toView = _frame.projection.GetInverse();
+        Field height(soft.depth.width, soft.depth.height);
+        forPixels(height, [&](size_t i) {
+            if (soft.alpha.values[i] > 0.0f)
+                height.values[i] = float((_far + toView.Transform(GfVec3d(0.0, 0.0, 2.0 * double(soft.depth.values[i]) - 1.0))[2]) * _pixels);
+        });
+        return blurWithin(std::move(height), soft.alpha, sigma, 0.0f);
+    }
+
+    // Changes what the tones are cut from, and says where shapes have their borders.
+    Cut cutOf(const Field& height, Soft* soft) const
+    {
+        Cut cut;
+        if (_look.fill == VolumeLook::Fill::kLayers)
+        {
+            // From 0 at the middle of the smoke, or behind it, to 1 where it is nearest.
+            const GfVec3d near = _frame.view.GetInverse().TransformDir(GfVec3d(0.0, 0.0, 1.0)).GetNormalized();
+            const GfVec3d camera = _frame.view.GetInverse().Transform(GfVec3d(0.0));
+            const GfVec2d spread = _smoke.spreadOn(camera, near);
+            const double from = (spread[0] + _far) * _pixels, most = std::max(kNearest * spread[1] * _pixels, 1e-3);
+            forPixels(soft->lit, [&](size_t i) {
+                soft->lit.values[i] = float(std::clamp((double(height.values[i]) - from) / most, 0.0, 1.0));
+            });
+        }
+        if (!isShaped(_look))
+            return cut;
+        const EdgeLook edge{_look.edge, _look.edgeSize * _scale, _look.edgeAmount, _anchor};
+        const bool isFaceted = _look.fill == VolumeLook::Fill::kFacets;
+        const double wide = std::max({double(reachOf(edge)) * 0.5, isFaceted ? 0.4 * double(_look.facets * _scale) : 0.0, 2.0});
+        Field nearness = height;
+        goOn(soft->whole, wide, 0.0f, &soft->lit);
+        goOn(soft->whole, wide, 0.0f, &soft->heat);
+        // Where all smoke near is hidden, so is what grows out of it.
+        goOn(soft->alpha, wide, 1.0f, &soft->depth);
+        if (isFaceted)
+        {
+            goOn(soft->whole, wide, 0.0f, &nearness);
+            const Facets& facets = cut.facets.emplace(soft->alpha.width, soft->alpha.height, _look.facets * _scale, _anchor);
+            cut.lit = facets.meansOf(soft->lit);
+            cut.heat = facets.meansOf(soft->heat);
+            const std::vector<GfVec3f> normals = facets.normalsOf(nearness);
+            for (size_t i = 0; i < normals.size(); ++i)
+                cut.lit[i] += kFacing * (GfDot(normals[i], kLight) - kLight[2]);
+            soft->lit = facets.spread(cut.lit);
+            soft->heat = facets.spread(cut.heat);
+        }
+        Field whole = isFaceted ? cut.facets->flattened(soft->whole) : soft->whole;
+        forPixels(whole, [&](size_t i) { whole.values[i] = kSteep * (whole.values[i] - float(kHides)); });
+        const auto up = [this, soft](const GfVec2f& p) {
+            const GfVec2f way = flowAt(p, soft->depth) + GfVec2f(0.0f, 0.6f);
+            return way.GetLength() > 0.05f ? way.GetNormalized() : GfVec2f(0.0f, 1.0f);
+        };
+        if (edge.edge != VolumeLook::Edge::kSmooth && edge.amount > 0.0f)
+        {
+            whole = withEdge(withoutSpecks(std::move(whole), kLeastArea * _scale * _scale), edge, up);
+            cut.withEdge = [edge, up](const Field& shape) { return withEdge(shape, edge, up); };
+        }
+        // Surfaces hide the smoke as before, and also what has grown out of it.
+        const bool hides = _frame.settings.hideOccluded;
+        forPixels(whole, [&](size_t i) {
+            float& value = whole.values[i];
+            if (value <= 0.0f || !hides)
+                return;
+            if (soft->whole.values[i] > float(kHides))
+                value = std::min(value, kSteep * (soft->alpha.values[i] / soft->whole.values[i] - float(kHides)));
+            else
+            {
+                const GfVec2f p(float(i % size_t(whole.width)) + 0.5f - float(_margin),
+                                float(i / size_t(whole.width)) + 0.5f - float(_margin));
+                const GfVec3d from = _projection.worldAt(p, 0.0);
+                if (_scene.firstHit(from, _projection.worldAt(p, std::clamp(double(soft->depth.values[i]), 0.0, 1.0))) < 1.0)
+                    value = -1.0f;
+            }
+        });
+        cut.border = std::move(whole);
+        return cut;
+    }
+
+    // Where the smoke goes in the picture at a place, one long. 0 if nothing says it, or if it goes nowhere.
+    GfVec2f flowAt(const GfVec2f& p, const Field& depth) const
+    {
+        const Volume& volume = *_instance.volume;
+        if (!volume.flow.isValid())
+            return GfVec2f(0.0f);
+        const GfVec2f pixel = p - GfVec2f(float(_margin));
+        const GfVec3d world = _projection.worldAt(pixel, std::clamp(double(depth.sample(p)), 0.0, 1.0));
+        const GfVec3d place = volume.toObject.GetInverse().Transform(_toWorld.GetInverse().Transform(world));
+        GfVec3d way = _toWorld.TransformDir(GfVec3d(volume.flow.at(place)));
+        const double length = way.GetLength();
+        GfVec2f to;
+        if (!std::isfinite(length) || length < 1e-9 || !_projection.pixelOf(world + way * (1.0 / (length * _pixels)), &to))
+            return GfVec2f(0.0f);
+        // About as many pixels as it goes across the view, for one along it.
+        to -= pixel;
+        return to.GetLength() > 0.02f ? to.GetNormalized() : GfVec2f(0.0f);
+    }
+
+    std::vector<Mark> marksOf(const Soft& soft, const Field& lit, const Shapes& shapes, const Field& height,
+                              const LineStyle& pen) const
+    {
+        Form form;
+        form.inside = shapes.smoke;
+        form.height = height;
+        form.dark = lit;
+        const float hottest = _look.heatCuts.empty() ? 2.0f : _look.heatCuts.front();
+        forPixels(form.dark, [&](size_t i) {
+            // What is hot has light of its own.
+            const float glow = soft.heat.values[i] > 0.0f ? smoothly(0.4f * hottest, 1.1f * hottest, soft.heat.values[i]) : 0.0f;
+            form.dark.values[i] = (1.0f - _shareOf(form.dark.values[i])) * (1.0f - glow);
+        });
+        MarkLook look;
+        look.marks = _look.marks;
+        look.pattern = _look.pattern;
+        look.isOfLight = _look.marksLight;
+        look.hasRelief = _look.lightColor.has_value();
+        look.spacing = std::max(_look.markSpacing * _scale, 1.5f);
+        look.width = pen.width;
+        look.angle = _look.markAngle;
+        look.bend = _look.markBend;
+        look.scale = _scale;
+        look.anchor = _anchor;
+        const GfRect2i& window = _frame.window;
+        look.middle = GfVec2f(float(window.GetMinX()) + 0.5f * float(window.GetWidth()),
+                              float(window.GetMinY()) + 0.5f * float(window.GetHeight())) + GfVec2f(float(_margin));
+        look.reach = 0.5f * std::hypot(float(window.GetWidth()), float(window.GetHeight()));
+        const float apart = std::max(3.0f * _scale, 1.0f);
+        return findMarks(form, look, [&](const GfVec2f& p) {
+            if (_instance.volume->flow.isValid())
+                return flowAt(p, soft.depth);
+            // Along the forms, as strokes go: across the way in which they rise.
+            const GfVec2f x(apart, 0.0f), y(0.0f, apart);
+            const GfVec2f along(height.sample(p - y) - height.sample(p + y), height.sample(p + x) - height.sample(p - x));
+            return along.GetLength() > 1e-3f ? along.GetNormalized() : GfVec2f(0.0f);
+        });
+    }
+
+private:
+    // How lit smoke is from 0 in the darkest tone to 1 in the lightest: each of them has as much of that.
+    float _shareOf(float lit) const
+    {
+        const std::vector<float>& cuts = _look.cuts;
+        if (cuts.empty() || _look.fill == VolumeLook::Fill::kLayers)
+            return std::clamp((lit - kDarkest) / (kLightest - kDarkest), 0.0f, 1.0f);
+        const size_t count = cuts.size();
+        const float usual = count > 1 ? (cuts.back() - cuts.front()) / float(count - 1) : 0.3f;
+        const float step = std::max(usual, 1e-3f);
+        size_t tone = 0;
+        while (tone < count && lit > cuts[tone])
+            ++tone;
+        const float from = tone == 0 ? cuts.front() - step : cuts[tone - 1];
+        const float to = tone == count ? cuts.back() + step : cuts[tone];
+        return std::clamp((float(tone) + (lit - from) / std::max(to - from, 1e-3f)) / float(count + 1), 0.0f, 1.0f);
+    }
+
+    const VolumeInstance& _instance;
+    const VolumeLook& _look;
+    const Smoke& _smoke;
+    const Frame& _frame;
+    const Projection& _projection;
+    const Scene& _scene;
+    int _margin;
+    float _scale;
+    GfMatrix4d _toWorld;
+    GfVec2f _anchor;
+    double _far = 1.0, _pixels = 1.0;  // to the volume's own place, and how many pixels a unit of the scene is there
+};
+
 }  // namespace
 
 bool addVolumes(Scene& scene, const Frame& frame, const std::function<bool()>& cancelled, StyleTable* styles,
@@ -1022,7 +1479,6 @@ bool addVolumes(Scene& scene, const Frame& frame, const std::function<bool()>& c
     std::vector<Moments> smokes;
     smokes.reserve(volumes.size());
     std::vector<size_t> order;  // the farthest first
-    std::vector<const Moments*> seen;
     for (size_t i = 0; i < volumes.size(); ++i)
     {
         smokes.push_back(momentsOf(volumes[i], frame));
@@ -1035,14 +1491,23 @@ bool addVolumes(Scene& scene, const Frame& frame, const std::function<bool()>& c
         if (now.strength() <= 0.0)
             continue;
         order.push_back(i);
-        seen.push_back(&smokes[i]);
     }
     stats->volumes = order.size();
     const auto heightOf = [&](size_t i) { return frame.view.Transform(smokes[i].now().middle())[2]; };
     std::stable_sort(order.begin(), order.end(), [&](size_t a, size_t b) { return heightOf(a) < heightOf(b); });
     const bool hides = frame.settings.hideOccluded;
+    // What is behind these. Mist lets lines get thinner, and anything else cuts them off.
+    const auto hide = [&](const Moments* but, Strokes* lines) {
+        std::vector<const Moments*> thick, mist;
+        for (const size_t i : order)
+            if (&smokes[i] != but)
+                (volumes[i].placement->look.fill == VolumeLook::Fill::kMist ? mist : thick).push_back(&smokes[i]);
+        hideBehind(thick, projection, *styles, kHides, lines);
+        hideBehind(mist, projection, *styles, kMistHides, lines);
+        thinBehind(mist, projection, lines);
+    };
     if (hides)
-        hideBehind(seen, projection, *styles, strokes);
+        hide(nullptr, strokes);
 
     const double scale = styles->scale();
     // What the places of the strokes come to, once the frame is drawn.
@@ -1063,20 +1528,43 @@ bool addVolumes(Scene& scene, const Frame& frame, const std::function<bool()>& c
         const std::optional<LineStyle> paint = Painter::paintOf(look, *styles, float(scale));
         const bool isCarried = Painter::isCarried(look, paint);
         const double smooth = std::max(double(look.smooth), 0.0) * scale;
-        const double reach = isCarried ? kStrokeLength * double(paint->width) + 3.0 * kFormSmooth * scale
-                                       : 2.0 * double(kBrush) * scale;
-        const int margin = int(std::ceil(reach + 3.0 * smooth)) + 2;
+        const std::optional<LineStyle> pen = Painter::penOf(look, *styles, float(scale));
+        const double calm = std::max(double(look.calm) * scale, smooth);
+        const double markCalm = std::max(calm, kMarkCalm * scale);
+        const bool needsHeight = pen || look.fill == VolumeLook::Fill::kLayers || look.fill == VolumeLook::Fill::kFacets;
+        double reach = isCarried ? kStrokeLength * double(paint->width) + 3.0 * kFormSmooth * scale
+                                 : 2.0 * double(kBrush) * scale;
+        if (needsHeight)
+            reach = std::max(reach, 3.0 * kFormCalm * markCalm);
+        if (pen && look.markBend != 0.0f &&
+            (look.marks == VolumeLook::Marks::kEngraving || look.marks == VolumeLook::Marks::kHatching))
+            reach = std::max(reach, 3.0 * kBroad * scale);
+        if (pen && look.marks == VolumeLook::Marks::kRibbons)
+            reach += double(kRibbon * look.markSpacing) * 0.75 * scale;
+        if (look.fill == VolumeLook::Fill::kFacets)
+            reach += 1.5 * double(look.facets) * scale;
+        if (look.fill == VolumeLook::Fill::kLayers)
+            reach += double(look.shadow) * scale;
+        if (isShaped(look) && look.edge != VolumeLook::Edge::kSmooth)
+            reach += double(reachOf({look.edge, look.edgeSize, look.edgeAmount, {}}) + 2.0f * look.edgeSize) * scale;
+        const int margin = int(std::ceil(reach + 3.0 * std::max(smooth, calm))) + 2;
         Frame wider = frame;
         wider.width += 2 * margin;
         wider.height += 2 * margin;
         wider.window.Translate(GfVec2i(margin));
         Soft soft;
-        if (!softOf(smoke, wider, scene, smooth, cancelled, &soft))
+        if (!softOf(smoke, wider, scene, smooth, calm, cancelled, &soft))
             return false;
-        const Shapes shapes = shapesOf(soft, look, scale);
+        const Shaper shaper(instance, smoke.now(), frame, projection, scene, margin, scale);
+        const Field height = needsHeight ? shaper.heightOf(soft, kFormCalm * markCalm) : Field();
+        // Marks go by the light, also if the areas do not.
+        const Field lit = pen ? blurWithin(soft.lit, soft.whole, std::sqrt(std::max(markCalm * markCalm - calm * calm, 0.0)), 0.0f)
+                              : Field();
+        const Cut cut = shaper.cutOf(height, &soft);
+        const Shapes shapes = shapesOf(soft, look, cut, scale);
         if (cancelled())
             return false;
-        Painter painter(instance, projection, soft, margin, scale, styles);
+        Painter painter(instance, projection, soft, margin, shaper.anchor(), scale, styles);
         Strokes lines, areas;
         const int first = int(rank) * Painter::kAreas;
         if (isCarried)
@@ -1107,12 +1595,17 @@ bool addVolumes(Scene& scene, const Frame& frame, const std::function<bool()>& c
         else if (paint)
             painter.addPaint(shapes, *paint, first, &areas);
         painter.addLines(shapes, isCarried, &lines);
-        if (hides)
+        if (pen)
         {
-            std::vector<const Moments*> others = seen;
-            others.erase(std::find(others.begin(), others.end(), &smoke));
-            hideBehind(others, projection, *styles, &lines);
+            Strokes marks;
+            painter.addMarks(shapes, shaper.marksOf(soft, lit, shapes, height, *pen), *pen, first + Painter::kFillAreas, &marks);
+            stats->marks += marks.strokes.size();
+            if (hides)
+                hide(&smoke, &marks);
+            append(std::move(marks), &areas);
         }
+        if (hides)
+            hide(&smoke, &lines);
         stats->lines += lines.strokes.size();
         stats->areas += areas.strokes.size();
         append(std::move(areas), strokes);

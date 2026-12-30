@@ -18,6 +18,7 @@ struct VolumeStats
 {
     size_t volumes = 0;             // in the picture
     size_t lines = 0, areas = 0;    // strokes for their outlines, and for their paint
+    size_t marks = 0;               // and for their marks
     // Of the paint, those that the smoke carries along, how many of them are new in this frame, and of how many volumes
     // all are, because no frame is known that this one could go on from.
     size_t carried = 0, fresh = 0, anew = 0;

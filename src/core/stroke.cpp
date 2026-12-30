@@ -265,6 +265,7 @@ StrokePoint between(const StrokePoint& a, const StrokePoint& b, double distance)
     point.p = a.p + (b.p - a.p) * t;
     point.depth = a.depth + (b.depth - a.depth) * t;
     point.width = a.width + (b.width - a.width) * t;
+    point.part = a.part + (b.part - a.part) * t;
     point.place = a.place + (b.place - a.place) * double(t);
     point.distance = float(distance);
     return point;
@@ -318,6 +319,7 @@ StrokePoint mix(const StrokePoint& a, const StrokePoint& b, double t)
     point.p = a.p + (b.p - a.p) * float(t);
     point.depth = a.depth + (b.depth - a.depth) * float(t);
     point.width = a.width + (b.width - a.width) * float(t);
+    point.part = a.part + (b.part - a.part) * float(t);
     point.distance = a.distance + (b.distance - a.distance) * float(t);
     point.place = a.place + (b.place - a.place) * t;
     return point;
@@ -340,7 +342,7 @@ void addUnderlines(const StyleTable& styles, Strokes* strokes)
         for (size_t p = stroke.begin; p < stroke.end; ++p)
         {
             StrokePoint point = strokes->points[p];
-            point.width = styles.styles()[size_t(style)].width;
+            point.width = styles.styles()[size_t(style)].width * point.part;
             strokes->points.push_back(point);
         }
         stroke.begin = begin;

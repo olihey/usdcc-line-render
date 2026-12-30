@@ -289,8 +289,8 @@ class "LineVolumeAPI" (
 {
     token npr:volume:fill = "none" (
         displayName = "Fill"
-        allowedTokens = ["none", "shapes", "strokes"]
-        doc = "What is between its lines: nothing, each of its tones as a shape of one color, or strokes of a brush that go with the smoke. Strokes have no lines between the tones."
+        allowedTokens = ["none", "shapes", "strokes", "layers", "facets", "mist"]
+        doc = "What is between its lines: nothing, each of its tones as a shape of one color, or strokes of a brush that go with the smoke. Strokes have no lines between the tones. Layers are shapes that go by how near the smoke is, as cut paper, and facets are shapes with straight sides. Mist is nothing, too, but lines behind it get thinner bit by bit."
     )
     rel npr:volume:fill:style (
         displayName = "Fill Style"
@@ -303,7 +303,7 @@ class "LineVolumeAPI" (
     )
     color3f[] npr:volume:colors = [(0.045, 0.06, 0.11), (0.25, 0.29, 0.38), (0.8, 0.78, 0.72)] (
         displayName = "Colors"
-        doc = "One for each tone, from shadow to light."
+        doc = "One for each tone, from shadow to light, or for each layer, from the farthest to the nearest."
     )
     color3f npr:volume:hotColor = (1, 0.75, 0.35) (
         displayName = "Hot Color"
@@ -332,6 +332,70 @@ class "LineVolumeAPI" (
     float npr:volume:smooth = 2.2 (
         displayName = "Smooth"
         doc = "Pixels by which the tones are blurred before they are cut, in a picture as high as the reference height."
+    )
+    float npr:volume:calm = 0 (
+        displayName = "Calm"
+        doc = "The same for the light and the form alone, if it is more than Smooth. They get quiet, while the border of the smoke stays as sharp as it is."
+    )
+    float npr:volume:facetSize = 45 (
+        displayName = "Facet Size"
+        doc = "Of facets: how large one is, in pixels of a picture as high as the reference height."
+    )
+    float npr:volume:shadow = 0 (
+        displayName = "Shadow"
+        doc = "Of layers: how far each of them throws a shadow on those below it, in pixels of a picture as high as the reference height."
+    )
+    token npr:volume:marks = "none" (
+        displayName = "Marks"
+        allowedTokens = ["none", "contours", "engraving", "hatching", "dots", "ribbons"]
+        doc = "What a pen draws over the fill to show light and form: contour lines as on a map, parallel lines that get wider in the shadow, short strokes, dots, or long ribbons that go where the smoke goes."
+    )
+    rel npr:volume:marks:style (
+        displayName = "Marks Style"
+        doc = "The LineStyle of the marks. Its width is that of the widest ones. Without one they are dark ink, and ribbons have the colors of the smoke."
+    )
+    token npr:volume:marks:pattern = "plain" (
+        displayName = "Marks Pattern"
+        allowedTokens = ["plain", "crossed", "spiral", "loose"]
+        doc = "Crossed engraving and hatching have more sets of lines where it is dark. A spiral is one engraved line around the middle of the picture. Loose hatching and dots are not in rows."
+    )
+    token npr:volume:marks:tone = "shadow" (
+        displayName = "Marks Tone"
+        allowedTokens = ["shadow", "light"]
+        doc = "Where marks are widest: in the shadow, or in the light, for a pale pen on a dark ground."
+    )
+    color3f npr:volume:marks:lightColor (
+        displayName = "Marks Light Color"
+        doc = "The color of contour lines that face the light. The others are the dark ones then, and both together look like a relief. Without it all have the color of their style."
+    )
+    float npr:volume:marks:spacing = 9 (
+        displayName = "Marks Spacing"
+        doc = "From one mark to the next, in pixels of a picture as high as the reference height. For contour lines it is how much nearer the smoke comes from one to the next."
+    )
+    float npr:volume:marks:angle = 14 (
+        displayName = "Marks Angle"
+        doc = "Degrees from the horizontal, of engraving, hatching and rows of dots."
+    )
+    float npr:volume:marks:bend = 0.35 (
+        displayName = "Marks Bend"
+        doc = "How far the lines of engraving and hatching move up for each pixel that the smoke comes nearer. With 0 they are straight."
+    )
+    token npr:volume:edge = "smooth" (
+        displayName = "Edge"
+        allowedTokens = ["smooth", "broken", "scalloped", "jagged", "tongues"]
+        doc = "How the smoke ends, and what is hot in it: as it is, torn, in round lobes as a cloud in a comic, in spikes, or in tongues that go up as those of a flame."
+    )
+    float npr:volume:edge:size = 30 (
+        displayName = "Edge Size"
+        doc = "Of a lobe, a spike, a tongue or a tear, in pixels of a picture as high as the reference height."
+    )
+    float npr:volume:edge:amount = 0.5 (
+        displayName = "Edge Amount"
+        doc = "How far they get out of the smoke, from 0 to 1."
+    )
+    float npr:volume:lost = 0 (
+        displayName = "Lost Outline"
+        doc = "How much of the outline is left out, from the side of the light on: from 0 for none to 1 for all of it."
     )
     int npr:volume:frames = 1 (
         displayName = "Frames"

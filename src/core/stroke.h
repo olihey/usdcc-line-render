@@ -71,6 +71,8 @@ struct StrokePoint
     Round round = kRoundNot;
     // Of a line in a mirror: the ids of the mirror, which is what there is to pick. -1 for any other.
     pxr::GfVec3i mirror = pxr::GfVec3i(-1);
+    // What is left of the width that its style gives it, whatever then draws it: less in mist. `width` has it already.
+    float part = 1.0f;
 };
 
 // A point of the piece from a to b, from 0 at a to 1 at b.

@@ -37,6 +37,8 @@ add_library(usdcc_npr_core STATIC
     core/shadows.cpp
     core/shapes.cpp
     core/visibility.cpp
+    core/volumeForms.cpp
+    core/volumeMarks.cpp
     core/volumePaint.cpp
     core/style.cpp
     core/subdivision.cpp

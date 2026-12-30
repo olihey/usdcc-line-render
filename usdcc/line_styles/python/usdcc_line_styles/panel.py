@@ -61,10 +61,30 @@ FILL_TIPS = {
     "none": "Lines around the smoke, and between its light and its shadow.",
     "shapes": "Each tone is an area of one color.",
     "strokes": "Strokes of a brush that go with the smoke. Without a paint they are oil.",
+    "layers": "Shapes that go by how near the smoke is and not by its light, as cut paper.",
+    "facets": "Shapes with straight sides, as of something cut.",
+    "mist": "Nothing, but lines behind it get thinner bit by bit.",
 }
 FILL_TIP = "What is between the lines of the volumes that are selected, and of those below the selection."
 VOLUME_TITLES = {styles.COLORS_FROM: "Colors from", styles.COLORS: "Colors", styles.CUTS: "Cuts",
-                 styles.HEAT_COLORS: "Hot colors", styles.STRENGTH: "Strength", styles.HOTTEST: "Hottest"}
+                 styles.HEAT_COLORS: "Hot colors", styles.STRENGTH: "Strength", styles.HOTTEST: "Hottest",
+                 styles.SMOOTH: "Smooth", styles.CALM: "Calm", styles.FACET_SIZE: "Facet size", styles.SHADOW: "Shadow"}
+MARK_TITLES = {styles.MARKS: "Marks", styles.MARKS_PATTERN: "Pattern", styles.MARKS_TONE: "Widest in",
+               styles.MARKS_SPACING: "Spacing", styles.MARKS_ANGLE: "Angle", styles.MARKS_BEND: "Bend",
+               styles.MARKS_LIGHT_COLOR: "Light side"}
+EDGE_TITLES = {styles.EDGE: "Edge", styles.EDGE_SIZE: "Size", styles.EDGE_AMOUNT: "Amount", styles.LOST: "Lost outline"}
+ALL_VOLUME_TITLES = {**VOLUME_TITLES, **MARK_TITLES, **EDGE_TITLES}
+# Of a number: from, to, a step and digits after the point.
+VOLUME_NUMBERS = {
+    styles.STRENGTH: (0, 1e9, None, 5), styles.HOTTEST: (0, 1e9, None, 5),
+    styles.SMOOTH: (0, 100, 0.5, 2), styles.CALM: (0, 100, 1, 2),
+    styles.FACET_SIZE: (2, 400, 5, 1), styles.SHADOW: (0, 100, 1, 1),
+    styles.MARKS_SPACING: (2, 400, 1, 2), styles.MARKS_ANGLE: (-360, 360, 5, 1), styles.MARKS_BEND: (-4, 4, 0.05, 2),
+    styles.EDGE_SIZE: (2, 400, 5, 1), styles.EDGE_AMOUNT: (0, 1, 0.1, 2), styles.LOST: (0, 1, 0.1, 2),
+}
+# What a value starts with when it is turned on, if the renderer has none, or one that does nothing.
+VOLUME_STARTS = {styles.CALM: 9.0, styles.SHADOW: 6.0, styles.LOST: 0.5, styles.MARKS: "engraving", styles.EDGE: "scalloped",
+                 styles.MARKS_LIGHT_COLOR: Gf.Vec3f(0.93, 0.92, 0.88)}
 VOLUME_TIPS = {
     styles.COLORS_FROM: "Whether smoke and fire have the colors of the volume's material. Those below are for what it "
                         "does not say, and win over it unless this says The material. Off: they win.",
@@ -76,6 +96,23 @@ VOLUME_TIPS = {
                      "shrink with that.",
     styles.HOTTEST: "The heat that counts as hot as can be, in the unit of the file. Off: that is the hottest place of "
                     "each picture, and in an animation the border of a fire moves with that.",
+    styles.SMOOTH: "Pixels by which the smoke is blurred before its shapes are found.",
+    styles.CALM: "The same for light and form alone, if it is more. They get quiet and the border stays sharp, which also "
+                 "takes flicker out of an animation.",
+    styles.FACET_SIZE: "Of facets, in pixels.",
+    styles.SHADOW: "Of layers of paper: how far each throws a shadow on those below it, in pixels.",
+    styles.MARKS: "What a pen draws over the paint for light and form.",
+    styles.MARKS_PATTERN: "Crossed is for engraved lines and hatching, a spiral for engraved lines, and loose for "
+                          "hatching and dots.",
+    styles.MARKS_TONE: "Where marks are widest. The light is for a pale pen on a dark ground.",
+    styles.MARKS_SPACING: "Pixels from one mark to the next, or of depth from one contour line to the next.",
+    styles.MARKS_ANGLE: "Degrees from the horizontal.",
+    styles.MARKS_BEND: "How far lines move up where the smoke comes nearer. 0 for straight ones.",
+    styles.MARKS_LIGHT_COLOR: "The color of contour lines that face the light. With it the lines look like a relief.",
+    styles.EDGE: "How the smoke ends, and what is hot in it.",
+    styles.EDGE_SIZE: "Of a lobe, a spike, a tongue or a tear, in pixels.",
+    styles.EDGE_AMOUNT: "How far they get out of the smoke.",
+    styles.LOST: "How much of the outline is left out, from the side of the light on.",
 }
 HOLD_TIP = ("Takes the strength and the heat that the renderer found for the picture in the viewport, and gives them "
             "to the volumes, so that all frames have the same. Go to a frame with much smoke first.")
@@ -206,6 +243,7 @@ class StylePanel(QtWidgets.QWidget):
         layout.addWidget(self.selection)
         layout.addWidget(self._preset_row(presets))
         layout.addWidget(self._volume_group())
+        layout.addWidget(self._marks_group())
         layout.addWidget(self._lines_group())
         layout.addWidget(self._motion_group())
         layout.addWidget(self._style_group())
@@ -357,17 +395,50 @@ class StylePanel(QtWidgets.QWidget):
         self.cuts_edit.editingFinished.connect(self._cuts_edited)
         self.volume_editors = {styles.COLORS_FROM: self.source_box, styles.COLORS: self.tones,
                                styles.CUTS: self.cuts_edit, styles.HEAT_COLORS: self.heats}
-        for name in (styles.STRENGTH, styles.HOTTEST):
+        for name, (least, most, step, digits) in VOLUME_NUMBERS.items():
             box = QtWidgets.QDoubleSpinBox()
-            box.setRange(0, 1e9)
-            box.setDecimals(5)
-            box.setSpecialValueText("From the picture")  # 0
-            box.setStepType(QtWidgets.QAbstractSpinBox.StepType.AdaptiveDecimalStepType)
+            box.setRange(least, most)
+            box.setDecimals(digits)
+            if step is None:
+                box.setSpecialValueText("From the picture")  # 0
+                box.setStepType(QtWidgets.QAbstractSpinBox.StepType.AdaptiveDecimalStepType)
+            else:
+                box.setSingleStep(step)
             box.setKeyboardTracking(False)  # One undo step for a number that is typed
             box.valueChanged.connect(lambda number, name=name: self._set_volume_value(name, float(number)))
             self.volume_editors[name] = box
+        for name in (styles.MARKS, styles.MARKS_PATTERN, styles.MARKS_TONE, styles.EDGE):
+            words = QtWidgets.QComboBox()
+            for _, title in styles.VOLUME_WORDS[name]:
+                words.addItem(title)
+            words.activated.connect(
+                lambda index, name=name: self._set_volume_value(name, styles.VOLUME_WORDS[name][index][0]))
+            self.volume_editors[name] = words
+        self.light_button = QtWidgets.QPushButton()
+        self.light_button.clicked.connect(self._pick_light_color)
+        self._light_color = VOLUME_STARTS[styles.MARKS_LIGHT_COLOR]
+        self.volume_editors[styles.MARKS_LIGHT_COLOR] = self.light_button
         self.volume_checks = {}
-        for line, (name, title) in enumerate(VOLUME_TITLES.items(), 2):
+        self._add_volume_rows(grid, 2, VOLUME_TITLES)
+        self.hold_button = QtWidgets.QPushButton("Hold for Animation")
+        self.hold_button.setObjectName("lineStylesHold")
+        self.hold_button.setToolTip(HOLD_TIP)
+        self.hold_button.clicked.connect(self._hold)
+        grid.addWidget(self.hold_button, 2 + len(VOLUME_TITLES), 0, 1, 3)
+        return self.volume_group
+
+    def _marks_group(self) -> QtWidgets.QWidget:
+        """What is drawn over the paint of volumes, and how they end. After _volume_group(), which makes the editors."""
+        self.marks_group = QtWidgets.QGroupBox("Volume Marks and Edge")
+        grid = QtWidgets.QGridLayout(self.marks_group)
+        grid.setColumnStretch(1, 1)
+        self._add_style_row(grid, 0, styles.MARKS_STYLE, "Pen")
+        self._add_volume_rows(grid, 1, MARK_TITLES)
+        self._add_volume_rows(grid, 1 + len(MARK_TITLES), EDGE_TITLES)
+        return self.marks_group
+
+    def _add_volume_rows(self, grid: QtWidgets.QGridLayout, first: int, titles: dict) -> None:
+        for line, (name, title) in enumerate(titles.items(), first):
             check = QtWidgets.QCheckBox(title)
             check.setObjectName("lineStylesHas." + name)
             check.toggled.connect(lambda on, name=name: self._volume_value_toggled(name, on))
@@ -375,12 +446,6 @@ class StylePanel(QtWidgets.QWidget):
             grid.addWidget(check, line, 0)
             grid.addWidget(self.volume_editors[name], line, 1, 1, 2)
             self.volume_checks[name] = check
-        self.hold_button = QtWidgets.QPushButton("Hold for Animation")
-        self.hold_button.setObjectName("lineStylesHold")
-        self.hold_button.setToolTip(HOLD_TIP)
-        self.hold_button.clicked.connect(self._hold)
-        grid.addWidget(self.hold_button, 2 + len(VOLUME_TITLES), 0, 1, 3)
-        return self.volume_group
 
     def _style_group(self) -> QtWidgets.QWidget:
         self.style_group = QtWidgets.QGroupBox("Style")
@@ -527,6 +592,7 @@ class StylePanel(QtWidgets.QWidget):
         # Beside anything else it would only be in the way.
         has_volumes = bool(styles.volumes(self._prims, MOST_PRIMS_SEARCHED))
         self.volume_group.setVisible(has_volumes)
+        self.marks_group.setVisible(has_volumes)
         self._volumes_animated = False
         if has_volumes:
             self._fill_volume(read)
@@ -579,6 +645,8 @@ class StylePanel(QtWidgets.QWidget):
                 add("%s (above)" % styles.label(stage, found.style), (INHERIT, None), "From %s" % found.source)
         add("No style", (NO_STYLE, None),
             "Ink for shapes and oil for strokes, whatever the prims above ask for." if relationship == styles.FILL_STYLE
+            else "Dark ink, or the colors of the smoke for ribbons, whatever the prims above ask for."
+            if relationship == styles.MARKS_STYLE
             else "Only the renderer's settings, whatever the prims above ask for.")
         if self._styles:
             separator()
@@ -680,6 +748,7 @@ class StylePanel(QtWidgets.QWidget):
 
     def _fill_volume(self, prims) -> None:
         self._fill_row(styles.FILL_STYLE, prims)
+        self._fill_row(styles.MARKS_STYLE, prims)
         time = usdcc.usd.current_time(self._stage)
         titles = dict(styles.FILLS)
         own = [styles.value(prim, styles.FILL, time) for prim in prims]
@@ -708,7 +777,7 @@ class StylePanel(QtWidgets.QWidget):
         self.fill_box.setEnabled(not keyed)
         self.fill_box.setToolTip(ANIMATED_MOTION_TIP if keyed else FILL_TIP)
 
-        for name, title in VOLUME_TITLES.items():
+        for name, title in ALL_VOLUME_TITLES.items():
             names = self._names_of(name)
             animated = any(styles.is_animated(prim, one) for prim in prims for one in names)
             has_value = any(styles.value(prim, one, time) is not None for prim in prims for one in names)
@@ -732,9 +801,12 @@ class StylePanel(QtWidgets.QWidget):
             self.volume_editors[name].show_colors(value)
         elif name == styles.CUTS:
             self.cuts_edit.setText(styles.format_dashes(value))
-        elif name == styles.COLORS_FROM:
-            words = [word for word, _ in styles.SOURCES]
-            self.source_box.setCurrentIndex(words.index(value) if value in words else -1)
+        elif name in styles.VOLUME_WORDS:
+            words = [word for word, _ in styles.VOLUME_WORDS[name]]
+            self.volume_editors[name].setCurrentIndex(words.index(value) if value in words else -1)
+        elif name == styles.MARKS_LIGHT_COLOR:
+            self._light_color = VOLUME_STARTS[name] if value is None else Gf.Vec3f(*value)
+            _show_color(self.light_button, self._light_color)
         else:
             self.volume_editors[name].setValue(value)
 
@@ -894,9 +966,21 @@ class StylePanel(QtWidgets.QWidget):
 
             self._change_volume(clear)
             return
-        # What was found before, so nothing changes by that. 0 is as good as nothing.
+        # What was found before, so nothing changes by that. One that does nothing gets another to begin with.
         time = usdcc.usd.current_time(self._stage)
-        self._change_volume(lambda prim: styles.set_value(prim, name, styles.painted(prim, name, time)[0] or 1.0))
+
+        def start(prim):
+            value, source = styles.painted(prim, name, time)
+            if source is None and name in VOLUME_STARTS:
+                value = VOLUME_STARTS[name]
+            styles.set_value(prim, name, 1.0 if not value and name in (styles.STRENGTH, styles.HOTTEST) else value)
+
+        self._change_volume(start)
+
+    def _pick_light_color(self) -> None:
+        color = QtWidgets.QColorDialog.getColor(_to_qcolor(self._light_color), self, "Color of the Light Side")
+        if color.isValid():
+            self._set_volume_value(styles.MARKS_LIGHT_COLOR, _to_linear(color))
 
     @staticmethod
     def _names_of(name: str) -> tuple:

@@ -428,12 +428,19 @@ class "LineVolumeAPI" (
     doc = "How the smoke of a Volume is painted, for itself and all volumes below it. Its border is an outline and those between its tones are creases, so its lines have the styles of those."
 )
 {
+    float npr:volume:calm = 0 (
+        customData = {
+            string userDocBrief = "The same for the light and the form alone, if it is more than Smooth."
+        }
+        displayName = "Calm"
+        doc = "The same for the light and the form alone, if it is more than Smooth. They get quiet, while the border of the smoke stays as sharp as it is."
+    )
     color3f[] npr:volume:colors = [(0.045, 0.06, 0.11), (0.25, 0.29, 0.38), (0.8, 0.78, 0.72)] (
         customData = {
-            string userDocBrief = "One for each tone, from shadow to light."
+            string userDocBrief = "One for each tone, from shadow to light, or for each layer, from the farthest to the nearest."
         }
         displayName = "Colors"
-        doc = "One for each tone, from shadow to light."
+        doc = "One for each tone, from shadow to light, or for each layer, from the farthest to the nearest."
     )
     token npr:volume:colorsFrom = "auto" (
         allowedTokens = ["auto", "material", "colors"]
@@ -450,13 +457,42 @@ class "LineVolumeAPI" (
         displayName = "Cuts"
         doc = "How lit smoke is, from 0 to 1, where one tone ends and the next one begins: one less than there are colors. Without them they are spread evenly."
     )
+    token npr:volume:edge = "smooth" (
+        allowedTokens = ["smooth", "broken", "scalloped", "jagged", "tongues"]
+        customData = {
+            string userDocBrief = "How the smoke ends, and what is hot in it: as it is, torn, in round lobes as a cloud in a comic, in spikes, or in tongues that go up as those of a flame."
+        }
+        displayName = "Edge"
+        doc = "How the smoke ends, and what is hot in it: as it is, torn, in round lobes as a cloud in a comic, in spikes, or in tongues that go up as those of a flame."
+    )
+    float npr:volume:edge:amount = 0.5 (
+        customData = {
+            string userDocBrief = "How far they get out of the smoke, from 0 to 1."
+        }
+        displayName = "Edge Amount"
+        doc = "How far they get out of the smoke, from 0 to 1."
+    )
+    float npr:volume:edge:size = 30 (
+        customData = {
+            string userDocBrief = "Of a lobe, a spike, a tongue or a tear, in pixels of a picture as high as the reference height."
+        }
+        displayName = "Edge Size"
+        doc = "Of a lobe, a spike, a tongue or a tear, in pixels of a picture as high as the reference height."
+    )
+    float npr:volume:facetSize = 45 (
+        customData = {
+            string userDocBrief = "Of facets: how large one is, in pixels of a picture as high as the reference height."
+        }
+        displayName = "Facet Size"
+        doc = "Of facets: how large one is, in pixels of a picture as high as the reference height."
+    )
     token npr:volume:fill = "none" (
-        allowedTokens = ["none", "shapes", "strokes"]
+        allowedTokens = ["none", "shapes", "strokes", "layers", "facets", "mist"]
         customData = {
             string userDocBrief = "What is between its lines: nothing, each of its tones as a shape of one color, or strokes of a brush that go with the smoke."
         }
         displayName = "Fill"
-        doc = "What is between its lines: nothing, each of its tones as a shape of one color, or strokes of a brush that go with the smoke. Strokes have no lines between the tones."
+        doc = "What is between its lines: nothing, each of its tones as a shape of one color, or strokes of a brush that go with the smoke. Strokes have no lines between the tones. Layers are shapes that go by how near the smoke is, as cut paper, and facets are shapes with straight sides. Mist is nothing, too, but lines behind it get thinner bit by bit."
     )
     rel npr:volume:fill:style (
         customData = {
@@ -500,6 +536,72 @@ class "LineVolumeAPI" (
         displayName = "Hottest"
         doc = "The heat that counts as hot as can be, in the unit of the file. With the colors of a material it is the heat with the last of them, which is found if this is 0. Else with 0 that is the hottest place of each picture, and in an animation the border of what is hot would move with that."
     )
+    float npr:volume:lost = 0 (
+        customData = {
+            string userDocBrief = "How much of the outline is left out, from the side of the light on: from 0 for none to 1 for all of it."
+        }
+        displayName = "Lost Outline"
+        doc = "How much of the outline is left out, from the side of the light on: from 0 for none to 1 for all of it."
+    )
+    token npr:volume:marks = "none" (
+        allowedTokens = ["none", "contours", "engraving", "hatching", "dots", "ribbons"]
+        customData = {
+            string userDocBrief = "What a pen draws over the fill to show light and form: contour lines as on a map, parallel lines that get wider in the shadow, short strokes, dots, or long ribbons that go where the smoke goes."
+        }
+        displayName = "Marks"
+        doc = "What a pen draws over the fill to show light and form: contour lines as on a map, parallel lines that get wider in the shadow, short strokes, dots, or long ribbons that go where the smoke goes."
+    )
+    float npr:volume:marks:angle = 14 (
+        customData = {
+            string userDocBrief = "Degrees from the horizontal, of engraving, hatching and rows of dots."
+        }
+        displayName = "Marks Angle"
+        doc = "Degrees from the horizontal, of engraving, hatching and rows of dots."
+    )
+    float npr:volume:marks:bend = 0.35 (
+        customData = {
+            string userDocBrief = "How far the lines of engraving and hatching move up for each pixel that the smoke comes nearer."
+        }
+        displayName = "Marks Bend"
+        doc = "How far the lines of engraving and hatching move up for each pixel that the smoke comes nearer. With 0 they are straight."
+    )
+    color3f npr:volume:marks:lightColor (
+        customData = {
+            string userDocBrief = "The color of contour lines that face the light."
+        }
+        displayName = "Marks Light Color"
+        doc = "The color of contour lines that face the light. The others are the dark ones then, and both together look like a relief. Without it all have the color of their style."
+    )
+    token npr:volume:marks:pattern = "plain" (
+        allowedTokens = ["plain", "crossed", "spiral", "loose"]
+        customData = {
+            string userDocBrief = "Crossed engraving and hatching have more sets of lines where it is dark."
+        }
+        displayName = "Marks Pattern"
+        doc = "Crossed engraving and hatching have more sets of lines where it is dark. A spiral is one engraved line around the middle of the picture. Loose hatching and dots are not in rows."
+    )
+    float npr:volume:marks:spacing = 9 (
+        customData = {
+            string userDocBrief = "From one mark to the next, in pixels of a picture as high as the reference height."
+        }
+        displayName = "Marks Spacing"
+        doc = "From one mark to the next, in pixels of a picture as high as the reference height. For contour lines it is how much nearer the smoke comes from one to the next."
+    )
+    rel npr:volume:marks:style (
+        customData = {
+            string userDocBrief = "The LineStyle of the marks."
+        }
+        displayName = "Marks Style"
+        doc = "The LineStyle of the marks. Its width is that of the widest ones. Without one they are dark ink, and ribbons have the colors of the smoke."
+    )
+    token npr:volume:marks:tone = "shadow" (
+        allowedTokens = ["shadow", "light"]
+        customData = {
+            string userDocBrief = "Where marks are widest: in the shadow, or in the light, for a pale pen on a dark ground."
+        }
+        displayName = "Marks Tone"
+        doc = "Where marks are widest: in the shadow, or in the light, for a pale pen on a dark ground."
+    )
     asset npr:volume:places (
         customData = {
             string userDocBrief = "A file for where the strokes of each frame begin."
@@ -513,6 +615,13 @@ class "LineVolumeAPI" (
         }
         displayName = "Resolution"
         doc = "The most voxels along a side that are read of a file, up to 512. A finer one is read in larger steps."
+    )
+    float npr:volume:shadow = 0 (
+        customData = {
+            string userDocBrief = "Of layers: how far each of them throws a shadow on those below it, in pixels of a picture as high as the reference height."
+        }
+        displayName = "Shadow"
+        doc = "Of layers: how far each of them throws a shadow on those below it, in pixels of a picture as high as the reference height."
     )
     float npr:volume:smooth = 2.2 (
         customData = {

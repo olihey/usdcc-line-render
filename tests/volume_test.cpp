@@ -1080,6 +1080,340 @@ void testBlur()
     check(difference(blur(Field(9, 9, 0.7f), 3.0), Field(9, 9, 0.7f)) < 1e-6, "the sides of the picture stay");
 }
 
+using Set = std::function<void(VolumeLook*)>;
+using Look = VolumeLook;
+
+// Every way to draw smoke that has a pattern of its own.
+std::vector<std::pair<std::string, Set>> patterns()
+{
+    const auto marks = [](Look::Marks kind, Look::Pattern pattern) {
+        return [=](Look* look) { look->marks = kind, look->pattern = pattern; };
+    };
+    const auto edge = [](Look::Edge kind) {
+        return [=](Look* look) { look->fill = Look::Fill::kShapes, look->edge = kind, look->edgeAmount = 0.8f; };
+    };
+    return {{"contours", marks(Look::Marks::kContours, Look::Pattern::kPlain)},
+            {"engraving", marks(Look::Marks::kEngraving, Look::Pattern::kPlain)},
+            {"crossed engraving", marks(Look::Marks::kEngraving, Look::Pattern::kCrossed)},
+            {"a spiral", marks(Look::Marks::kEngraving, Look::Pattern::kSpiral)},
+            {"hatching", marks(Look::Marks::kHatching, Look::Pattern::kCrossed)},
+            {"loose hatching", marks(Look::Marks::kHatching, Look::Pattern::kLoose)},
+            {"dots", marks(Look::Marks::kDots, Look::Pattern::kPlain)},
+            {"loose dots", marks(Look::Marks::kDots, Look::Pattern::kLoose)},
+            {"ribbons", marks(Look::Marks::kRibbons, Look::Pattern::kPlain)},
+            {"a torn edge", edge(Look::Edge::kBroken)},
+            {"a scalloped edge", edge(Look::Edge::kScalloped)},
+            {"a jagged edge", edge(Look::Edge::kJagged)},
+            {"tongues", edge(Look::Edge::kTongues)},
+            {"a lost outline", [](Look* look) { look->lost = 0.5f; }},
+            {"layers", [](Look* look) { look->fill = Look::Fill::kLayers, look->shadow = 6.0f; }},
+            {"facets", [](Look* look) { look->fill = Look::Fill::kFacets; }}};
+}
+
+// A ball with lumps, whose smoke goes up and around. It lies a little to the right by `moved`.
+std::shared_ptr<const Volume> lumps(double moved = 0.0)
+{
+    const auto volume = std::make_shared<Volume>(box(64, 1.7, [&](const GfVec3d& p) {
+        const GfVec3d q = p - GfVec3d(moved, 0.0, 0.0);
+        const double lump = 0.12 * (std::sin(7.0 * q[0]) + std::sin(6.0 * q[1] + 1.0) + std::sin(8.0 * q[2] + 2.0));
+        return std::clamp((1.05 + lump - q.GetLength()) / 0.15 + 0.5, 0.0, 1.0);
+    }));
+    Flow& flow = volume->flow;
+    flow.size[0] = flow.size[1] = flow.size[2] = 8;
+    flow.step = 9.0;
+    for (int z = 0; z < 8; ++z)
+        for (int y = 0; y < 8; ++y)
+            for (int x = 0; x < 8; ++x)
+                flow.ways.push_back(GfVec3f(float(std::sin(0.9 * y)), 1.0f, float(0.4 * std::cos(0.8 * x))));
+    return volume;
+}
+
+Drawn drawLook(const std::shared_ptr<const Volume>& smoke, const Frame& frame, const Set& set)
+{
+    Scene scene;
+    VolumePlacement placement = placed(GfVec3d(0.0));
+    placement.look.strength = 6.0;
+    set(&placement.look);
+    scene.setVolume(SdfPath("/Smoke"), smoke, placement);
+    return draw(&scene, frame);
+}
+
+// What a pixel shows on white paper, on average over all pixels from one column on: how much two pictures differ.
+double changeOf(const Drawn& a, const Drawn& b, int fromB = 0)
+{
+    double sum = 0.0;
+    for (int y = 0; y < a.image.height; ++y)
+        for (int x = 0; x < a.image.width; ++x)
+        {
+            const GfVec3f one = a.color(x, y) + GfVec3f(1.0f - a.alpha(x, y));
+            const GfVec3f two = b.color(x + fromB, y) + GfVec3f(1.0f - b.alpha(x + fromB, y));
+            sum += double((one - two).GetLength()) / std::sqrt(3.0);
+        }
+    return sum / (double(a.image.width) * a.image.height);
+}
+
+void testPatterns()
+{
+    Frame frame = frameOf(400, 400, false);
+    frame.settings.styles.referenceHeight = 0.0f;
+    const auto smoke = lumps();
+    const Drawn plain = drawLook(smoke, frame, [](Look*) {});
+    for (const auto& [name, set] : patterns())
+    {
+        const Drawn whole = drawLook(smoke, frame, set);
+        check(changeOf(whole, plain) > 0.002, name + " is something else: " + std::to_string(changeOf(whole, plain)));
+        check(differenceOf(whole, drawLook(smoke, frame, set)) == 0.0f, "  the same when it is drawn again");
+        // A part of a picture by itself, from the middle of the smoke on.
+        Frame part = frame;
+        part.width = 170;
+        part.window = GfRect2i(GfVec2i(-190, 0), 400, 400);
+        const double seam = changeOf(drawLook(smoke, part, set), whole, 190);
+        check(seam < 0.002, "  a part of it is as in the whole: " + std::to_string(seam));
+        // Smoke that moves by a tenth of a pixel changes next to nothing.
+        const double jump = changeOf(drawLook(lumps(0.001), frame, set), whole);
+        check(jump < 0.006, "  it does not jump: " + std::to_string(jump));
+        // Twice as large a picture has the same marks twice as large.
+        Frame small = frame, large = frameOf(800, 800, false);
+        small.fullHeight = 400;
+        large.fullHeight = 800;
+        small.settings.styles.referenceHeight = large.settings.styles.referenceHeight = 400.0f;
+        const Drawn twice = drawLook(smoke, large, set), once = drawLook(smoke, small, set);
+        double inkOnce = 0.0, inkTwice = 0.0;
+        for (size_t i = 3; i < once.image.color.size(); i += 4)
+            inkOnce += once.image.color[i];
+        for (size_t i = 3; i < twice.image.color.size(); i += 4)
+            inkTwice += 0.25 * twice.image.color[i];
+        check(isNear(inkTwice, inkOnce, 0.08 * inkOnce), "  a larger picture has as much of it: " + std::to_string(inkTwice / inkOnce));
+    }
+}
+
+void testMarks()
+{
+    Frame frame = frameOf(400, 400, false);
+    frame.settings.styles.referenceHeight = 0.0f;
+    frame.settings.styles.line.show = false;
+    const auto smoke = std::make_shared<const Volume>(ball());
+    // The light is at the upper left.
+    const auto inkOf = [&](const Drawn& drawn, int x, int y) {
+        double sum = 0.0;
+        for (int j = y - 20; j < y + 20; ++j)
+            for (int i = x - 20; i < x + 20; ++i)
+                sum += drawn.alpha(i, j);
+        return sum / 1600.0;
+    };
+    for (const Look::Marks kind : {Look::Marks::kEngraving, Look::Marks::kHatching, Look::Marks::kDots})
+    {
+        const Drawn dark = drawLook(smoke, frame, [&](Look* look) { look->marks = kind; });
+        const Drawn pale = drawLook(smoke, frame, [&](Look* look) { look->marks = kind, look->marksLight = true; });
+        const double shadow = inkOf(dark, 250, 150), light = inkOf(dark, 150, 250);
+        check(shadow > light + 0.15, "marks are in the shadow: " + std::to_string(shadow) + " and " + std::to_string(light));
+        check(inkOf(pale, 150, 250) > inkOf(pale, 250, 150) + 0.15, "or in the light");
+        check(dark.around(30, 30, 20) == 0.0f && dark.around(200, 330, 10) == 0.0f, "and none beside the smoke");
+        check(dark.stats.volumes.marks > 10, std::to_string(dark.stats.volumes.marks) + " of them");
+    }
+
+    // As much so with a pen that is drawn by hand, which weighs its lines anew.
+    {
+        Scene scene;
+        StyleEdits edits;
+        edits.taper = 2.0f;
+        scene.setStyle(SdfPath("/Pen"), edits);
+        VolumePlacement placement = placed(GfVec3d(0.0));
+        placement.look.marks = Look::Marks::kEngraving;
+        placement.look.markStyle = SdfPath("/Pen");
+        scene.setVolume(SdfPath("/Smoke"), smoke, placement);
+        const Drawn drawn = draw(&scene, frame);
+        check(inkOf(drawn, 250, 150) > inkOf(drawn, 150, 250) + 0.15, "marks by hand are in the shadow too");
+    }
+
+    // Contour lines with two colors look like a relief.
+    const Drawn relief = drawLook(smoke, frame, [](Look* look) {
+        look->marks = Look::Marks::kContours;
+        look->lightColor = GfVec3f(1, 0, 0);
+    });
+    double red[2] = {0.0, 0.0}, dark[2] = {0.0, 0.0};
+    for (int y = 0; y < 400; ++y)
+        for (int x = 0; x < 400; ++x)
+        {
+            const int side = x - y > 0 ? 1 : 0;  // 0 for the upper left
+            red[side] += relief.color(x, y)[0] > 0.5f;
+            dark[side] += relief.alpha(x, y) > 0.5f && relief.color(x, y)[0] < 0.1f;
+        }
+    check(red[0] > 50.0 * std::max(red[1], 1.0) && dark[1] > 50.0 * std::max(dark[0], 1.0),
+          "lines are pale to the light and dark away from it");
+
+    // Ribbons go where the smoke goes: along a stream to the right they are flat, and along one that rises they are not.
+    const auto streaming = [&](const GfVec3f& way) {
+        const auto volume = std::make_shared<Volume>(ball());
+        volume->flow.size[0] = volume->flow.size[1] = volume->flow.size[2] = 2;
+        volume->flow.step = 47.0;
+        volume->flow.ways.assign(8, way);
+        const Drawn drawn = drawLook(volume, frame, [](Look* look) { look->marks = Look::Marks::kRibbons; });
+        double across = 0.0, up = 0.0;
+        for (int y = 120; y < 280; ++y)
+            for (int x = 120; x < 280; ++x)
+            {
+                across += std::abs(drawn.alpha(x + 1, y) - drawn.alpha(x, y));
+                up += std::abs(drawn.alpha(x, y + 1) - drawn.alpha(x, y));
+            }
+        return up / std::max(across, 1.0);
+    };
+    const double flat = streaming(GfVec3f(1, 0, 0)), steep = streaming(GfVec3f(0, 1, 0));
+    check(flat > 2.0 && steep < 0.5, "ribbons go with the smoke: " + std::to_string(flat) + " and " + std::to_string(steep));
+}
+
+void testEdges()
+{
+    Frame frame = frameOf(400, 400, false);
+    frame.settings.styles.referenceHeight = 0.0f;
+    frame.settings.styles.line.show = false;
+    const auto smoke = std::make_shared<const Volume>(ball());
+    const auto areaOf = [&](const Drawn& drawn) {
+        double sum = 0.0;
+        for (size_t i = 3; i < drawn.image.color.size(); i += 4)
+            sum += drawn.image.color[i];
+        return sum;
+    };
+    const Set shapes = [](Look* look) { look->fill = Look::Fill::kShapes; };
+    const double plain = areaOf(drawLook(smoke, frame, shapes));
+    for (const Look::Edge edge : {Look::Edge::kScalloped, Look::Edge::kJagged, Look::Edge::kTongues})
+    {
+        const auto with = [&](float amount) {
+            return [=](Look* look) { shapes(look), look->edge = edge, look->edgeAmount = amount; };
+        };
+        const double some = areaOf(drawLook(smoke, frame, with(0.4f))), more = areaOf(drawLook(smoke, frame, with(0.9f)));
+        check(some > plain && more > some, "an edge gets out of the smoke: " + std::to_string(some / plain) + " and " +
+                                               std::to_string(more / plain));
+        check(areaOf(drawLook(smoke, frame, with(0.0f))) == plain, "not without an amount");
+        // Not over a surface that is before it.
+        Scene scene;
+        VolumePlacement placement = placed(GfVec3d(0.0));
+        with(0.9f)(&placement.look);
+        scene.setVolume(SdfPath("/Smoke"), smoke, placement);
+        addSheet(&scene, 0.0, 3.0);
+        const Drawn cut = draw(&scene, frame);
+        float over = 0.0f;
+        for (int y = 0; y < 400; ++y)
+            for (int x = 206; x < 400; ++x)
+                over = std::max(over, cut.alpha(x, y));
+        check(over == 0.0f && cut.alpha(130, 200) > 0.99f, "nor over a surface: " + std::to_string(over));
+    }
+    const Drawn tongues = drawLook(smoke, frame, [&](Look* look) { shapes(look), look->edge = Look::Edge::kTongues, look->edgeAmount = 1.0f; });
+    check(tongues.around(200, 325, 12) > 0.9f && tongues.around(200, 75, 12) == 0.0f, "tongues go up");
+
+    // The outline goes from the light on.
+    frame.settings.styles.line.show = true;
+    size_t before = 1u << 30;
+    for (const float lost : {0.0f, 0.3f, 0.6f, 1.0f})
+    {
+        const Drawn drawn = drawLook(smoke, frame, [&](Look* look) { look->lost = lost, look->colors.resize(1), look->cuts.clear(); });
+        size_t ink = 0;
+        for (size_t i = 3; i < drawn.image.color.size(); i += 4)
+            ink += drawn.image.color[i] > 0.3f;
+        check(ink < before, "less is left of an outline: " + std::to_string(ink));
+        if (lost == 0.6f)
+            check(drawn.around(128, 272, 12) == 0.0f && drawn.around(272, 128, 12) > 0.3f, "on the side of the light");
+        if (lost == 1.0f)
+            check(ink == 0, "and in the end nothing");
+        before = ink;
+    }
+}
+
+void testMist()
+{
+    // The sheet's side is a line behind the ball.
+    Frame frame = frameOf(400, 400, true);
+    frame.settings.styles.referenceHeight = 0.0f;
+    for (const Medium medium : {Medium::kInk, Medium::kPencil, Medium::kOil})
+    {
+        frame.settings.styles.line.medium = medium;
+        frame.settings.styles.line.width = 6.0f;
+        const auto inkAt = [&](const Drawn& drawn, int y) {
+            double sum = 0.0;
+            for (int j = y - 3; j <= y + 3; ++j)
+                for (int x = 190; x < 210; ++x)
+                    sum += drawn.alpha(x, j) / 7.0;
+            return sum;
+        };
+        const auto with = [&](Look::Fill fill, double z) {
+            Scene scene;
+            addSheet(&scene, 0.0, z);
+            VolumePlacement placement = placed(GfVec3d(0.0), fill);
+            placement.look.lost = 1.0f;
+            placement.look.colors.resize(1);
+            placement.look.cuts.clear();
+            placement.look.strength = 1.0;
+            scene.setVolume(SdfPath("/Smoke"), std::make_shared<const Volume>(ball()), placement);
+            return draw(&scene, frame);
+        };
+        const Drawn mist = with(Look::Fill::kMist, -3.0);
+        const double beside = inkAt(mist, 360), middle = inkAt(mist, 200);
+        check(beside > 1.0 && middle < 0.45 * beside, "a line gets thinner in mist: " + std::to_string(beside) + " to " + std::to_string(middle));
+        double steepest = 0.0;
+        for (int y = 200; y < 360; ++y)
+            steepest = std::max(steepest, std::abs(inkAt(mist, y + 4) - inkAt(mist, y)));
+        check(steepest < 0.55 * beside, "bit by bit: " + std::to_string(steepest));
+        check(inkAt(with(Look::Fill::kNone, -3.0), 200) == 0.0, "and is cut off by other smoke");
+        check(inkAt(with(Look::Fill::kMist, 3.0), 200) > 0.95 * beside, "one before it stays");
+        frame.settings.hideOccluded = false;
+        check(inkAt(with(Look::Fill::kMist, -3.0), 200) > 0.95 * beside, "nothing gets thinner if nothing hides anything");
+        frame.settings.hideOccluded = true;
+    }
+}
+
+void testLayers()
+{
+    Frame frame = frameOf(400, 400, false);
+    frame.settings.styles.referenceHeight = 0.0f;
+    frame.settings.styles.line.show = false;
+    const auto smoke = std::make_shared<const Volume>(ball());
+    const GfVec3f far(1, 0, 0), between(0, 1, 0), near(0, 0, 1);
+    const Set layers = [&](Look* look) {
+        look->fill = Look::Fill::kLayers;
+        look->colors = {far, between, near};
+        look->cuts = {0.35f, 0.8f};
+    };
+    const Drawn drawn = drawLook(smoke, frame, layers);
+    check(drawn.color(200, 200) == near, "the nearest layer is in the middle of a ball");
+    int left = 0, right = 399;
+    while (left < 200 && drawn.alpha(left, 200) < 0.99f)
+        ++left;
+    while (right > 200 && drawn.alpha(right, 200) < 0.99f)
+        --right;
+    check(drawn.color(left + 1, 200) == far && drawn.color(right - 1, 200) == far,
+          "the farthest at its sides, whatever the light is");
+    const auto hasBetween = [&](int y) {
+        for (int x = 100; x < 200; ++x)
+            if (drawn.color(x, y) == between)
+                return true;
+        return false;
+    };
+    check(hasBetween(200), "and the other between them");
+    const auto darkOf = [&](float shadow) {
+        const Drawn with = drawLook(smoke, frame, [&](Look* look) { layers(look), look->shadow = shadow; });
+        size_t dark[2] = {0, 0};
+        for (int y = 0; y < 400; ++y)
+            for (int x = 0; x < 400; ++x)
+                if (const GfVec3f c = with.color(x, y); with.alpha(x, y) > 0.99f && c[0] + c[1] + c[2] < 0.5f)
+                    ++dark[x - y > 0 ? 1 : 0];
+        return std::make_pair(dark[0], dark[1]);
+    };
+    const auto none = darkOf(0.0f), some = darkOf(8.0f);
+    check(none.first + none.second == 0 && some.second > 500 && some.second > 20 * std::max(some.first, size_t(1)),
+          "shadows fall away from the light: " + std::to_string(some.second) + " pixels, and " + std::to_string(some.first));
+
+    // Facets have straight sides: few colors, and each in patches.
+    const Drawn cut = drawLook(smoke, frame, [](Look* look) { look->fill = Look::Fill::kFacets, look->facets = 50.0f; });
+    size_t open = 0, inks = 0;
+    for (int y = 0; y < 400; ++y)
+        for (int x = 0; x < 400; ++x)
+        {
+            open += std::hypot(x - 200, y - 200) < 70.0 && cut.alpha(x, y) < 0.99f;
+            inks += cut.alpha(x, y) > 0.99f;
+        }
+    check(open == 0 && inks > 20000, "facets leave nothing open: " + std::to_string(open));
+}
+
 }  // namespace
 
 int main(int argc, char** argv)
@@ -1088,7 +1422,8 @@ int main(int argc, char** argv)
         {"tones", testTones},     {"depth", testDepth},     {"surfaces", testSurfaces}, {"parts", testParts},
         {"nothing", testNothing}, {"borders", testBorders}, {"inside", testDepthInside}, {"blur", testBlur},
         {"shapes", testShapes},   {"hides", testHides}, {"heat", testHeat}, {"frames", testFrames},
-        {"strokes", testStrokes}, {"places", testPlaces},   {"whole", testWhole}};
+        {"strokes", testStrokes}, {"places", testPlaces},   {"whole", testWhole}, {"patterns", testPatterns},
+        {"marks", testMarks},     {"edges", testEdges},     {"mist", testMist},     {"layers", testLayers}};
     const auto found = argc > 1 ? cases.find(argv[1]) : cases.end();
     if (found == cases.end())
     {

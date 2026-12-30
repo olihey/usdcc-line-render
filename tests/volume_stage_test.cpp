@@ -4,7 +4,10 @@
 #include <pxr/base/js/json.h>
 #include <pxr/base/js/value.h>
 
+#include <pxr/base/tf/diagnosticMgr.h>
+
 #include <pxr/usd/usd/prim.h>
+#include <pxr/usd/usd/references.h>
 #include <pxr/usd/usd/relationship.h>
 #include <pxr/usd/usdGeom/pointInstancer.h>
 #include <pxr/usd/usdGeom/scope.h>
@@ -23,6 +26,7 @@
 #include <fstream>
 #include <functional>
 #include <map>
+#include <mutex>
 
 namespace {
 
@@ -713,6 +717,194 @@ void testEdits()
     check(around(viewport.render(), 0, 0, 90) == 0.0f, "one that is removed is gone");
 }
 
+// The warnings that are given while it exists.
+class Warnings : public TfDiagnosticMgr::Delegate
+{
+public:
+    Warnings() { TfDiagnosticMgr::GetInstance().AddDelegate(this); }
+    ~Warnings() override { TfDiagnosticMgr::GetInstance().RemoveDelegate(this); }
+    void IssueError(const TfError&) override {}
+    void IssueFatalError(const TfCallContext&, const std::string&) override {}
+    void IssueStatus(const TfStatus&) override {}
+    void IssueWarning(const TfWarning& warning) override
+    {
+        const std::lock_guard<std::mutex> lock(_mutex);
+        _all += warning.GetCommentary() + "\n";
+    }
+    std::string take()
+    {
+        const std::lock_guard<std::mutex> lock(_mutex);
+        return std::exchange(_all, std::string());
+    }
+
+private:
+    std::mutex _mutex;
+    std::string _all;
+};
+
+size_t changedIn(const Result& a, const Result& b)
+{
+    size_t count = 0;
+    for (size_t i = 0; i < a.color.size(); ++i)
+        count += std::abs(a.color[i] - b.color[i]) > 0.05f;
+    return count;
+}
+
+// Every look that comes with the renderer, on a ball that is hot inside.
+void testPresets()
+{
+    const std::string file = write("fire.vdb", {ballGrid("density", 3.0), ballGrid("temperature", 2.0)});
+    const UsdStageRefPtr presets = UsdStage::Open(std::string(USDCC_NPR_STYLES) + "/volumes.usda");
+    check(bool(presets), "there are looks for volumes");
+    if (!presets)
+        return;
+    Warnings warnings;
+    size_t count = 0;
+    std::vector<std::pair<std::string, Result>> seen;
+    for (const UsdPrim& preset : presets->GetPseudoRoot().GetChildren())
+    {
+        if (!preset.GetChild(TfToken("LineStyles")))
+            continue;
+        const std::string name = preset.GetName().GetString();
+        const UsdStageRefPtr stage = newStage();
+        const UsdVolVolume volume = addSmoke(stage, file);
+        addField(volume, "temperature", file, "temperature");
+        volume.GetPrim().GetReferences().AddReference(presets->GetRootLayer()->GetIdentifier(), preset.GetPath());
+        const Result result = Viewport(stage, kCamera).render();
+        float most = 0.0f;
+        for (size_t i = 3; i < result.color.size(); i += 4)
+            most = std::max(most, result.color[i]);
+        // Mist by itself is bare paper.
+        check(name == "Mist" ? most == 0.0f : most > 0.5f, name + (name == "Mist" ? " shows nothing" : " shows smoke"));
+        for (const auto& [other, picture] : seen)
+            check(changedIn(result, picture) > 200, "  it is not " + other);
+        seen.emplace_back(name, result);
+        ++count;
+    }
+    check(count == 17, std::to_string(count) + " of them");
+    const std::string said = warnings.take();
+    check(said.empty(), "and the renderer has nothing to say: " + said);
+}
+
+void testMarks()
+{
+    const UsdStageRefPtr stage = newStage();
+    const std::string file = write("ball.vdb", {ballGrid("density", 3.0)});
+    const UsdPrim world = UsdGeomXform::Define(stage, SdfPath("/World")).GetPrim();
+    const UsdPrim prim = addSmoke(stage, file).GetPrim();
+    Viewport viewport(stage, kCamera);
+    const Result plain = viewport.render();
+    check(viewport.stat("volumeMarks") == 0, "no marks without being asked for");
+    say(world, "npr:volume:marks", SdfValueTypeNames->Token, TfToken("engraving"));
+    const Result engraved = viewport.render();
+    check(viewport.stat("volumeMarks") > 5 && changedIn(engraved, plain) > 500, "what a parent says goes for marks");
+
+    // Their pen, from the prim above or its own.
+    const auto penOf = [&](const char* path, const GfVec3f& color) {
+        const UsdPrim pen = stage->DefinePrim(SdfPath(path), TfToken("LineStyle"));
+        say(pen, "npr:color", SdfValueTypeNames->Color3f, color);
+        return pen.GetPath();
+    };
+    const auto hasColor = [&](const Result& result, const GfVec3f& color) {
+        for (double x = 0.5; x < 1.8; x += 1.0 / kUnit)
+            for (double y = 0.5; y < 1.8; y += 1.0 / kUnit)
+                if (around(result, x, -y, 0) > 0.95f && GfIsClose(colorAt(result, x, -y), color, 0.05))
+                    return true;
+        return false;
+    };
+    const GfVec3f red(1, 0, 0), blue(0, 0, 1);
+    const TfToken marksStyle("npr:volume:marks:style");
+    world.CreateRelationship(marksStyle, true).SetTargets({penOf("/Styles/Red", red)});
+    check(hasColor(viewport.render(), red), "they have the style that the parent gives them");
+    prim.CreateRelationship(marksStyle, true).SetTargets({penOf("/Styles/Blue", blue)});
+    check(hasColor(viewport.render(), blue), "or their own");
+    say(stage->GetPrimAtPath(SdfPath("/Styles/Blue")), "npr:color", SdfValueTypeNames->Color3f, red);
+    check(hasColor(viewport.render(), red), "which can be edited");
+
+    // Each number and word does something.
+    const auto changes = [&](const char* name, const SdfValueTypeName& type, const auto& value) {
+        const Result before = viewport.render();
+        say(prim, name, type, value);
+        const Result after = viewport.render();
+        check(changedIn(before, after) > 30, std::string(name) + " changes it: " + std::to_string(changedIn(before, after)));
+    };
+    changes("npr:volume:marks:spacing", SdfValueTypeNames->Float, 14.0f);
+    changes("npr:volume:marks:angle", SdfValueTypeNames->Float, 60.0f);
+    changes("npr:volume:marks:bend", SdfValueTypeNames->Float, 1.0f);
+    changes("npr:volume:marks:pattern", SdfValueTypeNames->Token, TfToken("crossed"));
+    changes("npr:volume:marks:tone", SdfValueTypeNames->Token, TfToken("light"));
+    changes("npr:volume:marks", SdfValueTypeNames->Token, TfToken("contours"));
+    changes("npr:volume:marks:lightColor", SdfValueTypeNames->Color3f, GfVec3f(0, 1, 0));
+    changes("npr:volume:calm", SdfValueTypeNames->Float, 30.0f);
+    changes("npr:volume:lost", SdfValueTypeNames->Float, 0.6f);
+    changes("npr:volume:fill", SdfValueTypeNames->Token, TfToken("shapes"));
+    changes("npr:volume:edge", SdfValueTypeNames->Token, TfToken("scalloped"));
+    changes("npr:volume:edge:size", SdfValueTypeNames->Float, 12.0f);
+    changes("npr:volume:edge:amount", SdfValueTypeNames->Float, 1.0f);
+    changes("npr:volume:fill", SdfValueTypeNames->Token, TfToken("facets"));
+    changes("npr:volume:facetSize", SdfValueTypeNames->Float, 15.0f);
+    changes("npr:volume:fill", SdfValueTypeNames->Token, TfToken("layers"));
+    // Without the blur, which makes one layer of so small a ball, and on colors that are not dark by themselves.
+    say(prim, "npr:volume:calm", SdfValueTypeNames->Float, 0.0f);
+    say(prim, "npr:volume:colors", SdfValueTypeNames->Color3fArray,
+        VtVec3fArray{GfVec3f(0.5f), GfVec3f(0.6f), GfVec3f(0.7f), GfVec3f(0.8f)});
+    changes("npr:volume:shadow", SdfValueTypeNames->Float, 10.0f);
+
+    // Words that mean nothing are as if they were not there, and what is out of bounds breaks nothing.
+    Warnings warnings;
+    const Result before = viewport.render();
+    say(prim, "npr:volume:edge", SdfValueTypeNames->Token, TfToken("zigzag"));
+    viewport.render();
+    check(warnings.take().find("zigzag") != std::string::npos, "an unknown word is told");
+    for (const float wrong : {-5.0f, 0.0f, 1e9f, std::numeric_limits<float>::quiet_NaN(), std::numeric_limits<float>::infinity()})
+        for (const char* const marks : {"engraving", "hatching", "dots", "ribbons", "contours"})
+        {
+            say(prim, "npr:volume:marks", SdfValueTypeNames->Token, TfToken(marks));
+            for (const char* const name : {"npr:volume:marks:spacing", "npr:volume:marks:angle", "npr:volume:marks:bend",
+                                           "npr:volume:edge:size", "npr:volume:edge:amount", "npr:volume:facetSize",
+                                           "npr:volume:calm", "npr:volume:shadow", "npr:volume:lost"})
+                say(prim, name, SdfValueTypeNames->Float, wrong);
+            const Result result = viewport.render();
+            bool isFinite = true;
+            for (const float value : result.color)
+                isFinite = isFinite && std::isfinite(value);
+            check(isFinite, std::string(marks) + " with " + std::to_string(wrong));
+        }
+}
+
+// Ribbons and flames go with the smoke, if it says where it goes.
+void testFlows()
+{
+    const openvdb::FloatGrid::Ptr ball = ballGrid("density", 3.0);
+    const auto stream = [&](const openvdb::Vec3f& way) {
+        const openvdb::Vec3fGrid::Ptr grid = openvdb::Vec3fGrid::create(openvdb::Vec3f(0.0f));
+        grid->setName("vel");
+        grid->setTransform(ball->transform().copy());
+        grid->fill(openvdb::CoordBBox(openvdb::Coord(-40), openvdb::Coord(40)), way);
+        return grid;
+    };
+    const std::string up = write("up.vdb", {ball, stream(openvdb::Vec3f(0.0f, 6.0f, 0.0f))});
+    const std::string right = write("right.vdb", {ball, stream(openvdb::Vec3f(6.0f, 0.0f, 0.0f))});
+    for (const char* const kind : {"ribbons", "tongues", "engraving"})
+    {
+        const auto pictureOf = [&](const std::string& file) {
+            const UsdStageRefPtr stage = newStage();
+            const UsdVolVolume volume = addSmoke(stage, file);
+            addField(volume, "vel", file, "vel");
+            fill(volume.GetPrim());
+            say(volume.GetPrim(), "npr:volume:strength", SdfValueTypeNames->Float, 2.0f);
+            const bool isEdge = kind == std::string("tongues");
+            say(volume.GetPrim(), isEdge ? "npr:volume:edge" : "npr:volume:marks", SdfValueTypeNames->Token, TfToken(kind));
+            return Viewport(stage, kCamera).render();
+        };
+        const size_t changed = changedIn(pictureOf(up), pictureOf(right));
+        if (kind == std::string("engraving"))
+            check(changed == 0, "engraved lines do not care where smoke goes");
+        else
+            check(changed > 300, std::string(kind) + " go with the smoke: " + std::to_string(changed));
+    }
+}
+
 }  // namespace
 
 int main(int argc, char** argv)
@@ -728,7 +920,8 @@ int main(int argc, char** argv)
         {"outlines", testOutlines}, {"shapes", testShapes},       {"inheritance", testInheritance},
         {"heat", testHeat},         {"materials", testMaterials}, {"hiding", testHiding},       {"files", testFiles},
         {"grids", testGrids},       {"broken", testBroken},       {"instances", testInstances},
-        {"edits", testEdits},       {"frames", testFrames}, {"strokes", testStrokes}};
+        {"edits", testEdits},       {"frames", testFrames}, {"strokes", testStrokes},
+        {"presets", testPresets},   {"marks", testMarks},   {"flows", testFlows}};
     const auto found = cases.find(name);
     if (found == cases.end())
     {

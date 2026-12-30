@@ -35,6 +35,8 @@ constexpr double kCoarseStep = 1.4;
 constexpr double kLeast = 0.003;
 // Rays along a side of the square that finds how much smoke there is.
 constexpr int kProbes = 64;
+// Places along a side of the box that say where its smoke is.
+constexpr int kSpreadPlaces = 64;
 
 }  // namespace
 
@@ -93,6 +95,30 @@ bool Smoke::_span(const Ray& ray, double* from, double* to) const
         *to = std::min(*to, std::max(a, b));
     }
     return *from < *to;
+}
+
+GfVec2d Smoke::spreadOn(const GfVec3d& from, const GfVec3d& way) const
+{
+    if (_strength <= 0.0)
+        return GfVec2d(0.0);
+    int step[3];
+    for (int i = 0; i < 3; ++i)
+        step[i] = std::max(_volume.size[i] / kSpreadPlaces, 1);
+    double all = 0.0, sum = 0.0, squares = 0.0;
+    for (int z = 0; z < _volume.size[2]; z += step[2])
+        for (int y = 0; y < _volume.size[1]; y += step[1])
+            for (int x = 0; x < _volume.size[0]; x += step[0])
+                if (const double density = double(_volume.density[_volume.index(x, y, z)]); density > 0.0)
+                {
+                    const double at = GfDot(_toWorld.Transform(GfVec3d(x, y, z)) - from, way);
+                    all += density;
+                    sum += density * at;
+                    squares += density * at * at;
+                }
+    if (!(all > 0.0))
+        return GfVec2d(0.0);
+    const double middle = sum / all;
+    return GfVec2d(middle, std::sqrt(std::max(squares / all - middle * middle, 0.0)));
 }
 
 double Smoke::_smokeOn(const Ray& ray, double from, double to, double voxels) const
