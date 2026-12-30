@@ -3,6 +3,8 @@ build-*/
 *.png
 # What test scenes are made of, and not pictures of them.
 !tests/scenes/textures/*.png
+# Built-in StyLit painted exemplar spheres and reference template.
+!exemplars/*.png
 *.exr
 .DS_Store
 __pycache__/

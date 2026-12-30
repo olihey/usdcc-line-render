@@ -32,6 +32,7 @@ enum class FrameStyleMode
     kWoodblock,
     kPastel,
     kPixel,
+    kStylit,
 };
 
 inline bool frameStyleNeedsLpes(FrameStyleMode mode)
@@ -45,6 +46,7 @@ inline bool frameStyleNeedsLpes(FrameStyleMode mode)
     case FrameStyleMode::kGouache:
     case FrameStyleMode::kOil:
     case FrameStyleMode::kHatching:
+    case FrameStyleMode::kStylit:
         return true;
     default:
         return false;
@@ -66,6 +68,16 @@ struct FrameStyleSettings
     float paperScale = 4.0f;
     int lightSteps = 4;
     float shadowCoolness = 0.35f;
+
+    // StyLit (example-based illumination-guided stylization).
+    std::string stylitPreset = "oil_impasto";
+    std::string stylitExemplar;
+    std::string stylitGuide;
+    float stylitUniformity = 0.5f;
+    float stylitStyleWeight = 0.45f;
+    float stylitColorPreserve = 0.75f;
+    float stylitPatchScale = 1.0f;
+    bool stylitPreview = false;
 };
 
 // How to tell which parts of a line are hidden. Neither lets a face hide a line that lies on it, as

@@ -188,6 +188,8 @@ void HdUsdccNprRenderJob::Run(HdRenderThread* renderThread)
                         {
                             progFs.brushSize = std::max(1.0f, fs.brushSize * scale);
                             progFs.paperScale = std::max(0.5f, fs.paperScale * scale);
+                            progFs.stylitPatchScale = std::clamp(fs.stylitPatchScale / scale, 0.25f, 4.0f);
+                            progFs.stylitPreview = true;
                         }
                         const usdcc_npr::StylizedResult res = usdcc_npr::stylizeFrameMetal(progBuf, progFs, resDir);
                         if (!res.ok || cancelled())
