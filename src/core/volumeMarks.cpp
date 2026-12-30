@@ -220,7 +220,7 @@ public:
                     _look.anchor + GfVec2f(float(column) + random(41u), float(row) + random(42u)) * cell;
                 if (!_isNear(start) || _form.inside.sample(start) <= 0.0f)
                     continue;
-                const float half = 0.5f * kRibbon * _look.spacing * (0.55f + 0.45f * random(43u));
+                const float half = 0.5f * ribbonLength(_look.spacing, _look.scale) * (0.55f + 0.45f * random(43u));
                 const float step = 2.0f * _step;
                 const int steps = std::max(int(half / step), 2);
                 Mark& mark = found[i];

@@ -811,6 +811,7 @@ What a prim says goes for all volumes below it, unless one says otherwise.
   shrink when its smoke does. So they flicker little: engraved lines least of all.
 - They go by a light and a form that are blurred by 6 pixels at least. More `npr:volume:calm` makes them quieter still.
 - Any medium will do, but a pencil presses less where a mark is thin, so it is pale. Give it more `npr:darkness`.
+- A ribbon is 13 times as long as the spacing, but 600 pixels at most.
 - The render stats have their number as `volumeMarks`.
 
 ### Edges of smoke

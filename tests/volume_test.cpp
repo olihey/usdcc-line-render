@@ -1173,11 +1173,11 @@ void testPatterns()
         const double jump = changeOf(drawLook(lumps(0.001), frame, set), whole);
         check(jump < 0.006, "  it does not jump: " + std::to_string(jump));
         // Twice as large a picture has the same marks twice as large.
-        Frame small = frame, large = frameOf(800, 800, false);
-        small.fullHeight = 400;
+        Frame little = frame, large = frameOf(800, 800, false);
+        little.fullHeight = 400;
         large.fullHeight = 800;
-        small.settings.styles.referenceHeight = large.settings.styles.referenceHeight = 400.0f;
-        const Drawn twice = drawLook(smoke, large, set), once = drawLook(smoke, small, set);
+        little.settings.styles.referenceHeight = large.settings.styles.referenceHeight = 400.0f;
+        const Drawn twice = drawLook(smoke, large, set), once = drawLook(smoke, little, set);
         double inkOnce = 0.0, inkTwice = 0.0;
         for (size_t i = 3; i < once.image.color.size(); i += 4)
             inkOnce += once.image.color[i];
@@ -1367,20 +1367,20 @@ void testLayers()
     frame.settings.styles.referenceHeight = 0.0f;
     frame.settings.styles.line.show = false;
     const auto smoke = std::make_shared<const Volume>(ball());
-    const GfVec3f far(1, 0, 0), between(0, 1, 0), near(0, 0, 1);
+    const GfVec3f back(1, 0, 0), between(0, 1, 0), front(0, 0, 1);
     const Set layers = [&](Look* look) {
         look->fill = Look::Fill::kLayers;
-        look->colors = {far, between, near};
+        look->colors = {back, between, front};
         look->cuts = {0.35f, 0.8f};
     };
     const Drawn drawn = drawLook(smoke, frame, layers);
-    check(drawn.color(200, 200) == near, "the nearest layer is in the middle of a ball");
+    check(drawn.color(200, 200) == front, "the nearest layer is in the middle of a ball");
     int left = 0, right = 399;
     while (left < 200 && drawn.alpha(left, 200) < 0.99f)
         ++left;
     while (right > 200 && drawn.alpha(right, 200) < 0.99f)
         --right;
-    check(drawn.color(left + 1, 200) == far && drawn.color(right - 1, 200) == far,
+    check(drawn.color(left + 1, 200) == back && drawn.color(right - 1, 200) == back,
           "the farthest at its sides, whatever the light is");
     const auto hasBetween = [&](int y) {
         for (int x = 100; x < 200; ++x)

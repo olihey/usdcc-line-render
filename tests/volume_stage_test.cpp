@@ -868,7 +868,7 @@ void testMarks()
             bool isFinite = true;
             for (const float value : result.color)
                 isFinite = isFinite && std::isfinite(value);
-            check(isFinite, std::string(marks) + " with " + std::to_string(wrong));
+            check(isFinite, std::string(marks) + " with " + std::to_string(wrong) + ", " + std::to_string(result.seconds) + " s");
         }
 }
 

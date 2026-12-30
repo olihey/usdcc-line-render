@@ -1284,14 +1284,14 @@ public:
         GfVec2f pixel;
         const GfVec2f corner(frame.window.GetMin());
         _anchor = corner;
-        const double far = -frame.view.Transform(smoke.middle())[2], own = -frame.view.Transform(origin)[2];
+        const double away = -frame.view.Transform(smoke.middle())[2], own = -frame.view.Transform(origin)[2];
         const bool isParallel = frame.projection[2][3] == 0.0;
         // If that is a sensible one.
-        const bool isNear = isParallel || (own > 0.25 * far && own < 4.0 * far);
+        const bool isNear = isParallel || (own > 0.25 * away && own < 4.0 * away);
         if (isNear && projection.pixelOf(origin, &pixel) && (pixel - corner).GetLength() < 1e5f)
             _anchor = pixel;
         _anchor += GfVec2f(float(margin));
-        _far = isNear ? own : far;
+        _far = isNear ? own : away;
         _pixels = 1.0 / (pixelSize(frame) * (isParallel ? 1.0 : _far));
     }
 
@@ -1316,9 +1316,9 @@ public:
         if (_look.fill == VolumeLook::Fill::kLayers)
         {
             // From 0 at the middle of the smoke, or behind it, to 1 where it is nearest.
-            const GfVec3d near = _frame.view.GetInverse().TransformDir(GfVec3d(0.0, 0.0, 1.0)).GetNormalized();
+            const GfVec3d back = _frame.view.GetInverse().TransformDir(GfVec3d(0.0, 0.0, 1.0)).GetNormalized();
             const GfVec3d camera = _frame.view.GetInverse().Transform(GfVec3d(0.0));
-            const GfVec2d spread = _smoke.spreadOn(camera, near);
+            const GfVec2d spread = _smoke.spreadOn(camera, back);
             const double from = (spread[0] + _far) * _pixels, most = std::max(kNearest * spread[1] * _pixels, 1e-3);
             forPixels(soft->lit, [&](size_t i) {
                 soft->lit.values[i] = float(std::clamp((double(height.values[i]) - from) / most, 0.0, 1.0));
@@ -1540,7 +1540,7 @@ bool addVolumes(Scene& scene, const Frame& frame, const std::function<bool()>& c
             (look.marks == VolumeLook::Marks::kEngraving || look.marks == VolumeLook::Marks::kHatching))
             reach = std::max(reach, 3.0 * kBroad * scale);
         if (pen && look.marks == VolumeLook::Marks::kRibbons)
-            reach += double(kRibbon * look.markSpacing) * 0.75 * scale;
+            reach += 0.75 * double(ribbonLength(look.markSpacing * float(scale), float(scale)));
         if (look.fill == VolumeLook::Fill::kFacets)
             reach += 1.5 * double(look.facets) * scale;
         if (look.fill == VolumeLook::Fill::kLayers)

@@ -9,6 +9,7 @@
 #include <pxr/base/gf/rect2i.h>
 #include <pxr/base/gf/vec2f.h>
 
+#include <algorithm>
 #include <cstdint>
 #include <functional>
 #include <vector>
@@ -51,8 +52,10 @@ struct Mark
 
 // By how much the height is blurred in pixels, to find how the whole smoke leans: only its billows bend lines.
 constexpr double kBroad = 40.0;
-// How long a ribbon is, as a multiple of the spacing.
-constexpr float kRibbon = 13.0f;
+// How long a ribbon is, as a multiple of the spacing, and the most in pixels at a scale of 1: the picture is looked at
+// that much farther than its borders.
+constexpr float kRibbon = 13.0f, kLongestRibbon = 600.0f;
+inline float ribbonLength(float spacing, float scale) { return std::min(kRibbon * spacing, kLongestRibbon * scale); }
 
 // `wayAt` says in which direction the smoke goes at a place, one long, or 0 if in none. Only ribbons ask it.
 std::vector<Mark> findMarks(const Form& form, const MarkLook& look,
