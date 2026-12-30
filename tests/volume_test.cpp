@@ -340,6 +340,30 @@ void testShapes()
         check(isNear(drawn.image.depth[size_t(row + 200)], map.depth.at(200, 200), 2e-3), "and its depth");
     }
 
+    // However thin the brush, an area takes a number of strokes that goes by its size, and is full. The first of these
+    // still comes to an end if thin brushes do not get on, so that says so before one runs out of memory.
+    for (const float width : {2.1f, 3.0f, 2.0f, 1.5f, 0.1f})
+    {
+        Scene scene;
+        StyleEdits paint;
+        paint.width = width;
+        scene.setStyle(SdfPath("/Paint"), paint);
+        VolumePlacement placement = placed(GfVec3d(0.0), VolumeLook::Fill::kShapes);
+        placement.look.style = SdfPath("/Paint");
+        scene.setVolume(SdfPath("/Smoke"), smoke, placement);
+        const Drawn drawn = draw(&scene, frame);
+        size_t open = 0;
+        for (int y = 0; y < 400; ++y)
+            for (int x = 0; x < 400; ++x)
+                open += map.alpha.at(x, y) > 0.7f && drawn.alpha(x, y) < 0.99f;
+        const size_t areas = drawn.stats.volumes.areas;
+        check(open == 0 && areas > 3 && areas < 600, "a brush of " + std::to_string(width) + " fills it with " +
+                                                         std::to_string(areas) + " strokes, " + std::to_string(open) +
+                                                         " pixels are open");
+        if (areas >= 600)
+            return;
+    }
+
     // A puff that is too small for a border gets no paint either.
     for (const double radius : {0.04, 0.12})
     {

@@ -34,6 +34,9 @@ constexpr float kBrush = 16.0f;
 constexpr float kEdge = 0.25f;
 // By how much two strokes of an area overlap at least, as a part of the brush.
 constexpr float kOverlap = 0.1f;
+// The thinnest brush that fills an area, in pixels of the picture. Two strokes overlap by a pixel at least, so those of
+// a thinner one hardly get any farther than the ones before them, and below 2 pixels not at all.
+constexpr float kLeastBrush = 4.0f;
 // Pixels of the picture by which paint stays away from the border of the smoke where a lighter tone lies over it: it
 // would shine through where that border covers a part of a pixel.
 constexpr float kInset = 1.25f;
@@ -864,7 +867,7 @@ private:
     void _fill(const Field& shape, LineStyle paint, const GfVec3f& color, int order, Strokes* out)
     {
         paint.color = color;
-        const float brush = paint.width, edge = std::max(kEdge * brush, std::min(brush, 1.0f));
+        const float brush = std::max(paint.width, kLeastBrush), edge = std::max(kEdge * brush, 1.0f);
         const float overlap = std::max(kOverlap * brush, 1.0f);
         // Paint takes the width of its brush from the style.
         std::map<float, int> known;
