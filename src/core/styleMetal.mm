@@ -672,9 +672,20 @@ StylizedResult stylizeFrameMetal(const StyleBuffers& buffers, const FrameStyleSe
         if (!sameUpload)
         {
             uploadToPool(ctx.bColor, buffers.color, rgbaBytes);
-            uploadToPool(ctx.bDepth, buffers.depth, f1Bytes);
             uploadToPool(ctx.bNormal, buffers.normal, rgbBytes);
-            uploadToPool(ctx.bPrimId, buffers.primId, i1Bytes);
+            if (buffers.volumeIds.empty())
+            {
+                uploadToPool(ctx.bDepth, buffers.depth, f1Bytes);
+                uploadToPool(ctx.bPrimId, buffers.primId, i1Bytes);
+            }
+            else
+            {
+                std::vector<int32_t> primId;
+                std::vector<float> depth;
+                settleVolumes(buffers, &primId, &depth);
+                uploadToPool(ctx.bDepth, depth, f1Bytes);
+                uploadToPool(ctx.bPrimId, primId, i1Bytes);
+            }
             if (needLpes)
             {
                 uploadToPool(ctx.bAlbedo, buffers.albedo, rgbBytes);
@@ -792,6 +803,7 @@ StylizedResult stylizeFrameMetal(const StyleBuffers& buffers, const FrameStyleSe
             [enc setBuffer:ctx.bDepth offset:0 atIndex:1];
             [enc setBuffer:ctx.bHalfB offset:0 atIndex:2];
             [enc setBytes:&uniforms length:sizeof(uniforms) atIndex:3];
+            [enc setBuffer:ctx.bPrimId offset:0 atIndex:4];
             dispatch2D(enc, ctx.wcBleed, uniforms.width, uniforms.height);
 
             [enc setBuffer:ctx.bHalfB offset:0 atIndex:0];

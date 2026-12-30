@@ -4,10 +4,129 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 
 using namespace pxr;
 
 namespace usdcc_npr {
+
+namespace {
+
+// How many pixels to each side say what is at a pixel of smoke.
+constexpr int kSettleReach = 6;
+
+// Calls visit(value, neighbour) for the pixels up to kSettleReach away along one axis, and does it for every pixel.
+template <class T, class Visit>
+std::vector<T> gatherAlong(const std::vector<T>& from, int width, int height, bool rows, T start, const Visit& visit)
+{
+    std::vector<T> to(from.size());
+    WorkParallelForN(size_t(height), [&](size_t begin, size_t end) {
+        for (int y = int(begin); y < int(end); ++y)
+            for (int x = 0; x < width; ++x)
+            {
+                const int at = rows ? x : y;
+                const int last = std::min(at + kSettleReach, (rows ? width : height) - 1);
+                T value = start;
+                for (int i = std::max(at - kSettleReach, 0); i <= last; ++i)
+                    visit(value, from[rows ? size_t(y) * width + i : size_t(i) * width + x]);
+                to[size_t(y) * width + x] = value;
+            }
+    });
+    return to;
+}
+
+template <class T, class Visit>
+std::vector<T> gather(const std::vector<T>& from, int width, int height, T start, const Visit& visit)
+{
+    return gatherAlong(gatherAlong(from, width, height, true, start, visit), width, height, false, start, visit);
+}
+
+}  // namespace
+
+void settleVolumes(const StyleBuffers& buffers, std::vector<int32_t>* primId, std::vector<float>* depth)
+{
+    const int width = buffers.width, height = buffers.height;
+    const size_t pixels = size_t(width) * size_t(height);
+    std::vector<int32_t>& ids = *primId;
+    ids = buffers.primId;
+    *depth = buffers.depth;
+    if (buffers.volumeIds.empty() || ids.size() != pixels || buffers.depth.size() != pixels)
+        return;
+
+    enum : uint8_t { kOther, kFront, kVolume };
+    std::vector<uint8_t> kind(pixels, kOther);
+    // How near the smoke around a pixel is.
+    std::vector<float> nearest(pixels, std::numeric_limits<float>::max());
+    WorkParallelForN(pixels, [&](size_t begin, size_t end) {
+        for (size_t p = begin; p < end; ++p)
+            if (std::binary_search(buffers.volumeIds.begin(), buffers.volumeIds.end(), buffers.primId[p]))
+            {
+                kind[p] = kVolume;
+                nearest[p] = buffers.depth[p];
+            }
+    });
+    if (std::find(kind.begin(), kind.end(), kVolume) == kind.end())
+        return;
+    nearest = gather(nearest, width, height, std::numeric_limits<float>::max(),
+                     [](float& value, float other) { value = std::min(value, other); });
+
+    // In front is what all the smoke around is well behind of, not just the ground that the smoke stands on. With a
+    // perspective, 1 - depth is about one over the distance.
+    WorkParallelForN(pixels, [&](size_t begin, size_t end) {
+        for (size_t p = begin; p < end; ++p)
+            if (kind[p] == kOther && ids[p] >= 0 && nearest[p] <= 1.0f &&
+                1.0f - nearest[p] < 0.95f * (1.0f - buffers.depth[p]))
+                kind[p] = kFront;
+    });
+
+    // Pixels around: of smoke in the lower half of the number, and in the upper half those that are neither smoke nor
+    // in front of it.
+    std::vector<uint32_t> counts(pixels);
+    WorkParallelForN(pixels, [&](size_t begin, size_t end) {
+        for (size_t p = begin; p < end; ++p)
+            counts[p] = kind[p] == kVolume ? 1u : kind[p] == kOther ? 1u << 16 : 0u;
+    });
+    counts = gather(counts, width, height, 0u, [](uint32_t& value, uint32_t other) { value += other; });
+
+    constexpr uint32_t kWindow = (2 * kSettleReach + 1) * (2 * kSettleReach + 1);
+    WorkParallelForN(size_t(height), [&](size_t begin, size_t end) {
+        for (int y = int(begin); y < int(end); ++y)
+            for (int x = 0; x < width; ++x)
+            {
+                const size_t p = size_t(y) * width + x;
+                if (kind[p] == kFront)
+                {
+                    ids[p] = -3 - ids[p];
+                    continue;
+                }
+                const uint32_t smoke = counts[p] & 0xffffu, others = counts[p] >> 16;
+                // Beside something in front, a few rays that met smoke are not yet an area of it.
+                if (smoke > others && smoke * 4 >= kWindow)
+                {
+                    ids[p] = kVolumeId;
+                    continue;
+                }
+                if (kind[p] != kVolume)
+                    continue;
+                // Thin smoke: what is behind it, as the nearest ray that went through says. Next to something in
+                // front that is not what the ray would have met.
+                int best = std::numeric_limits<int>::max();
+                ids[p] = kVolumeId;
+                for (int v = std::max(y - kSettleReach, 0); v <= std::min(y + kSettleReach, height - 1); ++v)
+                    for (int u = std::max(x - kSettleReach, 0); u <= std::min(x + kSettleReach, width - 1); ++u)
+                    {
+                        const size_t q = size_t(v) * width + u;
+                        const int distance = (u - x) * (u - x) + (v - y) * (v - y);
+                        if (kind[q] == kOther && distance < best)
+                        {
+                            best = distance;
+                            ids[p] = buffers.primId[q];
+                            (*depth)[p] = buffers.depth[q];
+                        }
+                    }
+            }
+    });
+}
 
 void compositeLinesOver(const std::vector<float>& linesColor, float lineMix, std::vector<float>* rgba)
 {

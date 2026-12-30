@@ -17,6 +17,7 @@
 #include <pxr/imaging/hd/tokens.h>
 
 #include <atomic>
+#include <cstdint>
 #include <functional>
 #include <memory>
 #include <mutex>
@@ -140,6 +141,8 @@ private:
     bool _EnsureInitialized(HdSceneIndexBaseRefPtr const& terminalSceneIndex);
     void _ReleasePool(BufferPool* pool);
     bool _AllocatePool(BufferPool* pool, const char* prefix, int width, int height, bool needLpes);
+    // Of the volumes in the render index, sorted.
+    std::vector<int32_t> _VolumeIds() const;
     void _CopyPoolToBuffers(const BufferPool& pool, usdcc_npr::StyleBuffers* out) const;
     void _SetUcrSettingIfChanged(TfToken const& key, VtValue const& value);
 

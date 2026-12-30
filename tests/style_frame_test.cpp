@@ -10,9 +10,11 @@
 #include <pxr/usd/usdLux/domeLight.h>
 #include <pxr/usd/usdRender/settings.h>
 
+#include <algorithm>
 #include <cmath>
 #include <cstdio>
 #include <iostream>
+#include <random>
 #include <string>
 #include <utility>
 #include <vector>
@@ -302,6 +304,120 @@ int testMetalStylit()
     return 0;
 }
 
+// Smoke in front of a wall (id 5) and of the background, as a path tracer sees it: a pixel is of the smoke or of what is
+// behind it by chance, the less often of the smoke the further from its middle. A pole (id 7) stands before it all.
+// `smoke` says whether there is any.
+usdcc_npr::StyleBuffers makeSmokeBuffers(int w, int h, bool smoke, bool objects)
+{
+    usdcc_npr::StyleBuffers b;
+    b.reset(w, h);
+    std::mt19937 random(1);
+    std::uniform_real_distribution<float> chance(0.0f, 1.0f);
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x)
+        {
+            const size_t p = size_t(y) * size_t(w) + size_t(x);
+            for (int c = 0; c < 3; ++c)
+                b.color[p * 4 + size_t(c)] = b.albedo[p * 3 + size_t(c)] = 0.4f;
+            b.color[p * 4 + 3] = 1.0f;
+            if (objects && y < h / 2)
+            {
+                b.primId[p] = 5;
+                b.depth[p] = 0.9f;
+            }
+            const float distance = std::hypot(float(x - w / 2), float(y - h / 2)) / float(h / 2);
+            const float met = chance(random), where = chance(random);
+            if (smoke && met < 1.6f * (1.0f - distance))
+            {
+                b.primId[p] = 3;
+                b.depth[p] = 0.6f + 0.2f * where;
+            }
+            if (objects && std::abs(x - w / 2) < 2)
+            {
+                b.primId[p] = 7;
+                b.depth[p] = 0.2f;
+            }
+        }
+    if (smoke)
+        b.volumeIds = {3};
+    return b;
+}
+
+int testSettleVolumes()
+{
+    const int w = 160, h = 120;
+    const usdcc_npr::StyleBuffers b = makeSmokeBuffers(w, h, true, true);
+    std::vector<int32_t> ids;
+    std::vector<float> depth;
+    usdcc_npr::settleVolumes(b, &ids, &depth);
+    if (ids.size() != b.primId.size() || depth.size() != b.depth.size())
+        return fail("settled ids have another size");
+    const auto changes = [&](const std::vector<int32_t>& of) {
+        int count = 0;
+        for (int y = 0; y < h; ++y)
+            for (int x = 1; x < w; ++x)
+                count += of[size_t(y) * w + x] != of[size_t(y) * w + x - 1];
+        return count;
+    };
+    std::cout << "changes of id along rows: " << changes(b.primId) << ", settled " << changes(ids) << "\n";
+    // The pole has two in every row, and the smoke has two. Its outline is not quite smooth.
+    if (changes(b.primId) < 2000 || changes(ids) > h * 8)
+        return fail("settled ids are still noise");
+    const auto at = [&](int x, int y) { return ids[size_t(y) * w + x]; };
+    if (at(w / 2 + 10, h / 2 + 5) != usdcc_npr::kVolumeId || at(w / 2 - 10, h / 2 - 5) != usdcc_npr::kVolumeId)
+        return fail("the middle of the smoke is not smoke");
+    if (at(3, 3) != 5 || at(3, h - 3) != -1)
+        return fail("what is beside the smoke has changed");
+    for (int y = h / 4; y < 3 * h / 4; ++y)
+        if (at(w / 2, y) != -3 - 7)
+            return fail("the pole is not in front of the smoke");
+    for (size_t p = 0; p < ids.size(); ++p)
+    {
+        if (ids[p] == 3)
+            return fail("the volume's own id is left");
+        if ((ids[p] == 5 && depth[p] != 0.9f) || (ids[p] == -1 && depth[p] != 1.0f))
+            return fail("thin smoke has not the depth of what is behind it");
+    }
+
+    usdcc_npr::StyleBuffers none = b;
+    none.volumeIds.clear();
+    usdcc_npr::settleVolumes(none, &ids, &depth);
+    if (ids != none.primId || depth != none.depth)
+        return fail("ids change without a volume");
+    return 0;
+}
+
+// Smoke of the color of what is behind it does not show: no style draws an edge around it, or speckles in it.
+int testMetalSmoke()
+{
+    if (!usdcc_npr::metalStyleAvailable())
+        return kSkipped;
+    const int w = 160, h = 120;
+    const usdcc_npr::StyleBuffers smoke = makeSmokeBuffers(w, h, true, false);
+    const usdcc_npr::StyleBuffers clear = makeSmokeBuffers(w, h, false, false);
+    using Mode = usdcc_npr::FrameStyleMode;
+    int failed = 0;
+    for (int mode = int(Mode::kWatercolor); mode <= int(Mode::kStylit); ++mode)
+    {
+        usdcc_npr::FrameStyleSettings s;
+        s.mode = Mode(mode);
+        const usdcc_npr::StylizedResult with = usdcc_npr::stylizeFrameMetal(smoke, s);
+        // Smoke has no albedo for the flat areas of ligne claire, so these are of another color there.
+        const bool flat = s.mode == Mode::kLigneClaire;
+        if (flat)
+            s.edgeDarkening = 0.0f;
+        const usdcc_npr::StylizedResult without = usdcc_npr::stylizeFrameMetal(flat ? smoke : clear, s);
+        if (!with.ok || !without.ok)
+            return fail(with.ok ? without.error.c_str() : with.error.c_str());
+        int differ = 0;
+        for (size_t p = 0; p < with.color.size(); ++p)
+            differ += std::abs(with.color[p] - without.color[p]) > 0.02f;
+        std::cout << "style " << mode << ": " << differ << " values differ\n";
+        failed += differ > 0;
+    }
+    return failed ? fail("smoke has edges") : 0;
+}
+
 int testHydraUcr(const std::string& modeStr)
 {
     if (!HdRendererPluginRegistry::GetInstance().GetOrCreateRendererPlugin(TfToken("HdUcrRendererPlugin")))
@@ -345,12 +461,44 @@ int testHydraUcr(const std::string& modeStr)
     return 0;
 }
 
+// Another style with the lines of the last one: a frame as if it had been drawn at once.
+int testHydraSwitch()
+{
+    if (!HdRendererPluginRegistry::GetInstance().GetOrCreateRendererPlugin(TfToken("HdUcrRendererPlugin")))
+        return kSkipped;
+    UsdStageRefPtr stage = newStage();
+    UsdGeomCube cube = UsdGeomCube::Define(stage, SdfPath("/Box"));
+    cube.CreateSizeAttr().Set(4.0);
+    UsdGeomXformCommonAPI(cube).SetRotate(GfVec3f(25.0f, 35.0f, 0.0f));
+    UsdLuxDomeLight::Define(stage, SdfPath("/Dome")).CreateIntensityAttr().Set(0.7f);
+
+    const auto draw = [&](Viewport& viewport, const char* mode) {
+        viewport.set("npr:style:mode", VtValue(TfToken(mode)));
+        // Enough for previews on the way.
+        viewport.set("npr:style:baseSamples", VtValue(1024));
+        viewport.set("npr:style:baseDenoise", VtValue(false));
+        viewport.step();
+        return viewport.render().color;
+    };
+    Viewport once(stage, SdfPath("/Camera")), twice(stage, SdfPath("/Camera"));
+    const std::vector<float> expected = draw(once, "comic");
+    draw(twice, "watercolor");
+    const std::vector<float> actual = draw(twice, "comic");
+    if (failures > 0)
+        return 1;
+    double worst = 0.0;
+    for (size_t i = 0; i < expected.size(); ++i)
+        worst = std::max(worst, double(std::abs(expected[i] - actual[i])));
+    std::cout << "largest difference " << worst << "\n";
+    return worst > 0.05 ? fail("a style after another one looks different") : 0;
+}
+
 }  // namespace
 
 int main(int argc, char** argv)
 {
     if (argc < 2)
-        return fail("usage: style_frame_test <metal_watercolor|metal_painterly|metal_all_styles|metal_stylit|hydra_watercolor|hydra_painterly|hydra_stylit|hydra_mode <mode>>");
+        return fail("usage: style_frame_test <metal_watercolor|metal_painterly|metal_all_styles|metal_smoke|settle_volumes|hydra_switch|metal_stylit|hydra_watercolor|hydra_painterly|hydra_stylit|hydra_mode <mode>>");
     const std::string which = argv[1];
     if (which == "metal_watercolor")
         return testMetalWatercolor();
@@ -360,6 +508,12 @@ int main(int argc, char** argv)
         return testMetalAllStyles();
     if (which == "metal_stylit")
         return testMetalStylit();
+    if (which == "settle_volumes")
+        return testSettleVolumes();
+    if (which == "metal_smoke")
+        return testMetalSmoke();
+    if (which == "hydra_switch")
+        return testHydraSwitch();
     if (which == "hydra_watercolor")
         return testHydraUcr("watercolor");
     if (which == "hydra_painterly")

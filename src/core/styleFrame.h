@@ -26,6 +26,7 @@ struct StyleBuffers
     std::vector<float> indirectDiffuse;  // 3 floats/pixel, lpe:C<RD>.+L
     std::vector<float> specular;         // 3 floats/pixel, lpe:C<RS>.*L
     std::vector<int32_t> primId;         // 1 int/pixel, -1 for background
+    std::vector<int32_t> volumeIds;      // the primIds that are volumes, sorted
 
     // From usdcc_npr_core (lines):
     std::vector<float> linesColor;       // 4 floats/pixel, premultiplied linear RGBA
@@ -52,6 +53,7 @@ struct StyleBuffers
         indirectDiffuse.assign(n * 3, 0.0f);
         specular.assign(n * 3, 0.0f);
         primId.assign(n, -1);
+        volumeIds.clear();
         linesColor.clear();
         linesDepth.clear();
     }
@@ -66,6 +68,16 @@ struct StylizedResult
     std::string error;
     bool ok = false;
 };
+
+// The id of smoke in settled ids. styleKernels.metal has the same number.
+inline constexpr int32_t kVolumeId = -2;
+
+// The ids and depths that the styles look for the edges of objects in. A path tracer says of a pixel what its first ray met: in
+// smoke that is a point of the smoke or something behind it, by chance, so the ids of thin smoke are noise and every
+// pixel would be an edge. Here smoke is an area with the id kVolumeId where most rays around met it, and elsewhere
+// its pixels have the id and the depth of what is behind it. An object that is clearly in front of smoke nearby has the id
+// -3 - primId: only that one has an edge against smoke. All other ids stay as they are.
+void settleVolumes(const StyleBuffers& buffers, std::vector<int32_t>* primId, std::vector<float>* depth);
 
 // Composites usdcc_npr_core's premultiplied linear lines over a premultiplied linear base image,
 // scaled by `lineMix` in [0, 1]. Output is written into `rgba` in place.
