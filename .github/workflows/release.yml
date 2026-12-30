@@ -308,10 +308,16 @@ jobs:
           $dumps = "$env:RUNNER_TEMP\dumps"
           New-Item $dumps -ItemType Directory -Force | Out-Null
           $key = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps'
-          New-Item $key -Force | Out-Null
+          if (-not (Test-Path $key)) { New-Item $key | Out-Null }
           New-ItemProperty $key -Name DumpFolder -PropertyType ExpandString -Value $dumps | Out-Null
           # With all of the memory.
           New-ItemProperty $key -Name DumpType -PropertyType DWord -Value 2 | Out-Null
+          # The CTest 3.31 of the x64 image turns Windows Error Reporting off for the tests it starts. This one does not.
+          if ('${{ matrix.platform }}' -eq 'win64') {
+            python -m pip install --quiet --disable-pip-version-check cmake==4.5.1
+            if ($LASTEXITCODE) { throw 'installing CTest failed' }
+          }
+          ctest --version
 
       # The delegate needs no GPU. Picking does, and is skipped but on macOS.
       - name: Test
