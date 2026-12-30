@@ -277,6 +277,9 @@ jobs:
         if: runner.os == 'Windows'
         shell: pwsh
         run: |
+          # Symbols, for the backtrace of a test that crashes. /DEBUG alone would also keep what nothing uses.
+          $env:CXXFLAGS = '/Z7'
+          $env:LDFLAGS = '/DEBUG /OPT:REF /OPT:ICF'
           cmake -S . -B build -G Ninja `
             -DCMAKE_BUILD_TYPE=Release `
             "-DCMAKE_PREFIX_PATH=$env:USD_INSTALL" `
@@ -297,6 +300,19 @@ jobs:
           sudo mkdir -p -m 1777 /cores
           sudo sysctl -w kernel.core_uses_pid=0 'kernel.core_pattern=/cores/core.%p.%E'
 
+      - name: Keep crash dumps (Windows)
+        if: runner.os == 'Windows'
+        shell: pwsh
+        run: |
+          (Get-CimInstance Win32_Processor).Name
+          $dumps = "$env:RUNNER_TEMP\dumps"
+          New-Item $dumps -ItemType Directory -Force | Out-Null
+          $key = 'HKLM:\SOFTWARE\Microsoft\Windows\Windows Error Reporting\LocalDumps'
+          New-Item $key -Force | Out-Null
+          New-ItemProperty $key -Name DumpFolder -PropertyType ExpandString -Value $dumps | Out-Null
+          # With all of the memory.
+          New-ItemProperty $key -Name DumpType -PropertyType DWord -Value 2 | Out-Null
+
       # The delegate needs no GPU. Picking does, and is skipped but on macOS.
       - name: Test
         run: |
@@ -306,6 +322,11 @@ jobs:
       - name: Print a backtrace of each test that crashed (Linux)
         if: failure() && runner.os == 'Linux'
         run: tools/ci/backtraces.sh /cores
+
+      - name: Print a backtrace of each test that crashed (Windows)
+        if: failure() && runner.os == 'Windows'
+        shell: pwsh
+        run: tools/ci/backtraces.ps1 "$env:RUNNER_TEMP\dumps"
 
       # The installed plugin, in OpenUSD's own plugin folder, as in usdcc.
       - name: Check the installed plugin (Windows)
