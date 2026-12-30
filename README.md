@@ -740,7 +740,7 @@ Six looks come with the renderer, in [styles/volumes.usda](styles/volumes.usda).
 | Attribute | Default | |
 |---|---|---|
 | `npr:volume:fill` | `none` | `none`, `shapes` or `strokes` |
-| `npr:volume:fill:style` | | A relationship to the `LineStyle` of the paint: its medium with the numbers of that, its opacity, and its width for the brush. Without one shapes are ink and strokes are oil |
+| `npr:volume:fill:style` | | A relationship to the `LineStyle` of the paint: its medium with the numbers of that, its opacity, and its width for the brush. Areas are filled with one of 4 pixels at least, however thin it is. Without a style shapes are ink and strokes are oil |
 | `npr:volume:colorsFrom` | `auto` | Where the [colors](#colors-of-smoke-and-fire) come from: `material`, `colors` for those below, or `auto` for those that are set and the material for the rest |
 | `npr:volume:colors` | three | One for each tone, from shadow to light |
 | `npr:volume:heatColors` | yellow | Of what is hot, from cool to hot. `npr:volume:hotColor` is the same for one color |
