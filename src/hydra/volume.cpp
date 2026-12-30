@@ -183,9 +183,13 @@ void HdUsdccNprVolume::_ReadSmoke(HdSceneDelegate* sceneDelegate)
     // Fire without smoke is there where it is hot.
     if (!density)
         density = heat;
-    // Only strokes go with the smoke.
+    // Only strokes, ribbons and tongues go where the smoke goes.
+    using Look = usdcc_npr::VolumeLook;
+    const bool goesWithIt = _placement.look.fill == Look::Fill::kStrokes ||
+                            _placement.look.marks == Look::Marks::kRibbons ||
+                            _placement.look.edge == Look::Edge::kTongues;
     HdVolumeFieldDescriptor const* const velocity =
-        _placement.look.fill == usdcc_npr::VolumeLook::Fill::kStrokes ? FindField(fields, kVelocity) : nullptr;
+        goesWithIt ? FindField(fields, kVelocity) : nullptr;
 
     std::vector<HdUsdccNprVdbSmoke> asked;
     for (float const time : {0.0f, -1.0f, 1.0f})

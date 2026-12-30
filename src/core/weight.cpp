@@ -87,7 +87,7 @@ private:
 void weighLine(const LineStyle& style, double middle, bool isClosed, std::vector<StrokePoint>* points)
 {
     for (StrokePoint& point : *points)
-        point.width = style.width;
+        point.width = style.width * point.part;
     if (points->size() < 2 || !(points->back().distance > 0.0f))
         return;
 
@@ -97,7 +97,7 @@ void weighLine(const LineStyle& style, double middle, bool isClosed, std::vector
         const Smooth smooth(style, line, isClosed);
         points->clear();
         const auto add = [&](StrokePoint point) {
-            point.width = float(style.width * smooth.at(point.distance));
+            point.width = float(style.width * smooth.at(point.distance)) * point.part;
             points->push_back(point);
         };
         for (size_t i = 0; i + 1 < line.size(); ++i)

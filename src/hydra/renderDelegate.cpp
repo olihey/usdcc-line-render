@@ -119,6 +119,7 @@ VtDictionary HdUsdccNprRenderDelegate::GetRenderStats() const
             {"multiples", VtValue(int(stats.multiples))},
             {"mirrors", VtValue(int(stats.mirrors))},
             {"volumes", VtValue(int(stats.volumes.volumes))},
+            {"volumeMarks", VtValue(int(stats.volumes.marks))},
             {"volumeStrokes", VtValue(int(stats.volumes.carried))},
             {"volumeStrokesNew", VtValue(int(stats.volumes.fresh))},
             {"volumesAnew", VtValue(int(stats.volumes.anew))},

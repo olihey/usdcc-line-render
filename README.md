@@ -16,7 +16,7 @@ These come with the renderer, in [styles](styles), and an object asks for one by
 [Lines by hand](#lines-by-hand) for the ink, and [Pencil](#pencil), [Pastel and smudging](#pastel-and-smudging),
 [Wax crayon](#wax-crayon), [Paint](#paint), [Watercolor](#watercolor), [Line and wash](#line-and-wash) and
 [Airbrush](#airbrush) for the others, with the [paper](#paper) that suits them. The picture shows
-[tests/scenes/ink.usda](tests/scenes/ink.usda) with `npr:paper:show`. Six more are for smoke, see [Volumes](#volumes).
+[tests/scenes/ink.usda](tests/scenes/ink.usda) with `npr:paper:show`. Seventeen more are for smoke, see [Volumes](#volumes).
 
 ## What works
 
@@ -412,7 +412,8 @@ in the layer that is edited.
   says so, as they count nowhere else. If the plugin `usdccSmear` is not loaded, the panel says that nothing is
   smeared. To have motion for some frames only, set keys in the Attribute Editor: the panel then only shows it.
 - **Volume** shows if there is a [volume](#volumes) in the selection or below it: how its smoke is painted, with which
-  style, and the colors and cuts of its tones. **Hold for Animation** takes the strength and the heat that the renderer
+  style, and the colors and cuts of its tones. **Volume Marks and Edge** has the [marks](#marks-on-smoke) that are drawn
+  over that, their pen, and how the smoke ends. **Hold for Animation** takes the strength and the heat that the renderer
   found for the picture in the viewport, and writes them to each volume, so that every frame has the same. Go to a
   frame with much smoke first. The button needs a usdcc whose renderer commands take a file. With an older one the
   panel says so, and the numbers can be typed in.
@@ -712,7 +713,8 @@ A style of your own:
 A `Volume` prim with an `OpenVDBAsset` is drawn as smoke is in a comic. By itself it gets lines: its border is an `outline`,
 and the borders between its light, its middle tone and its shadow are `crease`s. They have the [styles](#line-styles)
 of those. With `npr:volume:fill = "shapes"` each tone is also an area of one color, and with `"strokes"` it is painted
-with [strokes of a brush](#strokes-of-smoke):
+with [strokes of a brush](#strokes-of-smoke). There are [layers, facets and mist](#layers-facets-and-mist) too. Over any of
+that go [marks of a pen](#marks-on-smoke), and the smoke can [end in other ways](#edges-of-smoke). All of it can be combined:
 
 ```usda
 def Volume "Smoke" (prepend apiSchemas = ["LineVolumeAPI"])
@@ -734,14 +736,19 @@ def Volume "Smoke" (prepend apiSchemas = ["LineVolumeAPI"])
 }
 ```
 
-![One plume of smoke in each of the six looks that come with the renderer](docs/volumes.jpg)
+![One plume of smoke in six of the looks that come with the renderer](docs/volumes.jpg)
 
-Six looks come with the renderer, in [styles/volumes.usda](styles/volumes.usda). A volume asks for one by a reference:
-`InkedSmoke`, `FlatSmoke` and `OilSmoke` in the upper row, and `Fire`, `Shimmer` and `WashedSmoke` below.
+![The same plume in the eleven other looks, and one of them in watercolor](docs/volume_styles.jpg)
+
+Seventeen looks come with the renderer, in [styles/volumes.usda](styles/volumes.usda). A volume asks for one by a
+reference: `InkedSmoke`, `FlatSmoke` and `OilSmoke` in the upper row, and `Fire`, `Shimmer` and `WashedSmoke` below. These
+are the others: `ReliefSmoke`, `EngravedSmoke`, `HatchedSmoke`, `DottedSmoke`, `RibbonSmoke` and `PaperSmoke`, then
+`CrystalSmoke`, `CloudSmoke`, `TornSmoke`, `FlameTongues` and `Mist`, which is before some boxes. The last one is
+`PaperSmoke` again, with `npr:medium = "watercolor"` for its paint.
 
 | Attribute | Default | |
 |---|---|---|
-| `npr:volume:fill` | `none` | `none`, `shapes` or `strokes` |
+| `npr:volume:fill` | `none` | `none`, `shapes`, `strokes`, `layers`, `facets` or `mist` |
 | `npr:volume:fill:style` | | A relationship to the `LineStyle` of the paint: its medium with the numbers of that, its opacity, and its width for the brush. Areas are filled with one of 4 pixels at least, however thin it is. Without a style shapes are ink and strokes are oil |
 | `npr:volume:colorsFrom` | `auto` | Where the [colors](#colors-of-smoke-and-fire) come from: `material`, `colors` for those below, or `auto` for those that are set and the material for the rest |
 | `npr:volume:colors` | three | One for each tone, from shadow to light |
@@ -751,6 +758,7 @@ Six looks come with the renderer, in [styles/volumes.usda](styles/volumes.usda).
 | `npr:volume:strength` | 0 | How much smoke hides: all but exp(-strength) of what is behind it, for a density of 1 over one unit of the scene. With 0 each picture finds its own |
 | `npr:volume:hottest` | 0 | The heat that counts as hot as can be, in the unit of the file. With 0 that is the hottest place of each picture. For the colors of a material it is the heat with the last of them, and need not be set |
 | `npr:volume:smooth` | 2.2 | Pixels at the [reference height](#picture-size) by which the tones are blurred before they are cut |
+| `npr:volume:calm` | 0 | The same for the light and the form alone, if it is more. They get quiet and the border stays sharp |
 | `npr:volume:frames` | 1 | With 3 the tones are a mix of this frame and those before and after it |
 | `npr:volume:resolution` | 256 | The most voxels along a side that are read, up to 512. A finer file is read in larger steps |
 | `npr:volume:strokes` | 8 | How many strokes lie over each other, on average |
@@ -776,6 +784,55 @@ What a prim says goes for all volumes below it, unless one says otherwise.
 - Volumes are not in [SVG files](#svg-files), and not seen in [mirrors](#lines-in-mirrors).
 - There are no Field3D files.
 - It needs an OpenUSD that was [built with OpenVDB](#build).
+
+### Marks on smoke
+
+`npr:volume:marks` says what a pen draws over the paint, or on bare paper with `npr:volume:fill = "none"`:
+
+| | |
+|---|---|
+| `contours` | Lines of the same depth, as on a map |
+| `engraving` | Parallel lines through all of the smoke that swell where it is dark, as on a copper plate |
+| `hatching` | Short strokes where it is dark |
+| `dots` | Dots in rows that grow where it is dark |
+| `ribbons` | Long strokes that go where the smoke goes, or along its forms if it has no velocities. They have the colors of the tones beside theirs |
+
+| Attribute | Default | |
+|---|---|---|
+| `npr:volume:marks:style` | | A relationship to the `LineStyle` of the pen. Its width is that of a mark at its widest, and its color wins over those of ribbons. Without a style it is dark ink, as wide as suits the spacing |
+| `npr:volume:marks:pattern` | `plain` | `crossed` for engraved lines and hatching with a second layer in the shadow, `spiral` for engraved lines around one point, `loose` for hatching and dots without an order |
+| `npr:volume:marks:tone` | `shadow` | With `light` marks are widest in the light: for a pale pen on a dark ground |
+| `npr:volume:marks:lightColor` | | The color of contour lines that face the light. With it they look like a relief |
+| `npr:volume:marks:spacing` | 9 | Pixels from one mark to the next, or of depth between two contour lines |
+| `npr:volume:marks:angle` | 14 | Degrees from the horizontal |
+| `npr:volume:marks:bend` | 0.35 | How far engraved lines and hatching move up where the smoke comes nearer. 0 for straight ones |
+
+- Marks keep their place on the volume, not on the smoke. They go with the volume when that moves, and only swell and
+  shrink when its smoke does. So they flicker little: engraved lines least of all.
+- They go by a light and a form that are blurred by 6 pixels at least. More `npr:volume:calm` makes them quieter still.
+- Any medium will do, but a pencil presses less where a mark is thin, so it is pale. Give it more `npr:darkness`.
+- A ribbon is 13 times as long as the spacing, but 600 pixels at most.
+- The render stats have their number as `volumeMarks`.
+
+### Edges of smoke
+
+`npr:volume:edge` changes how the smoke ends, and what is hot in it: `broken` tears it, `scalloped` makes it of round lobes
+as a cloud in a comic, `jagged` of spikes, and `tongues` lets it lick upwards, the way the smoke goes if it has velocities.
+`npr:volume:edge:size` (30) is the size of one of those in pixels, and `npr:volume:edge:amount` (0.5) how far they get out of
+the smoke, from 0 to 1. It is for `shapes`, `layers` and `facets`, and for the lines around smoke. Strokes have edges of their
+own.
+
+`npr:volume:lost` leaves out the outline from the side of the light on, from 0 for all of it to 1 for none. It gets thin
+before it ends.
+
+### Layers, facets and mist
+
+- `npr:volume:fill = "layers"` cuts the smoke by how near it is and not by its light, as sheets of paper that lie on each
+  other. The first of the `npr:volume:colors` is the farthest sheet. `npr:volume:cuts` are from 0 at the middle of the smoke,
+  or behind it, to 1 where it is nearest. `npr:volume:shadow` is how many pixels of shadow each throws on those below.
+  Watercolor has no such shadows.
+- `"facets"` gives the shapes straight sides, of about `npr:volume:facetSize` pixels (45).
+- `"mist"` paints nothing. The lines behind it get thinner bit by bit until they are gone, where other smoke cuts them off.
 
 ### Colors of smoke and fire
 
@@ -1352,7 +1409,8 @@ PYTHONPATH=$HOME/deps/usd-26.11/lib/python3.13/site-packages python3.13 -m unitt
   brush from `paint` and the water from `wash`. For a file, `overlap` makes one line of those that lie on each
   other or meet, `curve` makes them smooth and `svg` writes them.
   `volume` is smoke, `toneMap` finds how much of it a pixel sees and how lit that is, `shapes` finds the borders of
-  its tones, `volumePaint` draws those and takes out the lines that smoke hides, and `places` remembers where strokes were.
+  its tones, `volumeForms` tears, rounds or facets those, `volumeMarks` finds the lines and dots that go over them,
+  `volumePaint` draws all that and takes out the lines that smoke hides, and `places` remembers where strokes were.
 - `src/hydra`: the render delegate around it, with `rendererHints.json` for [usdcc](#in-usdcc). `vdb` reads OpenVDB
   files, and nothing else knows that library.
 - `schemas`: the codeless [schemas](#schemas), and `tools/generate_schemas.py` for them.

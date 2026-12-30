@@ -59,13 +59,32 @@ MOTION_FIELDS = {
 VOLUME_TYPE = "Volume"
 VOLUME = "npr:volume:"
 FILL = "npr:volume:fill"
-FILLS = (("none", "Only its lines"), ("shapes", "Flat shapes"), ("strokes", "Strokes"))
+FILLS = (("none", "Only its lines"), ("shapes", "Flat shapes"), ("strokes", "Strokes"), ("layers", "Layers of paper"),
+         ("facets", "Facets"), ("mist", "Mist"))
 FILL_STYLE = "npr:volume:fill:style"
 COLORS, CUTS, HOT_COLOR = "npr:volume:colors", "npr:volume:cuts", "npr:volume:hotColor"
 HEAT_COLORS, HEAT_CUTS = "npr:volume:heatColors", "npr:volume:heatCuts"
 COLORS_FROM = "npr:volume:colorsFrom"
 SOURCES = (("auto", "What is set, or the material"), ("material", "The material"), ("colors", "The colors below"))
 STRENGTH, HOTTEST = "npr:volume:strength", "npr:volume:hottest"
+SMOOTH, CALM = "npr:volume:smooth", "npr:volume:calm"
+FACET_SIZE, SHADOW = "npr:volume:facetSize", "npr:volume:shadow"
+MARKS, MARKS_STYLE = "npr:volume:marks", "npr:volume:marks:style"
+MARKS_PATTERN, MARKS_TONE = "npr:volume:marks:pattern", "npr:volume:marks:tone"
+MARKS_LIGHT_COLOR, MARKS_SPACING = "npr:volume:marks:lightColor", "npr:volume:marks:spacing"
+MARKS_ANGLE, MARKS_BEND = "npr:volume:marks:angle", "npr:volume:marks:bend"
+EDGE, EDGE_SIZE, EDGE_AMOUNT = "npr:volume:edge", "npr:volume:edge:size", "npr:volume:edge:amount"
+LOST = "npr:volume:lost"
+# The words that a value may be, and a title for each.
+VOLUME_WORDS = {
+    COLORS_FROM: SOURCES,
+    MARKS: (("none", "None"), ("contours", "Contour lines"), ("engraving", "Engraved lines"), ("hatching", "Hatching"),
+            ("dots", "Dots"), ("ribbons", "Ribbons")),
+    MARKS_PATTERN: (("plain", "Plain"), ("crossed", "Crossed"), ("spiral", "Spiral"), ("loose", "Loose")),
+    MARKS_TONE: (("shadow", "The shadow"), ("light", "The light")),
+    EDGE: (("smooth", "Smooth"), ("broken", "Torn"), ("scalloped", "Round lobes"), ("jagged", "Spikes"),
+           ("tongues", "Tongues of flame")),
+}
 # With what the renderer has where nobody says anything.
 VOLUME_FIELDS = {
     FILL: (Sdf.ValueTypeNames.Token, "none"),
@@ -77,6 +96,21 @@ VOLUME_FIELDS = {
     HEAT_CUTS: (Sdf.ValueTypeNames.FloatArray, [0.42]),
     STRENGTH: (Sdf.ValueTypeNames.Float, 0.0),
     HOTTEST: (Sdf.ValueTypeNames.Float, 0.0),
+    SMOOTH: (Sdf.ValueTypeNames.Float, 2.2),
+    CALM: (Sdf.ValueTypeNames.Float, 0.0),
+    FACET_SIZE: (Sdf.ValueTypeNames.Float, 45.0),
+    SHADOW: (Sdf.ValueTypeNames.Float, 0.0),
+    MARKS: (Sdf.ValueTypeNames.Token, "none"),
+    MARKS_PATTERN: (Sdf.ValueTypeNames.Token, "plain"),
+    MARKS_TONE: (Sdf.ValueTypeNames.Token, "shadow"),
+    MARKS_LIGHT_COLOR: (Sdf.ValueTypeNames.Color3f, None),
+    MARKS_SPACING: (Sdf.ValueTypeNames.Float, 9.0),
+    MARKS_ANGLE: (Sdf.ValueTypeNames.Float, 14.0),
+    MARKS_BEND: (Sdf.ValueTypeNames.Float, 0.35),
+    EDGE: (Sdf.ValueTypeNames.Token, "smooth"),
+    EDGE_SIZE: (Sdf.ValueTypeNames.Float, 30.0),
+    EDGE_AMOUNT: (Sdf.ValueTypeNames.Float, 0.5),
+    LOST: (Sdf.ValueTypeNames.Float, 0.0),
 }
 # What is of the smoke and not of the look, so a preset leaves it.
 _OF_THE_SMOKE = {STRENGTH, HOTTEST, "npr:volume:places", "npr:volume:resolution"}
@@ -208,7 +242,9 @@ def painted(prim, name: str, time=Usd.TimeCode.Default()):
         return [one], source
     if name == CUTS:
         count = max(len(inherited(prim, COLORS, time)[0]) - 1, 0)
-        if len(found) != count:
+        if len(found) != count or (source is None and inherited(prim, FILL, time)[0] == "layers"):
+            if inherited(prim, FILL, time)[0] == "layers":
+                return [(i + 1) / (count + 1) for i in range(count)], None
             step = min(0.2, 0.8 / (count + 1))
             return [0.4 + step * (i - 0.5 * (count - 1)) for i in range(count)], None
     return found, source

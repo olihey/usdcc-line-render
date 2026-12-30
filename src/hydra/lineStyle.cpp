@@ -34,6 +34,11 @@ constexpr size_t kMostTones = 32;
 constexpr size_t kMostHeats = 16;
 // Pixels by which the tones of smoke are blurred.
 constexpr float kMostSmooth = 100.0f;
+// Pixels at the reference height, of whatever repeats itself: marks, facets and lobes. More would need a picture around
+// the picture that is as much larger.
+constexpr float kLeastPattern = 2.0f, kMostPattern = 400.0f;
+// Pixels by which lines move up for one of height.
+constexpr float kMostBend = 4.0f;
 // Of strokes over each other.
 constexpr float kMostStrokes = 100.0f;
 // Units of the scene.
@@ -263,19 +268,67 @@ usdcc_npr::VolumeLook HdUsdccNprReadVolumeLook(HdRenderIndex const& index, SdfPa
         auto const source = HdSampledDataSource::Cast(container->Get(name));
         return source ? source->GetValue(0.0f) : VtValue();
     };
-    if (const std::optional<TfToken> fill = Read<TfToken>(read(HdUsdccNprLineTokens->volumeFill));
-        fill && !fill->IsEmpty())
-    {
-        if (*fill == HdUsdccNprLineTokens->shapes)
-            look.fill = usdcc_npr::VolumeLook::Fill::kShapes;
-        else if (*fill == HdUsdccNprLineTokens->strokes)
-            look.fill = usdcc_npr::VolumeLook::Fill::kStrokes;
-        else if (*fill != HdUsdccNprLineTokens->none)
-            TF_WARN("usdcc NPR: no fill '%s' for a volume; there are 'none', 'shapes' and 'strokes'", fill->GetText());
-    }
+    using Look = usdcc_npr::VolumeLook;
+    // One of some words. Anything else is as if nobody had said anything, with a warning.
+    const auto readWord = [&](TfToken const& name, auto const& words, auto* value) {
+        const std::optional<TfToken> said = Read<TfToken>(read(name));
+        if (!said || said->IsEmpty())
+            return;
+        std::string known;
+        for (auto const& [word, meaning] : words)
+        {
+            if (*said == word)
+            {
+                *value = meaning;
+                return;
+            }
+            known += (known.empty() ? "'" : ", '") + word.GetString() + "'";
+        }
+        TF_WARN("usdcc NPR: <%s> can't have '%s' as its npr:%s; there are %s", id.GetText(), said->GetText(),
+                name.GetText(), known.c_str());
+    };
+    const auto& tokens = *HdUsdccNprLineTokens;
+    using Fills = std::vector<std::pair<TfToken, Look::Fill>>;
+    readWord(tokens.volumeFill,
+             Fills{{tokens.none, Look::Fill::kNone},
+                   {tokens.shapes, Look::Fill::kShapes},
+                   {tokens.strokes, Look::Fill::kStrokes},
+                   {tokens.layers, Look::Fill::kLayers},
+                   {tokens.facets, Look::Fill::kFacets},
+                   {tokens.mist, Look::Fill::kMist}},
+             &look.fill);
+    using Marks = std::vector<std::pair<TfToken, Look::Marks>>;
+    readWord(tokens.volumeMarks,
+             Marks{{tokens.none, Look::Marks::kNone},
+                   {tokens.contours, Look::Marks::kContours},
+                   {tokens.engraving, Look::Marks::kEngraving},
+                   {tokens.hatching, Look::Marks::kHatching},
+                   {tokens.dots, Look::Marks::kDots},
+                   {tokens.ribbons, Look::Marks::kRibbons}},
+             &look.marks);
+    using Patterns = std::vector<std::pair<TfToken, Look::Pattern>>;
+    readWord(tokens.volumeMarksPattern,
+             Patterns{{tokens.plain, Look::Pattern::kPlain},
+                      {tokens.crossed, Look::Pattern::kCrossed},
+                      {tokens.spiral, Look::Pattern::kSpiral},
+                      {tokens.loose, Look::Pattern::kLoose}},
+             &look.pattern);
+    using Tones = std::vector<std::pair<TfToken, bool>>;
+    readWord(tokens.volumeMarksTone, Tones{{tokens.shadow, false}, {tokens.light, true}}, &look.marksLight);
+    using Edges = std::vector<std::pair<TfToken, Look::Edge>>;
+    readWord(tokens.volumeEdge,
+             Edges{{tokens.smooth, Look::Edge::kSmooth},
+                   {tokens.broken, Look::Edge::kBroken},
+                   {tokens.scalloped, Look::Edge::kScalloped},
+                   {tokens.jagged, Look::Edge::kJagged},
+                   {tokens.tongues, Look::Edge::kTongues}},
+             &look.edge);
     const VtArray<SdfPath> styles = read(HdUsdccNprLineTokens->volumeFillStyle).GetWithDefault<VtArray<SdfPath>>();
     if (!styles.empty())
         look.style = styles.cfront();
+    const VtArray<SdfPath> pens = read(tokens.volumeMarksStyle).GetWithDefault<VtArray<SdfPath>>();
+    if (!pens.empty())
+        look.markStyle = pens.cfront();
     // Numbers that are none would go on into every pixel.
     const auto readNumber = [&](TfToken const& name, float least, float most) {
         const std::optional<float> value = Read<float>(read(name));
@@ -332,7 +385,13 @@ usdcc_npr::VolumeLook HdUsdccNprReadVolumeLook(HdRenderIndex const& index, SdfPa
     };
     const size_t cuts = look.colors.size() - 1;
     if (!readCuts(HdUsdccNprLineTokens->volumeCuts, cuts, &look.cuts))
-        spread(cuts, 0.4f, std::min(0.2f, 0.8f / float(cuts + 1)), &look.cuts);
+    {
+        // Layers go from the middle of the smoke to where it is nearest, and light is seldom full.
+        if (look.fill == Look::Fill::kLayers)
+            spread(cuts, 0.5f, 1.0f / float(cuts + 1), &look.cuts);
+        else
+            spread(cuts, 0.4f, std::min(0.2f, 0.8f / float(cuts + 1)), &look.cuts);
+    }
     const size_t heats = look.heatColors.size();
     if (reading->wantsHeat)
     {
@@ -349,6 +408,17 @@ usdcc_npr::VolumeLook HdUsdccNprReadVolumeLook(HdRenderIndex const& index, SdfPa
     look.hottest = double(readNumber(HdUsdccNprLineTokens->volumeHottest, 0.0f, kFurthest).value_or(0.0f));
     look.smooth = readNumber(HdUsdccNprLineTokens->volumeSmooth, 0.0f, kMostSmooth).value_or(look.smooth);
     look.strokes = readNumber(HdUsdccNprLineTokens->volumeStrokes, 0.1f, kMostStrokes).value_or(look.strokes);
+    look.calm = readNumber(tokens.volumeCalm, 0.0f, kMostSmooth).value_or(look.calm);
+    look.facets = readNumber(tokens.volumeFacetSize, kLeastPattern, kMostPattern).value_or(look.facets);
+    look.shadow = readNumber(tokens.volumeShadow, 0.0f, kMostSmooth).value_or(look.shadow);
+    look.markSpacing = readNumber(tokens.volumeMarksSpacing, kLeastPattern, kMostPattern).value_or(look.markSpacing);
+    look.markAngle = readNumber(tokens.volumeMarksAngle, -360.0f, 360.0f).value_or(look.markAngle);
+    look.markBend = readNumber(tokens.volumeMarksBend, -kMostBend, kMostBend).value_or(look.markBend);
+    if (const std::optional<GfVec3f> color = HdUsdccNprReadColor(read(tokens.volumeMarksLightColor)); color && isColor(*color))
+        look.lightColor = *color;
+    look.edgeSize = readNumber(tokens.volumeEdgeSize, kLeastPattern, kMostPattern).value_or(look.edgeSize);
+    look.edgeAmount = readNumber(tokens.volumeEdgeAmount, 0.0f, 1.0f).value_or(look.edgeAmount);
+    look.lost = readNumber(tokens.volumeLost, 0.0f, 1.0f).value_or(look.lost);
     // The path is whole, whether or not the file is there yet (see lineStyleAdapter.cpp).
     if (const std::optional<SdfAssetPath> places = Read<SdfAssetPath>(read(HdUsdccNprLineTokens->volumePlaces)))
         look.places = places->GetAssetPath();

@@ -200,3 +200,349 @@ def "WashedSmoke" (
         }
     }
 }
+
+def "ReliefSmoke" (
+    doc = "Contour lines as on a map, pale to the light and dark to the shadow, on one flat tone."
+)
+{
+    token npr:volume:fill = "shapes"
+    color3f[] npr:volume:colors = [(0.29, 0.36, 0.42)]
+    float npr:volume:calm = 9
+    token npr:volume:marks = "contours"
+    float npr:volume:marks:spacing = 15
+    color3f npr:volume:marks:lightColor = (0.93, 0.92, 0.88)
+    rel npr:volume:fill:style = <LineStyles/Paint>
+    rel npr:volume:marks:style = <LineStyles/Pen>
+    rel npr:outline:style = <LineStyles/Outline>
+    rel npr:crease:style = <LineStyles/Inside>
+
+    def Scope "LineStyles"
+    {
+        def LineStyle "Paint"
+        {
+            token npr:medium = "ink"
+            float npr:width = 16
+            float npr:referenceHeight = 1080
+        }
+        def LineStyle "Pen"
+        {
+            token npr:medium = "ink"
+            color3f npr:color = (0.012, 0.014, 0.022)
+            float npr:width = 4.2
+            float npr:referenceHeight = 1080
+        }
+        def LineStyle "Outline"
+        {
+            token npr:medium = "ink"
+            color3f npr:color = (0.012, 0.014, 0.022)
+            float npr:width = 2
+            float npr:referenceHeight = 1080
+        }
+        def LineStyle "Inside"
+        {
+            bool npr:show = 0
+        }
+    }
+}
+
+def "EngravedSmoke" (
+    doc = "Parallel lines that swell in the shadow and bend with the billows, as on a copper plate. It holds best of all when it moves."
+)
+{
+    token npr:volume:fill = "none"
+    float npr:volume:calm = 9
+    token npr:volume:marks = "engraving"
+    float npr:volume:marks:spacing = 8.5
+    rel npr:volume:marks:style = <LineStyles/Pen>
+    rel npr:outline:style = <LineStyles/None>
+    rel npr:crease:style = <LineStyles/None>
+
+    def Scope "LineStyles"
+    {
+        def LineStyle "Pen"
+        {
+            token npr:medium = "ink"
+            color3f npr:color = (0.012, 0.014, 0.022)
+            float npr:width = 7.3
+            float npr:referenceHeight = 1080
+        }
+        def LineStyle "None"
+        {
+            bool npr:show = 0
+        }
+    }
+}
+
+def "HatchedSmoke" (
+    doc = "Short strokes of a pen, crossed in the shadow, and an outline that is lost in the light."
+)
+{
+    token npr:volume:fill = "none"
+    float npr:volume:calm = 9
+    token npr:volume:marks = "hatching"
+    token npr:volume:marks:pattern = "crossed"
+    float npr:volume:marks:angle = 40
+    float npr:volume:lost = 0.4
+    rel npr:volume:marks:style = <LineStyles/Pen>
+    rel npr:outline:style = <LineStyles/Outline>
+    rel npr:crease:style = <LineStyles/None>
+
+    def Scope "LineStyles"
+    {
+        def LineStyle "Pen"
+        {
+            token npr:medium = "ink"
+            color3f npr:color = (0.012, 0.014, 0.022)
+            float npr:width = 1.9
+            float npr:referenceHeight = 1080
+        }
+        def LineStyle "Outline"
+        {
+            token npr:medium = "ink"
+            color3f npr:color = (0.012, 0.014, 0.022)
+            float npr:width = 3
+            float npr:referenceHeight = 1080
+        }
+        def LineStyle "None"
+        {
+            bool npr:show = 0
+        }
+    }
+}
+
+def "DottedSmoke" (
+    doc = "Dots in rows that grow in the shadow, as in cheap print, and a line around them."
+)
+{
+    token npr:volume:fill = "none"
+    float npr:volume:calm = 6
+    token npr:volume:marks = "dots"
+    float npr:volume:marks:angle = 45
+    rel npr:volume:marks:style = <LineStyles/Pen>
+    rel npr:outline:style = <LineStyles/Outline>
+    rel npr:crease:style = <LineStyles/None>
+
+    def Scope "LineStyles"
+    {
+        def LineStyle "Pen"
+        {
+            token npr:medium = "ink"
+            color3f npr:color = (0.012, 0.014, 0.022)
+            float npr:width = 10.4
+            float npr:referenceHeight = 1080
+        }
+        def LineStyle "Outline"
+        {
+            token npr:medium = "ink"
+            color3f npr:color = (0.012, 0.014, 0.022)
+            float npr:width = 3
+            float npr:referenceHeight = 1080
+        }
+        def LineStyle "None"
+        {
+            bool npr:show = 0
+        }
+    }
+}
+
+def "RibbonSmoke" (
+    doc = "Flat tones with long ribbons of the other tones that go where the smoke goes."
+)
+{
+    token npr:volume:fill = "shapes"
+    float npr:volume:calm = 5
+    token npr:volume:marks = "ribbons"
+    float npr:volume:marks:spacing = 12
+    rel npr:volume:fill:style = <LineStyles/Paint>
+    rel npr:volume:marks:style = <LineStyles/Pen>
+    rel npr:outline:style = <LineStyles/None>
+    rel npr:crease:style = <LineStyles/None>
+
+    def Scope "LineStyles"
+    {
+        def LineStyle "Paint"
+        {
+            token npr:medium = "ink"
+            float npr:width = 16
+            float npr:referenceHeight = 1080
+        }
+        def LineStyle "Pen"
+        {
+            token npr:medium = "ink"
+            float npr:width = 7.5
+            float npr:referenceHeight = 1080
+        }
+        def LineStyle "None"
+        {
+            bool npr:show = 0
+        }
+    }
+}
+
+def "PaperSmoke" (
+    doc = "Sheets of cut paper, one over the other, the nearest the palest. Each throws a shadow."
+)
+{
+    token npr:volume:fill = "layers"
+    color3f[] npr:volume:colors = [(0.05, 0.08, 0.16), (0.12, 0.2, 0.32), (0.28, 0.4, 0.5), (0.55, 0.64, 0.66), (0.85, 0.84, 0.78)]
+    float npr:volume:smooth = 4
+    float npr:volume:calm = 9
+    float npr:volume:shadow = 7
+    rel npr:volume:fill:style = <LineStyles/Paint>
+    rel npr:outline:style = <LineStyles/None>
+    rel npr:crease:style = <LineStyles/None>
+
+    def Scope "LineStyles"
+    {
+        def LineStyle "Paint"
+        {
+            token npr:medium = "ink"
+            float npr:width = 16
+            float npr:referenceHeight = 1080
+        }
+        def LineStyle "None"
+        {
+            bool npr:show = 0
+        }
+    }
+}
+
+def "CrystalSmoke" (
+    doc = "Facets with straight sides in five tones, as cut from a stone."
+)
+{
+    token npr:volume:fill = "facets"
+    color3f[] npr:volume:colors = [(0.03, 0.05, 0.1), (0.09, 0.13, 0.22), (0.2, 0.26, 0.36), (0.4, 0.46, 0.52), (0.8, 0.78, 0.72)]
+    float[] npr:volume:cuts = [0.2, 0.32, 0.44, 0.56]
+    float npr:volume:calm = 6
+    float npr:volume:facetSize = 60
+    rel npr:volume:fill:style = <LineStyles/Paint>
+    rel npr:outline:style = <LineStyles/None>
+    rel npr:crease:style = <LineStyles/None>
+
+    def Scope "LineStyles"
+    {
+        def LineStyle "Paint"
+        {
+            token npr:medium = "ink"
+            float npr:width = 16
+            float npr:referenceHeight = 1080
+        }
+        def LineStyle "None"
+        {
+            bool npr:show = 0
+        }
+    }
+}
+
+def "CloudSmoke" (
+    doc = "Round lobes in flat tones with a line around them, as a cloud in a comic."
+)
+{
+    token npr:volume:fill = "shapes"
+    float npr:volume:smooth = 5
+    float npr:volume:calm = 7
+    token npr:volume:edge = "scalloped"
+    float npr:volume:edge:size = 60
+    float npr:volume:edge:amount = 0.7
+    rel npr:volume:fill:style = <LineStyles/Paint>
+    rel npr:outline:style = <LineStyles/Outline>
+    rel npr:crease:style = <LineStyles/None>
+
+    def Scope "LineStyles"
+    {
+        def LineStyle "Paint"
+        {
+            token npr:medium = "ink"
+            float npr:width = 16
+            float npr:referenceHeight = 1080
+        }
+        def LineStyle "Outline"
+        {
+            token npr:medium = "ink"
+            color3f npr:color = (0.012, 0.014, 0.022)
+            float npr:width = 4
+            float npr:referenceHeight = 1080
+        }
+        def LineStyle "None"
+        {
+            bool npr:show = 0
+        }
+    }
+}
+
+def "TornSmoke" (
+    doc = "Flat tones with a torn border, as from a brush that is almost dry."
+)
+{
+    token npr:volume:fill = "shapes"
+    float npr:volume:calm = 5
+    token npr:volume:edge = "broken"
+    float npr:volume:edge:size = 26
+    float npr:volume:edge:amount = 0.55
+    rel npr:volume:fill:style = <LineStyles/Paint>
+    rel npr:outline:style = <LineStyles/None>
+    rel npr:crease:style = <LineStyles/None>
+
+    def Scope "LineStyles"
+    {
+        def LineStyle "Paint"
+        {
+            token npr:medium = "ink"
+            float npr:width = 16
+            float npr:referenceHeight = 1080
+        }
+        def LineStyle "None"
+        {
+            bool npr:show = 0
+        }
+    }
+}
+
+def "FlameTongues" (
+    doc = "Fire in three flat colors that licks upwards in tongues, and dark smoke over it."
+)
+{
+    token npr:volume:fill = "shapes"
+    color3f[] npr:volume:colors = [(0.02, 0.02, 0.03), (0.06, 0.05, 0.06)]
+    color3f[] npr:volume:heatColors = [(0.5, 0.04, 0.01), (1, 0.3, 0.03), (1, 0.75, 0.2)]
+    float[] npr:volume:heatCuts = [0.2, 0.4, 0.6]
+    token npr:volume:edge = "tongues"
+    float npr:volume:edge:size = 40
+    float npr:volume:edge:amount = 0.7
+    rel npr:volume:fill:style = <LineStyles/Paint>
+    rel npr:outline:style = <LineStyles/None>
+    rel npr:crease:style = <LineStyles/None>
+
+    def Scope "LineStyles"
+    {
+        def LineStyle "Paint"
+        {
+            token npr:medium = "ink"
+            float npr:width = 16
+            float npr:referenceHeight = 1080
+        }
+        def LineStyle "None"
+        {
+            bool npr:show = 0
+        }
+    }
+}
+
+def "Mist" (
+    doc = "Nothing but bare paper: the lines behind it get thinner until they are gone."
+)
+{
+    token npr:volume:fill = "mist"
+    float npr:volume:smooth = 6
+    rel npr:outline:style = <LineStyles/None>
+    rel npr:crease:style = <LineStyles/None>
+
+    def Scope "LineStyles"
+    {
+        def LineStyle "None"
+        {
+            bool npr:show = 0
+        }
+    }
+}

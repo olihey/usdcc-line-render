@@ -347,6 +347,9 @@ class SchemaTest(unittest.TestCase):
         for name, (kind, default) in styles.VOLUME_FIELDS.items():
             attribute = volume.GetAttributeDefinition(name)
             self.assertEqual(attribute.GetTypeName(), kind, name)
+            if default is None:
+                self.assertIsNone(attribute.GetFallbackValue(), name)
+                continue
             stage = Usd.Stage.CreateInMemory()
             made = stage.DefinePrim("/Made").CreateAttribute(name, kind)
             made.Set(default)
@@ -354,8 +357,10 @@ class SchemaTest(unittest.TestCase):
         self.assertIn(styles.FILL_STYLE, volume.GetPropertyNames())
         words = volume.GetAttributeDefinition(styles.FILL).GetMetadata("allowedTokens")
         self.assertEqual([fill for fill, _ in styles.FILLS], list(words))
-        words = volume.GetAttributeDefinition(styles.COLORS_FROM).GetMetadata("allowedTokens")
-        self.assertEqual([source for source, _ in styles.SOURCES], list(words))
+        self.assertIn(styles.MARKS_STYLE, volume.GetPropertyNames())
+        for name, words in styles.VOLUME_WORDS.items():
+            known = volume.GetAttributeDefinition(name).GetMetadata("allowedTokens")
+            self.assertEqual([word for word, _ in words], list(known), name)
         for name in styles._OF_THE_SMOKE:
             self.assertIn(name, volume.GetPropertyNames())
         # A default is no value here either.
@@ -379,10 +384,12 @@ class PresetTest(unittest.TestCase):
     def test_the_presets_that_come_with_the_renderer(self):
         found = styles.presets(STYLES_DIR)
         names = [preset.name for preset in found]
-        self.assertEqual(len(names), 35)
-        self.assertEqual(len(set(names)), 35)
+        self.assertEqual(len(names), 46)
+        self.assertEqual(len(set(names)), 46)
         self.assertEqual({preset.name for preset in found if preset.is_of_volumes},
-                         {"InkedSmoke", "FlatSmoke", "OilSmoke", "Fire", "Shimmer", "WashedSmoke"})
+                         {"InkedSmoke", "FlatSmoke", "OilSmoke", "Fire", "Shimmer", "WashedSmoke", "ReliefSmoke",
+                          "EngravedSmoke", "HatchedSmoke", "DottedSmoke", "RibbonSmoke", "PaperSmoke", "CrystalSmoke",
+                          "CloudSmoke", "TornSmoke", "FlameTongues", "Mist"})
         brush = next(preset for preset in found if preset.name == "BrushPen")
         self.assertEqual(brush.group, "Ink")
         self.assertTrue(brush.doc)

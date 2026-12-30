@@ -96,11 +96,45 @@ PXR_NAMESPACE_OPEN_SCOPE
     ((volumeResolution, "volume:resolution")) \
     ((volumeStrokes, "volume:strokes"))     \
     ((volumePlaces, "volume:places"))       \
+    ((volumeCalm, "volume:calm"))           \
+    ((volumeFacetSize, "volume:facetSize")) \
+    ((volumeShadow, "volume:shadow"))       \
+    ((volumeMarks, "volume:marks"))         \
+    ((volumeMarksStyle, "volume:marks:style")) \
+    ((volumeMarksPattern, "volume:marks:pattern")) \
+    ((volumeMarksTone, "volume:marks:tone")) \
+    ((volumeMarksLightColor, "volume:marks:lightColor")) \
+    ((volumeMarksSpacing, "volume:marks:spacing")) \
+    ((volumeMarksAngle, "volume:marks:angle")) \
+    ((volumeMarksBend, "volume:marks:bend")) \
+    ((volumeEdge, "volume:edge"))           \
+    ((volumeEdgeSize, "volume:edge:size"))  \
+    ((volumeEdgeAmount, "volume:edge:amount")) \
+    ((volumeLost, "volume:lost"))           \
     ((automatic, "auto"))                   \
     (material)                              \
     (colors)                                \
     (shapes)                                \
     (strokes)                               \
+    (layers)                                \
+    (facets)                                \
+    (mist)                                  \
+    (contours)                              \
+    (engraving)                             \
+    (hatching)                              \
+    (dots)                                  \
+    (ribbons)                               \
+    (plain)                                 \
+    (crossed)                               \
+    (spiral)                                \
+    (loose)                                 \
+    (shadow)                                \
+    (light)                                 \
+    (smooth)                                \
+    (broken)                                \
+    (scalloped)                             \
+    (jagged)                                \
+    (tongues)                               \
     (none)                                  \
     (lines)                                 \
     (multiples)                             \

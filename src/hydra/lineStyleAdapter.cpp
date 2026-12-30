@@ -134,7 +134,8 @@ private:
 bool IsInherited(TfToken const& name)
 {
     return name == HdUsdccNprLineTokens->motion || name == HdUsdccNprLineTokens->motionJoints ||
-           (name != HdUsdccNprLineTokens->volumeFillStyle && TfStringStartsWith(name.GetString(), "volume:"));
+           (name != HdUsdccNprLineTokens->volumeFillStyle && name != HdUsdccNprLineTokens->volumeMarksStyle &&
+            TfStringStartsWith(name.GetString(), "volume:"));
 }
 
 // The attributes of a prim that has a look, or the relationships of any other one, that are in the

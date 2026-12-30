@@ -13,6 +13,7 @@
 #include <algorithm>
 #include <cstddef>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -110,12 +111,15 @@ struct VolumeLook
         kNone,    // only its outlines are drawn
         kShapes,  // each tone is an area of one color
         kStrokes,  // strokes of a brush that the smoke carries along, each in the tone of its place
+        kLayers,   // shapes again, but they go by how near the smoke is and not by its light, as cut paper
+        kFacets,   // shapes with straight sides: each facet has one tone
+        kMist,     // nothing, but lines behind it get thinner instead of ending at its border
     };
     Fill fill = Fill::kNone;
     // What it is filled with: the medium of this style and the numbers of that, its opacity, and its width for the
     // brush. Empty for ink. What a style says of a hand is for lines, and does nothing here.
     pxr::SdfPath style;
-    // Of the tones, from shadow to light. Linear.
+    // Of the tones, from shadow to light, or of layers from the farthest to the nearest. Linear.
     std::vector<pxr::GfVec3f> colors = {pxr::GfVec3f(0.045f, 0.06f, 0.11f), pxr::GfVec3f(0.25f, 0.29f, 0.38f),
                                         pxr::GfVec3f(0.80f, 0.78f, 0.72f)};
     // Of what is hot, from cool to hot, and how hot it is, from 0 to 1, where each of them begins: as many. Anything
@@ -130,6 +134,57 @@ struct VolumeLook
     // Pixels by which the tones are blurred before they are cut, in a picture as high as
     // StyleSettings::referenceHeight.
     float smooth = 2.2f;
+    // The same for the light and the form alone, if that is more: they get calm while the border stays sharp.
+    float calm = 0.0f;
+    // Pixels at the reference height: of facets, how large one is, and of layers, how far each throws its shadow.
+    float facets = 45.0f;
+    float shadow = 0.0f;
+
+    // Marks of a pen over what the smoke is filled with, for its light and its form.
+    enum class Marks
+    {
+        kNone,
+        kContours,   // lines of the same height, as on a map
+        kEngraving,  // parallel lines, the wider the darker
+        kHatching,   // short strokes, the more the darker
+        kDots,       // the larger the darker
+        kRibbons,    // long strokes that go where the smoke goes
+    };
+    enum class Pattern
+    {
+        kPlain,
+        kCrossed,  // of engraving and hatching: more sets of lines across the first one where it is dark
+        kSpiral,   // of engraving: one line around the middle of the picture
+        kLoose,    // of hatching and dots: not in rows
+    };
+    Marks marks = Marks::kNone;
+    Pattern pattern = Pattern::kPlain;
+    // With the color, the width and the medium of this style. Without one they are dark ink.
+    pxr::SdfPath markStyle;
+    // Whether they are for the light and not for the shadow, for a pale pen on a dark ground.
+    bool marksLight = false;
+    // The color of contour lines on the side of the light: the others are on the side of the shadow then, and both
+    // together look like a relief. Without one all are of one color.
+    std::optional<pxr::GfVec3f> lightColor;
+    float markSpacing = 9.0f;  // pixels at the reference height from one to the next, or of height for contour lines
+    float markAngle = 14.0f;   // degrees from the horizontal
+    float markBend = 0.35f;    // how far lines move up for each pixel that the smoke comes nearer
+
+    // The border of the smoke, and that of what is hot.
+    enum class Edge
+    {
+        kSmooth,
+        kBroken,     // torn, with specks and holes beside it
+        kScalloped,  // round lobes, as of a cloud in a comic
+        kJagged,     // spikes that point away from it
+        kTongues,    // long ones that go up, or where the smoke goes, as those of a flame
+    };
+    Edge edge = Edge::kSmooth;
+    float edgeSize = 30.0f;   // pixels at the reference height
+    float edgeAmount = 0.5f;  // from 0 for none to 1
+    // How much of the outline is left out, from the side of the light on: from 0 for none to 1 for all of it.
+    float lost = 0.0f;
+
     // Of strokes: how many of them lie over each other, on average, and the file that keeps where they are in each
     // frame. That may be empty (see PlaceBook).
     float strokes = 8.0f;
