@@ -1018,10 +1018,17 @@ void testPreview()
         {"no coordinates", material(node("Texture", "UsdUVTexture", leaf, "float outputs:a"),
                                     link("float", "opacity", "Texture.a")),
          kNone},
-        {"some that the mesh has not",
-         preview(leaf, "a", "", node("St", "UsdPrimvarReader_float2", "string inputs:varname = \"other\"",
-                                     "float2 outputs:result")),
+    });
+    // A mesh without the coordinates is all at the place that the reader falls back to.
+    const auto other = [](const std::string& fallback) {
+        return node("St", "UsdPrimvarReader_float2", "string inputs:varname = \"other\"" + fallback, "float2 outputs:result");
+    };
+    expect({
+        {"some that the mesh has not: all of it in a hole",
+         preview(leaf, "a", "", other("\n        float2 inputs:fallback = (0.1, 0.1)")), kAll},
+        {"all of it where the texture is", preview(leaf, "a", "", other("\n        float2 inputs:fallback = (0.6, 0.6)")),
          kNone},
+        {"at its corner, if nothing says where", preview(file("p_grey.png") + wrap("repeat"), "r", "", other("")), kAll, 0.5},
     });
     Picture half(sceneWith(preview(leaf + "float4 inputs:scale = (1, 1, 1, 0.5)\n        "), kCard));
     const Result result = half.viewport->render();
@@ -1098,6 +1105,104 @@ void testMaterialX()
          surface(node("Image", "ND_constant_float", "float inputs:value = 0.25", "float outputs:out") + spread, opacity),
          kAll, 0.75},
     });
+    const auto elsewhere = [&](const std::string& fallback) {
+        return node("St", "ND_geompropvalue_vector2", "string inputs:geomprop = \"other\"" + fallback, "float2 outputs:out") +
+               node("Image", "ND_image_float", file("m_mask.png") + by, "float outputs:out") + spread;
+    };
+    expect({
+        {"coordinates that the mesh has not: all of it in a hole",
+         surface(elsewhere("\n        float2 inputs:default = (0.1, 0.1)"), opacity), kAll},
+        {"all of it where the texture is", surface(elsewhere("\n        float2 inputs:default = (0.6, 0.6)"), opacity),
+         kNone},
+    });
+}
+
+// Two surfaces of MaterialX in a mix. `amount` says how much there is of the second one.
+std::string mixed(const std::string& nodes, const std::string& first, const std::string& second,
+                  const std::string& amount, const std::string& below = "First.out")
+{
+    return "def Material \"Look\"\n{\n    token outputs:mtlx:surface.connect = </Look/Surface.outputs:out>\n" + nodes +
+           node("First", "ND_open_pbr_surface_surfaceshader", first, "token outputs:out") +
+           node("Second", "ND_standard_surface_surfaceshader", second, "token outputs:out") +
+           node("Surface", "ND_mix_surfaceshader",
+                link("token", "bg", below) + link("token", "fg", "Second.out") + amount, "token outputs:out") +
+           "}\n";
+}
+
+void testMix()
+{
+    writeImages("x_");
+    const std::string reader = node("St", "ND_geompropvalue_vector2", "string inputs:geomprop = \"st\"", "float2 outputs:out");
+    const std::string by = link("float2", "texcoord", "St.out");
+    // 1 where the card is printed, 0 in the holes of the print.
+    const std::string print = reader + node("Image", "ND_image_float", file("x_mask.png") + by, "float outputs:out");
+    const std::string byPrint = link("float", "mix", "Image.out");
+    const std::string half = "float inputs:transmission_weight = 0.5", all = "float inputs:transmission_weight = 1";
+    const std::string colors =
+        reader + node("Image", "ND_image_color3", file("x_colors.png", "srgb_texture") + by, "color3f outputs:out") +
+        node("Parts", "ND_separate3_color3", link("color3f", "in", "Image.out"),
+             "float outputs:outr\n        float outputs:outg");
+    expect({
+        {"glass with a print", mixed(print, half, "", byPrint), isHole, 0.5},
+        {"glass that holds back nothing", mixed(print, all, "", byPrint), isHole},
+        {"so much of each", mixed("", half, "", "float inputs:mix = 0.5"), kAll, 0.25},
+        {"all of the first", mixed("", half, "", "float inputs:mix = 0"), kAll, 0.5},
+        {"all of the second", mixed(print, half, "", "float inputs:mix = 1"), kNone},
+        {"without a word it is the first", mixed("", half, "", ""), kAll, 0.5},
+        {"both let as much through", mixed(print, half, "float inputs:transmission = 0.5", byPrint), kAll, 0.5},
+        {"only the second does", mixed(print, "", "float inputs:transmission = 0.5", byPrint),
+         [](double u, double v) { return !isHole(u, v); }, 0.5},
+        {"a number by way of a node",
+         mixed(node("Image", "ND_constant_float", "float inputs:value = 0.5", "float outputs:out"), half, "", byPrint),
+         kAll, 0.25},
+        // Half of the card, and half of that: where the first surface is not there at all, the second one is.
+        {"a cut-out under a coat", mixed(print, link("float", "geometry_opacity", "Image.out"), "", "float inputs:mix = 0.5"),
+         isHole, 0.5},
+        {"a texture for the mix and another for a surface",
+         mixed(colors, link("float", "transmission_weight", "Parts.outr") + "color3f inputs:transmission_color = (0.5, 0.5, 0.5)",
+               "", link("float", "mix", "Parts.outg")),
+         [](double u, double v) { return u > 0.5 && v < 0.5; }, 0.5},
+        {"a mix in a mix",
+         mixed(node("Inner", "ND_mix_surfaceshader",
+                    link("token", "bg", "First.out") + link("token", "fg", "Second.out") + "float inputs:mix = 0.5",
+                    "token outputs:out"),
+               all, "", "float inputs:mix = 0.5", "Inner.out"),
+         kAll, 0.25},
+        {"a mix that is not known",
+         mixed(reader + node("Image", "ND_noise2d_float", by, "float outputs:out"), all, "", byPrint), kNone},
+        // Such a one hides, and the other one is as it is.
+        {"a surface that is not known",
+         mixed(print + node("Inner", "ND_surface_unlit", "", "token outputs:out"), all, "float inputs:transmission = 1",
+               byPrint, "Inner.out"),
+         [](double u, double v) { return !isHole(u, v); }},
+        {"only one surface", mixed(print, all, "float inputs:transmission = 1", byPrint, "Nothing.out"),
+         [](double u, double v) { return !isHole(u, v); }},
+    });
+
+    std::printf("-- glass is no hole\n");
+    // Clear glass with a print is still there: it keeps its lines, and its print has no outline. A cut-out with the
+    // same texture ends where its holes are.
+    const auto strokes = [&](const std::string& look) { return Picture(sceneWith(look, kCard)).viewport->render().strokes; };
+    const int glass = strokes(mixed(print, half, "", byPrint)), clear = strokes(mixed(print, all, "", byPrint));
+    const int cut = strokes(mixed(print, "float inputs:geometry_opacity = 0", "", byPrint));
+    check(clear == glass, "clear glass has the lines of any other: " + std::to_string(clear) + " and " + std::to_string(glass));
+    check(cut > glass, "a cut-out has an outline too: " + std::to_string(cut));
+    const std::string not_ = node("Not", "ND_invert_float", link("float", "in", "Image.out"), "float outputs:out");
+    const auto one = [&](const std::string& inputs) { return material(print + not_, inputs, true); };
+    const int pane = strokes(one(link("float", "transmission", "Not.out"))),
+              tinted = strokes(one(link("float", "transmission", "Not.out") + "color3f inputs:transmission_color = (0.5, 0.5, 0.5)"));
+    check(pane == tinted, "and so has one surface with a texture: " + std::to_string(pane) + " and " + std::to_string(tinted));
+
+    std::printf("-- parts without coordinates\n");
+    // A mesh without the coordinates of the print is all at one place of it: in a hole here, so it is all glass.
+    const std::string elsewhere =
+        node("St", "ND_geompropvalue_vector2", "string inputs:geomprop = \"st\"\n        float2 inputs:default = (0.1, 0.1)",
+             "float2 outputs:out") +
+        node("Image", "ND_image_float", file("x_mask.png") + by, "float outputs:out");
+    std::string text = sceneWith(mixed(elsewhere, half, "", byPrint), kCard);
+    const std::string st = "texCoord2f[] primvars:st";
+    text.replace(text.find(st), st.size(), "texCoord2f[] primvars:unused");
+    Picture(text).expect("a mesh without them is all glass", kAll, 0.5);
 }
 
 void testMeshes()
@@ -1242,6 +1347,16 @@ void testChanges()
     picture.expect("some that nothing asks for", [](double u, double v) { return isHole(1.0 - u, v); });
     attribute("/Look/St.inputs:varname").Set(std::string("second"));
     picture.expect("until the material does", isHole);
+    // Some that the mesh has not: all of it is where the reader says, in a hole here.
+    picture.stage->GetPrimAtPath(SdfPath("/Look/St"))
+        .CreateAttribute(TfToken("inputs:fallback"), SdfValueTypeNames->Float2)
+        .Set(GfVec2f(0.1f, 0.1f));
+    attribute("/Look/St.inputs:varname").Set(std::string("third"));
+    picture.expect("coordinates that the mesh has not", kAll);
+    UsdGeomPrimvarsAPI(picture.stage->GetPrimAtPath(SdfPath("/Card")))
+        .CreatePrimvar(TfToken("third"), SdfValueTypeNames->TexCoord2fArray, UsdGeomTokens->vertex)
+        .Set(VtVec2fArray{{0, 0}, {1, 0}, {1, 1}, {0, 1}});
+    picture.expect("until it has them", isHole);
     attribute("/Look/Surface.inputs:opacityThreshold").Set(1.5f);
     picture.expect("a threshold above all", kAll);
     attribute("/Look/Surface.inputs:opacityThreshold").Set(0.5f);
@@ -1266,7 +1381,7 @@ int main(int argc, char** argv)
         {"trace", testTrace},     {"border", testBorder},           {"shell", testShell},
         {"map", testMap},         {"coordinates", testCoordinates}, {"hole", testHole},     {"cards", testCards},
         {"preview", testPreview}, {"materialx", testMaterialX},     {"meshes", testMeshes}, {"changes", testChanges},
-        {"outline", testOutline},
+        {"outline", testOutline}, {"mix", testMix},
     };
     const auto found = cases.find(name);
     if (found == cases.end())

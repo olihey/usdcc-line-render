@@ -74,6 +74,8 @@ struct MeshInput
     // end. May be empty.
     std::vector<pxr::GfVec3f> normals;
     std::vector<TextureCoordinates> coordinates;  // those that something asks for
+    // The names of those that something asks for and the mesh has not. A texture then has one place for all of it.
+    std::vector<pxr::TfToken> absentCoordinates;
 };
 
 // For each point the first one at the same place, as far as rounding can tell.
@@ -130,6 +132,7 @@ public:
     const pxr::GfVec3i& edgesOf(int triangle) const { return _triangleEdges[size_t(triangle)]; }
     const std::vector<int>& triangleFaces() const { return _triangleFaces; }
     const pxr::GfVec2f* findCoordinates(const pxr::TfToken& name) const;
+    bool lacksCoordinates(const pxr::TfToken& name) const;
     const std::vector<pxr::GfVec3d>& triangleNormals() const { return _triangleNormals; }
     const std::vector<Edge>& edges() const { return _edges; }
     int findEdge(int a, int b) const;
@@ -144,6 +147,7 @@ private:
     std::vector<pxr::GfVec3i> _triangles;
     std::vector<int> _triangleFaces;
     std::vector<TextureCoordinates> _coordinates;
+    std::vector<pxr::TfToken> _absentCoordinates;
     std::vector<pxr::GfVec3d> _triangleNormals;  // unit length, by the winding
     std::vector<Edge> _edges;
     size_t _sortedEdges = 0;  // the first ones; those that no face has follow
@@ -182,6 +186,8 @@ public:
     const std::vector<int>& triangleFaces() const { return _geometry->triangleFaces(); }
     // Three for each triangle, or null if it has none with this name.
     const pxr::GfVec2f* findCoordinates(const pxr::TfToken& name) const { return _geometry->findCoordinates(name); }
+    // Whether it was asked for them and has none at all: see MeshInput.
+    bool lacksCoordinates(const pxr::TfToken& name) const { return _geometry->lacksCoordinates(name); }
     const std::vector<pxr::GfVec3d>& triangleNormals() const { return _geometry->triangleNormals(); }
     // By their points, so in the same order every time.
     const std::vector<Edge>& edges() const { return _geometry->edges(); }

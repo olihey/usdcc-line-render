@@ -1175,21 +1175,27 @@ What a part of a mesh lets through comes from its material:
 | `UsdPreviewSurface` | `1 - opacity`. With an `opacityThreshold` above 0: all, if `opacity` is below it, and nothing if not |
 | MaterialX `standard_surface` | `1 - opacity`, and of the rest `transmission`, times how bright `transmission_color` is, times `1 - metalness` |
 | OpenPBR surface | The same with `geometry_opacity`, `transmission_weight`, `transmission_color` and `base_metalness` |
+| MaterialX `mix` of two of these, or of other mixes | So much of what each lets through as the mix has of it |
 
-Its values are numbers or come from a texture, by a `UsdUVTexture` or a MaterialX `image` or `tiledimage`:
+Its values, and how much a mix has of each surface, are numbers or come from a texture, by a `UsdUVTexture` or a MaterialX `image` or `tiledimage`:
 
 - The texture lies on the mesh by a primvar with any interpolation, with a `UsdTransform2d` or a `place2d` in between
   if there is one. Its wrapping, scale, bias and color space count.
 - Between a MaterialX image and the surface there may be nodes that pick a channel, convert, invert or multiply.
 - With an `opacityThreshold`, or if nearly all of the texture is either a hole or not, it is a **cut-out**: each place is
   there or it is a hole, with a sharp border. Any other texture counts in eighths from place to place.
+- Only an opacity of 0 makes a hole. Glass that holds back nothing is still there: it keeps its lines, and a print
+  on it has no outline.
 - The outline of a cut-out is a line of the type `border`: a leaf on a square card is drawn as a leaf. The card's own
   lines end where it is cut away, except for [`authored`](#line-styles) ones.
 - A hole is as clear glass. What is behind it is drawn only with `npr:through:show` or such a style, and looks as
   `npr:through:*` says. Without these the whole card hides, and has its square border.
 - A texture that a pixel has many values of is read in a smaller size, so that a tree far away is not noise.
+- A mesh that has no primvar with the name the texture asks for is all at one place of it, as a renderer shows it:
+  the `default` of a `geompropvalue`, the `fallback` of a `UsdPrimvarReader_float2`, or (0, 0).
 
-Where any other node gives a value, or the texture or its coordinates are missing, the surface lets nothing through.
+Where any other node gives a value, or the texture is missing or its coordinates can't be read, the surface lets
+nothing through. So does any other surface, also as one of the two in a mix.
 There is a warning for it if a frame asks for lines behind clear surfaces. The same goes for tiles (`<UDIM>`), for
 several textures that do not lie on the mesh in the same way, and for a texture that changes with time.
 

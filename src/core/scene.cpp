@@ -702,7 +702,16 @@ void Scene::_findClear(const std::vector<Entry*>& shown, const Frame& frame)
             part.through = 0.0f;
             const auto map = _maps.find(material->key);
             part.coordinates = mesh.findCoordinates(material->coordinates);
-            if (map == _maps.end() || !map->second || !part.coordinates)
+            if (map == _maps.end() || !map->second)
+                return part;
+            // All of it is at one place of the map: a number as good as one that the material says itself. In a hole
+            // of a cut-out it is as glass that holds back nothing, and keeps its lines.
+            if (!part.coordinates && mesh.lacksCoordinates(material->coordinates))
+            {
+                const float there = map->second->at(material->fallback, 0);
+                part.through = there > 0.0f ? std::min(there, 1.0f) : 0.0f;
+            }
+            if (!part.coordinates)
                 return part;
             part.map = map->second;
             auto known = std::find_if(entry->finenesses.begin(), entry->finenesses.end(),

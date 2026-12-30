@@ -125,6 +125,9 @@ struct ClearMaterial
     std::function<std::shared_ptr<const ClearMap>()> load;
     std::string key;           // the same for maps that are the same
     pxr::TfToken coordinates;  // the name of those by which the map lies on a mesh
+    // Where on the map all of a mesh is that has no such coordinates, as the material says it: a renderer shows the
+    // texture's color at this place there.
+    pxr::GfVec2d fallback{0.0};
 };
 
 }  // namespace usdcc_npr

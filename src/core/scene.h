@@ -168,7 +168,8 @@ public:
     {
         setClearMaterial(id, {transmission, {}, {}, {}});
     }
-    // The same with a map, which shows on meshes that have the coordinates it asks for.
+    // The same with a map. It lies on a mesh by the coordinates it asks for, and a mesh that has none with that name
+    // is all at one place of it.
     void setClearMaterial(const pxr::SdfPath& id, ClearMaterial material);
     // Only while nothing draws the scene.
     void applyEdits();
