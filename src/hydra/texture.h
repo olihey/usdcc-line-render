@@ -4,6 +4,7 @@
 #include "core/clearMap.h"
 
 #include <pxr/pxr.h>
+#include <pxr/base/gf/vec2f.h>
 #include <pxr/base/tf/token.h>
 #include <pxr/imaging/hd/materialNetworkSchema.h>
 #include <pxr/imaging/hd/materialNodeSchema.h>
@@ -23,6 +24,7 @@ struct HdUsdccNprTexture
     usdcc_npr::ClearMap::Layout layout;
     std::array<float, 4> outside{0.0f, 0.0f, 0.0f, 0.0f};  // the color beyond its borders
     TfToken coordinates;     // the name of the primvar with them
+    GfVec2f fallback{0.0f};  // what a mesh without that primvar has in its place, everywhere
     bool isColor = true;     // whether its red, green and blue are one, which may be in sRGB
 
     // Whether another one may be looked up together with this one.
@@ -53,9 +55,14 @@ struct HdUsdccNprChannel
 // to 0 or 1, the first channel in the lowest bit, and between these it changes evenly.
 struct HdUsdccNprClearTexture
 {
+    static constexpr size_t kMostChannels = 8;
+
     std::vector<HdUsdccNprChannel> channels;
     std::vector<float> ofCorners;
     std::optional<usdcc_npr::ClearMap::Cut> cut;  // if the material says so
+    // Whether the surface is not there at all somewhere, and not only as clear as glass. Only then it may be a
+    // cut-out, whose lines end where it does.
+    bool hasHoles = true;
 
     // Different for any two that differ, and for an image that has changed.
     std::string Key() const;

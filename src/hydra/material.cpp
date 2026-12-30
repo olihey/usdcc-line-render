@@ -4,6 +4,7 @@
 #include "hydra/renderParam.h"
 #include "hydra/texture.h"
 
+#include <pxr/base/gf/vec2d.h>
 #include <pxr/base/gf/vec3f.h>
 #include <pxr/base/tf/diagnostic.h>
 #include <pxr/base/tf/staticTokens.h>
@@ -205,25 +206,68 @@ float transmissionOf(std::string const& shader, Inputs const& in)
     return known > 0.0f ? std::min(known, 1.0f) : 0.0f;
 }
 
+// How much of a surface is there at all, from 0 to 1: where it is not, it is a hole, and no glass. What is not known
+// is there.
+float presenceOf(std::string const& shader, Inputs const& in)
+{
+    Part opacity = 1.0f;
+    if (shader == "UsdPreviewSurface" || startsWith(shader, "ND_UsdPreviewSurface_surfaceshader"))
+    {
+        opacity = in.get<float>("opacity", 1.0f);
+        Part const threshold = in.get<float>("opacityThreshold", 0.0f);
+        if (opacity && threshold && *threshold > 0.0f)
+            return *opacity < *threshold ? 0.0f : 1.0f;
+    }
+    else if (startsWith(shader, "ND_standard_surface_surfaceshader"))
+        opacity = brightnessOf(in.get<GfVec3f>("opacity", GfVec3f(1.0f)));
+    else if (startsWith(shader, "ND_open_pbr_surface_surfaceshader"))
+        opacity = in.get<float>("geometry_opacity", 1.0f);
+    return std::clamp(opacity.value_or(1.0f), 0.0f, 1.0f);
+}
+
 // What counts of a material.
 struct Look
 {
     bool isMirror = false;
-    float transmission = 0.0f;
-    std::optional<HdUsdccNprClearTexture> texture;  // if it is not the same everywhere
+    // How much shows through. Without channels it is one number, the first of its corners.
+    HdUsdccNprClearTexture clear;
+    std::vector<float> there{1.0f};  // for each of its corners: see presenceOf()
     std::string problem;  // why what may be clear hides, if it does so for want of something that is not known
+
+    Look() { clear.ofCorners = {0.0f}; }
+    bool hasTexture() const { return !clear.channels.empty(); }
+    float transmission() const { return hasTexture() ? 0.0f : clear.ofCorners[0]; }
+    // One that hides, for this reason.
+    static Look hiding(std::string const& problem)
+    {
+        Look look;
+        look.problem = problem;
+        return look;
+    }
 };
 
-// How clear a surface is from place to place, where a texture says it. Nothing if none does.
+// One number of a value, by a texture or as it is.
+HdUsdccNprChannel channelOf(HdUsdccNprValue const& value)
+{
+    HdUsdccNprChannel channel;
+    for (size_t i = 0; i < channel.sum.size(); ++i)
+        channel.sum[i] = value.parts.size() < 3 ? value.parts[0][i]
+                                                : brightness({value.parts[0][i], value.parts[1][i], value.parts[2][i]});
+    if (value.texture)
+        channel.texture = *value.texture;
+    return channel;
+}
+
+// How clear a surface is, and from place to place where a texture says it.
 //
 // All that transmissionOf() does with an input that is no threshold goes evenly from its value at 0 to that at 1. So
 // these are enough to have all others.
-std::optional<HdUsdccNprClearTexture> clearTextureOf(HdMaterialNetworkSchema const& network,
-                                                     HdMaterialNodeSchema const& node, std::string const& shader,
-                                                     Inputs const& in, std::string* problem)
+void readSurface(HdMaterialNetworkSchema const& network, HdMaterialNodeSchema const& node, std::string const& shader,
+                 Inputs const& in, Look* look)
 {
-    HdUsdccNprClearTexture result;
+    HdUsdccNprClearTexture& result = look->clear;
     std::vector<const char*> names;
+    Inputs with = in;
     // The one that cuts out most often comes first: others have to lie on the surface as it does.
     for (const char* const name : {"opacity", "geometry_opacity", "transmission", "transmission_weight",
                                    "transmission_color", "metalness", "base_metalness"})
@@ -231,43 +275,29 @@ std::optional<HdUsdccNprClearTexture> clearTextureOf(HdMaterialNetworkSchema con
         const bool isPreview = shader.find("UsdPreviewSurface") != std::string::npos;
         if (!in.isConnected(name) || (isPreview && std::string(name) != "opacity"))
             continue;
-        std::optional<HdUsdccNprValue> const value = HdUsdccNprFollow(network, node, TfToken(name), problem);
+        std::optional<HdUsdccNprValue> const value = HdUsdccNprFollow(network, node, TfToken(name), &look->problem);
         if (!value || value->parts.empty())
             continue;
-        HdUsdccNprChannel channel;
-        for (size_t i = 0; i < channel.sum.size(); ++i)
-            channel.sum[i] = value->parts.size() < 3 ? value->parts[0][i]
-                                                     : brightness({value->parts[0][i], value->parts[1][i],
-                                                                   value->parts[2][i]});
+        HdUsdccNprChannel const channel = channelOf(*value);
         // Numbers that come through a node are as good as a texture that is the same everywhere.
         if (!value->texture)
-            channel.texture.path.clear();
+            with.setTextured(name, std::clamp(channel.sum[4], 0.0f, 1.0f));
         else if (!result.channels.empty() && !result.channels[0].texture.liesAs(*value->texture))
-        {
-            *problem = "textures that lie on it in different ways";
-            continue;
-        }
+            look->problem = "textures that lie on it in different ways";
         else
-            channel.texture = *value->texture;
-        names.push_back(name);
-        result.channels.push_back(channel);
-    }
-    if (names.empty())
-        return std::nullopt;
-    // Numbers first go into what the corners are.
-    Inputs with = in;
-    for (size_t i = names.size(); i-- > 0;)
-        if (result.channels[i].texture.path.empty())
         {
-            with.setTextured(names[i], std::clamp(result.channels[i].sum[4], 0.0f, 1.0f));
-            names.erase(names.begin() + std::ptrdiff_t(i));
-            result.channels.erase(result.channels.begin() + std::ptrdiff_t(i));
+            names.push_back(name);
+            result.channels.push_back(channel);
         }
+    }
+    result.ofCorners.clear();
+    look->there.clear();
     for (size_t corner = 0; corner < size_t(1) << names.size(); ++corner)
     {
         for (size_t i = 0; i < names.size(); ++i)
             with.setTextured(names[i], corner >> i & 1 ? 1.0f : 0.0f);
         result.ofCorners.push_back(transmissionOf(shader, with));
+        look->there.push_back(presenceOf(shader, with));
     }
     if (std::optional<float> const threshold = in.get<float>("opacityThreshold", 0.0f);
         threshold && *threshold > 0.0f && !names.empty() && std::string(names[0]) == "opacity" &&
@@ -275,9 +305,102 @@ std::optional<HdUsdccNprClearTexture> clearTextureOf(HdMaterialNetworkSchema con
     {
         // Cut out where the opacity is below it. What is left is all there.
         result.ofCorners = {1.0f, 0.0f};
+        look->there = {0.0f, 1.0f};
         result.cut = usdcc_npr::ClearMap::Cut{1.0f - *threshold, 0.0f};
     }
-    return result;
+}
+
+// The node that an input is connected to, or none.
+HdMaterialNodeSchema aboveOf(HdMaterialNetworkSchema const& network, HdMaterialNodeSchema const& node,
+                             const char* input)
+{
+    HdMaterialConnectionVectorContainerSchema const connections = node.GetInputConnections();
+    HdMaterialConnectionVectorSchema const found =
+        connections ? connections.Get(TfToken(input)) : HdMaterialConnectionVectorSchema(nullptr);
+    HdTokenDataSourceHandle const path =
+        found && found.GetNumElements() > 0 ? found.GetElement(0).GetUpstreamNodePath() : nullptr;
+    return network.GetNodes().Get(path ? path->GetTypedValue(0.0f) : TfToken());
+}
+
+// A mix may be made of others, and a network may lead back to where it began.
+constexpr int kMostMixes = 8;
+
+Look lookOf(HdMaterialNetworkSchema const& network, HdMaterialNodeSchema const& node, int depth);
+
+// Two surfaces, and how much of the second one there is: a number, or a texture that says it from place to place.
+// What shows through is so much of what each lets through, so it goes evenly with all their textures and this one.
+Look mixOf(HdMaterialNetworkSchema const& network, HdMaterialNodeSchema const& node, Inputs const& in, int depth)
+{
+    if (depth >= kMostMixes)
+        return Look::hiding("too many mixes of surfaces in each other");
+    // One that is not connected is no surface, and hides.
+    Look const first = lookOf(network, aboveOf(network, node, "bg"), depth + 1);
+    Look const second = lookOf(network, aboveOf(network, node, "fg"), depth + 1);
+    std::string problem = !first.problem.empty() ? first.problem : second.problem;
+    Part amount = in.get<float>("mix", 0.0f);
+    std::optional<HdUsdccNprChannel> by;
+    if (in.isConnected("mix"))
+    {
+        std::string why;
+        std::optional<HdUsdccNprValue> const value = HdUsdccNprFollow(network, node, TfToken("mix"), &why);
+        if (!value || value->parts.empty())
+            return Look::hiding(!problem.empty() ? problem : !why.empty() ? why : "a mix that is no number");
+        if (value->texture)
+            by = channelOf(*value);
+        else
+            amount = channelOf(*value).sum[4];
+    }
+    if (!by && !amount)
+        return Look::hiding(!problem.empty() ? problem : "a mix that is no number");
+    const float number = by ? 0.0f : std::clamp(*amount, 0.0f, 1.0f);
+    // All of one: the other one's textures need not be read.
+    if (!by && (number <= 0.0f || number >= 1.0f))
+        return number <= 0.0f ? first : second;
+    if (first.clear.cut || second.clear.cut)
+        return Look::hiding("a surface with an opacity threshold in a mix");
+
+    Look look;
+    look.problem = problem;
+    look.isMirror = first.isMirror && second.isMirror;
+    std::vector<HdUsdccNprChannel>& channels = look.clear.channels;
+    if (by)
+        channels.push_back(*by);
+    channels.insert(channels.end(), first.clear.channels.begin(), first.clear.channels.end());
+    channels.insert(channels.end(), second.clear.channels.begin(), second.clear.channels.end());
+    if (channels.size() > HdUsdccNprClearTexture::kMostChannels)
+        return Look::hiding("more than eight textures");
+    for (HdUsdccNprChannel const& channel : channels)
+        if (!channels[0].texture.liesAs(channel.texture))
+            return Look::hiding("textures that lie on it in different ways");
+    // The texture of the mix in the lowest bit, then those of the first surface, then those of the second.
+    const size_t ofFirst = first.clear.ofCorners.size(), ofSecond = second.clear.ofCorners.size();
+    look.clear.ofCorners.clear();
+    look.there.clear();
+    for (size_t corner = 0; corner < (by ? 2 : 1) * ofFirst * ofSecond; ++corner)
+    {
+        const float part = by ? float(corner & 1) : number;
+        const size_t rest = by ? corner >> 1 : corner;
+        const size_t a = rest % ofFirst, b = rest / ofFirst;
+        look.clear.ofCorners.push_back((1.0f - part) * first.clear.ofCorners[a] + part * second.clear.ofCorners[b]);
+        look.there.push_back((1.0f - part) * first.there[a] + part * second.there[b]);
+    }
+    return look;
+}
+
+// That of a surface shader, or of several that are mixed. One that is not known hides.
+Look lookOf(HdMaterialNetworkSchema const& network, HdMaterialNodeSchema const& node, int depth)
+{
+    HdTokenDataSourceHandle const shader = node ? node.GetNodeIdentifier() : nullptr;
+    if (!shader)
+        return Look();
+    const std::string name = shader->GetTypedValue(0.0f).GetString();
+    const Inputs inputs(node);
+    if (startsWith(name, "ND_mix_surfaceshader"))
+        return mixOf(network, node, inputs, depth);
+    Look look;
+    look.isMirror = isMirror(name, inputs);
+    readSurface(network, node, name, inputs, &look);
+    return look;
 }
 
 // That of the shader of a network, or nothing if there is none.
@@ -288,19 +411,11 @@ std::optional<Look> lookOf(HdMaterialNetworkSchema const& network)
         network.GetTerminals().Get(HdMaterialTerminalTokens->surface).GetUpstreamNodePath();
     HdMaterialNodeSchema const node =
         network.GetNodes().Get(path ? path->GetTypedValue(0.0f) : TfToken());
-    HdTokenDataSourceHandle const shader = node.GetNodeIdentifier();
-    if (!shader)
+    if (!node || !node.GetNodeIdentifier())
         return std::nullopt;
-    const std::string name = shader->GetTypedValue(0.0f).GetString();
-    const Inputs inputs(node);
-    Look look{isMirror(name, inputs), transmissionOf(name, inputs), std::nullopt, {}};
-    look.texture = clearTextureOf(network, node, name, inputs, &look.problem);
-    // Only numbers after all.
-    if (look.texture && look.texture->channels.empty())
-    {
-        look.transmission = look.texture->ofCorners[0];
-        look.texture.reset();
-    }
+    Look look = lookOf(network, node, 0);
+    // Where nothing of it is there it is a hole. Glass that holds back nothing is still there.
+    look.clear.hasHoles = std::any_of(look.there.begin(), look.there.end(), [](float there) { return !(there > 0.0f); });
     return look;
 }
 
@@ -317,17 +432,20 @@ HdUsdccNprMaterial::Told ReadMaterial(HdSceneIndexBaseRefPtr const& scene, SdfPa
     if (!look)
         look = Look();
     usdcc_npr::ClearMaterial clear;
-    clear.through = look->transmission;
+    clear.through = look->transmission();
     // What is wrong is only told when a picture needs it, and once.
     std::string problem;
-    if (!look->problem.empty() && (look->texture || !(look->transmission > 0.0f)))
+    if (!look->problem.empty() && (look->hasTexture() || !(clear.through > 0.0f)))
         problem = "usdcc NPR: <" + id.GetString() + "> hides lines behind it that may show through: it uses " +
                   look->problem + ", which is not supported";
-    if (look->texture || !problem.empty())
+    if (look->hasTexture() || !problem.empty())
     {
-        clear.key = (look->texture ? look->texture->Key() : std::string()) + problem;
-        clear.coordinates = look->texture ? look->texture->channels[0].texture.coordinates : TfToken();
-        clear.load = [texture = look->texture, problem]() -> std::shared_ptr<const usdcc_npr::ClearMap> {
+        std::optional<HdUsdccNprClearTexture> const texture =
+            look->hasTexture() ? std::optional<HdUsdccNprClearTexture>(look->clear) : std::nullopt;
+        clear.key = (texture ? texture->Key() : std::string()) + problem;
+        clear.coordinates = texture ? texture->channels[0].texture.coordinates : TfToken();
+        clear.fallback = texture ? GfVec2d(texture->channels[0].texture.fallback) : GfVec2d(0.0);
+        clear.load = [texture, problem]() -> std::shared_ptr<const usdcc_npr::ClearMap> {
             if (!problem.empty())
                 TF_WARN("%s", problem.c_str());
             return texture ? texture->Load() : nullptr;

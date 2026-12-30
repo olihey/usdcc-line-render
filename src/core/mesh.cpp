@@ -227,6 +227,7 @@ Geometry::Geometry(const MeshInput& input)
 {
     static std::atomic<uint64_t> versions{0};
     _version = ++versions;
+    _absentCoordinates = input.absentCoordinates;
     std::vector<const std::vector<GfVec2f>*> ofTriangles;  // those of the input, for each of these
     for (const TextureCoordinates& coordinates : input.coordinates)
         if (coordinates.corners.size() == input.triangles.size() * 3)
@@ -384,6 +385,11 @@ const GfVec2f* Geometry::findCoordinates(const TfToken& name) const
         if (coordinates.name == name && !coordinates.corners.empty())
             return coordinates.corners.data();
     return nullptr;
+}
+
+bool Geometry::lacksCoordinates(const TfToken& name) const
+{
+    return std::find(_absentCoordinates.begin(), _absentCoordinates.end(), name) != _absentCoordinates.end();
 }
 
 int Geometry::findEdge(int a, int b) const

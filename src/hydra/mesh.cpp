@@ -323,7 +323,8 @@ struct HdUsdccNprMesh::Shared
                    suppressedPairs == other.suppressedPairs &&
                    std::equal(coordinates.begin(), coordinates.end(), other.coordinates.begin(),
                               other.coordinates.end(), [](Coordinates const& a, Coordinates const& b) {
-                                  return a.name == b.name && a.interpolation == b.interpolation && a.values == b.values;
+                                  return a.name == b.name && a.interpolation == b.interpolation &&
+                                         a.isThere == b.isThere && a.values == b.values;
                               });
         }
 
@@ -341,7 +342,7 @@ struct HdUsdccNprMesh::Shared
                 bytes(conditionalPairs.cdata(), conditionalPairs.size()),
                 bytes(suppressedPairs.cdata(), suppressedPairs.size()));
             for (Coordinates const& one : coordinates)
-                hash = TfHash::Combine(hash, one.name, int(one.interpolation), one.values.size(),
+                hash = TfHash::Combine(hash, one.name, int(one.interpolation), one.isThere, one.values.size(),
                                        bytes(one.values.cdata(), one.values.size()));
             return hash;
         }
@@ -479,7 +480,7 @@ bool HdUsdccNprMesh::_SyncCoordinates(HdSceneDelegate* sceneDelegate, HdRenderPa
     std::vector<Coordinates> read;
     for (TfToken const& name : names)
     {
-        Coordinates found{name, {}, HdInterpolationConstant};
+        Coordinates found{name, {}, HdInterpolationConstant, false};
         for (const HdInterpolation interpolation : {HdInterpolationFaceVarying, HdInterpolationVertex,
                                                     HdInterpolationVarying, HdInterpolationUniform,
                                                     HdInterpolationConstant})
@@ -487,6 +488,7 @@ bool HdUsdccNprMesh::_SyncCoordinates(HdSceneDelegate* sceneDelegate, HdRenderPa
                 if (primvar.name == name && found.values.empty())
                 {
                     VtValue const value = sceneDelegate->Get(id, name);
+                    found.isThere = true;
                     found.interpolation = interpolation;
                     found.values = value.IsHolding<GfVec2f>() ? VtVec2fArray(1, value.UncheckedGet<GfVec2f>())
                                                               : value.GetWithDefault<VtVec2fArray>();
@@ -495,7 +497,8 @@ bool HdUsdccNprMesh::_SyncCoordinates(HdSceneDelegate* sceneDelegate, HdRenderPa
     }
     const bool isEqual = isSame && std::equal(read.begin(), read.end(), _coordinates.begin(),
                                               [](Coordinates const& a, Coordinates const& b) {
-                                                  return a.interpolation == b.interpolation && a.values == b.values;
+                                                  return a.interpolation == b.interpolation &&
+                                                         a.isThere == b.isThere && a.values == b.values;
                                               });
     _coordinates = std::move(read);
     return !isEqual;
@@ -504,8 +507,15 @@ bool HdUsdccNprMesh::_SyncCoordinates(HdSceneDelegate* sceneDelegate, HdRenderPa
 void HdUsdccNprMesh::_PlaceCoordinates(std::vector<GfVec3i> const& corners)
 {
     _input.coordinates.clear();
+    _input.absentCoordinates.clear();
     for (Coordinates const& from : _coordinates)
     {
+        // The prim has none: not the same as some that can't be read, which hide what is behind.
+        if (!from.isThere)
+        {
+            _input.absentCoordinates.push_back(from.name);
+            continue;
+        }
         usdcc_npr::TextureCoordinates to;
         to.name = from.name;
         const auto valueOf = [&](int corner, int point, int face) {

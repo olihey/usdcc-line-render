@@ -64,6 +64,7 @@ private:
         TfToken name;
         VtVec2fArray values;
         HdInterpolation interpolation;
+        bool isThere = false;  // whether the prim has a primvar with this name, of whatever kind
     };
     std::vector<Coordinates> _coordinates;  // those that its materials ask for
     std::shared_ptr<const usdcc_npr::RoundShape> _shape;  // null unless it was one

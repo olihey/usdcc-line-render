@@ -82,6 +82,7 @@ private:
     {
         TfToken name;
         GfMatrix3d transform{1.0};
+        GfVec2f fallback{0.0f};  // for a mesh that has none with this name
     };
 
     std::nullopt_t _fail(std::string const& problem)
@@ -274,6 +275,7 @@ private:
         if (!coordinates || !scale || !bias)
             return std::nullopt;
         texture.coordinates = coordinates->name;
+        texture.fallback = coordinates->fallback;
         texture.layout.transform = coordinates->transform;
         const std::string all = "rgba", wanted = output == "rgb" || output == "rgba" ? output : output.substr(0, 1);
         HdUsdccNprValue value;
@@ -335,6 +337,7 @@ private:
             coordinates->transform *= tiled;
         }
         texture.coordinates = coordinates->name;
+        texture.fallback = coordinates->fallback;
         texture.layout.transform = coordinates->transform;
         HdUsdccNprValue value;
         for (size_t i = 0; i < count; ++i)
@@ -369,7 +372,11 @@ private:
             std::string const primvar = Text(_get(above, by));
             if (primvar.empty() || _isConnected(above, TfToken(by)))
                 return _fail(whole + " without a name");
-            return Coordinates{TfToken(primvar)};
+            Coordinates found{TfToken(primvar)};
+            if (std::vector<float> const fallback = Numbers(_get(above, isReader ? "fallback" : "default"));
+                fallback.size() == 2)
+                found.fallback = GfVec2f(fallback[0], fallback[1]);
+            return found;
         }
         if (name == "texcoord_vector2")
         {
@@ -544,7 +551,7 @@ void Resize(Picture* picture, int width, int height)
 
 bool HdUsdccNprTexture::liesAs(HdUsdccNprTexture const& other) const
 {
-    return coordinates == other.coordinates && layout.wrap[0] == other.layout.wrap[0] &&
+    return coordinates == other.coordinates && fallback == other.fallback && layout.wrap[0] == other.layout.wrap[0] &&
            layout.wrap[1] == other.layout.wrap[1] && layout.transform == other.layout.transform;
 }
 
@@ -579,12 +586,13 @@ std::string HdUsdccNprClearTexture::Key() const
         add(double(corner));
     if (cut)
         add(double(cut->at));
+    key += hasHoles ? "" : " glass";
     return key;
 }
 
 std::shared_ptr<const usdcc_npr::ClearMap> HdUsdccNprClearTexture::Load() const
 {
-    const auto between = [this](std::array<float, 8> const& at) {
+    const auto between = [this](std::array<float, kMostChannels> const& at) {
         double sum = 0.0;
         for (size_t corner = 0; corner < ofCorners.size(); ++corner)
         {
@@ -597,7 +605,7 @@ std::shared_ptr<const usdcc_npr::ClearMap> HdUsdccNprClearTexture::Load() const
     };
     std::vector<Picture> pictures;
     int width = 1, height = 1;
-    std::array<float, 8> outside{};
+    std::array<float, kMostChannels> outside{};
     for (size_t i = 0; i < channels.size() && i < outside.size(); ++i)
     {
         std::optional<Picture> picture = ReadPicture(channels[i]);
@@ -614,7 +622,7 @@ std::shared_ptr<const usdcc_npr::ClearMap> HdUsdccNprClearTexture::Load() const
     for (Picture& picture : pictures)
         Resize(&picture, width, height);
     std::vector<float> values(size_t(width) * size_t(height));
-    std::array<float, 8> at{};
+    std::array<float, kMostChannels> at{};
     for (size_t i = 0; i < values.size(); ++i)
     {
         for (size_t k = 0; k < pictures.size(); ++k)
@@ -623,7 +631,8 @@ std::shared_ptr<const usdcc_npr::ClearMap> HdUsdccNprClearTexture::Load() const
     }
     usdcc_npr::ClearMap::Layout layout = channels[0].texture.layout;
     layout.outside = double(between(outside));
-    const std::optional<usdcc_npr::ClearMap::Cut> by = cut ? cut : usdcc_npr::ClearMap::findCut(width, height, values);
+    const std::optional<usdcc_npr::ClearMap::Cut> by =
+        cut ? cut : hasHoles ? usdcc_npr::ClearMap::findCut(width, height, values) : std::nullopt;
     return std::make_shared<const usdcc_npr::ClearMap>(width, height, std::move(values), layout, by);
 }
 

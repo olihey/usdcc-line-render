@@ -632,6 +632,7 @@ MeshInput Subdivision::tessellate(int level, double tolerance) const
     interpolate.Limit(points, onSurface, alongU, alongV);
 
     MeshInput result;
+    result.absentCoordinates = _cage.absentCoordinates;
     const Patchwork patchwork(refiner, level, refined.finest, refined.twins, _faceErrors, tolerance);
     std::vector<GfVec3i> triangles;
     for (const TextureCoordinates& coordinates : _cage.coordinates)

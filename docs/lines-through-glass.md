@@ -50,10 +50,12 @@ A part of a mesh, if its material says so. What it lets through is a number from
 | `UsdPreviewSurface` | `1 - opacity`. With an `opacityThreshold` above 0: all, if `opacity` is below it, and nothing if not |
 | `standard_surface` | `1 - opacity`, and of the rest `transmission`, times how bright `transmission_color` is, times `1 - metalness` |
 | OpenPBR | The same with `geometry_opacity`, `transmission_weight`, `transmission_color` and `base_metalness` |
-| Any other | Nothing |
+| MaterialX `mix` of two surfaces | `1 - mix` of what `bg` lets through and `mix` of what `fg` does. Each is one of these, or a mix again |
+| Any other | Nothing, also as one of the two in a mix |
 
 A value that is connected to an input of the material itself is read there. One that comes from a texture is
-[a map](#textures). Where another node gives one of these values, the surface lets nothing through.
+[a map](#textures), and so is the `mix` of two surfaces: a brick of glass with a print on it is clear where the print
+is not. Where another node gives one of these values, the surface lets nothing through.
 
 `primvars:npr:transmission`, a constant `float` on the mesh, decides instead of the materials for all of it: for
 a mesh without one, with one the renderer can't read, or to hide what a material would show (`0`).
@@ -66,6 +68,8 @@ a mesh without one, with one the renderer can't read, or to hide what a material
 | Between an image and the surface | MaterialX nodes that pick a channel, convert, invert or multiply |
 | Several textures | One map, if they lie on the mesh in the same way |
 | Cut-out | With an `opacityThreshold` above 0, or if nearly all values are either 1 or one lower number and those between are at a border. Then each place is there or it is a hole |
+| Glass | No cut-out, however clear: only where the opacity is 0 a surface is not there. So a `transmission` of 1 keeps the lines of its mesh, and has no outline |
+| A mesh without the primvar | All of it is at one place of the texture: the `default` of a `geompropvalue`, the `fallback` of a `UsdPrimvarReader_float2`, or (0, 0). In a hole of a cut-out it is as glass that holds back nothing |
 | Any other map | Counts in eighths from place to place |
 | Anything else | Hides, with one warning for a material that says why, and only if a frame asks for lines behind clear surfaces |
 
@@ -142,7 +146,7 @@ What else changed:
 | `Scene::firstHit()` | With depth of field, a line behind glass is as blurred as its own place, so this ray passes clear surfaces too |
 | `closeGaps()`, `coverOutlines()` | A piece of an outline that turns out visible, or stands in for another one, takes the level at its own place |
 | Intersections | Also found if only lines behind clear surfaces show them |
-| Materials | `lookOf()` reads a mirror and what a surface lets through from the same network. `HdUsdccNprFollow()` (src/hydra/texture.cpp) follows a value to its textures |
+| Materials | `lookOf()` reads a mirror and what a surface lets through from the same network. `HdUsdccNprFollow()` (src/hydra/texture.cpp) follows a value to its textures. `mixOf()` puts two surfaces together: what shows through goes evenly with the textures of both and with that of the mix, so one map has it. A mix is a mirror if both are |
 | Files | Read by Hio on the thread that draws, when a frame asks for these lines for the first time, and kept until no material has them |
 | Meshes | Read only the texture coordinates that some material asks for. If a new one does, they are read again |
 | Subdivision surfaces | Texture coordinates are carried to the smaller faces |
@@ -157,7 +161,11 @@ Depth and ids at such a line are its own, and not those of the glass: a click pi
 - **A mesh with very many values** on it, 270 million at the size it is seen in, is looked at with a smaller size of the
   texture.
 - **Textures that are not read**: `<UDIM>` tiles, images that change with time, patterns that are calculated,
-  coordinates that other nodes make or change, and maps on spheres, cones and other shapes without coordinates.
+  coordinates that other nodes make or change, and maps on spheres, cones and other round shapes.
+- **Surfaces that are not read**: all but the three and their `mix`. MaterialX can add, multiply and layer surfaces
+  too, and those hide. A mix has up to eight textures, which all lie on the mesh in the same way, and none of its
+  surfaces has an `opacityThreshold`.
+- **A mesh without the coordinates** that is all in a hole of a cut-out keeps its lines. A renderer does not show it.
 - **Texture coordinates on a subdivision surface** are halved from edge to edge. They are not smooth within a face, as
   `faceVaryingLinearInterpolation` may ask for.
 - **A cut-out mirror** mirrors where it is cut out too. The copies that motion multiples draw of a cut-out are whole
@@ -219,8 +227,13 @@ Depth and ids at such a line are its own, and not those of the glass: a click pi
 - The end of a texture that does not repeat, squares of a mesh that are there next to others that are not, a floor that
   goes through a leaf, a bowl that a texture makes of a ball, and the outline in a mirror.
 - The outline in a picture, with its ids and its style, and as a curve in the group `border` of an SVG file.
-- In pictures: 20 materials for UsdPreviewSurface and 14 for MaterialX that show which way a texture lies, seven kinds of
+- In pictures: 22 materials for UsdPreviewSurface and 16 for MaterialX that show which way a texture lies, seven kinds of
   coordinates, face subsets, instances, and a change of the file, the coordinates, the threshold and the setting.
+- **A mix of two surfaces** in 15 materials: by a number, by a texture, with a texture in one of the two as well, a mix
+  in a mix, and with a surface or a mix that is not known. Clear glass with a print has as many strokes as glass that
+  holds back half, and a cut-out with the same print has more.
+- **A mesh without the coordinates** is all in a hole or all where the texture is, by what the node falls back to, and
+  has the map again when it gets the primvar. One with too few coordinates still hides.
 
 Storm shows the same holes in all of these materials that both read. It differs where something is missing: it shows
 all through a surface whose texture, tiles or coordinates it can't find, and here such a surface hides.
