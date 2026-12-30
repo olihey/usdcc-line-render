@@ -243,6 +243,11 @@ void HdUsdccNprRenderJob::Run(HdRenderThread* renderThread)
                 _image = _cachedLinesImage;
                 stats = _cachedLinesStats;
             }
+            else if (linesCacheHit && !baseCacheHit)
+            {
+                // The previews on the way here were drawn into the image, over the lines.
+                _image = _cachedLinesImage;
+            }
             if (cancelled())
                 return false;
 

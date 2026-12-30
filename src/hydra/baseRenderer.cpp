@@ -10,6 +10,7 @@
 #include <pxr/imaging/hd/rendererPluginRegistry.h>
 #include <pxr/imaging/hd/sceneIndexPluginRegistry.h>
 #include <pxr/imaging/hd/tokens.h>
+#include <pxr/imaging/hd/volume.h>
 
 #include <algorithm>
 #include <chrono>
@@ -270,6 +271,16 @@ bool HdUsdccNprBaseRenderer::_AllocatePool(BufferPool* pool, const char* prefix,
     return true;
 }
 
+std::vector<int32_t> HdUsdccNprBaseRenderer::_VolumeIds() const
+{
+    std::vector<int32_t> ids;
+    for (SdfPath const& path : _ucrRenderIndex->GetRprimIds())
+        if (auto const* volume = dynamic_cast<HdVolume const*>(_ucrRenderIndex->GetRprim(path)))
+            ids.push_back(volume->GetPrimId());
+    std::sort(ids.begin(), ids.end());
+    return ids;
+}
+
 void HdUsdccNprBaseRenderer::_CopyPoolToBuffers(const BufferPool& pool, usdcc_npr::StyleBuffers* out) const
 {
     static std::atomic<uint64_t> nextGeneration{1};
@@ -436,6 +447,7 @@ bool HdUsdccNprBaseRenderer::Render(HdRenderPassStateSharedPtr const& sourcePass
                 return false;
 
             usdcc_npr::StyleBuffers previewBuffers;
+            previewBuffers.volumeIds = _VolumeIds();
             _CopyPoolToBuffers(_previewPool, &previewBuffers);
             onProgress(previewBuffers, 1, false);
         }
@@ -457,6 +469,7 @@ bool HdUsdccNprBaseRenderer::Render(HdRenderPassStateSharedPtr const& sourcePass
 
     auto passState = makePassState(width, height, false, _fullPool);
     _ucrDelegate->Update();
+    outBuffers->volumeIds = _VolumeIds();
 
     // Progressive sample milestones in viewport mode (e.g., 4 -> 12 -> final).
     static const int kMilestones[] = {4, 12, 32, 64, 128};

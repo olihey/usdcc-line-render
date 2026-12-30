@@ -251,6 +251,15 @@ kernel void stylit_custom_guides(
 // 2. Target Frame Guide Preparation (with 3x3 joint-bilateral LPE pre-filter)
 // ============================================================================
 
+// The ids are settled ones, see settleVolumes in styleFrame.h: that of smoke, and the primId of an object also where it
+// is in front of smoke.
+constant int sl_kVolumeId = -2;
+
+inline int sl_objectOf(int id)
+{
+    return id <= -3 ? -3 - id : id;
+}
+
 kernel void stylit_target_guides(
     device const float* inColor [[buffer(0)]],
     device const float* inAlbedo [[buffer(1)]],
@@ -272,7 +281,7 @@ kernel void stylit_target_guides(
     float alpha = clamp(c.a, 0.0f, 1.0f);
     int pid0 = inPrimId[idx];
 
-    if (alpha < 0.01f && pid0 < 0)
+    if (alpha < 0.01f && sl_objectOf(pid0) < 0)
     {
         outG0[idx] = half4(0.0h);
         outG1[idx] = half4(0.5h, 0.5h, 1.0h, 0.0h);
@@ -293,7 +302,8 @@ kernel void stylit_target_guides(
     float indLum = 0.0f;
     float specLum = 0.0f;
 
-    if (u.hasLpes != 0)
+    // Smoke has no light of surfaces or albedo: its color says how bright it is.
+    if (u.hasLpes != 0 && pid0 != sl_kVolumeId)
     {
         // 3x3 joint-bilateral pre-filter on raw LPEs (cleans 1-spp interactive previews + Monte Carlo noise)
         float3 sumDir = float3(0.0f);
@@ -310,7 +320,7 @@ kernel void stylit_target_guides(
                 float nNLen = length(nN);
                 float3 NN = nNLen > 1e-4f ? (nN / nNLen) : N;
                 float nd = max(dot(N, NN), 0.0f);
-                float w = (pidN == pid0 ? 1.0f : 0.05f) * (nd * nd) * ((dx == 0 && dy == 0) ? 2.0f : 1.0f);
+                float w = (sl_objectOf(pidN) == sl_objectOf(pid0) ? 1.0f : 0.05f) * (nd * nd) * ((dx == 0 && dy == 0) ? 2.0f : 1.0f);
                 sumDir += max(sl_loadFloat3(inDirect, nidx), float3(0.0f)) * w;
                 sumInd += max(sl_loadFloat3(inIndirect, nidx), float3(0.0f)) * w;
                 sumSpec += max(sl_loadFloat3(inSpec, nidx), float3(0.0f)) * w;

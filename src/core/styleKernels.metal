@@ -135,6 +135,31 @@ inline uint idxOf(int x, int y, uint width, uint height)
     return cy * width + cx;
 }
 
+// --- Objects and smoke in the ids (settleVolumes in styleFrame.h) ---
+
+constant int kVolumeId = -2;
+
+// The primId, whether or not the object is in front of smoke; negative for smoke and the background.
+inline int objectOf(int id)
+{
+    return id <= -3 ? -3 - id : id;
+}
+
+// Whether one of two pixels is smoke. Their depths and normals say nothing of an edge then.
+inline bool anySmoke(int a, int b)
+{
+    return a == kVolumeId || b == kVolumeId;
+}
+
+// Whether two pixels are of objects with an edge between them. Smoke has one only against what is in front of it: it
+// fades into everything else.
+inline bool isApart(int a, int b)
+{
+    if (anySmoke(a, b))
+        return min(a, b) <= -3;
+    return objectOf(a) != objectOf(b);
+}
+
 inline float3 loadFloat3(device const float* buf, uint idx)
 {
     return float3(buf[idx * 3 + 0], buf[idx * 3 + 1], buf[idx * 3 + 2]);
@@ -242,9 +267,9 @@ kernel void wc_wash_separable(
         float wSpace = fast::exp(-float(d * d) * inv2Space);
         float3 dCol = nDisp - centerDisp;
         float wColor = fast::exp(-dot(dCol, dCol) * (1.0f / 0.06f));
-        float dd = nGuide.w - centerDepth;
+        float dd = anySmoke(inPrimId[nidx], centerId) ? 0.0f : nGuide.w - centerDepth;
         float wDepth = fast::exp(-(dd * dd) * (1.0f / 0.0004f));
-        float wId = (inPrimId[nidx] == centerId) ? 1.0f : 0.15f;
+        float wId = isApart(inPrimId[nidx], centerId) ? 0.15f : 1.0f;
 
         float wNorm = 1.0f;
         if (hasCenterN && dot(nGuide.xyz, nGuide.xyz) > 0.01f)
@@ -280,6 +305,7 @@ kernel void wc_bleed(
     device const float* inDepth [[buffer(1)]],
     device half4* outBleed [[buffer(2)]],
     constant StyleUniforms& u [[buffer(3)]],
+    device const int* inPrimId [[buffer(4)]],
     uint2 gid [[thread_position_in_grid]])
 {
     if (gid.x >= u.width || gid.y >= u.height)
@@ -316,7 +342,7 @@ kernel void wc_bleed(
             if (s.w < 0.01f)
                 continue;
             float sDepth = inDepth[sidx];
-            if (center.w > 0.05f && sDepth > centerDepth + 0.02f)
+            if (center.w > 0.05f && sDepth > centerDepth + 0.02f && !anySmoke(inPrimId[sidx], inPrimId[cidx]))
                 continue;
             float tapW = (1.0f - 0.65f * frac) * u.wetness * 0.24f * s.w;
             if (accumAlpha < 0.01f)
@@ -381,10 +407,11 @@ kernel void wc_finish(
         float4 nGuide = float4(inGuide[nidx]);
         float colorDiff = length(nb.rgb - col) * 1.4f;
         float alphaDiff = abs(nb.w - alpha) * 1.8f;
-        float depthDiff = clamp(abs(nGuide.w - centerDepth) * 40.0f, 0.0f, 1.0f);
-        float idDiff = (inPrimId[nidx] != centerId) ? 0.85f : 0.0f;
+        const bool smoke = anySmoke(inPrimId[nidx], centerId);
+        float depthDiff = smoke ? 0.0f : clamp(abs(nGuide.w - centerDepth) * 40.0f, 0.0f, 1.0f);
+        float idDiff = isApart(inPrimId[nidx], centerId) ? 0.85f : 0.0f;
 
-        float normDiff = (hasCenterN && dot(nGuide.xyz, nGuide.xyz) > 0.01f)
+        float normDiff = (!smoke && hasCenterN && dot(nGuide.xyz, nGuide.xyz) > 0.01f)
                              ? clamp((1.0f - dot(centerN, nGuide.xyz)) * 1.5f, 0.0f, 1.0f)
                              : 0.0f;
 
@@ -464,9 +491,9 @@ kernel void paint_relight_and_tensor(
                 {
                     uint nidx = idxOf(cx + dx, cy + dy, u.width, u.height);
                     float w = (dx == 0 && dy == 0) ? 1.0f : ((dx == 0 || dy == 0) ? 0.65f : 0.45f);
-                    if (inPrimId[nidx] != centerId)
+                    if (isApart(inPrimId[nidx], centerId))
                         w *= 0.02f;
-                    float dd = inDepth[nidx] - centerDepth;
+                    float dd = anySmoke(inPrimId[nidx], centerId) ? 0.0f : inDepth[nidx] - centerDepth;
                     w *= fast::exp(-(dd * dd) * (1.0f / 0.0004f));
                     float3 nN = loadFloat3(inNormal, nidx);
                     float nNLen = length(nN);
@@ -705,7 +732,7 @@ kernel void paint_anisotropic_kuwahara(
             if (sample.w < 0.05h)
                 continue;
 
-            float objW = (inPrimId[nidx] == centerId) ? 1.0f : 0.05f;
+            float objW = isApart(inPrimId[nidx], centerId) ? 0.05f : 1.0f;
             float gaussW = fast::exp(-3.128f * r2) * objW;
 
             float w[8];
@@ -827,9 +854,9 @@ inline FilteredLpes sampleFilteredLpes(
         {
             uint nidx = idxOf(cx + dx, cy + dy, u.width, u.height);
             float w = (dx == 0 && dy == 0) ? 1.0f : ((dx == 0 || dy == 0) ? 0.65f : 0.45f);
-            if (inPrimId[nidx] != centerId)
+            if (isApart(inPrimId[nidx], centerId))
                 w *= 0.02f;
-            float dd = inDepth[nidx] - centerDepth;
+            float dd = anySmoke(inPrimId[nidx], centerId) ? 0.0f : inDepth[nidx] - centerDepth;
             w *= fast::exp(-(dd * dd) * (1.0f / 0.0004f));
             float3 nN = loadFloat3(inNormal, nidx);
             float nNLen = length(nN);
@@ -879,11 +906,12 @@ inline float gbufferEdge(
     for (int i = 0; i < 4; ++i)
     {
         uint nidx = idxOf(cx + offsets[i].x, cy + offsets[i].y, width, height);
-        float idDiff = (inPrimId[nidx] != centerId) ? 1.0f : 0.0f;
-        float depthDiff = clamp(abs(inDepth[nidx] - centerDepth) * 45.0f, 0.0f, 1.0f);
+        float idDiff = isApart(inPrimId[nidx], centerId) ? 1.0f : 0.0f;
+        const bool smoke = anySmoke(inPrimId[nidx], centerId);
+        float depthDiff = smoke ? 0.0f : clamp(abs(inDepth[nidx] - centerDepth) * 45.0f, 0.0f, 1.0f);
         float3 nN = loadFloat3(inNormal, nidx);
         float nLen = length(nN);
-        float normDiff = (hasCenterN && nLen > 0.1f)
+        float normDiff = (!smoke && hasCenterN && nLen > 0.1f)
                              ? clamp((1.0f - dot(centerN, nN / nLen)) * 1.8f, 0.0f, 1.0f)
                              : 0.0f;
         edgeMax = max(edgeMax, max(idDiff, max(depthDiff, normDiff)));
@@ -933,7 +961,7 @@ kernel void comic_halftone(
     int centerId = inPrimId[cidx];
 
     // Subtle CMYK print misregistration along edges/background (scaled by wetness).
-    float shift = u.wetness * clamp(1.0f + centerDepth * 3.0f, 1.0f, 4.0f);
+    float shift = u.wetness * (centerId == kVolumeId ? 4.0f : clamp(1.0f + centerDepth * 3.0f, 1.0f, 4.0f));
     int sx = int(round(shift));
     float3 relitC = float3(inRelit[cidx].rgb);
     float rShift = float(inRelit[idxOf(cx + sx, cy, u.width, u.height)].r);
@@ -949,11 +977,11 @@ kernel void comic_halftone(
     col = clamp(col * (lum > 1e-4f ? mix(1.0f, qLum / lum, 0.55f) : 1.0f), 0.0f, 1.0f);
 
     // Direct irradiance drives Ben-Day dots (midtones/highlights) vs cross-hatching (shadows).
-    // For sky dome / emissives (primId < 0 or zero albedo), fall back to display luminance so bright skies
+    // For sky dome / smoke / emissives (primId < 0 or zero albedo), fall back to display luminance so bright skies
     // get Ben-Day dots rather than shadow cross-hatching.
     float albLum = luma(lpe.albedo);
     float lightVal;
-    if (centerId >= 0 && albLum > 0.02f && u.hasLpes != 0)
+    if (objectOf(centerId) >= 0 && albLum > 0.02f && u.hasLpes != 0)
     {
         float3 dirIrrad = lpe.direct / max(lpe.albedo, float3(0.04f));
         lightVal = clamp(luma(dirIrrad) / (0.65f + luma(dirIrrad)), 0.0f, 1.0f);
@@ -986,7 +1014,7 @@ kernel void comic_halftone(
     float cPhi = cos(phi), sPhi = sin(phi);
     float uFlow = (-sPhi * p.x + cPhi * p.y) / max(u.paperScale * 1.15f, 2.5f);
     float hatchLine = 1.0f - smoothstep(0.12f, 0.28f, abs(fract(uFlow) - 0.5f));
-    float shadowMask = (centerId >= 0) ? smoothstep(0.42f, 0.08f, lightVal) : 0.0f;
+    float shadowMask = (objectOf(centerId) >= 0) ? smoothstep(0.42f, 0.08f, lightVal) : 0.0f;
     float3 inkColor = mix(float3(0.05f, 0.05f, 0.08f), float3(0.05f, 0.06f, 0.18f), u.shadowCoolness);
     col = mix(col, inkColor, hatchLine * shadowMask * (0.45f + 0.45f * u.granulation));
 
@@ -1145,7 +1173,8 @@ kernel void ligne_claire(
 
     // Pure flat albedo base for diffuse surfaces; fallback to clean flat beauty for glass/emissives.
     float albLum = luma(lpe.albedo);
-    float3 baseFlat = (albLum > 0.02f) ? lpe.albedo : clamp(acesFilmic(unpremult), 0.0f, 1.0f);
+    const bool smoke = inPrimId[cidx] == kVolumeId;
+    float3 baseFlat = (albLum > 0.02f && !smoke) ? lpe.albedo : clamp(acesFilmic(unpremult), 0.0f, 1.0f);
     float3 flatDisp = fast::powr(clamp(baseFlat, 0.0f, 1.0f), float3(1.0f / 2.2f));
     // Gentle pastel European-comic clarity.
     float fl = luma(flatDisp);
@@ -1154,7 +1183,7 @@ kernel void ligne_claire(
     // Crisp binary / 2-tone cast-shadow mask from direct illumination.
     float3 dirIrrad = lpe.direct / max(lpe.albedo, float3(0.04f));
     float dirLum = luma(dirIrrad);
-    float inShadow = 1.0f - smoothstep(0.22f, 0.30f, dirLum);
+    float inShadow = smoke ? 0.0f : 1.0f - smoothstep(0.22f, 0.30f, dirLum);
     float3 shadowTint = mix(float3(0.76f, 0.78f, 0.84f), float3(0.62f, 0.69f, 0.90f), u.shadowCoolness);
     float3 col = flatDisp * mix(float3(1.0f), shadowTint, inShadow * 0.72f);
 
@@ -1163,7 +1192,8 @@ kernel void ligne_claire(
     col = mix(col, min(col * 1.25f + 0.12f, float3(1.0f)), specBand * 0.55f);
 
     // Preserve bright emissive energy cleanly.
-    float3 residual = max(unpremult - (lpe.direct + lpe.indirect + lpe.spec), float3(0.0f));
+    // Without LPEs all of it is: flames alone, or the sky.
+    float3 residual = u.hasLpes != 0 ? max(unpremult - (lpe.direct + lpe.indirect + lpe.spec), float3(0.0f)) : unpremult;
     if (luma(residual) > 0.35f)
         col = mix(col, linearToDisplay(unpremult), 0.75f);
 
@@ -1233,7 +1263,7 @@ kernel void gouache_finish(
             if (dx * dx + dy * dy > r * r)
                 continue;
             uint nidx = idxOf(cx + dx, cy + dy, u.width, u.height);
-            if (inPrimId[nidx] != centerId)
+            if (isApart(inPrimId[nidx], centerId))
                 continue;
             half4 nb = inRelit[nidx];
             if (nb.w < 0.05h)
@@ -1283,10 +1313,10 @@ kernel void gouache_finish(
     col = mix(col, float3(0.95f, 0.92f, 0.86f), smoothstep(0.75f, 0.98f, tooth) * u.granulation * 0.22f);
 
     // Subtle gouache silhouette edge crispness.
-    bool border = (inPrimId[idxOf(cx + 1, cy, u.width, u.height)] != centerId) ||
-                  (inPrimId[idxOf(cx - 1, cy, u.width, u.height)] != centerId) ||
-                  (inPrimId[idxOf(cx, cy + 1, u.width, u.height)] != centerId) ||
-                  (inPrimId[idxOf(cx, cy - 1, u.width, u.height)] != centerId);
+    bool border = isApart(inPrimId[idxOf(cx + 1, cy, u.width, u.height)], centerId) ||
+                  isApart(inPrimId[idxOf(cx - 1, cy, u.width, u.height)], centerId) ||
+                  isApart(inPrimId[idxOf(cx, cy + 1, u.width, u.height)], centerId) ||
+                  isApart(inPrimId[idxOf(cx, cy - 1, u.width, u.height)], centerId);
     if (border)
         col = mix(col, col * 0.65f, u.edgeDarkening * 0.7f);
 
@@ -1382,7 +1412,7 @@ kernel void oil_impasto_kuwahara(
             if (sample.w < 0.05h)
                 continue;
 
-            float objW = (inPrimId[nidx] == centerId) ? 1.0f : 0.02f;
+            float objW = isApart(inPrimId[nidx], centerId) ? 0.02f : 1.0f;
             float gaussW = fast::exp(-3.128f * r2) * objW;
 
             float w[8];
@@ -1443,20 +1473,20 @@ kernel void oil_impasto_kuwahara(
     float h0 = impastoHeight(p, cosPhi, sinPhi, u.paperScale, u.seed);
     float hx = impastoHeight(p + float2(1.5f, 0.0f), cosPhi, sinPhi, u.paperScale, u.seed);
     float hy = impastoHeight(p + float2(0.0f, 1.5f), cosPhi, sinPhi, u.paperScale, u.seed);
-    float reliefAmp = (0.30f + 0.85f * u.granulation) * (0.45f + 0.65f * u.wetness) * (centerId >= 0 ? 1.0f : 0.45f);
+    float reliefAmp = (0.30f + 0.85f * u.granulation) * (0.45f + 0.65f * u.wetness) * (objectOf(centerId) >= 0 ? 1.0f : 0.45f);
     float3 ridgeN = normalize(float3((h0 - hx) * 2.2f * reliefAmp, (h0 - hy) * 2.2f * reliefAmp, 1.0f));
     float3 lightDir = normalize(float3(-0.55f, 0.65f, 0.52f));
     float3 halfVec = normalize(lightDir + float3(0.0f, 0.0f, 1.0f));
 
     float diffRelief = clamp(0.65f + 0.55f * dot(ridgeN, lightDir), 0.78f, 1.22f);
     float specRelief = fast::powr(max(dot(ridgeN, halfVec), 0.0f), 14.0f) * (0.06f + 0.16f * u.wetness) *
-                       (centerId >= 0 ? 1.0f : 0.25f);
+                       (objectOf(centerId) >= 0 ? 1.0f : 0.25f);
 
     painted = clamp(painted * diffRelief + float3(1.0f, 0.97f, 0.90f) * specRelief, 0.0f, 1.0f);
 
     // Palette-knife contrast ridge along object boundaries.
-    bool border = (inPrimId[idxOf(cx + 1, cy, u.width, u.height)] != centerId) ||
-                  (inPrimId[idxOf(cx, cy + 1, u.width, u.height)] != centerId);
+    bool border = isApart(inPrimId[idxOf(cx + 1, cy, u.width, u.height)], centerId) ||
+                  isApart(inPrimId[idxOf(cx, cy + 1, u.width, u.height)], centerId);
     if (border)
         painted = clamp(painted * (1.0f - 0.28f * u.edgeDarkening), 0.0f, 1.0f);
 
@@ -1524,9 +1554,10 @@ kernel void sumie_finish(
     {
         uint nidx = idxOf(cx + offsets[i].x, cy + offsets[i].y, u.width, u.height);
         float4 nGuide = float4(inGuide[nidx]);
-        float idDiff = (inPrimId[nidx] != centerId) ? 1.0f : 0.0f;
-        float depthDiff = clamp(abs(nGuide.w - centerDepth) * 40.0f, 0.0f, 1.0f);
-        float normDiff = (hasCenterN && dot(nGuide.xyz, nGuide.xyz) > 0.01f)
+        float idDiff = isApart(inPrimId[nidx], centerId) ? 1.0f : 0.0f;
+        const bool smoke = anySmoke(inPrimId[nidx], centerId);
+        float depthDiff = smoke ? 0.0f : clamp(abs(nGuide.w - centerDepth) * 40.0f, 0.0f, 1.0f);
+        float normDiff = (!smoke && hasCenterN && dot(nGuide.xyz, nGuide.xyz) > 0.01f)
                              ? clamp((1.0f - dot(centerN, nGuide.xyz)) * 1.6f, 0.0f, 1.0f)
                              : 0.0f;
         edgeMax = max(edgeMax, max(idDiff, max(depthDiff, normDiff)));
@@ -1670,7 +1701,8 @@ kernel void woodblock_finish(
     int centerId = inPrimId[cidx];
 
     // Subtle intentional color-plate misregistration (per-channel & per-primId offset, scaled by wetness).
-    float idHash = hash21(float2(float(centerId & 255), float((centerId >> 8) & 255)), u.seed + 17);
+    const int plate = max(objectOf(centerId), -1);
+    float idHash = hash21(float2(float(plate & 255), float((plate >> 8) & 255)), u.seed + 17);
     float offMag = (0.5f + u.wetness * 3.0f);
     int oxR = int(round((idHash - 0.5f) * 2.0f * offMag + offMag * 0.4f));
     int oyR = int(round(offMag * 0.35f));
@@ -1713,9 +1745,10 @@ kernel void woodblock_finish(
     {
         uint nidx = idxOf(cx + offsets[i].x, cy + offsets[i].y, u.width, u.height);
         float4 nGuide = float4(inGuide[nidx]);
-        float idDiff = (inPrimId[nidx] != centerId) ? 1.0f : 0.0f;
-        float depthDiff = clamp(abs(nGuide.w - centerDepth) * 40.0f, 0.0f, 1.0f);
-        float normDiff = (hasCenterN && dot(nGuide.xyz, nGuide.xyz) > 0.01f)
+        float idDiff = isApart(inPrimId[nidx], centerId) ? 1.0f : 0.0f;
+        const bool smoke = anySmoke(inPrimId[nidx], centerId);
+        float depthDiff = smoke ? 0.0f : clamp(abs(nGuide.w - centerDepth) * 40.0f, 0.0f, 1.0f);
+        float normDiff = (!smoke && hasCenterN && dot(nGuide.xyz, nGuide.xyz) > 0.01f)
                              ? clamp((1.0f - dot(centerN, nGuide.xyz)) * 1.5f, 0.0f, 1.0f)
                              : 0.0f;
         edgeMax = max(edgeMax, max(idDiff, max(depthDiff, normDiff)));
@@ -1789,8 +1822,9 @@ kernel void pastel_finish(
     for (int i = 0; i < 4; ++i)
     {
         uint nidx = idxOf(cx + offsets[i].x, cy + offsets[i].y, u.width, u.height);
-        float idDiff = (inPrimId[nidx] != centerId) ? 0.9f : 0.0f;
-        float depthDiff = clamp(abs(float(inGuide[nidx].w) - cGuide.w) * 35.0f, 0.0f, 1.0f);
+        float idDiff = isApart(inPrimId[nidx], centerId) ? 0.9f : 0.0f;
+        const bool smoke = anySmoke(inPrimId[nidx], centerId);
+        float depthDiff = smoke ? 0.0f : clamp(abs(float(inGuide[nidx].w) - cGuide.w) * 35.0f, 0.0f, 1.0f);
         edgeMax = max(edgeMax, max(idDiff, depthDiff));
     }
     col = mix(col, col * 0.35f, smoothstep(0.25f, 0.85f, edgeMax) * u.edgeDarkening * (0.5f + 0.5f * tooth));
@@ -1839,7 +1873,7 @@ kernel void pixel_dither(
     for (int i = 0; i < 5; ++i)
     {
         uint tidx = uint(taps[i].y) * u.width + uint(taps[i].x);
-        if (i > 0 && inPrimId[tidx] != centerId)
+        if (i > 0 && isApart(inPrimId[tidx], centerId))
             continue;
         float w = (i == 0) ? 2.0f : 1.0f;
         sum += loadFloat4(inColor, tidx) * w;
@@ -1879,8 +1913,9 @@ kernel void pixel_dither(
         int nIdD = inPrimId[idxOf(midX, midY - cell, u.width, u.height)];
         float dR = abs(inDepth[idxOf(midX + cell, midY, u.width, u.height)] - centerDepth);
         float dU = abs(inDepth[idxOf(midX, midY + cell, u.width, u.height)] - centerDepth);
-        bool edge = (nIdR != centerId || nIdL != centerId || nIdU != centerId || nIdD != centerId ||
-                     dR > 0.03f || dU > 0.03f);
+        bool edge = isApart(nIdR, centerId) || isApart(nIdL, centerId) || isApart(nIdU, centerId) ||
+                    isApart(nIdD, centerId) || (dR > 0.03f && !anySmoke(nIdR, centerId)) ||
+                    (dU > 0.03f && !anySmoke(nIdU, centerId));
         if (edge)
             col = mix(col, col * 0.22f, u.edgeDarkening * 0.85f);
     }

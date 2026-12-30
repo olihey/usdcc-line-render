@@ -312,6 +312,8 @@ and Light Path Expressions (`lpe:C<RD>L`, `lpe:C<RD>.+L`, `lpe:C<RS>.*L`), styli
 - **Interactive viewport:** Renders a fast half-resolution 1-spp stylized preview first, then refines progressively to
   `npr:style:baseSamples`. Base buffers and lines are cached independently so adjusting look sliders re-runs only the
   Metal pass in a few milliseconds.
+- **Smoke and fire:** Volumes get no ink of their own from a style: they fade into what is around and behind them. Only
+  an object clearly in front of smoke keeps its edge against it. Lines on a volume are those of `usdcc NPR`.
 - **Requirements:** `hdUcr` (`usdcc Render`) must be discoverable on `PXR_PLUGINPATH_NAME` (no fallback if missing).
   The GPU stylization kernels currently target **macOS Metal**; on Linux and Windows the delegate builds cleanly and
   warns if a full-frame style mode is enabled.
