@@ -414,6 +414,12 @@ void Scene::setClearMaterial(const SdfPath& id, ClearMaterial material)
     _clearEdits[id] = std::move(material);
 }
 
+void Scene::setColorMaterial(const SdfPath& id, ColorMaterial material)
+{
+    std::lock_guard<std::mutex> lock(_editMutex);
+    _colorEdits[id] = std::move(material);
+}
+
 void Scene::setVolume(const SdfPath& id, std::shared_ptr<const Volume> volume, VolumePlacement placement)
 {
     std::lock_guard<std::mutex> lock(_editMutex);
@@ -477,6 +483,20 @@ void Scene::applyEdits()
         else
             _mirrorMaterials.erase(id);
     _materialEdits.clear();
+    if (!_colorEdits.empty())
+    {
+        for (auto& [id, material] : _colorEdits)
+            if (material.load || material.brightness != 1.0f)
+                _colorMaterials[id] = std::move(material);
+            else
+                _colorMaterials.erase(id);
+        _colorEdits.clear();
+        std::set<std::string> said;
+        for (const auto& [id, material] : _colorMaterials)
+            said.insert(material.key);
+        for (auto one = _brightness.begin(); one != _brightness.end();)
+            one = said.count(one->first) ? std::next(one) : _brightness.erase(one);
+    }
     if (_clearEdits.empty())
         return;
     for (auto& [id, material] : _clearEdits)
@@ -747,6 +767,52 @@ void Scene::_findClear(const std::vector<Entry*>& shown, const Frame& frame)
     }
 }
 
+void Scene::_findBrightness(const std::vector<Entry*>& shown)
+{
+    const auto goesByIt = [](const StyleBinding& binding) {
+        return binding.marks.marks.value_or(SurfaceMarks::kNone) != SurfaceMarks::kNone &&
+               binding.marks.material.value_or(kUsualMarkMaterial) > 0.0f;
+    };
+    std::vector<std::pair<Entry*, std::vector<const ColorMaterial*>>> asked;  // with the material of each part, or null
+    std::map<std::string, const ColorMaterial*> wanted;
+    for (Entry* const entry : shown)
+    {
+        entry->brightness.clear();
+        const Placement& placement = entry->mesh->placement;
+        if (_colorMaterials.empty() || std::none_of(placement.styles.begin(), placement.styles.end(), goesByIt))
+            continue;
+        std::vector<const ColorMaterial*> parts;
+        const auto add = [&](const SdfPath& id) {
+            const auto found = _colorMaterials.find(id);
+            parts.push_back(found != _colorMaterials.end() ? &found->second : nullptr);
+            if (parts.back() && parts.back()->load && !_brightness.count(parts.back()->key))
+                wanted[parts.back()->key] = parts.back();
+        };
+        add(placement.mirror.material);
+        for (const SdfPath& id : placement.mirror.partMaterials)
+            add(id);
+        if (std::any_of(parts.begin(), parts.end(), [](const ColorMaterial* one) { return one; }))
+            asked.push_back({entry, std::move(parts)});
+    }
+    // One that can't say it is white.
+    const auto numberOf = [](float brightness) { return brightness >= 0.0f ? std::min(brightness, 1.0f) : 1.0f; };
+    std::vector<std::pair<const ColorMaterial*, float>> loaded;
+    for (const auto& [key, material] : wanted)
+        loaded.push_back({material, 1.0f});
+    WorkParallelForN(
+        loaded.size(),
+        [&](size_t begin, size_t end) {
+            for (size_t i = begin; i < end; ++i)
+                loaded[i].second = numberOf(loaded[i].first->load().value_or(1.0f));
+        },
+        1);
+    for (const auto& [material, brightness] : loaded)
+        _brightness[material->key] = brightness;
+    for (const auto& [entry, parts] : asked)
+        for (const ColorMaterial* const one : parts)
+            entry->brightness.push_back(!one ? 1.0f : one->load ? _brightness[one->key] : numberOf(one->brightness));
+}
+
 void Scene::_findCutLines(const std::vector<Entry*>& shown)
 {
     std::map<const Mesh*, Entry*> entries;
@@ -922,6 +988,7 @@ bool Scene::commit(const Frame& frame, const std::function<bool()>& cancelled)
         take(entry, builder->bvh);
     }
     _findClear(shown, frame);
+    _findBrightness(shown);
 
     if (_top)
         rtcReleaseScene(_top);
@@ -943,6 +1010,8 @@ bool Scene::commit(const Frame& frame, const std::function<bool()>& cancelled)
                                   entry->clear.empty() ? nullptr : &entry->clear,
                                   entry->glass.empty() ? nullptr : &entry->glass,
                                   placement.styles[size_t(placement.instanceStyles[i])].marks.shades.value_or(true)});
+            if (!entry->brightness.empty())
+                _instances.back().brightness = &entry->brightness;
             if (hasMap)
                 _instances.back().pixels = std::log2(pixelsFor(mesh.bounds(), &instance, 1, frame, _mirrors));
             if (!entry->bvh)

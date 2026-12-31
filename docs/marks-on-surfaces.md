@@ -44,8 +44,7 @@ not. The sky has no marks, as nobody asked for any, and it throws no shadow on t
 
 ### Settings
 
-In the schema `LineMarksAPI`, for any prim. `hatching` and `npr:marks:material` come with their steps, and the schema does
-not list them before:
+In the schema `LineMarksAPI`, for any prim. `hatching` comes with its step, and the schema does not list it before:
 
 | Attribute | Default | |
 |---|---|---|
@@ -114,7 +113,8 @@ From 0 in the light to 1 in the shadow:
 - The light, by how much the surface faces it, or none where something is in the way.
 - How open the place is: 24 rays all around it that go 0.18 of the size of all that throws shadows. A sky that throws none
   does not count, but a ground that goes on for miles makes that long, and then a wood is dark all over.
-- Times the brightness of the material as the eye sees it, by `npr:marks:material`.
+- Times the brightness of the material as the eye sees it, by `npr:marks:material`. That is the lightness of the CIE, where a color of
+  0.8 is as light as paper: white paint has it, and so do `standard_surface` and OpenPBR if nobody says another one.
 
 What says `npr:marks:shades = false` throws no shadow, nor does what is clear. The scene knows what is clear only if something asks:
 lines behind clear surfaces, or marks. If it is marks alone, the lines are found as if all were solid.
@@ -122,9 +122,11 @@ lines behind clear surfaces, or marks. If it is marks alone, the lines are found
 Something round stands for a smooth shape, however coarse it is: over edges of less than 40 degrees the light goes on evenly.
 The border of its own shadow still has the corners of its faces.
 
-The color is that of `UsdPreviewSurface`, `standard_surface` or OpenPBR. `material.cpp` reads their inputs already, for mirrors, but only
-if a frame draws those; marks are one more reason. A texture counts with its mean at first: marks are too far apart to show more
-than its large areas. A mesh without a material that can be read is white, so that it looks as in the trial.
+The color is that of `UsdPreviewSurface`, `standard_surface`, OpenPBR or `surface_unlit`, or of a mix of them. `material.cpp` reads it with
+what it finds for mirrors and clear surfaces, only if a frame needs it. Each part of a mesh has its own material. A texture counts with its
+mean: marks are too far apart to show more than its large areas. It is taken in light and not in sRGB, without the holes of a leaf, and
+from up to 512 by 512 pixels. A mesh without a material that can be read is white, so that it looks as in the trial. That goes for
+toon materials that find their own light with nodes, as those of the large scene of the trial do.
 
 ### Lines
 
@@ -207,6 +209,9 @@ into its lines and not into marks. Fewer rays in a final picture would save more
 Dots take as long as lines in both, with 7,400 of them in the small scene and 31,600 in the large one. The first picture takes 0.05 s
 more, for the pattern.
 
+The brightness of materials takes no time that can be measured, but for textures: twelve of them with 4096 by 4096 pixels take 0.5 s more
+in the first picture, and are not read again.
+
 ## In steps
 
 Each is a pull request of its own that can be used by itself, but for the first.
@@ -221,7 +226,7 @@ Each is a pull request of its own that can be used by itself, but for the first.
 3. **Quick enough.** Built: the tone only [beside lines](#in-a-viewport), and with fewer rays in a preview.
 4. **Dots.** Built: [dotPattern](../src/core/dotPattern.h), and `surfaceMarks` puts it on the surfaces. When the camera turns by one
    degree, 3 % of the places on the objects change between ink and paper.
-5. **Materials** in the tone.
+5. **Materials.** Built: `Scene::setColorMaterial()` has how bright each one is, and `surfaceTone` makes the tone darker by it.
 6. **Meshes that change their shape.**
 7. **Rings and hatching.** The second axis, and strokes.
 8. **Looks.** A file `styles/marks.usda` with a few that work, such as `Engraved`, `Scratchboard`, `Stippled` and `CharcoalHatched`, and the attributes in the

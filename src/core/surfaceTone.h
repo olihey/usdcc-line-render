@@ -1,4 +1,5 @@
-// How dark surfaces are, for what a pen draws on them: from one light, the shadows in it, and how open a place is. First
+// How dark surfaces are, for what a pen draws on them: from one light, the shadows in it, how open a place is, and how
+// bright its material is as far as MarkEdits::material says. First
 // one look at each pixel says where on which surface it is. Then the tone is found, which takes most of the time, for all
 // pixels or only for those that matter.
 #pragma once
@@ -46,6 +47,9 @@ struct SurfaceTone
 // `cancelled` is asked from more than one thread. False if it says yes: what is found is of no use then.
 bool findSurfaces(const Scene& scene, const Frame& frame, const std::vector<char>& wanted,
                   const std::function<bool()>& cancelled, SurfaceTone* tone);
+
+// How light a material looks, from 0 to 1, for its brightness as Instance has it. White paint is as light as paper.
+double lightnessOf(double brightness);
 
 // Rays around a place that say how open it is. With fewer the tone has more grain.
 inline constexpr int kToneRays = 24, kPreviewToneRays = 8;

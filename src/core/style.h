@@ -223,6 +223,9 @@ enum class SurfaceMarks
     kDots,       // more and larger ones where it is darker
 };
 
+// How much a dark material counts for marks if nobody says it.
+inline constexpr float kUsualMarkMaterial = 0.5f;
+
 // What a prim says about that. What it leaves out is up to the prims above.
 struct MarkEdits
 {
@@ -234,6 +237,7 @@ struct MarkEdits
     // Across the planes that cut the lines out of the surface, in the object's own axes.
     std::optional<pxr::GfVec3f> axis;
     std::optional<bool> shades;  // whether it throws shadows, for whatever has marks
+    std::optional<float> material;  // how much a dark material makes the tone darker, from 0 to 1
 
     MarkEdits over(const MarkEdits& above) const;
     bool operator<(const MarkEdits& other) const;

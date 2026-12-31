@@ -26,6 +26,8 @@ constexpr double kReach = 0.18;
 constexpr double kSun = 0.78, kSky = 0.34;
 // Below 1 light fades later towards the side of a round shape, and quicker at its end.
 constexpr double kSunFade = 0.8;
+// The brightness of white paint. Common materials have it when they are not told another one.
+constexpr double kPaper = 0.8;
 // The angle between one ray and the next, which spreads any number of them evenly.
 constexpr double kGoldenAngle = 2.399963229728653;
 
@@ -247,7 +249,15 @@ private:
                 sun = 0.0;
         }
         const double lit = kSun * std::pow(sun, kSunFade) + kSky * _openAt(x, y, here, normal, flat, faces);
-        return float(std::clamp(1.0 - lit, 0.0, 1.0));
+        const Instance& instance = _scene.instances()[size_t(place.instance)];
+        double seen = 1.0;
+        if (instance.brightness)
+        {
+            const MarkEdits& marks = instance.mesh->placement.styles[size_t(instance.styles)].marks;
+            const double much = double(marks.material.value_or(kUsualMarkMaterial));
+            seen = 1.0 - much * (1.0 - lightnessOf(double(brightnessOf(instance, place.triangle))));
+        }
+        return float(1.0 - std::clamp(lit, 0.0, 1.0) * seen);
     }
 
     // How much of what is around a place it sees, from 0 to 1. What is straight above it counts most.
@@ -281,7 +291,18 @@ private:
     GfVec3d _light;
 };
 
+// The lightness of the CIE, from 0 to 1. The eye sees more of a difference between dark colors than between light ones.
+double lightnessOfLuminance(double y)
+{
+    return y > 216.0 / 24389.0 ? 1.16 * std::cbrt(y) - 0.16 : y * 24389.0 / 2700.0;
+}
+
 }  // namespace
+
+double lightnessOf(double brightness)
+{
+    return std::min(lightnessOfLuminance(std::max(brightness, 0.0)) / lightnessOfLuminance(kPaper), 1.0);
+}
 
 bool findSurfaces(const Scene& scene, const Frame& frame, const std::vector<char>& wanted,
                   const std::function<bool()>& cancelled, SurfaceTone* tone)

@@ -321,6 +321,10 @@ class "LineMarksAPI" (
         displayName = "Throws Shadows"
         doc = "Whether the prim throws shadows on what has marks. Turn it off for a sky."
     )
+    float npr:marks:material = 0.5 (
+        displayName = "Marks Material"
+        doc = "How much a dark material makes the tone darker, from 0 for not at all to 1 for all of it. With 0 all objects look like plaster."
+    )
 }
 
 class "LineVolumeAPI" (

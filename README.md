@@ -883,6 +883,8 @@ def Xform "Statue"
 
 ![The same scene with dots, dark ones on paper and pale ones on a dark ground](docs/dots.jpg)
 
+![Nine balls of different materials, from white to nearly black, with lines and with dots](docs/materials.jpg)
+
 | Attribute | Default | |
 |---|---|---|
 | `npr:marks` | `none` | `none`, `engraving` or `dots` |
@@ -891,6 +893,7 @@ def Xform "Statue"
 | `npr:marks:tone` | `shadow` | With `light` marks are widest in the light: for a pale pen on a dark ground |
 | `npr:marks:spacing` | 9 | Pixels at the [reference height](#picture-size) from one line to the next. Dots are half as far apart where it is darkest |
 | `npr:marks:axis` | (0.28, 0.9, 0.33) | The direction across the lines, in the space of the object: each is where a plane cuts through it |
+| `npr:marks:material` | 0.5 | How much a dark material makes the tone darker: from 0, where all objects look like plaster, to 1 |
 | `npr:marks:shades` | true | Whether the prim throws shadows on what has marks. Turn it off for the dome of a sky |
 
 - Marks are fixed to the object, so they stay where they are when the camera moves. When it gets closer, others come in between.
@@ -899,7 +902,10 @@ def Xform "Statue"
 - Dots suit ink. The grain of a soft medium such as charcoal is as large as they are, and needs a larger `npr:marks:spacing`.
 - There is one light, from the upper left of the picture. For a moving camera give it a direction in the world with
   `npr:marks:light` on the `RenderSettings`, or shadows move over the objects. The lights of the stage do nothing.
-- Everything throws shadows, also what has no marks itself, but for what is clear. Dark materials look as pale as others.
+- Everything throws shadows, also what has no marks itself, but for what is clear.
+- What has a dark material is darker, by the color of its `UsdPreviewSurface`, `standard_surface`, OpenPBR or `surface_unlit`, or of a
+  mix of them. A texture counts with the mean of its light, so a pattern on it does not show. Without a material a mesh is white, and
+  so is one whose material can't be read, with a warning.
 - Marks lie under all lines, and under smoke. A click on one [picks](#picking) its object.
 - There are none in mirrors, on what is seen through a clear surface, or on hidden parts.
 - A mesh that changes its shape moves through the planes, so lines swim over it, and dots do as well. One that only moves or turns keeps them.
@@ -910,7 +916,7 @@ def Xform "Statue"
 - An [SVG file](#svg-files) has them in a group `marks`.
 - The render stats have their number as `surfaceMarks`.
 
-[The plan](docs/marks-on-surfaces.md) says how they are found and what is to come: hatching and the tone of materials.
+[The plan](docs/marks-on-surfaces.md) says how they are found and what is to come: hatching, and meshes that change their shape.
 
 ## Volumes
 
@@ -1283,8 +1289,8 @@ In usdcc, the [Line Styles panel](#styles-in-usdcc) sets all of this but the fra
 With `npr:reflection:show`, flat mirrors show the lines of what they reflect. Those lines are where a renderer that
 traces rays has the reflection. They end at the border of the mirror, and go behind what stands in front of it.
 
-Materials are only read while a frame draws these lines or the [lines behind clear surfaces](#lines-behind-clear-surfaces),
-by a setting or by the style of an object. A stage with thousands of materials starts no slower for them.
+Materials are only read while a frame draws these lines, the [lines behind clear surfaces](#lines-behind-clear-surfaces) or
+[marks on surfaces](#marks-on-surfaces), by a setting, the style of an object or its marks. A stage with thousands of materials starts no slower for them.
 
 A flat part of a mesh is a mirror if its material makes it one:
 

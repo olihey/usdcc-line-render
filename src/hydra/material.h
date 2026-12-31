@@ -1,9 +1,10 @@
-// Materials. All that counts here is whether something is a mirror where it is flat, and how much of what is behind
-// it shows through. Only lines in mirrors and lines behind clear surfaces need that: while no frame draws either, a
-// material is not read at all.
+// Materials. All that counts here is whether something is a mirror where it is flat, how much of what is behind it shows
+// through, and how bright it is. Only lines in mirrors, lines behind clear surfaces and marks on surfaces need that:
+// while no frame draws any of these, a material is not read at all.
 #pragma once
 
 #include "core/clearMap.h"
+#include "core/scene.h"
 
 #include <pxr/pxr.h>
 #include <pxr/imaging/hd/material.h>
@@ -28,6 +29,7 @@ public:
     {
         bool isMirror = false;
         usdcc_npr::ClearMaterial clear;
+        usdcc_npr::ColorMaterial color;
     };
 
 private:
