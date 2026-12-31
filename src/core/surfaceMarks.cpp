@@ -13,6 +13,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
 #include <limits>
 #include <map>
 #include <memory>
@@ -40,6 +41,22 @@ constexpr double kThinnest = 0.2, kShortest = 4.0;
 // The same for one that ends on a surface at both ends, in units of the spacing: where it gets light, a line would go to
 // pieces.
 constexpr double kShortestLoose = 2.5;
+// Lines of hatching are so much closer to each other where it is darkest, as many fine strokes look better than few wide
+// ones, and this is how wide they are there.
+constexpr double kHatchApart = 0.62;
+constexpr float kUsualHatchWidth = 0.46f, kUsualCrossedHatchWidth = 0.36f;
+// A stroke is about so many times the spacing long, and up to a half more or less by its line and its distance.
+constexpr double kStrokeLength = 9.0;
+// The cosine of the angle of an edge that no stroke goes over, or its tone would be the mean of two walls.
+constexpr float kStrokeTurn = 0.75f;
+// The room between two strokes of a line, and the way on which one gets thin at each end, as parts of its length.
+constexpr double kStrokeGap = 0.05, kStrokeThin = 0.17;
+// Where it is lighter there are fewer strokes, by this power of the tone, and those are thinner by the rest.
+constexpr float kFewer = 0.6f;
+// The cosine of the angle between the axis and the way that a surface looks, from which strokes of the next axis take over
+// and up to which they have. The planes of the axis make rings there, and strokes on those look like a target. Engraved
+// lines keep them: as rings they show the form, and a disc of straight lines among them does not.
+constexpr float kRingFrom = 0.915f, kRingTo = 0.97f;
 // The tone where the first lines begin, and those of the second layer, and how wide these get.
 constexpr float kFirstTone = 0.06f, kCrossTone = 0.55f, kCrossWidth = 0.9f;
 // While a line of every two gets less room than the spacing, from this part of the way to half of it to that one it
@@ -68,9 +85,11 @@ struct Look
 {
     int style = -1;
     float spacing = 0.0f, width = 0.0f;
-    bool isOfLight = false, isOfDots = false;
-    int layers = 1;  // of lines
-    GfVec3d axes[2], axesInWorld[2];
+    bool isOfLight = false, isOfDots = false, isOfStrokes = false, isCrossed = false;
+    // Lines have a layer for each axis: the first ones, and crossed ones. Strokes have one more, as the next axis takes
+    // over from another.
+    int layers = 0;
+    GfVec3d axes[3], axesInWorld[3];
     bool hasRest = false;  // whether marks go by where the mesh is at rest, and not by where it is
     GfMatrix4d toOwn;   // from the mesh's space to the object's own axes, in the scene's unit
     GfMatrix4d toView;  // from there
@@ -126,6 +145,7 @@ struct Corner
     GfVec3d own{0.0}, rest{0.0};  // where it is in the object's own axes, now and at rest
     double number[2] = {0.0, 0.0};  // along the axis of each layer: a line is where it is a multiple of the step
     float change[2] = {0.0f, 0.0f};  // of that for each pixel
+    float first = 0.0f, second = 0.0f;  // how much of the lines here is of this axis: of all of them, and of crossed ones
 };
 
 // Where a line goes over the way from one pixel to a neighbour.
@@ -135,8 +155,11 @@ struct Crossing
     double number = 0.0;
     GfVec2f p{0.0f};
     float part = 0.0f;  // of the way, from the left or the lower pixel
-    float dark = 0.0f, depth = 1.0f;
+    float dark = 0.0f, soft = 0.0f, depth = 1.0f;  // how dark it is there, and that for a stretch of the line
     float room = 0.0f;  // how much of the picture the line has for itself. 0 where it is not there
+    int rank = 0;       // the largest power of two that its number is a multiple of, and which one suits the place
+    float fits = 0.0f;
+    float first = 0.0f, second = 0.0f;  // as for a corner
     GfVec3f own{0.0f}, rest{0.0f};
     int face = -1;
 };
@@ -234,8 +257,9 @@ public:
         const std::vector<char> wanted = _findLooks();
         if (_looks.empty() || _fine.width <= 0 || _fine.height <= 0 || _fine.window.IsEmpty())
             return true;
-        // Marks go on beyond the picture, so that they do not end beside its border.
-        _margin = int(std::ceil(_widest + 2.0 * kSoft * _scale)) + 2;
+        // Marks go on beyond the picture, so that they do not end beside its border. A stroke is as dark as the mean of
+        // what is seen of it, and with half of one more that is nearly the same in a part of the picture.
+        _margin = int(std::ceil(_widest + 2.0 * kSoft * _scale + _beyond)) + 2;
         _fine.width += 2 * _margin;
         _fine.height += 2 * _margin;
         _fine.window.Translate(GfVec2i(_margin));
@@ -349,8 +373,11 @@ private:
             if (!(spacing > 0.0f) || !(size > 0.0) || !std::isfinite(size))
                 continue;
             const bool isOfDots = *says.marks == SurfaceMarks::kDots;
+            const bool isOfStrokes = *says.marks == SurfaceMarks::kHatching;
             const bool isCrossed = says.isCrossed.value_or(false) && !isOfDots;
-            const float usual = isOfDots ? kUsualDotWidth : isCrossed ? kUsualCrossedWidth : kUsualWidth;
+            const float usual = isOfDots      ? kUsualDotWidth
+                                : isOfStrokes ? (isCrossed ? kUsualCrossedHatchWidth : kUsualHatchWidth)
+                                              : (isCrossed ? kUsualCrossedWidth : kUsualWidth);
             const auto [pen, isNew] = pens.emplace(std::make_tuple(says.style, spacing, usual), -1);
             if (isNew)
             {
@@ -365,11 +392,13 @@ private:
                 continue;
             Look look;
             look.style = pen->second;
-            look.spacing = float(double(spacing) * _scale);
+            look.spacing = float(double(spacing) * _scale * (isOfStrokes ? kHatchApart : 1.0));
             look.width = float(double(_styles.styles()[size_t(look.style)].width) * _finer[1]);
             look.isOfLight = says.isOfLight.value_or(false);
             look.isOfDots = isOfDots;
-            look.layers = isOfDots ? 0 : isCrossed ? 2 : 1;
+            look.isOfStrokes = isOfStrokes;
+            look.isCrossed = isCrossed;
+            look.layers = isOfDots ? 0 : 1 + int(isCrossed) + int(isOfStrokes);
             GfVec3d axis(says.axis.value_or(kUsualMarkAxis));
             if (!(axis.GetLength() > 0.0) || !std::isfinite(axis.GetLength()))
                 axis = GfVec3d(kUsualMarkAxis);
@@ -380,9 +409,10 @@ private:
             if (across.GetLength() < 0.1)
                 across = GfCross(axis, GfVec3d(0.0, 1.0, 0.0));
             look.axes[1] = across.GetNormalized();
+            look.axes[2] = GfCross(look.axes[0], look.axes[1]);
             // The object's own axes are only turned.
             const GfMatrix4d turned = instance.transform.RemoveScaleShear();
-            for (int k = 0; k < 2; ++k)
+            for (int k = 0; k < 3; ++k)
                 look.axesInWorld[k] = turned.TransformDir(look.axes[k]);
             look.toOwn = instance.transform * turned.GetInverse();
             look.toView = turned * _fine.view;
@@ -400,6 +430,8 @@ private:
                                       16.0 * roundingOf(rest, look.toOwn));
             }
             _widest = std::max(_widest, double(look.width));
+            if (isOfStrokes)
+                _beyond = std::max(_beyond, 0.5 * kStrokeLength * double(spacing) * _scale);
             _looks.emplace(int(i), look);
             wanted[i] = 1;
         }
@@ -528,21 +560,52 @@ private:
         if (!look || layer >= look->layers)
             return corner;
         const SurfaceTone::Place& place = _tone.at(x, y);
+        std::optional<ToRest> toRest;
+        if (look->hasRest)
+            toRest.emplace(_toRest(place, *look));
+        if (look->isOfStrokes)
+            _takeOver(_normalAt(place, *look, toRest), layer, *look, &corner);
+        else
+            (layer == 0 ? corner.first : corner.second) = 1.0f;
         corner.instance = place.instance;
         corner.own = corner.rest = look->toOwn.Transform(GfVec3d(place.own));
         GfVec3d right, up;
         _stepsAt(x, y, _worldAt(x, y), &right, &up);
-        if (look->hasRest)
+        if (toRest)
         {
-            const ToRest toRest = _toRest(place, *look);
-            corner.rest = toRest.place(corner.own);
-            right = toRest.direction(look->fromWorld.TransformDir(right));
-            up = toRest.direction(look->fromWorld.TransformDir(up));
+            corner.rest = toRest->place(corner.own);
+            right = toRest->direction(look->fromWorld.TransformDir(right));
+            up = toRest->direction(look->fromWorld.TransformDir(up));
         }
         corner.number[0] = GfDot(corner.rest, look->axes[layer]);
         const GfVec3d& axis = look->hasRest ? look->axes[layer] : look->axesInWorld[layer];
         corner.change[0] = float(std::hypot(GfDot(right, axis), GfDot(up, axis)));
         return corner;
+    }
+
+    // Which way a surface looks in the object's own axes, at rest if it has one.
+    GfVec3d _normalAt(const SurfaceTone::Place& place, const Look& look, const std::optional<ToRest>& toRest) const
+    {
+        const GfVec3d own = look.fromWorld.TransformDir(GfVec3d(place.normal));
+        return toRest ? toRest->direction(own).GetNormalized() : own;
+    }
+
+    // Says how much of the strokes at a place are of the axis of a layer. All of that goes by how the object looks along
+    // its axes, so it stays where it is.
+    static void _takeOver(const GfVec3d& normal, int layer, const Look& look, Corner* corner)
+    {
+        const auto along = [&](int axis) {
+            return smoothly(kRingFrom, kRingTo, float(std::abs(GfDot(normal, look.axes[axis]))));
+        };
+        const float first = along(0), second = along(1);
+        if (layer == 0)
+            corner->first = 1.0f - first;
+        else if (layer == 1)
+            corner->first = first;
+        if (look.isCrossed && layer == 1)
+            corner->second = (1.0f - first) * (1.0f - second);
+        else if (look.isCrossed && layer == 2)
+            corner->second = std::min(first + second, 1.0f);
     }
 
     // The lines between a row of pixels and the next one.
@@ -563,6 +626,8 @@ private:
             const int instance = corners[0]->instance;
             if (instance < 0 || corners[1]->instance != instance || corners[2]->instance != instance ||
                 corners[3]->instance != instance)
+                continue;
+            if (std::none_of(corners, corners + 4, [](const Corner* c) { return c->first > 0.0f || c->second > 0.0f; }))
                 continue;
             if (!_goesOn(x, y, x + 1, y) || !_goesOn(x, y, x, y + 1) || !_goesOn(x + 1, y, x + 1, y + 1) ||
                 !_goesOn(x, y + 1, x + 1, y + 1))
@@ -596,7 +661,7 @@ private:
         const uint64_t edges[4] = {2 * here, 2 * (here + 1) + 1, 2 * (here + uint64_t(_tone.width)), 2 * here + 1};
         for (double k = first; k <= last; k += 1.0)
         {
-            const double number = k * step;
+            const double number = k * step + 0.0;  // no -0, which has other bits
             const int rank = finest + evenness(int64_t(k));
             Crossing found[4];
             bool has[4];
@@ -663,16 +728,24 @@ private:
         // What the ones that go get less, those between them that stay have more.
         const float share = double(rank) > coarse ? 1.0f + faded : double(rank) == coarse ? 1.0f - faded : 0.0f;
         crossing.room = float(std::exp2(coarse) / change) * share;
+        crossing.rank = rank;
+        crossing.fits = float(fits);
+        crossing.first = between(a.first, b.first);
+        crossing.second = between(a.second, b.second);
         return crossing;
     }
 
     // How much of its room a line fills, before the width of the pen.
-    static float _shareOf(float dark, int layer, const Look& look)
+    static float _shareOf(float dark, const Look& look, float first = kFirstTone)
     {
         const float tone = std::clamp(look.isOfLight ? 1.0f - dark : dark, 0.0f, 1.0f);
-        if (layer > 0)
-            return smoothly(kCrossTone, 1.0f, tone) * kCrossWidth;
-        return tone < kFirstTone ? 0.0f : std::pow(tone, 1.25f);
+        return tone < first ? 0.0f : std::pow(tone, 1.25f);
+    }
+    // The same for the lines of an axis, which may be the first ones at one place and crossed ones at another.
+    static float _shareOf(float dark, const Crossing& on, const Look& look, float first = kFirstTone)
+    {
+        const float tone = std::clamp(look.isOfLight ? 1.0f - dark : dark, 0.0f, 1.0f);
+        return on.first * _shareOf(dark, look, first) + on.second * smoothly(kCrossTone, 1.0f, tone) * kCrossWidth;
     }
 
     // Leaves out the lines that are too short or too thin for a mark, however dark it is there.
@@ -684,13 +757,14 @@ private:
         const auto follow = [&](size_t start, bool isRing) {
             Line line{{&all[start]}, isRing, layer};
             double length = 0.0;
-            float room = all[start].room;
+            const auto roomOf = [](const Crossing& on) { return on.room * std::min(on.first + on.second, 1.0f); };
+            float room = roomOf(all[start]);
             for (size_t at = start;; at = size_t(partners[at]))
             {
                 isUsed[at / 2] = 1;
                 at ^= 1;
                 length += double((all[at].p - line.on.back()->p).GetLength());
-                room = std::max(room, all[at].room);
+                room = std::max(room, roomOf(all[at]));
                 line.on.push_back(&all[at]);
                 if (partners[at] < 0 || isUsed[size_t(partners[at]) / 2])
                     break;
@@ -883,7 +957,7 @@ private:
         // Each pixel has looked at the light with few rays.
         float sum = 0.0f, pixels = 0.0f;
         _forAround(spot.pixel, [&](size_t pixel) { sum += _tone.dark.values[pixel], pixels += 1.0f; });
-        const float share = _shareOf(sum / pixels, 0, look);
+        const float share = _shareOf(sum / pixels, look);
         if (share <= 0.0f)
             return 0.0f;
         // What is covered goes with the square of the size, and with how many there are. Both grow with the tone.
@@ -952,6 +1026,131 @@ private:
         const Crossing* on;
     };
 
+    // Where a place on a line is along it: by the axis that the line goes along the most, of the two that are not its own.
+    struct Along
+    {
+        int axis;
+        double at;
+        double fits;  // the logarithm to 2 of how long a stroke is in it
+        GfVec3f normal;
+    };
+    Along _alongAt(const Crossing& on, int layer, double lean, const Look& look) const
+    {
+        const size_t pixel = on.part < 0.5f ? _startOf(on) : _endOf(on);
+        const int x = int(pixel % size_t(_tone.width)), y = int(pixel / size_t(_tone.width));
+        const SurfaceTone::Place& place = _tone.places[pixel];
+        std::optional<ToRest> toRest;
+        if (look.hasRest)
+            toRest.emplace(_toRest(place, look));
+        const GfVec3d way = GfCross(look.axes[layer], _normalAt(place, look, toRest));
+        const int one = (layer + 1) % 3, other = (layer + 2) % 3;
+        const int axis = std::abs(GfDot(way, look.axes[one])) * lean > std::abs(GfDot(way, look.axes[other])) ? one : other;
+        GfVec3d right, up;
+        _stepsAt(x, y, _worldAt(x, y), &right, &up);
+        right = look.fromWorld.TransformDir(right);
+        up = look.fromWorld.TransformDir(up);
+        if (toRest)
+        {
+            right = toRest->direction(right);
+            up = toRest->direction(up);
+        }
+        // One pixel along the line in the picture, on which its own number stays the same.
+        const GfVec2d across(GfDot(right, look.axes[layer]), GfDot(up, look.axes[layer]));
+        const GfVec3d step = (up * across[0] - right * across[1]) / std::max(across.GetLength(), 1e-300);
+        const double change = std::max(std::abs(GfDot(step, look.axes[axis])), look.least);
+        return {axis, GfDot(GfVec3d(on.rest), look.axes[axis]), std::log2(kStrokeLength / kHatchApart * double(look.spacing) * change), place.normal};
+    }
+
+    // The widths of a line that is cut into strokes. Where they end goes by the object, as the line does: at multiples of
+    // a power of two along it, moved and stretched a bit for each line. While a stroke gets longer in the picture its
+    // middle closes in, and it falls in two.
+    void _hatch(const Line& whole, const std::vector<double>& along, const Look& look, std::vector<float>* widths) const
+    {
+        const std::vector<Crossing*>& line = whole.on;
+        const size_t count = line.size();
+        uint64_t bits;
+        std::memcpy(&bits, &line.front()->number, sizeof(bits));
+        const uint32_t low = uint32_t(bits) ^ uint32_t(whole.layer) * 0x9e3779b9u, high = uint32_t(bits >> 32);
+        const double stretch = std::exp2(unitOf(low, high, 11u) - 0.5);
+        // As far as no stroke is long, and yet finer than any.
+        const double shift = std::ldexp(unitOf(low, high, 12u), 24) + std::ldexp(unitOf(low, high, 14u), -8);
+        const double lean = std::exp2(1.4 * (unitOf(low, high, 13u) - 0.5));
+
+        struct Part
+        {
+            double sum = 0.0, length = 0.0;
+        };
+        struct At
+        {
+            size_t part[2];  // the stroke that it is in, and the one of twice the length
+            float joined;    // how far the first is on the way to the second
+            float thin;
+        };
+        std::vector<At> places(count);
+        std::vector<Part> parts[2];
+        std::tuple<int, int, double> last[2], first[2];
+        GfVec3f lastNormal(0.0f);
+        for (size_t i = 0; i < count; ++i)
+        {
+            const Along at = _alongAt(*line[i], whole.layer, lean, look);
+            const double v = at.at * stretch + shift, fits = at.fits + std::log2(stretch), coarse = std::floor(fits);
+            const double side = std::exp2(coarse), cell = std::floor(v / side), length = std::exp2(fits);
+            const bool isOdd = std::fmod(std::abs(cell), 2.0) == 1.0;
+            At& place = places[i];
+            place.joined = smoothly(kFadeFrom, kFadeTo, float(fits - coarse));
+            const auto thinTo = [&](double away, bool isJoining) {
+                const float thin = smoothly(float(0.5 * kStrokeGap), float(0.5 * kStrokeGap + kStrokeThin), float(away / length));
+                return isJoining ? thin + (1.0f - thin) * place.joined : thin;
+            };
+            place.thin = std::min(thinTo(v - cell * side, isOdd), thinTo((cell + 1.0) * side - v, !isOdd));
+            const bool isTurned = GfDot(at.normal, lastNormal) < kStrokeTurn;
+            lastNormal = at.normal;
+            const double weight = 0.5 * (along[std::min(i + 1, count - 1)] - along[i > 0 ? i - 1 : 0]) + 1e-9;
+            for (int k = 0; k < 2; ++k)
+            {
+                const std::tuple<int, int, double> key(at.axis, int(coarse) + k, k ? std::floor(0.5 * cell) : cell);
+                if (i == 0)
+                    first[k] = key;
+                if (i == 0 || key != last[k] || isTurned)
+                    parts[k].emplace_back();
+                last[k] = key;
+                place.part[k] = parts[k].size() - 1;
+                parts[k].back().sum += weight * double(line[i]->soft);
+                parts[k].back().length += weight;
+            }
+        }
+        // One that goes on over the place where a ring begins.
+        for (int k = 0; k < 2; ++k)
+            if (whole.isRing && parts[k].size() > 1 && first[k] == last[k])
+            {
+                parts[k].front().sum += parts[k].back().sum;
+                parts[k].front().length += parts[k].back().length;
+                parts[k].back() = parts[k].front();
+            }
+        for (size_t i = 0; i < count; ++i)
+        {
+            const Crossing& on = *line[i];
+            const auto darkOf = [&](int k) {
+                const Part& part = parts[k][places[i].part[k]];
+                return float(part.sum / part.length);
+            };
+            const float dark = darkOf(0) + (darkOf(1) - darkOf(0)) * places[i].joined;
+            const float share = _shareOf(dark, on, look);
+            if (share <= 0.0f)
+                continue;
+            // One that begins in a shadow gets thin where that ends. Whether it is dark enough for a stroke is asked once for
+            // all of it, or the grain of a faint tone would break it.
+            const float here = smoothly(0.0f, 0.5f, _shareOf(on.soft, on, look, 0.0f) / share);
+            // Fewer lines suit a lighter place: as if they were closer to each other in the picture than they are.
+            const float some = std::pow(share, kFewer), fits = on.fits - std::log2(some), coarse = std::floor(fits);
+            const float faded = smoothly(kFadeFrom, kFadeTo, fits - coarse);
+            const float there = float(on.rank) > coarse ? 1.0f : float(on.rank) == coarse ? 1.0f - faded : 0.0f;
+            // As much ink while every second line goes.
+            const float even = std::exp2(coarse - fits) / (1.0f - 0.5f * faded);
+            (*widths)[i] = look.width * share / some * there * even * here * places[i].thin;
+        }
+    }
+
     // Finds how dark it is along a line, and cuts it into the pieces that leave a mark.
     void _addLine(const Line& whole, Strokes* strokes) const
     {
@@ -987,8 +1186,13 @@ private:
             for (size_t j = i + 1; j < count && take(j); ++j)
             {
             }
-            widths[i] = _widthOf(line[i]->room, _shareOf(float(sum / weights), whole.layer, look), look);
+            line[i]->soft = float(sum / weights);
         }
+        if (look.isOfStrokes)
+            _hatch(whole, along, look, &widths);
+        else
+            for (size_t i = 0; i < count; ++i)
+                widths[i] = _widthOf(line[i]->room, _shareOf(line[i]->soft, *line[i], look), look);
         const float thinnest = float(kThinnest * _scale);
         const auto isThere = [&](size_t i) { return widths[i] >= thinnest; };
         size_t shift = 0;
@@ -1199,6 +1403,7 @@ private:
     GfVec2d _finer{1.0, 1.0}, _origin{0.0, 0.0};
     double _scale = 1.0;  // pixels of it for each one of the settings
     double _widest = 0.0;
+    double _beyond = 0.0;  // half the length of a stroke, if there are any
     int _margin = 0, _layers = 0;
     std::map<int, Look> _looks;  // by the instance
     std::vector<const Look*> _lookOfInstance;

@@ -196,6 +196,9 @@ void testEdits()
     changes(prim, "npr:marks:tone", SdfValueTypeNames->Token, TfToken("light"));
     changes(prim, "npr:marks", SdfValueTypeNames->Token, TfToken("dots"));
     changes(prim, "npr:marks:spacing", SdfValueTypeNames->Float, 9.0f);
+    changes(prim, "npr:marks", SdfValueTypeNames->Token, TfToken("hatching"));
+    changes(prim, "npr:marks:pattern", SdfValueTypeNames->Token, TfToken("plain"));
+    changes(prim, "npr:marks:pattern", SdfValueTypeNames->Token, TfToken("crossed"));
     changes(prim, "npr:marks", SdfValueTypeNames->Token, TfToken("engraving"));
     changes(ball.GetPrim(), "npr:marks:shades", SdfValueTypeNames->Bool, false);
     changes(settings, "npr:marks:light", SdfValueTypeNames->Vector3f, GfVec3f(1, 0, 0.5f));
@@ -652,7 +655,7 @@ void testRest()
         viewport.setFrame(frame);
         return viewport.render();
     };
-    for (const char* const marks : {"engraving", "dots"})
+    for (const char* const marks : {"engraving", "hatching", "dots"})
         for (const TfToken& scheme : {UsdGeomTokens->none, UsdGeomTokens->catmullClark})
         {
             const std::string name = std::string(marks) + " on " + scheme.GetString() + ": ";

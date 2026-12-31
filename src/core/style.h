@@ -220,6 +220,7 @@ enum class SurfaceMarks
 {
     kNone,
     kEngraving,  // parallel lines that are wider where it is darker
+    kHatching,   // the same in strokes, and more of them where it is darker
     kDots,       // more and larger ones where it is darker
 };
 

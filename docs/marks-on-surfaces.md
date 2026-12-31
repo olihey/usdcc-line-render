@@ -1,7 +1,7 @@
 # Marks on surfaces
 
 The plan for marks of a pen on solid surfaces: engraved lines, hatching and dots that show light and form, as they do on
-[smoke](../README.md#marks-on-smoke) already. Steps 1 to 6 of its [steps](#in-steps) are built: engraving and dots work, and the
+[smoke](../README.md#marks-on-smoke) already. Steps 1 to 7 of its [steps](#in-steps) are built: engraving, hatching and dots work, and the
 [README](../README.md#marks-on-surfaces) says how to use it. The plan rests on a trial, whose numbers it quotes.
 
 ![Four pictures of the trial: hatching with the marks of smoke, then lines, dots and pale lines that are fixed to the object](marks_trial.jpg)
@@ -44,7 +44,7 @@ not. The sky has no marks, as nobody asked for any, and it throws no shadow on t
 
 ### Settings
 
-In the schema `LineMarksAPI`, for any prim. `hatching` comes with its step, and the schema does not list it before:
+In the schema `LineMarksAPI`, for any prim:
 
 | Attribute | Default | |
 |---|---|---|
@@ -52,7 +52,7 @@ In the schema `LineMarksAPI`, for any prim. `hatching` comes with its step, and 
 | `npr:marks:style` | | A relationship to the `LineStyle` of the pen. Its width is that of a mark at its widest. Without a style it is dark ink, as wide as suits the spacing |
 | `npr:marks:pattern` | `plain` | `crossed` for a second layer in the shadow, of engraving and hatching |
 | `npr:marks:tone` | `shadow` | With `light` marks are widest in the light: for a pale pen on a dark ground, as on a scratchboard |
-| `npr:marks:spacing` | 9 | Pixels at the [reference height](../README.md#picture-size) from one line to the next. Dots are half as far apart where it is darkest |
+| `npr:marks:spacing` | 9 | Pixels at the [reference height](../README.md#picture-size) from one line to the next. Where it is darkest strokes are 0.62 times as far apart, and dots half as far |
 | `npr:marks:axis` | (0.28, 0.9, 0.33) | The direction across the planes that cut the lines, in the space of the object |
 | `npr:marks:material` | 0.5 | How much a dark material makes the tone darker, from 0 for not at all to 1 |
 | `npr:marks:shades` | true | Whether the object throws shadows on what has marks |
@@ -150,14 +150,28 @@ open for later, as the numbers and the steps are the same.
 
 ### Rings
 
-Where the surface lies almost in a plane of the axis, the lines there take a second axis, and between the two they
-cross for a bit, as an engraver changes direction. Which axis a place has goes by its normal in the object, so it does not
-change with the camera. This is not tried yet.
+Where the surface lies almost in a plane of the axis, strokes take a second axis, and between the two they cross for a bit, as an
+engraver changes direction: from 24 degrees between the axis and the way that the surface looks, and wholly from 14. That goes by the
+normal in the object at rest, so it does not change with the camera.
+
+Engraved lines keep their rings. With the second axis a ball had a disc of straight lines with a clear border, which looks more like a
+mistake than the rings do. A wider change had no border, but the crossed lines made a pattern of their own over much of the ball,
+and a flat ground had lines in two directions. Strokes are loose enough to hide the change, and on rings they looked like a target.
 
 ### Hatching
 
 Engraved lines in pieces. A second number, along the line, says where a stroke ends, with a shift for each line that comes from its
-number. A stroke is there if its place is dark enough, all of it, and gets thin at both ends. So strokes stay in place, too.
+number. So strokes stay in place, too.
+
+- The second number is how far a place is along the one of the two other axes that the line follows more. Strokes end at multiples of a power
+  of two of it, made up to 1.4 times as long or as short for each line. As the camera gets closer, a stroke becomes thin in its middle and falls in two.
+- A stroke has the mean tone of its place, and gets thin at both ends and where the shadow under it ends. It ends at an edge of more
+  than 41 degrees, or it would have the mean of two walls.
+- Where it is lighter there are fewer strokes: their lines go as those do that are too close to each other. The number goes with the tone to
+  the power of 0.75, and the width with the rest, so there is as much ink as the tone asks for.
+- The darkest places have about 55 % ink. The lines are 0.62 times as far apart as engraved ones, as many fine strokes look better than few wide ones.
+- The part of a stroke that is outside of the picture counts for its tone. So marks are found for half a stroke more on all sides, and a
+  tile has the strokes of the whole.
 
 ### Dots
 
@@ -215,6 +229,8 @@ into its lines and not into marks. Fewer rays in a final picture would save more
 Dots take as long as lines in both, with 7,400 of them in the small scene and 31,600 in the large one. The first picture takes 0.05 s
 more, for the pattern.
 
+Hatching takes about 0.05 s more than lines for the small scene, and is about a fifth slower for the large one.
+
 The brightness of materials takes no time that can be measured, but for textures: twelve of them with 4096 by 4096 pixels take 0.5 s more
 in the first picture, and are not read again.
 
@@ -236,7 +252,8 @@ Each is a pull request of its own that can be used by itself, but for the first.
 6. **Meshes that change their shape.** Built: `MeshInput::rest` has [where the points are at rest](#what-changes-its-shape). When a
    shape bends by four degrees for each unit of its length, 4 % of its places change between ink and paper with lines, and 2 % with
    dots. By its points as they are it was 13 % and 9 % at least.
-7. **Rings and hatching.** The second axis, and strokes.
+7. **Rings and hatching.** Built: [strokes](#hatching) along the lines, with a second axis [where those would be rings](#rings).
+   When the camera turns by one degree, 4 % of the places on the objects change between ink and paper.
 8. **Looks.** A file `styles/marks.usda` with a few that work, such as `Engraved`, `Scratchboard`, `Stippled` and `CharcoalHatched`, and the attributes in the
    [Line Styles panel](../README.md#styles-in-usdcc).
 
@@ -259,7 +276,7 @@ The code of the trial does not go in. It takes its settings from an environment 
 
 - **Lines that follow the curvature**, as in Hertzmann and Zorin's [Illustrating Smooth Surfaces](https://mrl.cs.nyu.edu/publications/illustrating-smooth/).
   They follow a form better than planes do, on a face or a hand above all. It is a research step: directions have to be smoothed over the
-  mesh, and lines kept evenly apart along them. A trial comes first, beside the second axis of step 7. If the pictures are not clearly
+  mesh, and lines kept evenly apart along them. A trial comes first. If the pictures are not clearly
   better it is not worth its price.
 - **Large areas of black** with lines only where they are needed. They take the same tone.
 - **Strokes of paint** that fill a surface, spread as the dots are.
