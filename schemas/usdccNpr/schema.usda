@@ -292,8 +292,8 @@ class "LineMarksAPI" (
 {
     token npr:marks = "none" (
         displayName = "Marks"
-        allowedTokens = ["none", "engraving", "dots"]
-        doc = "What the pen draws: nothing, parallel lines that get wider in the shadow, or dots of which there are more in the shadow."
+        allowedTokens = ["none", "engraving", "hatching", "dots"]
+        doc = "What the pen draws: nothing, parallel lines that get wider in the shadow, strokes along such lines, or dots. Of strokes and dots there are more in the shadow."
     )
     rel npr:marks:style (
         displayName = "Marks Style"
@@ -302,7 +302,7 @@ class "LineMarksAPI" (
     token npr:marks:pattern = "plain" (
         displayName = "Marks Pattern"
         allowedTokens = ["plain", "crossed"]
-        doc = "Crossed engraving has a second set of lines where it is dark."
+        doc = "Crossed engraving and hatching have a second set of lines where it is dark."
     )
     token npr:marks:tone = "shadow" (
         displayName = "Marks Tone"

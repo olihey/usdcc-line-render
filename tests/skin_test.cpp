@@ -268,7 +268,7 @@ void testEdits()
 // Marks go by the points that a skeleton or blend shapes start from, as if a primvar said where those are.
 void testMarks()
 {
-    for (const char* const marks : {"engraving", "dots"})
+    for (const char* const marks : {"engraving", "hatching", "dots"})
         for (const TfToken& scheme : {UsdGeomTokens->none, UsdGeomTokens->catmullClark})
             for (const int posed : {1, 2, 3})
             {

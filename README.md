@@ -47,7 +47,7 @@ These come with the renderer, in [styles](styles), and an object asks for one by
   `comic`, `cel`, `ligneClaire`, `gouache`, `oil`, `sumie`, `hatching`, `woodblock`, `pastel`, `pixel`) driven at
   runtime by `usdcc Render` (`hdUcr`) G-buffers and Light Path Expressions, composited under usdcc NPR's lines.
 - [Volumes](#volumes) from OpenVDB files: smoke as outlines, or painted in a few flat tones or with strokes that go with it.
-- [Marks on surfaces](#marks-on-surfaces): engraved lines and dots that show light and form, and stay on the object when the camera moves.
+- [Marks on surfaces](#marks-on-surfaces): engraved lines, hatching and dots that show light and form, and stay on the object when the camera moves.
 - [Paper](#paper) of five kinds, canvas among them, that pencil and paint feel, and that can be drawn too.
 - Hidden line removal with Embree, and anti-aliased lines from a deterministic CPU rasterizer.
 - [Depth of field](#depth-of-field): lines as blurred as the camera's lens makes what they are on.
@@ -861,9 +861,9 @@ A style of your own:
 
 ## Marks on surfaces
 
-`npr:marks = "engraving"` on a prim draws parallel lines on it that get wider in the shadow, as on a copper plate. With `"dots"`
-there are dots, and more and larger ones in the shadow, as in a stippled drawing. It goes for all meshes below the prim, unless one
-says otherwise:
+`npr:marks = "engraving"` on a prim draws parallel lines on it that get wider in the shadow, as on a copper plate. With `"hatching"`
+there are short strokes, and more of them in the shadow, as in a drawing with a pen. With `"dots"` there are dots, and more and larger
+ones in the shadow, as in a stippled drawing. It goes for all meshes below the prim, unless one says otherwise:
 
 ```usda
 def Xform "Statue"
@@ -881,6 +881,8 @@ def Xform "Statue"
 
 ![A small scene with engraved lines, crossed ones, wide ones in charcoal, and pale ones on a dark ground](docs/marks.jpg)
 
+![The same scene with hatching: plain, crossed, in charcoal, and pale on a dark ground](docs/hatching.jpg)
+
 ![The same scene with dots, dark ones on paper and pale ones on a dark ground](docs/dots.jpg)
 
 ![Nine balls of different materials, from white to nearly black, with lines and with dots](docs/materials.jpg)
@@ -889,11 +891,11 @@ def Xform "Statue"
 
 | Attribute | Default | |
 |---|---|---|
-| `npr:marks` | `none` | `none`, `engraving` or `dots` |
+| `npr:marks` | `none` | `none`, `engraving`, `hatching` or `dots` |
 | `npr:marks:style` | | A relationship to the `LineStyle` of the pen, in any medium. Its width is that of a mark at its widest. Without a style it is dark ink, as wide as suits the spacing |
-| `npr:marks:pattern` | `plain` | `crossed` adds a second layer of lines in the shadow |
+| `npr:marks:pattern` | `plain` | `crossed` adds a second layer of lines or strokes in the shadow |
 | `npr:marks:tone` | `shadow` | With `light` marks are widest in the light: for a pale pen on a dark ground |
-| `npr:marks:spacing` | 9 | Pixels at the [reference height](#picture-size) from one line to the next. Dots are half as far apart where it is darkest |
+| `npr:marks:spacing` | 9 | Pixels at the [reference height](#picture-size) from one line to the next. Where it is darkest strokes are 0.62 times as far apart, and dots half as far |
 | `npr:marks:axis` | (0.28, 0.9, 0.33) | The direction across the lines, in the space of the object: each is where a plane cuts through it |
 | `npr:marks:material` | 0.5 | How much a dark material makes the tone darker: from 0, where all objects look like plaster, to 1 |
 | `npr:marks:shades` | true | Whether the prim throws shadows on what has marks. Turn it off for the dome of a sky |
@@ -914,14 +916,16 @@ def Xform "Statue"
   `rest` says, or else the points that its skeleton or its blend shapes start from, or else where its points are first in the file.
   If its faces change with time they need such a primvar. Without one there is a warning, and marks swim over it.
 - So a figure whose arms are stretched out at rest has the lines on them that suit them there: with the usual axis, along its arms.
-- Where a round surface only touches a plane, its lines are rings. Another `npr:marks:axis` moves them elsewhere.
+- Where a round surface only touches a plane, engraved lines are rings. Another `npr:marks:axis` moves them elsewhere. Strokes turn
+  there and go straight on, so a flat side that faces along the axis has strokes, too, and no engraved lines.
+- A stroke is as dark as the mean of its place, so a shadow has a looser border than with engraved lines, but none goes over a sharp edge.
 - They take time. The picture above is drawn in 0.06 s at 1200 by 800, and in half of that as a [preview](#preview). A scene of
   283 meshes takes 0.44 s at 1600 by 588 instead of 0.19, and about 0.4 as a preview.
-  Dots take as long as lines, and 0.05 s more in the first picture.
+  Dots take as long as lines, and 0.05 s more in the first picture. Hatching takes 0.05 s more in each.
 - An [SVG file](#svg-files) has them in a group `marks`.
 - The render stats have their number as `surfaceMarks`.
 
-[The plan](docs/marks-on-surfaces.md) says how they are found and what is to come, such as hatching.
+[The plan](docs/marks-on-surfaces.md) says how they are found and what is to come.
 
 ## Volumes
 
@@ -1643,7 +1647,7 @@ PYTHONPATH=$HOME/deps/usd-26.11/lib/python3.13/site-packages python3.13 -m unitt
   the sticks from `pencil`, the finger from `smudge`, the drops from `spray`, the frayed borders from `feather`, the
   brush from `paint` and the water from `wash`. For a file, `overlap` makes one line of those that lie on each
   other or meet, `curve` makes them smooth and `svg` writes them.
-  `surfaceTone` finds how dark surfaces are, and `surfaceMarks` the [lines and dots on them](#marks-on-surfaces) that show it,
+  `surfaceTone` finds how dark surfaces are, and `surfaceMarks` the [lines, strokes and dots on them](#marks-on-surfaces) that show it,
   the dots with `dotPattern`, which spreads them over a plane.
   `volume` is smoke, `toneMap` finds how much of it a pixel sees and how lit that is, `shapes` finds the borders of
   its tones, `volumeForms` tears, rounds or facets those, `volumeMarks` finds the lines and dots that go over them,

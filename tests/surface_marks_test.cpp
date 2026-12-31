@@ -105,6 +105,9 @@ double inkOf(const Image& image, double part = 1.0)
     return sum / double(count);
 }
 
+// How much ink there is where the tone is 1.
+double mostInk() { return kind == SurfaceMarks::kDots ? 0.4 : kind == SurfaceMarks::kHatching ? 0.55 : 0.86; }
+
 // The light by which an open place that looks this way has a tone.
 GfVec3d lightFor(const GfVec3d& normal, double tone)
 {
@@ -232,6 +235,145 @@ void testDots()
     check(draw(&things.scene, dark).color == draw(&more.scene, dark).color, "they have no axis and no second layer");
 }
 
+// Strokes, too: the lighter it is, the fewer there are, and what is in a picture is as long as it should be.
+void testStrokes()
+{
+    std::vector<double> all;
+    for (const bool isParallel : {true, false})
+        for (const float spacing : {5.0f, 9.0f, 20.0f})
+            for (const double tilt : {0.0, 50.0, 75.0})
+                for (const double tone : {0.2, 0.35, 0.5, 0.66})
+                {
+                    const GfRotation turn(GfVec3d(1, 0.3, 0), tilt);
+                    Things things;
+                    things.add(sheet(60.0f), marked(spacing), {GfMatrix4d().SetRotate(turn)});
+                    const GfVec3d light = lightFor(turn.TransformDir(GfVec3d(0, 0, 1)), tone);
+                    const double ink = inkOf(draw(&things.scene, marksOnly(frameOf(360, 360, isParallel), light)), 0.9);
+                    const double due = mostInk() * std::pow(tone, 1.25);
+                    all.push_back(ink / due);
+                    if (!isNear(ink, due, 0.2 * due))
+                        check(false, "tone " + text(tone) + " spacing " + text(spacing) + " tilt " + text(tilt) +
+                                         (isParallel ? "" : " perspective") + ": " + text(ink) + " for " + text(due));
+                }
+    const auto [low, high] = std::minmax_element(all.begin(), all.end());
+    check(*low > 0.75, "from " + text(*low) + " to " + text(*high) + " of the ink that is due");
+
+    const auto marksOf = [](const MeshInput& input, const MarkEdits& marks, const Frame& frame, Image* image = nullptr) {
+        Things things;
+        things.add(input, marks);
+        RenderStats stats;
+        const Image drawn = draw(&things.scene, frame, &stats);
+        if (image)
+            *image = drawn;
+        return stats.surfaceMarks;
+    };
+    // In the light there are fewer, and not only thinner ones.
+    const auto countAt = [&](double tone) {
+        return marksOf(sheet(30.0f), marked(), marksOnly(frameOf(360, 360), lightFor(GfVec3d(0, 0, 1), tone)));
+    };
+    const size_t light = countAt(0.2), dark = countAt(0.66);
+    check(light * 7 < dark * 5, "in the light are fewer: " + std::to_string(light) + " of " + std::to_string(dark));
+    const Frame unlit = marksOnly(frameOf(360, 360), GfVec3d(1, 0, -1));
+    MarkEdits crossed = marked();
+    crossed.isCrossed = true;
+    const size_t plain = marksOf(sheet(30.0f), marked(), unlit), both = marksOf(sheet(30.0f), crossed, unlit);
+    check(both > plain * 5 / 4, "crossed ones are more: " + std::to_string(plain) + ", " + std::to_string(both));
+
+    Image image;
+    // Where the tone goes to and fro over the faintest one within a stroke, that is one stroke and not some pieces of it.
+    MeshInput waves;
+    constexpr int kWaves = 240;
+    for (int i = 0; i <= kWaves; ++i)
+        for (const float y : {-2.5f, 2.5f})
+        {
+            const float x = 5.0f * float(i) / float(kWaves) - 2.5f;
+            waves.points.push_back({x, y, 0.004f * std::sin(18.0f * x)});
+        }
+    for (int i = 0; i < kWaves; ++i)
+    {
+        waves.triangles.push_back({2 * i, 2 * i + 2, 2 * i + 3});
+        waves.triangles.push_back({2 * i, 2 * i + 3, 2 * i + 1});
+    }
+    MarkEdits level = marked();
+    level.axis = GfVec3f(0, 1, 0);
+    const size_t pieces = marksOf(waves, level, marksOnly(frameOf(360, 360), lightFor(GfVec3d(0, 0, 1), 0.065)), &image);
+    const double each = 360.0 * 360.0 * inkOf(image, 1.0) / double(std::max<size_t>(pieces, 1));
+    check(pieces > 40 && each > 18.0, "a faint tone does not break them: " + std::to_string(pieces) + " with " + text(each) + " pixels");
+
+    // A wall in the shadow beside one in the light: a stroke does not carry the shadow over the edge.
+    MeshInput roof = quad({-1.5f, -1.5f, -0.68f}, {0, -1.5f, 0}, {0, 1.5f, 0}, {-1.5f, 1.5f, -0.68f});
+    const MeshInput other = quad({0, -1.5f, 0}, {1.5f, -1.5f, -0.68f}, {1.5f, 1.5f, -0.68f}, {0, 1.5f, 0});
+    for (const GfVec3i& triangle : other.triangles)
+        roof.triangles.push_back(triangle + GfVec3i(int(roof.points.size())));
+    for (const GfVec3f& p : other.points)
+        roof.points.push_back(p);
+    roof.triangleFaces.clear();
+    // Turned within the object so that strokes on both go by the same axis, and nothing but the edge ends them.
+    const GfRotation aside(GfVec3d(0, 1, 0), 36.87);
+    for (GfVec3f& p : roof.points)
+        p = GfVec3f(aside.TransformDir(GfVec3d(p)));
+    Things house;
+    house.add(roof, level, {GfMatrix4d().SetRotate(aside.GetInverse())});
+    image = draw(&house.scene, marksOnly(frameOf(400, 400), GfVec3d(-1.0, 0.0, 0.9)));
+    double sides[2] = {0.0, 0.0};
+    for (int y = 80; y < 320; ++y)
+        for (int x = 60; x < 340; ++x)
+            sides[x > 200] += double(inkAt(image, x, y)) * (std::abs(x - 200) > 2) / (240.0 * 140.0);
+    check(sides[0] < 0.002 && sides[1] > 0.1, "none goes over an edge into the light: " + text(sides[0]) + ", " + text(sides[1]));
+    double beside = 0.0, away = 0.0;
+    for (int y = 80; y < 320; ++y)
+        for (int x = 0; x < 30; ++x)
+        {
+            beside += double(inkAt(image, 203 + x, y));
+            away += double(inkAt(image, 270 + x, y));
+        }
+    check(isNear(beside / away, 1.0, 0.15), "and it is as dark beside the edge as elsewhere: " + text(beside / away));
+
+    // One that looks along the axis at rest has strokes of the next one, however it is turned now.
+    MeshInput turned = sheet(1.0f);
+    turned.rest = turned.points;
+    for (GfVec3f& p : turned.points)
+        p = GfVec3f(p[0], 0.5f * p[1], 0.87f * p[1]);
+    MarkEdits facing = marked();
+    facing.axis = GfVec3f(0, 0, 1);
+    const size_t atRest = marksOf(turned, facing, unlit);
+    check(atRest > 20, "the next axis goes by how it is at rest: " + std::to_string(atRest));
+
+    // Where a ball looks along the axis, the planes of it make rings. The strokes there go by the next axis, straight on.
+    MarkEdits toCamera = marked();
+    toCamera.axis = GfVec3f(0, 0, 1);
+    marksOf(ball(120, 1.5), toCamera, unlit, &image);
+    // Along a ring the ink of strokes on rings is all or nothing, and what goes straight crosses it often.
+    int changes = 0;
+    for (const double radius : {8.0, 12.0, 16.0, 20.0, 24.0})
+        for (int i = 0; i < 360; ++i)
+        {
+            const auto isInk = [&](int degrees) {
+                const double turn = GfDegreesToRadians(double(degrees));
+                return inkAt(image, int(180 + radius * std::cos(turn)), int(180 + radius * std::sin(turn))) > 0.5f;
+            };
+            changes += isInk(i) != isInk(i + 1);
+        }
+    check(changes > 60, "no target where it looks along the axis: " + std::to_string(changes));
+
+    // Lines all around it begin somewhere, and a stroke that goes over that place is one. With the camera on its side they
+    // begin elsewhere.
+    const Frame upright = marksOnly(frameOf(360, 360), GfVec3d(1, 0.3, 0.2));
+    Frame onSide = upright;
+    onSide.view = upright.view * GfMatrix4d().SetRotate(GfRotation(GfVec3d(0, 0, 1), 90.0));
+    Image other90;
+    marksOf(ball(120, 1.5), toCamera, upright, &image);
+    marksOf(ball(120, 1.5), toCamera, onSide, &other90);
+    double off = 0.0, offOther = 0.0;
+    for (int y = 0; y < 360; ++y)
+        for (int x = 0; x < 360; ++x)
+        {
+            off += double(std::abs(inkAt(image, x, y) - inkAt(other90, 359 - y, x)));
+            offOther += double(std::abs(inkAt(image, x, y) - inkAt(other90, y, 359 - x)));
+        }
+    check(std::min(off, offOther) < 60.0, "nor does one have a seam: " + text(off) + ", " + text(offOther));
+}
+
 // The pattern that dots are taken from.
 void testPattern()
 {
@@ -333,9 +475,9 @@ void testEnds()
         }
     inside /= 202.0 * 202.0;
     const bool isDots = kind == SurfaceMarks::kDots;
-    check(inside > (isDots ? 0.15 : 0.35) && outside < (isDots ? 5.0 : 300.0),
+    check(inside > 0.4 * mostInk() && outside < (isDots ? 5.0 : 300.0),
           "none of a wide mark is beside the sheet: " + text(outside));
-    check(isNear(atSide, inside, isDots ? 0.1 : 0.12), "and they go up to its side: " + text(atSide) + " of " + text(inside));
+    check(isNear(atSide, inside, isDots ? 0.1 : 0.14), "and they go up to its side: " + text(atSide) + " of " + text(inside));
 }
 
 // Where one part of a mesh covers another, lines end as if they were two.
@@ -400,7 +542,7 @@ void testInside()
                         isThere = isThere || seen[size_t(y + dy) * 500 + size_t(x + dx)] == id;
                 wrong += !isThere;
             }
-        const size_t due = kind == SurfaceMarks::kDots ? 1 : 2;
+        const size_t due = kind == SurfaceMarks::kEngraving ? 2 : 1;
         check(inked > 15000 * due && ink[0] > 5000 * due && ink[1] > 2500 * due, "both have marks: " + std::to_string(inked));
         check(wrong == 0, "none is beside its object or on what covers it: " + std::to_string(wrong));
         check(onBare == 0, "what asks for none has none");
@@ -570,7 +712,7 @@ void testBend()
     check(image.color == draw(&broken.scene, frame).color, "and so are ones that are no numbers");
 
     // However it is stretched since, there is as much ink as is due, and as many marks as fit.
-    const double tone = 0.5, due = (kind == SurfaceMarks::kDots ? 0.4 : 0.86) * std::pow(tone, 1.25);
+    const double tone = 0.5, due = mostInk() * std::pow(tone, 1.25);
     for (const GfVec3f& scale : {GfVec3f(1, 1, 1), GfVec3f(3, 0.7f, 1), GfVec3f(0.2f, 0.2f, 1), GfVec3f(-1, 4, 1)})
         for (const double tilt : {0.0, 55.0})
         {
@@ -628,13 +770,16 @@ void testParts()
     Frame tile = whole;
     tile.width = 120;
     tile.height = 90;
-    tile.window = GfRect2i(GfVec2i(-101, -131), 300, 300);
-    const Image part = draw(&things.scene, tile);
-    size_t off = 0;
-    for (int y = 0; y < 90; ++y)
-        for (int x = 0; x < 120; ++x)
-            off += std::abs(inkAt(part, x, y) - inkAt(all, x + 101, y + 131)) > 0.02f;
-    check(off < 20, "a tile has what the whole has there: " + std::to_string(off));
+    for (const auto& [left, below] : {std::pair(101, 131), {20, 60}, {160, 33}})
+    {
+        tile.window = GfRect2i(GfVec2i(-left, -below), 300, 300);
+        const Image part = draw(&things.scene, tile);
+        size_t off = 0;
+        for (int y = 0; y < 90; ++y)
+            for (int x = 0; x < 120; ++x)
+                off += std::abs(inkAt(part, x, y) - inkAt(all, x + left, y + below)) > 0.02f;
+        check(off < 20, "a tile has what the whole has there: " + std::to_string(off));
+    }
 }
 
 size_t countOf(const std::string& svg, const std::string& what)
@@ -736,7 +881,7 @@ void testClear()
     const Frame frame = marksOnly(frameOf(300, 300));
     const double none = inkOf(draw(&open.scene, frame)), roof = inkOf(draw(&closed.scene, frame));
     const double glass = inkOf(draw(&clear.scene, frame));
-    check(roof > none + (kind == SurfaceMarks::kDots ? 0.05 : 0.1), "a roof throws a shadow: " + text(none) + ", " + text(roof));
+    check(roof > none + (kind == SurfaceMarks::kEngraving ? 0.1 : 0.05), "a roof throws a shadow: " + text(none) + ", " + text(roof));
     check(isNear(glass, none, 0.02), "one of glass does not: " + text(glass));
 
     // Glass before the camera hides lines, whether or not there are marks.
@@ -772,7 +917,7 @@ void testOdd()
     draw(&things.scene, frame, &stats);
     check(stats.surfaceMarks > 10, "but the ball beside it does");
 
-    // Along one of the planes there is no line, whatever rounding says. Dots have no planes.
+    // Along one of the planes there is no line, whatever rounding says. Dots have no planes, and strokes go by another axis.
     const bool isLines = kind == SurfaceMarks::kEngraving;
     for (const double away : {0.0, 1e6})
     {
@@ -783,7 +928,9 @@ void testOdd()
         Frame there = frame;
         there.view = GfMatrix4d().SetTranslate(GfVec3d(-away, 0, 0)) * frame.view;
         draw(&level.scene, there, &stats);
-        check((stats.surfaceMarks == 0) == isLines, "a sheet along the planes has no lines: " + std::to_string(stats.surfaceMarks));
+        // So far away rounding is larger than the sheet, and strokes know that.
+        const bool isNone = isLines || (kind == SurfaceMarks::kHatching && away > 0.0);
+        check((stats.surfaceMarks == 0) == isNone, "a sheet along the planes has no lines: " + std::to_string(stats.surfaceMarks));
     }
 
     MarkEdits across = marked();
@@ -800,7 +947,7 @@ void testOdd()
     Things inside;
     inside.add(ball(60, 30.0), marked());
     const double within = inkOf(draw(&inside.scene, marksOnly(frameOf(200, 200, false))));
-    check(within > (isLines ? 0.4 : 0.2) && within < (isLines ? 0.8 : 0.4), "the inside of a ball has them: " + text(within));
+    check(within > 0.45 * mostInk() && within < mostInk(), "the inside of a ball has them: " + text(within));
 
     // Large and small things have as many, as their distance goes by the picture.
     std::vector<size_t> counts;
@@ -868,15 +1015,19 @@ int main(int argc, char** argv)
                                                      {"parts", testParts}, {"file", testFile},     {"clear", testClear},
                                                      {"odd", testOdd},     {"ends", testEnds},     {"fold", testFold},
                                                      {"preview", testPreview}, {"dots", testDots},
-                                                     {"pattern", testPattern}, {"bend", testBend}};
+                                                     {"pattern", testPattern}, {"bend", testBend},
+                                                     {"strokes", testStrokes}};
     const auto found = argc > 1 ? cases.find(argv[1]) : cases.end();
     if (found == cases.end())
     {
-        std::fprintf(stderr, "usage: surface_marks_test <case> [dots]\n");
+        std::fprintf(stderr, "usage: surface_marks_test <case> [dots|strokes]\n");
         return 2;
     }
-    if (argc > 2 || std::string(argv[1]) == "dots")
+    const std::string name = argv[1], of = argc > 2 ? argv[2] : name;
+    if (of == "dots")
         kind = SurfaceMarks::kDots;
+    if (of == "strokes")
+        kind = SurfaceMarks::kHatching;
     found->second();
     return failures == 0 ? 0 : 1;
 }

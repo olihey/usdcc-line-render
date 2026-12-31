@@ -435,12 +435,12 @@ class "LineMarksAPI" (
 )
 {
     token npr:marks = "none" (
-        allowedTokens = ["none", "engraving", "dots"]
+        allowedTokens = ["none", "engraving", "hatching", "dots"]
         customData = {
-            string userDocBrief = "What the pen draws: nothing, parallel lines that get wider in the shadow, or dots of which there are more in the shadow."
+            string userDocBrief = "What the pen draws: nothing, parallel lines that get wider in the shadow, strokes along such lines, or dots."
         }
         displayName = "Marks"
-        doc = "What the pen draws: nothing, parallel lines that get wider in the shadow, or dots of which there are more in the shadow."
+        doc = "What the pen draws: nothing, parallel lines that get wider in the shadow, strokes along such lines, or dots. Of strokes and dots there are more in the shadow."
     )
     vector3f npr:marks:axis = (0.28, 0.9, 0.33) (
         customData = {
@@ -459,10 +459,10 @@ class "LineMarksAPI" (
     token npr:marks:pattern = "plain" (
         allowedTokens = ["plain", "crossed"]
         customData = {
-            string userDocBrief = "Crossed engraving has a second set of lines where it is dark."
+            string userDocBrief = "Crossed engraving and hatching have a second set of lines where it is dark."
         }
         displayName = "Marks Pattern"
-        doc = "Crossed engraving has a second set of lines where it is dark."
+        doc = "Crossed engraving and hatching have a second set of lines where it is dark."
     )
     bool npr:marks:shades = 1 (
         customData = {
