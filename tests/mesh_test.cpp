@@ -2,11 +2,22 @@
 // points that are at one place but for rounding.
 #include "core/mesh.h"
 #include "core/polygon.h"
+#include "core/refinement.h"
+#include "core/subdivision.h"
 #include "viewport.h"
 
+#include <pxr/base/work/threadLimits.h>
+#include <pxr/imaging/pxOsd/refinerFactory.h>
+#include <pxr/imaging/pxOsd/tokens.h>
+
+#include <opensubdiv/far/primvarRefiner.h>
+
+#include <algorithm>
 #include <cmath>
+#include <cstring>
 #include <functional>
 #include <map>
+#include <random>
 #include <set>
 
 namespace {
@@ -132,6 +143,248 @@ void testWelding()
     check(usdcc_npr::weldPoints(same.data(), 5) == std::vector<int>(5, 0), "points at the origin are one");
 }
 
+// Many points are welded by all threads: as one after the other would be.
+void testManyPoints()
+{
+    std::printf("-- many points\n");
+    constexpr double kSame = 1e-3;
+    std::mt19937 random(7);
+    std::uniform_real_distribution<float> place(-1.0f, 1.0f), off(-1.2e-3f, 1.2e-3f);
+    std::vector<GfVec3f> points;
+    // Alone, in pairs that are just near enough or not, in rows of which only the next is near, and all at one place.
+    for (int i = 0; i < 30000; ++i)
+        points.push_back(GfVec3f(place(random), place(random), place(random)));
+    for (int i = 0; i < 9000; ++i)
+        points.push_back(points[size_t(3 * i)] + GfVec3f(off(random), off(random) * 0.3f, 0.0f));
+    for (int i = 0; i < 2000; ++i)
+        points.push_back(GfVec3f(0.5f + 0.0007f * float(i % 50), 0.04f * float(i / 50) - 1.0f, 0.25f));
+    points.insert(points.end(), 3000, GfVec3f(0.125f));
+    std::shuffle(points.begin(), points.end(), random);
+
+    std::vector<int> expected;
+    std::multimap<float, int> firsts;  // by x
+    for (size_t i = 0; i < points.size(); ++i)
+    {
+        int first = int(i);
+        const auto end = firsts.upper_bound(points[i][0] + 2e-3f);
+        for (auto near = firsts.lower_bound(points[i][0] - 2e-3f); near != end; ++near)
+            if ((GfVec3d(points[size_t(near->second)]) - GfVec3d(points[i])).GetLengthSq() <= kSame * kSame)
+                first = std::min(first, near->second);
+        expected.push_back(first);
+        if (first == int(i))
+            firsts.insert({points[i][0], first});
+    }
+    check(firsts.size() > 30000 && firsts.size() < 39000, "some are near others: " + std::to_string(firsts.size()));
+    check(usdcc_npr::weldPoints(points.data(), points.size(), kSame) == expected, "each becomes the first near it");
+}
+
+// A sheet with holes, faces of three to five sides, and creases and corners of any sharpness. Its points are uneven.
+struct Cage
+{
+    PxOsdMeshTopology topology;
+    VtVec3fArray points;
+};
+
+Cage makeCage(const TfToken& scheme, bool onlyTriangles, const TfToken& creaseMethod, unsigned seed)
+{
+    constexpr int kSize = 12;
+    std::mt19937 random(seed);
+    std::uniform_real_distribution<float> part(0.0f, 1.0f);
+    Cage cage;
+    for (int y = 0; y <= kSize; ++y)
+        for (int x = 0; x <= kSize; ++x)
+            cage.points.push_back(GfVec3f(float(x) + 0.4f * part(random), float(y) + 0.4f * part(random),
+                                          1.5f * part(random)));
+    VtIntArray counts, indices, holes, corners, creases, creaseLengths;
+    VtFloatArray cornerSharpness, creaseSharpness;
+    const auto face = [&](const std::vector<int>& points) {
+        counts.push_back(int(points.size()));
+        for (const int point : points)
+            indices.push_back(point);
+    };
+    for (int y = 0; y < kSize; ++y)
+        for (int x = 0; x < kSize; ++x)
+        {
+            const int a = y * (kSize + 1) + x, b = a + 1, c = b + kSize + 1, d = a + kSize + 1;
+            const float kind = part(random);
+            if (kind < 0.05f)
+                continue;
+            if (onlyTriangles || kind < 0.2f)
+            {
+                face({a, b, c});
+                face({a, c, d});
+            }
+            else if (kind < 0.3f)
+            {
+                // Its middle is a point of its own, with three or five edges.
+                cage.points.push_back(0.25f * (cage.points[size_t(a)] + cage.points[size_t(b)] +
+                                               cage.points[size_t(c)] + cage.points[size_t(d)]));
+                const int middle = int(cage.points.size()) - 1;
+                face({a, b, middle});
+                face({b, c, middle});
+                face({c, d, a, middle});
+            }
+            else
+                face({a, b, c, d});
+            if (kind > 0.97f)
+                holes.push_back(int(counts.size()) - 1);
+        }
+    const float sharpness[] = {0.3f, 1.0f, 1.7f, 2.5f, 10.0f};
+    for (int i = 0; i < 12; ++i)
+    {
+        const int start = int(part(random) * float(kSize)) * (kSize + 1) + int(part(random) * float(kSize - 1));
+        creases.push_back(start);
+        creases.push_back(start + 1);
+        creases.push_back(start + 2);
+        creaseLengths.push_back(3);
+        creaseSharpness.push_back(sharpness[i % 5]);
+        corners.push_back(int(part(random) * float(kSize * kSize)));
+        cornerSharpness.push_back(sharpness[(i + 2) % 5]);
+    }
+    const PxOsdSubdivTags tags(PxOsdOpenSubdivTokens->edgeAndCorner, PxOsdOpenSubdivTokens->cornersPlus1, creaseMethod,
+                               PxOsdOpenSubdivTokens->catmullClark, creases, creaseLengths, creaseSharpness, corners,
+                               cornerSharpness);
+    cage.topology = PxOsdMeshTopology(scheme, PxOsdOpenSubdivTokens->rightHanded, counts, indices, holes, tags);
+    return cage;
+}
+
+struct ReferencePoint
+{
+    GfVec3d p{0.0};
+
+    void Clear(void* = nullptr) { p = GfVec3d(0.0); }
+    void AddWithWeight(const ReferencePoint& other, double weight) { p += other.p * weight; }
+};
+
+bool isSame(const GfVec3d& a, const GfVec3d& b) { return std::memcmp(a.data(), b.data(), sizeof(double) * 3) == 0; }
+
+// The points and limits of a surface are those of OpenSubdiv, to the last bit.
+void testRefinement()
+{
+    std::printf("-- refinement\n");
+    const auto& tokens = PxOsdOpenSubdivTokens;
+    for (const TfToken& scheme : {tokens->catmullClark, tokens->loop, tokens->bilinear})
+        for (const TfToken& method : {tokens->uniform, tokens->chaikin})
+            for (const unsigned seed : {1u, 2u, 3u})
+            {
+                const Cage cage = makeCage(scheme, scheme == tokens->loop, method, seed);
+                const auto refiner = PxOsdRefinerFactory::Create(cage.topology);
+                if (!refiner)
+                {
+                    check(false, "OpenSubdiv takes the cage");
+                    continue;
+                }
+                constexpr int kLevels = 4;
+                OpenSubdiv::Far::TopologyRefiner::UniformOptions options(kLevels);
+                options.fullTopologyInLastLevel = true;
+                refiner->RefineUniform(options);
+                const OpenSubdiv::Far::PrimvarRefinerReal<double> reference(*refiner);
+                std::vector<ReferencePoint> expected(size_t(refiner->GetLevel(0).GetNumVertices()));
+                std::vector<GfVec3d> points;
+                for (size_t i = 0; i < expected.size(); ++i)
+                    points.push_back(expected[i].p = GfVec3d(cage.points.cdata()[i]));
+                size_t different = 0;
+                for (int level = 1; level <= kLevels; ++level)
+                {
+                    const size_t count = size_t(refiner->GetLevel(level).GetNumVertices());
+                    std::vector<ReferencePoint> nextExpected(count);
+                    reference.Interpolate(level, expected, nextExpected);
+                    expected.swap(nextExpected);
+                    std::vector<GfVec3d> next(count, GfVec3d(NAN));
+                    usdcc_npr::refinePoints(*refiner, level, points.data(), next.data());
+                    points.swap(next);
+                    for (size_t i = 0; i < count; ++i)
+                        different += !isSame(points[i], expected[i].p);
+                }
+                std::vector<ReferencePoint> places(points.size()), alongU(points.size()), alongV(points.size());
+                reference.Limit(expected, places, alongU, alongV);
+                // Some of them, in another order.
+                std::vector<int> wanted;
+                for (int i = int(points.size()) - 1; i >= 0; i -= 2)
+                    wanted.push_back(i);
+                std::vector<char> isRight(wanted.size(), 0);
+                usdcc_npr::findLimits(*refiner, points.data(), wanted.data(), wanted.size(),
+                                      [&](size_t i, const GfVec3d& place, const GfVec3d& u, const GfVec3d& v) {
+                                          const size_t point = size_t(wanted[i]);
+                                          isRight[i] = isSame(place, places[point].p) && isSame(u, alongU[point].p) &&
+                                                       isSame(v, alongV[point].p);
+                                      });
+                const auto wrong = std::count(isRight.begin(), isRight.end(), 0);
+                check(different == 0 && wrong == 0,
+                      scheme.GetString() + ", " + method.GetString() + ": " + std::to_string(points.size()) +
+                          " points, " + std::to_string(different) + " and " + std::to_string(wrong) + " limits differ");
+            }
+}
+
+template <class List>
+bool isSameList(const List& a, const List& b)
+{
+    return a.size() == b.size() && (a.size() == 0 || std::memcmp(a.data(), b.data(), a.size() * sizeof(a[0])) == 0);
+}
+
+// A mesh is the same whether one thread builds it or many do.
+void testThreads()
+{
+    std::printf("-- threads\n");
+    Cage cage = makeCage(PxOsdOpenSubdivTokens->catmullClark, false, PxOsdOpenSubdivTokens->uniform, 5);
+    usdcc_npr::MeshInput input;
+    input.points = cage.points;
+    usdcc_npr::Polygons polygons;
+    polygons.counts = cage.topology.GetFaceVertexCounts();
+    polygons.indices = cage.topology.GetFaceVertexIndices();
+    usdcc_npr::triangulate(polygons, input.points, &input.triangles, &input.triangleFaces);
+    for (size_t face = 0; face < polygons.counts.size(); ++face)
+        input.faceParts.push_back(int(face % 7) - 1);
+    input.sharpPairs = {0, 1, 1, 2};
+    input.forcedPairs = {20, 21, 3, 90};
+    usdcc_npr::TextureCoordinates coordinates;
+    coordinates.name = TfToken("st");
+    for (const int point : polygons.indices)
+        coordinates.faceCorners.push_back(GfVec2f(cage.points.cdata()[point][0], cage.points.cdata()[point][1]));
+    input.coordinates = {coordinates};
+    const auto topology = usdcc_npr::SubdivisionTopology::create(cage.topology, input);
+    if (!topology)
+        return check(false, "OpenSubdiv takes the cage");
+    const auto surface = std::make_shared<usdcc_npr::Subdivision>(topology, input);
+
+    for (const double tolerance : {0.0, 2e-4})
+    {
+        const auto build = [&](unsigned threads) {
+            WorkSetConcurrencyLimit(threads);
+            usdcc_npr::Mesh mesh;
+            mesh.setSurface(surface);
+            mesh.refine(5, tolerance);
+            return mesh.geometry();
+        };
+        const auto one = build(1), many = build(unsigned(std::max<size_t>(8, WorkGetPhysicalConcurrencyLimit())));
+        check(one->triangles().size() > 50000, "a large mesh: " + std::to_string(one->triangles().size()));
+        bool sameEdges = one->edges().size() == many->edges().size();
+        for (size_t i = 0; sameEdges && i < one->edges().size(); ++i)
+        {
+            const usdcc_npr::Edge &a = one->edges()[i], &b = many->edges()[i];
+            sameEdges = a.a == b.a && a.b == b.b && a.tri[0] == b.tri[0] && a.tri[1] == b.tri[1] &&
+                        a.kinds == b.kinds && a.cosAngle == b.cosAngle && a.flipped == b.flipped;
+        }
+        check(sameEdges, "the same edges: " + std::to_string(one->edges().size()));
+        bool sameSides = one->triangles().size() == many->triangles().size(), inOrder = true;
+        for (int t = 0; sameSides && t < int(one->triangles().size()); ++t)
+        {
+            const GfVec3i& sides = many->edgesOf(t);
+            sameSides = one->edgesOf(t) == sides;
+            inOrder = inOrder && sides[0] < sides[1] && sides[1] < sides[2];
+        }
+        check(sameSides && inOrder, "the same edges of each triangle, in order");
+        check(isSameList(one->points(), many->points()) && isSameList(one->normals(), many->normals()) &&
+                  isSameList(one->triangles(), many->triangles()) &&
+                  isSameList(one->triangleFaces(), many->triangleFaces()) &&
+                  isSameList(one->triangleNormals(), many->triangleNormals()),
+              "the same points and triangles");
+        const GfVec2f *const a = one->findCoordinates(TfToken("st")), *const b = many->findCoordinates(TfToken("st"));
+        check(a && b && std::memcmp(a, b, sizeof(GfVec2f) * 3 * one->triangles().size()) == 0,
+              "and the same coordinates");
+    }
+}
+
 void testPicture()
 {
     std::printf("-- picture\n");
@@ -251,7 +504,8 @@ int main(int argc, char** argv)
         method = argv[2];
     const std::map<std::string, std::function<void()>> cases = {
         {"polygons", testPolygons}, {"welding", testWelding}, {"picture", testPicture},
-        {"shared", testShared},
+        {"shared", testShared}, {"many_points", testManyPoints}, {"refinement", testRefinement},
+        {"threads", testThreads},
     };
     const auto found = cases.find(name);
     if (found == cases.end())

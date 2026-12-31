@@ -1,5 +1,6 @@
 #include "core/mesh.h"
 
+#include "core/blocks.h"
 #include "core/surface.h"
 
 #include <pxr/base/gf/range3d.h>
@@ -9,6 +10,8 @@
 #include <atomic>
 #include <cmath>
 #include <limits>
+#include <memory>
+#include <numeric>
 #include <utility>
 
 using namespace pxr;
@@ -25,6 +28,9 @@ constexpr double kSamePlaceOfSize = 1e-5;
 // The width of a cell in which points are looked for, as a multiple of that distance. Few cells have two
 // points then, and few points are near the side of one.
 constexpr double kCellWidth = 64.0;
+// Meshes with fewer points than this are welded by one thread.
+constexpr size_t kPointsToShare = 16384;
+constexpr size_t kPointsPerBlock = 4096, kTrianglesPerBlock = 4096, kEdgesPerBlock = 8192;
 
 using Cell = std::array<int64_t, 3>;
 
@@ -93,23 +99,108 @@ struct HalfEdge
     int originalLo, originalHi;  // its points before they were made one with others
 };
 
-// By their points, then by their triangles. They come in the order of these.
-void sortHalves(std::vector<HalfEdge>* halves, size_t pointCount)
+std::unique_ptr<std::atomic<int>[]> zeros(size_t count)
+{
+    std::unique_ptr<std::atomic<int>[]> all = roomFor<std::atomic<int>>(count);
+    forBlocks(count, 65536, [&](size_t, size_t begin, size_t end) {
+        for (size_t i = begin; i < end; ++i)
+            all[i].store(0, std::memory_order_relaxed);
+    });
+    return all;
+}
+
+// The sides of triangles by their points, then by their triangles. `halvesOf` makes the three of a triangle. Returns
+// where those of each point start.
+template <class HalvesOf>
+std::vector<size_t> sortHalves(size_t triangleCount, size_t pointCount, const HalvesOf& halvesOf,
+                               std::unique_ptr<HalfEdge[]>* sorted)
 {
     // Few start at one point: those are brought together first, and only they are compared.
-    std::vector<size_t> begins(pointCount + 1, 0);
-    for (const HalfEdge& half : *halves)
-        ++begins[size_t(half.lo) + 1];
-    for (size_t i = 0; i < pointCount; ++i)
-        begins[i + 1] += begins[i];
-    std::vector<HalfEdge> sorted(halves->size());
-    std::vector<size_t> next(begins.begin(), begins.end() - 1);
-    for (const HalfEdge& half : *halves)
-        sorted[next[size_t(half.lo)]++] = half;
-    for (size_t i = 0; i < pointCount; ++i)
-        std::sort(sorted.begin() + std::ptrdiff_t(begins[i]), sorted.begin() + std::ptrdiff_t(begins[i + 1]),
-                  [](const HalfEdge& x, const HalfEdge& y) { return x.hi != y.hi ? x.hi < y.hi : x.tri < y.tri; });
-    *halves = std::move(sorted);
+    const std::unique_ptr<std::atomic<int>[]> next = zeros(pointCount);
+    forBlocks(triangleCount, kTrianglesPerBlock, [&](size_t, size_t begin, size_t end) {
+        for (size_t t = begin; t < end; ++t)
+            for (const HalfEdge& half : halvesOf(t))
+                next[size_t(half.lo)].fetch_add(1, std::memory_order_relaxed);
+    });
+    const std::vector<size_t> begins =
+        startsOf(pointCount, [&](size_t i) { return size_t(next[i].load(std::memory_order_relaxed)); });
+    *sorted = roomFor<HalfEdge>(3 * triangleCount);
+    // Each place is counted down from the end of its point's. Their order there is the threads', until they are sorted:
+    // no two have the same points and the same triangle.
+    forBlocks(triangleCount, kTrianglesPerBlock, [&](size_t, size_t begin, size_t end) {
+        for (size_t t = begin; t < end; ++t)
+            for (const HalfEdge& half : halvesOf(t))
+            {
+                const size_t point = size_t(half.lo);
+                (*sorted)[begins[point] + size_t(next[point].fetch_sub(1, std::memory_order_relaxed)) - 1] = half;
+            }
+    });
+    forBlocks(pointCount, kPointsPerBlock, [&](size_t, size_t begin, size_t end) {
+        for (size_t i = begin; i < end; ++i)
+            std::sort(sorted->get() + begins[i], sorted->get() + begins[i + 1],
+                      [](const HalfEdge& x, const HalfEdge& y) { return x.hi != y.hi ? x.hi < y.hi : x.tri < y.tri; });
+    });
+    return begins;
+}
+
+// The cells that a cube around a point reaches into, from the lowest to the highest.
+std::pair<Cell, Cell> cellsAround(const GfVec3d& p, double reach, double width)
+{
+    std::pair<Cell, Cell> cells;
+    for (size_t axis = 0; axis < 3; ++axis)
+    {
+        cells.first[axis] = int64_t(std::floor((p[axis] - reach) / width));
+        cells.second[axis] = int64_t(std::floor((p[axis] + reach) / width));
+    }
+    return cells;
+}
+
+// The points that have another one within `same` of them, in order, and maybe some more.
+std::vector<int> findClose(const GfVec3f* points, size_t count, double same)
+{
+    const double width = same * kCellWidth;
+    // A little further, so that of two points both find each other, however that is rounded.
+    const double reach = 1.01 * same;
+    // Where many are together the search ends, and they count as close.
+    constexpr int kMostSteps = 32;
+
+    // A list of points for each hash of a cell.
+    size_t size = 16;
+    while (size < count)
+        size *= 2;
+    const std::unique_ptr<std::atomic<int>[]> lasts = roomFor<std::atomic<int>>(size);
+    const std::unique_ptr<int[]> before = roomFor<int>(count);
+    const auto lastIn = [&](const Cell& cell) -> std::atomic<int>& { return lasts[CellHash()(cell) & (size - 1)]; };
+    forBlocks(size, kPointsPerBlock, [&](size_t, size_t begin, size_t end) {
+        for (size_t i = begin; i < end; ++i)
+            lasts[i].store(-1, std::memory_order_relaxed);
+    });
+    forBlocks(count, kPointsPerBlock, [&](size_t, size_t begin, size_t end) {
+        for (size_t i = begin; i < end; ++i)
+            before[i] = lastIn(cellsAround(GfVec3d(points[i]), 0.0, width).first)
+                            .exchange(int(i), std::memory_order_relaxed);
+    });
+    const auto isClose = [&](int i) {
+        const GfVec3d p(points[i]);
+        const auto [low, high] = cellsAround(p, reach, width);
+        int steps = 0;
+        for (int64_t x = low[0]; x <= high[0]; ++x)
+            for (int64_t y = low[1]; y <= high[1]; ++y)
+                for (int64_t z = low[2]; z <= high[2]; ++z)
+                    for (int j = lastIn({x, y, z}).load(std::memory_order_relaxed); j >= 0; j = before[size_t(j)])
+                        if (j != i && (++steps > kMostSteps || (GfVec3d(points[j]) - p).GetLengthSq() <= reach * reach))
+                            return true;
+        return false;
+    };
+    std::vector<std::vector<int>> found(blockCount(count, kPointsPerBlock));
+    forBlocks(count, kPointsPerBlock, [&](size_t block, size_t begin, size_t end) {
+        for (size_t i = begin; i < end; ++i)
+            if (isClose(int(i)))
+                found[block].push_back(int(i));
+    });
+    std::vector<int> close;
+    joinBlocks(found.size(), [&](size_t block) -> const auto& { return found[block]; }, &close);
+    return close;
 }
 
 bool pairLess(const Edge& edge, const std::pair<int, int>& pair)
@@ -139,43 +230,34 @@ std::vector<int> weldPoints(const GfVec3f* points, size_t count)
 std::vector<int> weldPoints(const GfVec3f* points, size_t count, double same)
 {
     std::vector<int> weld(count);
+    std::iota(weld.begin(), weld.end(), 0);
     // None is a number.
     if (!(same > 0.0) || !std::isfinite(same))
-    {
-        for (size_t i = 0; i < count; ++i)
-            weld[i] = int(i);
         return weld;
-    }
 
     const double width = same * kCellWidth;
+    // Those that have none near them stay as they are. Each of the others may depend on all before it.
+    const std::vector<int> close = count < kPointsToShare ? weld : findClose(points, count, same);
     // The last point in each cell that is the first at its place, and for each of these the one before.
-    CellTable lastIn(count);
-    std::vector<int> before(count, -1);
-    for (size_t i = 0; i < count; ++i)
+    CellTable lastIn(close.size());
+    std::vector<int> before(close.empty() ? 0 : count, -1);
+    for (const int i : close)
     {
         const GfVec3d p(points[i]);
-        Cell low, high;
-        for (size_t axis = 0; axis < 3; ++axis)
-        {
-            low[axis] = int64_t(std::floor((p[axis] - same) / width));
-            high[axis] = int64_t(std::floor((p[axis] + same) / width));
-        }
-        int first = int(i);
+        const auto [low, high] = cellsAround(p, same, width);
+        int first = i;
         for (int64_t x = low[0]; x <= high[0]; ++x)
             for (int64_t y = low[1]; y <= high[1]; ++y)
                 for (int64_t z = low[2]; z <= high[2]; ++z)
                     for (int j = lastIn.find({x, y, z}); j >= 0; j = before[size_t(j)])
                         if (j < first && (GfVec3d(points[j]) - p).GetLengthSq() <= same * same)
                             first = j;
-        weld[i] = first;
-        if (first != int(i))
+        weld[size_t(i)] = first;
+        if (first != i)
             continue;
-        Cell cell;
-        for (size_t axis = 0; axis < 3; ++axis)
-            cell[axis] = int64_t(std::floor(p[axis] / width));
-        int& last = lastIn[cell];
-        before[i] = last;
-        last = int(i);
+        int& last = lastIn[cellsAround(p, 0.0, width).first];
+        before[size_t(i)] = last;
+        last = i;
     }
     return weld;
 }
@@ -249,47 +331,71 @@ Geometry::Geometry(const MeshInput& input)
             _extent[i] = std::max(_extent[i], double(std::abs(p[i])));
     const std::vector<int> weld = weldPoints(points, pointCount);
 
-    int polygonCount = 0;
-    std::vector<int> polygons;  // of each triangle that is kept
-    std::vector<HalfEdge> halves;
-    halves.reserve(input.triangles.size() * 3);
-    for (size_t t = 0; t < input.triangles.size(); ++t)
+    // The triangles that are kept, with their normals.
+    struct Kept
     {
-        const GfVec3i& source = input.triangles[t];
-        const auto inside = [&](int i) { return i >= 0 && size_t(i) < pointCount; };
-        if (!inside(source[0]) || !inside(source[1]) || !inside(source[2]))
-            continue;
-        const GfVec3i triangle(weld[source[0]], weld[source[1]], weld[source[2]]);
-        if (triangle[0] == triangle[1] || triangle[1] == triangle[2] || triangle[2] == triangle[0])
-            continue;
-        const GfVec3d p0(_points[triangle[0]]), p1(_points[triangle[1]]), p2(_points[triangle[2]]);
-        GfVec3d normal = GfCross(p1 - p0, p2 - p0);
-        // A sliver without an area hides nothing and faces nowhere.
-        if (normal.Normalize() == 0.0)
-            continue;
-
-        const int index = int(_triangles.size());
-        const int face = t < input.triangleFaces.size() ? input.triangleFaces[t] : int(t);
-        const int polygon = t < input.trianglePolygons.size() ? input.trianglePolygons[t] : face;
-        polygonCount = std::max(polygonCount, polygon + 1);
-        polygons.push_back(polygon);
-        _triangles.push_back(triangle);
-        _triangleFaces.push_back(face);
-        for (size_t i = 0; i < _coordinates.size(); ++i)
+        std::vector<int> sources;
+        std::vector<GfVec3d> normals;
+        int polygonCount = 0;
+    };
+    const GfVec3i* const sources = input.triangles.cdata();
+    const auto faceOf = [&](size_t t) { return t < input.triangleFaces.size() ? input.triangleFaces[t] : int(t); };
+    const auto polygonOf = [&](size_t t) {
+        return t < input.trianglePolygons.size() ? input.trianglePolygons[t] : faceOf(t);
+    };
+    const auto welded = [&](const GfVec3i& source) {
+        return GfVec3i(weld[size_t(source[0])], weld[size_t(source[1])], weld[size_t(source[2])]);
+    };
+    std::vector<Kept> kept(blockCount(input.triangles.size(), kTrianglesPerBlock));
+    forBlocks(input.triangles.size(), kTrianglesPerBlock, [&](size_t block, size_t begin, size_t end) {
+        Kept& own = kept[block];
+        own.sources.reserve(end - begin);
+        own.normals.reserve(end - begin);
+        for (size_t t = begin; t < end; ++t)
         {
-            const auto first = ofTriangles[i]->begin() + std::ptrdiff_t(3 * t);
-            _coordinates[i].corners.insert(_coordinates[i].corners.end(), first, first + 3);
+            const GfVec3i& source = sources[t];
+            const auto inside = [&](int i) { return i >= 0 && size_t(i) < pointCount; };
+            if (!inside(source[0]) || !inside(source[1]) || !inside(source[2]))
+                continue;
+            const GfVec3i triangle = welded(source);
+            if (triangle[0] == triangle[1] || triangle[1] == triangle[2] || triangle[2] == triangle[0])
+                continue;
+            const GfVec3d p0(_points[triangle[0]]), p1(_points[triangle[1]]), p2(_points[triangle[2]]);
+            GfVec3d normal = GfCross(p1 - p0, p2 - p0);
+            // A sliver without an area hides nothing and faces nowhere.
+            if (normal.Normalize() == 0.0)
+                continue;
+            own.sources.push_back(int(t));
+            own.normals.push_back(normal);
+            own.polygonCount = std::max(own.polygonCount, polygonOf(t) + 1);
         }
-        _triangleNormals.push_back(normal);
-        for (int side = 0; side < 3; ++side)
+    });
+    const std::vector<size_t> starts = startsOf(kept.size(), [&](size_t block) { return kept[block].sources.size(); });
+    const size_t triangleCount = starts.back();
+    int polygonCount = 0;
+    for (const Kept& own : kept)
+        polygonCount = std::max(polygonCount, own.polygonCount);
+    // Of each triangle that is kept, its polygon and where it is in the input.
+    const std::unique_ptr<int[]> polygons = roomFor<int>(triangleCount), sourceOf = roomFor<int>(triangleCount);
+    _triangles.resize(triangleCount);
+    _triangleFaces.resize(triangleCount);
+    _triangleNormals.resize(triangleCount);
+    for (TextureCoordinates& coordinates : _coordinates)
+        coordinates.corners.resize(3 * triangleCount);
+    forBlocks(kept.size(), 1, [&](size_t block, size_t, size_t) {
+        for (size_t i = 0; i < kept[block].sources.size(); ++i)
         {
-            const int from = triangle[side], to = triangle[(side + 1) % 3];
-            const int fromSource = source[side], toSource = source[(side + 1) % 3];
-            const bool forward = from < to;
-            halves.push_back({std::min(from, to), std::max(from, to), index, forward,
-                              forward ? fromSource : toSource, forward ? toSource : fromSource});
+            const size_t index = starts[block] + i, t = size_t(kept[block].sources[i]);
+            sourceOf[index] = int(t);
+            polygons[index] = polygonOf(t);
+            _triangles[index] = welded(sources[t]);
+            _triangleFaces[index] = faceOf(t);
+            _triangleNormals[index] = kept[block].normals[i];
+            for (size_t set = 0; set < _coordinates.size(); ++set)
+                std::copy_n(ofTriangles[set]->begin() + std::ptrdiff_t(3 * t), 3,
+                            _coordinates[set].corners.begin() + std::ptrdiff_t(3 * index));
         }
-    }
+    });
 
     // The normals of whole polygons, by area, so that a bent quad has one angle to its neighbour.
     std::vector<GfVec3d> polygonNormals(size_t(polygonCount), GfVec3d(0.0));
@@ -302,49 +408,70 @@ Geometry::Geometry(const MeshInput& input)
     for (GfVec3d& normal : polygonNormals)
         normal.Normalize();
 
-    sortHalves(&halves, pointCount);
+    const auto halvesOf = [&](size_t index) {
+        const GfVec3i &triangle = _triangles[index], &source = sources[sourceOf[index]];
+        std::array<HalfEdge, 3> sides;
+        for (int side = 0; side < 3; ++side)
+        {
+            const int from = triangle[side], to = triangle[(side + 1) % 3];
+            const int fromSource = source[side], toSource = source[(side + 1) % 3];
+            const bool forward = from < to;
+            sides[size_t(side)] = {std::min(from, to), std::max(from, to), int(index), forward,
+                                   forward ? fromSource : toSource, forward ? toSource : fromSource};
+        }
+        return sides;
+    };
+    std::unique_ptr<HalfEdge[]> halves;
+    const std::vector<size_t> halvesFrom = sortHalves(triangleCount, pointCount, halvesOf, &halves);
     const auto partOf = [&](int tri) {
         const size_t face = size_t(_triangleFaces[size_t(tri)]);
         return face < input.faceParts.size() ? input.faceParts[face] : -1;
     };
-    for (size_t begin = 0; begin < halves.size();)
-    {
-        size_t end = begin + 1;
-        while (end < halves.size() && halves[end].lo == halves[begin].lo && halves[end].hi == halves[begin].hi)
-            ++end;
-        const HalfEdge& first = halves[begin];
-        Edge edge;
-        edge.a = first.lo;
-        edge.b = first.hi;
-        edge.tri[0] = first.tri;
-        if (end - begin == 1)
-            edge.kinds |= kEdgeBorder;
-        else
+    std::vector<std::vector<Edge>> edges(blockCount(pointCount, kPointsPerBlock));
+    forBlocks(pointCount, kPointsPerBlock, [&](size_t block, size_t firstPoint, size_t endPoint) {
+        const size_t last = halvesFrom[endPoint];
+        std::vector<Edge>& own = edges[block];
+        own.reserve(last - halvesFrom[firstPoint]);
+        for (size_t begin = halvesFrom[firstPoint]; begin < last;)
         {
-            const HalfEdge& second = halves[begin + 1];
-            edge.tri[1] = second.tri;
-            edge.flipped = first.forward == second.forward;
-            const int polygon0 = polygons[size_t(first.tri)], polygon1 = polygons[size_t(second.tri)];
-            if (end - begin > 2)
-                edge.kinds |= kEdgeNonManifold;
-            else if (polygon0 == polygon1)
-                edge.kinds |= kEdgeInterior;
+            size_t end = begin + 1;
+            while (end < last && halves[end].lo == halves[begin].lo && halves[end].hi == halves[begin].hi)
+                ++end;
+            const HalfEdge& first = halves[begin];
+            Edge edge;
+            edge.a = first.lo;
+            edge.b = first.hi;
+            edge.tri[0] = first.tri;
+            if (end - begin == 1)
+                edge.kinds |= kEdgeBorder;
             else
             {
-                const double cosAngle = GfDot(polygonNormals[size_t(polygon0)], polygonNormals[size_t(polygon1)]);
-                edge.cosAngle = float(edge.flipped ? -cosAngle : cosAngle);
-                // At both ends: the sides of a cone each have a tip of their own at one place.
-                const bool split =
-                    first.originalLo != second.originalLo && first.originalHi != second.originalHi;
-                if (!input.smooth || split)
-                    edge.kinds |= kEdgeAngled;
-                if (partOf(first.tri) != partOf(second.tri))
-                    edge.kinds |= kEdgePart;
+                const HalfEdge& second = halves[begin + 1];
+                edge.tri[1] = second.tri;
+                edge.flipped = first.forward == second.forward;
+                const int polygon0 = polygons[size_t(first.tri)], polygon1 = polygons[size_t(second.tri)];
+                if (end - begin > 2)
+                    edge.kinds |= kEdgeNonManifold;
+                else if (polygon0 == polygon1)
+                    edge.kinds |= kEdgeInterior;
+                else
+                {
+                    const double cosAngle = GfDot(polygonNormals[size_t(polygon0)], polygonNormals[size_t(polygon1)]);
+                    edge.cosAngle = float(edge.flipped ? -cosAngle : cosAngle);
+                    // At both ends: the sides of a cone each have a tip of their own at one place.
+                    const bool split =
+                        first.originalLo != second.originalLo && first.originalHi != second.originalHi;
+                    if (!input.smooth || split)
+                        edge.kinds |= kEdgeAngled;
+                    if (partOf(first.tri) != partOf(second.tri))
+                        edge.kinds |= kEdgePart;
+                }
             }
+            own.push_back(edge);
+            begin = end;
         }
-        _edges.push_back(edge);
-        begin = end;
-    }
+    });
+    joinBlocks(edges.size(), [&](size_t block) -> const auto& { return edges[block]; }, &_edges);
 
     _sortedEdges = _edges.size();
     _markPairs(input.sharpPairs.data(), input.sharpPairs.size() / 2, weld, kEdgeSharp);
@@ -360,22 +487,28 @@ Geometry::Geometry(const MeshInput& input)
         for (size_t i = 0; i < pointCount; ++i)
             if (const size_t first = size_t(weld[i]); first != i && GfDot(_normals[i], _normals[first]) < kSameNormal)
                 _normals[first] = GfVec3f(0.0f);
+        // Those of a triangle in the order of the edges, and -1 last.
         _triangleEdges.assign(_triangles.size(), GfVec3i(-1));
-        for (size_t e = 0; e < _sortedEdges; ++e)
-            for (const int tri : _edges[e].tri)
-                if (tri >= 0 && !(_edges[e].kinds & kEdgeNonManifold))
-                {
-                    GfVec3i& edges = _triangleEdges[size_t(tri)];
-                    edges[edges[0] < 0 ? 0 : edges[1] < 0 ? 1 : 2] = int(e);
-                }
+        const std::unique_ptr<std::atomic<int>[]> counts = zeros(triangleCount);
+        forBlocks(_sortedEdges, kEdgesPerBlock, [&](size_t, size_t begin, size_t end) {
+            for (size_t e = begin; e < end; ++e)
+                for (const int tri : _edges[e].tri)
+                    if (tri >= 0 && !(_edges[e].kinds & kEdgeNonManifold))
+                    {
+                        const int at = counts[size_t(tri)].fetch_add(1, std::memory_order_relaxed);
+                        _triangleEdges[size_t(tri)][at] = int(e);
+                    }
+        });
+        forBlocks(triangleCount, kTrianglesPerBlock, [&](size_t, size_t begin, size_t end) {
+            for (size_t t = begin; t < end; ++t)
+            {
+                int* const own = _triangleEdges[t].data();
+                std::sort(own, own + counts[t].load(std::memory_order_relaxed));
+            }
+        });
     }
 
-    // They have grown one by one, and stay as long as any mesh has them.
-    _triangles.shrink_to_fit();
-    _triangleFaces.shrink_to_fit();
-    for (TextureCoordinates& coordinates : _coordinates)
-        coordinates.corners.shrink_to_fit();
-    _triangleNormals.shrink_to_fit();
+    // It may have grown, and stays as long as any mesh has it.
     _edges.shrink_to_fit();
 }
 

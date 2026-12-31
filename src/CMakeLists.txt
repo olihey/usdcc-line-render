@@ -49,6 +49,7 @@ add_library(usdcc_npr_core STATIC
     core/toneMap.cpp
     core/stroke.cpp
     core/rasterizer.cpp
+    core/refinement.cpp
     core/round.cpp
     core/svg.cpp
     core/weight.cpp

@@ -1,12 +1,17 @@
 #include "core/subdivision.h"
 
-#include <opensubdiv/far/primvarRefiner.h>
+#include "core/blocks.h"
+#include "core/refinement.h"
+
 #include <opensubdiv/far/topologyDescriptor.h>
 #include <opensubdiv/far/topologyRefiner.h>
 #include <opensubdiv/far/topologyRefinerFactory.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
+#include <limits>
+#include <memory>
 #include <numeric>
 #include <tuple>
 #include <utility>
@@ -32,25 +37,18 @@ constexpr float kInfinitelySharp = 10.0f;
 
 // In doubles: a refined point is the same whichever of two meshes that meet there it comes from, and
 // still is after rounding it to floats.
-struct Point
-{
-    GfVec3d p{0.0};
-
-    void Clear(void* = nullptr) { p = GfVec3d(0.0); }
-    void AddWithWeight(const Point& other, double weight) { p += other.p * weight; }
-};
-
 // How far the triangles between the limits of a level's points may be from the surface: all of them, and
 // those of each face. A face that is a saddle counts as further off, so that it becomes finer than others.
 // That is not in the error of them all: no level is added for it, as that is work for the whole mesh.
-double errorOf(const Far::TopologyLevel& level, const std::vector<Point>& points, std::vector<double>* ofFaces)
+double errorOf(const Far::TopologyLevel& level, const GfVec3d* points, std::vector<double>* ofFaces)
 {
-    const auto at = [&](int v) -> const GfVec3d& { return points[size_t(v)].p; };
+    const size_t pointCount = size_t(level.GetNumVertices());
+    const auto at = [&](int v) -> const GfVec3d& { return points[v]; };
     const auto across = [&](int edge, int v) {
         const Far::ConstIndexArray ends = level.GetEdgeVertices(edge);
         return ends[0] == v ? ends[1] : ends[0];
     };
-    std::vector<GfVec3d> normals(points.size(), GfVec3d(0.0));
+    std::vector<GfVec3d> normals(pointCount, GfVec3d(0.0));
     for (int face = 0; face < level.GetNumFaces(); ++face)
     {
         const Far::ConstIndexArray v = level.GetFaceVertices(face);
@@ -63,7 +61,7 @@ double errorOf(const Far::TopologyLevel& level, const std::vector<Point>& points
         normal.Normalize();
 
     double mostBend = 0.0, mostTwist = 0.0;
-    std::vector<double> bends(points.size(), 0.0);
+    std::vector<double> bends(pointCount, 0.0);
     for (int v = 0; v < level.GetNumVertices(); ++v)
     {
         double& bend = bends[size_t(v)];
@@ -133,6 +131,61 @@ int halfOf(const Far::TopologyLevel& level, const Far::TopologyLevel& next, int 
     return ends[0] == point || ends[1] == point ? halves[0] : halves[1];
 }
 
+// Numbers the points of some triangles and then of some pairs in the order in which they first come, and puts the
+// numbers in their place. Returns the points by these. `count` is that of all points.
+template <class Pairs>
+std::vector<int> numberPoints(size_t count, std::vector<GfVec3i>* triangles, Pairs* pairs)
+{
+    constexpr size_t kPointsPerBlock = 65536, kTrianglesPerBlock = 8192;
+    constexpr int kNever = std::numeric_limits<int>::max();
+    const auto cornerAt = [&](size_t i) -> int& { return (*triangles)[i / 3][int(i % 3)]; };
+    // Where each point comes first among the corners of the triangles, and later its number.
+    const std::unique_ptr<std::atomic<int>[]> firsts = roomFor<std::atomic<int>>(count);
+    forBlocks(count, kPointsPerBlock, [&](size_t, size_t begin, size_t end) {
+        for (size_t i = begin; i < end; ++i)
+            firsts[i].store(kNever, std::memory_order_relaxed);
+    });
+    const size_t blocks = blockCount(triangles->size(), kTrianglesPerBlock);
+    forBlocks(triangles->size(), kTrianglesPerBlock, [&](size_t, size_t begin, size_t end) {
+        for (size_t i = 3 * begin; i < 3 * end; ++i)
+        {
+            std::atomic<int>& first = firsts[size_t(cornerAt(i))];
+            int before = first.load(std::memory_order_relaxed);
+            while (int(i) < before && !first.compare_exchange_weak(before, int(i), std::memory_order_relaxed))
+                ;
+        }
+    });
+    std::vector<std::vector<int>> found(blocks);  // the points that come first in each block
+    forBlocks(triangles->size(), kTrianglesPerBlock, [&](size_t block, size_t begin, size_t end) {
+        for (size_t i = 3 * begin; i < 3 * end; ++i)
+            if (firsts[size_t(cornerAt(i))].load(std::memory_order_relaxed) == int(i))
+                found[block].push_back(cornerAt(i));
+    });
+    const std::vector<size_t> starts = startsOf(blocks, [&](size_t block) { return found[block].size(); });
+    std::vector<int> used;
+    joinBlocks(blocks, [&](size_t block) -> const auto& { return found[block]; }, &used);
+    forBlocks(blocks, 1, [&](size_t block, size_t, size_t) {
+        for (size_t i = 0; i < found[block].size(); ++i)
+            firsts[size_t(found[block][i])].store(int(starts[block] + i), std::memory_order_relaxed);
+    });
+    forBlocks(triangles->size(), kTrianglesPerBlock, [&](size_t, size_t begin, size_t end) {
+        for (size_t i = 3 * begin; i < 3 * end; ++i)
+            cornerAt(i) = firsts[size_t(cornerAt(i))].load(std::memory_order_relaxed);
+    });
+    for (std::vector<int>& list : *pairs)
+        for (int& point : list)
+        {
+            std::atomic<int>& number = firsts[size_t(point)];
+            if (number.load(std::memory_order_relaxed) == kNever)
+            {
+                number.store(int(used.size()), std::memory_order_relaxed);
+                used.push_back(point);
+            }
+            point = number.load(std::memory_order_relaxed);
+        }
+    return used;
+}
+
 // Triangles of different levels that fit together. A face is as fine as it has to be. Where two faces
 // meet, both have the points of the finer one, so there is no gap between them.
 class Patchwork
@@ -188,8 +241,6 @@ public:
                      std::vector<TextureCoordinates>* coordinates) const
     {
         const Far::TopologyLevel& cage = _refiner.GetLevel(0);
-        std::vector<int> sides[4];
-        std::vector<double> places[4];
         std::vector<std::vector<GfVec2d>> all;  // for each of the coordinates, those of all faces that stay whole
         for (const TextureCoordinates& set : *coordinates)
             all.push_back(_spread(set.faceCorners));
@@ -199,67 +250,19 @@ public:
             starts.push_back(start);
             start += size_t(_refiner.GetLevel(_faces[polygon].level).GetFaceVertices(_faces[polygon].index).size());
         }
-        std::vector<std::pair<int, GfVec2d>> known;  // the points of a face with their coordinates
-        for (size_t polygon = 0; polygon < _faces.size(); ++polygon)
-        {
-            const Face& face = _faces[polygon];
-            if (cage.IsFaceHole(face.ofCage))
-                continue;
-            const Far::TopologyLevel& level = _refiner.GetLevel(face.level);
-            const Far::ConstIndexArray corners = level.GetFaceVertices(face.index);
-            const Far::ConstIndexArray edges = level.GetFaceEdges(face.index);
-            const int count = corners.size();
-            bool isWhole = true;
-            for (int i = 0; i < count; ++i)
-            {
-                sides[i].clear();
-                places[i].clear();
-                follow(face.level, edges[i], corners[i], &sides[i], all.empty() ? nullptr : &places[i]);
-                isWhole = isWhole && sides[i].size() == 2;
-            }
-            const auto side = [&](int i) { return Side{sides[i].data(), sides[i].size()}; };
-            if (count == 3)
-                cut(side(0), side(1), side(2), triangles);
-            else if (isWhole)
-            {
-                triangles->push_back(GfVec3i(sides[0][0], sides[1][0], sides[2][0]));
-                triangles->push_back(GfVec3i(sides[0][0], sides[2][0], sides[3][0]));
-            }
-            else
-            {
-                // Around its middle, which the next level has a point for.
-                const int middle = _finest[size_t(face.level) + 1][size_t(level.GetFaceChildVertex(face.index))];
-                for (int i = 0; i < 4; ++i)
-                {
-                    const int in[2] = {sides[i].back(), middle}, out[2] = {middle, sides[i].front()};
-                    cut(side(i), {in, 2}, {out, 2}, triangles);
-                }
-            }
-            for (size_t set = 0; set < all.size(); ++set)
-            {
-                const GfVec2d* const ofCorners = all[set].data() + starts[polygon];
-                known.clear();
-                GfVec2d middle(0.0);
-                for (int i = 0; i < count; ++i)
-                {
-                    const GfVec2d &from = ofCorners[i], &to = ofCorners[(i + 1) % count];
-                    middle += from / double(count);
-                    for (size_t k = 0; k + 1 < sides[i].size(); ++k)
-                        known.push_back({sides[i][k], from * (1.0 - places[i][k]) + to * places[i][k]});
-                }
-                std::vector<GfVec2f>& ofTriangles = (*coordinates)[set].corners;
-                for (size_t t = faces->size(); t < triangles->size(); ++t)
-                    for (int i = 0; i < 3; ++i)
-                    {
-                        const int point = (*triangles)[t][i];
-                        const auto found = std::find_if(known.begin(), known.end(),
-                                                        [&](const auto& one) { return one.first == point; });
-                        ofTriangles.push_back(GfVec2f(found != known.end() ? found->second : middle));
-                    }
-            }
-            faces->resize(triangles->size(), face.ofCage);
-            polygons->resize(triangles->size(), int(polygon));
-        }
+        std::vector<Part> parts(blockCount(_faces.size(), kFacesPerBlock));
+        forBlocks(_faces.size(), kFacesPerBlock, [&](size_t block, size_t begin, size_t end) {
+            parts[block].corners.resize(all.size());
+            for (size_t polygon = begin; polygon < end; ++polygon)
+                if (!cage.IsFaceHole(_faces[polygon].ofCage))
+                    _triangulate(polygon, all, starts, &parts[block]);
+        });
+        joinBlocks(parts.size(), [&](size_t i) -> const auto& { return parts[i].triangles; }, triangles);
+        joinBlocks(parts.size(), [&](size_t i) -> const auto& { return parts[i].faces; }, faces);
+        joinBlocks(parts.size(), [&](size_t i) -> const auto& { return parts[i].polygons; }, polygons);
+        for (size_t set = 0; set < all.size(); ++set)
+            joinBlocks(parts.size(), [&](size_t i) -> const auto& { return parts[i].corners[set]; },
+                       &(*coordinates)[set].corners);
     }
 
     // The points along an edge of a level, from one of its ends to the other. `places` get which part of the way each
@@ -278,6 +281,8 @@ public:
     }
 
 private:
+    static constexpr size_t kFacesPerBlock = 1024;
+
     struct Face
     {
         int level, index, ofCage;
@@ -289,6 +294,84 @@ private:
         const int* points;
         size_t count;
     };
+
+    // The triangles of some faces, and their coordinates for each set of these.
+    struct Part
+    {
+        std::vector<GfVec3i> triangles;
+        std::vector<int> faces, polygons;
+        std::vector<std::vector<GfVec2f>> corners;
+        // Room for one face after the other: the points along its sides, how far along they are, and all of its
+        // points with their coordinates.
+        std::vector<int> sides[4];
+        std::vector<double> places[4];
+        std::vector<std::pair<int, GfVec2d>> known;
+    };
+
+    // Adds those of a face that stays whole. `all` and `starts` as in triangulate().
+    void _triangulate(size_t polygon, const std::vector<std::vector<GfVec2d>>& all, const std::vector<size_t>& starts,
+                      Part* part) const
+    {
+        std::vector<GfVec3i>* const triangles = &part->triangles;
+        auto& sides = part->sides;
+        auto& places = part->places;
+        auto& known = part->known;
+        const Face& face = _faces[polygon];
+        const Far::TopologyLevel& level = _refiner.GetLevel(face.level);
+        const Far::ConstIndexArray corners = level.GetFaceVertices(face.index);
+        const Far::ConstIndexArray edges = level.GetFaceEdges(face.index);
+        const int count = corners.size();
+        bool isWhole = true;
+        for (int i = 0; i < count; ++i)
+        {
+            sides[i].clear();
+            places[i].clear();
+            follow(face.level, edges[i], corners[i], &sides[i], all.empty() ? nullptr : &places[i]);
+            isWhole = isWhole && sides[i].size() == 2;
+        }
+        const auto side = [&](int i) { return Side{sides[i].data(), sides[i].size()}; };
+        if (count == 3)
+            cut(side(0), side(1), side(2), triangles);
+        else if (isWhole)
+        {
+            triangles->push_back(GfVec3i(sides[0][0], sides[1][0], sides[2][0]));
+            triangles->push_back(GfVec3i(sides[0][0], sides[2][0], sides[3][0]));
+        }
+        else
+        {
+            // Around its middle, which the next level has a point for.
+            const int middle = _finest[size_t(face.level) + 1][size_t(level.GetFaceChildVertex(face.index))];
+            for (int i = 0; i < 4; ++i)
+            {
+                const int in[2] = {sides[i].back(), middle}, out[2] = {middle, sides[i].front()};
+                cut(side(i), {in, 2}, {out, 2}, triangles);
+            }
+        }
+        for (size_t set = 0; set < all.size(); ++set)
+        {
+            const GfVec2d* const ofCorners = all[set].data() + starts[polygon];
+            known.clear();
+            GfVec2d middle(0.0);
+            for (int i = 0; i < count; ++i)
+            {
+                const GfVec2d &from = ofCorners[i], &to = ofCorners[(i + 1) % count];
+                middle += from / double(count);
+                for (size_t k = 0; k + 1 < sides[i].size(); ++k)
+                    known.push_back({sides[i][k], from * (1.0 - places[i][k]) + to * places[i][k]});
+            }
+            std::vector<GfVec2f>& ofTriangles = part->corners[set];
+            for (size_t t = part->faces.size(); t < triangles->size(); ++t)
+                for (int i = 0; i < 3; ++i)
+                {
+                    const int point = (*triangles)[t][i];
+                    const auto found = std::find_if(known.begin(), known.end(),
+                                                    [&](const auto& one) { return one.first == point; });
+                    ofTriangles.push_back(GfVec2f(found != known.end() ? found->second : middle));
+                }
+        }
+        part->faces.resize(triangles->size(), face.ofCage);
+        part->polygons.resize(triangles->size(), int(polygon));
+    }
 
     // For each corner of each face that stays whole, by those of the faces of the cage.
     std::vector<GfVec2d> _spread(const std::vector<GfVec2f>& ofCage) const
@@ -577,22 +660,28 @@ double Subdivision::error(int level) const
     return last == 0 ? 0.0 : _measured[size_t(last - 1)] * std::pow(0.25, level - last);
 }
 
+std::unique_ptr<GfVec3d[]> Subdivision::_cagePoints(const Far::TopologyRefiner& refiner) const
+{
+    const size_t count = size_t(refiner.GetLevel(0).GetNumVertices());
+    std::unique_ptr<GfVec3d[]> points = roomFor<GfVec3d>(count);
+    for (size_t i = 0; i < count; ++i)
+        points[i] = GfVec3d(_cage.points.cdata()[i]);
+    return points;
+}
+
 void Subdivision::_measure() const
 {
     const Far::TopologyRefiner& refiner = _topology->_coarse();
-    const Far::PrimvarRefinerReal<double> interpolate(refiner);
-    std::vector<Point> points(size_t(refiner.GetLevel(0).GetNumVertices()));
-    for (size_t i = 0; i < points.size(); ++i)
-        points[i].p = GfVec3d(_cage.points.cdata()[i]);
+    std::unique_ptr<GfVec3d[]> points = _cagePoints(refiner);
     _faceErrors.assign(size_t(refiner.GetMaxLevel()) + 1, {});
     _faceErrors[0].assign(size_t(refiner.GetLevel(0).GetNumFaces()), 0.0);
     for (int l = 1; l <= refiner.GetMaxLevel(); ++l)
     {
         const Far::TopologyLevel& level = refiner.GetLevel(l);
-        std::vector<Point> next(size_t(level.GetNumVertices()));
-        interpolate.Interpolate(l, points, next);
+        std::unique_ptr<GfVec3d[]> next = roomFor<GfVec3d>(size_t(level.GetNumVertices()));
+        refinePoints(refiner, l, points.get(), next.get());
         points = std::move(next);
-        _measured.push_back(errorOf(level, points, &_faceErrors[size_t(l)]));
+        _measured.push_back(errorOf(level, points.get(), &_faceErrors[size_t(l)]));
     }
     // A face is as far off as the worst that comes of it says.
     for (int l = refiner.GetMaxLevel() - 1; l >= 0; --l)
@@ -617,19 +706,14 @@ MeshInput Subdivision::tessellate(int level, double tolerance) const
         _measure();
     const SubdivisionTopology::Level& refined = _topology->_refine(level);
     const Far::TopologyRefiner& refiner = *_topology->_refiner;
-    const Far::PrimvarRefinerReal<double> interpolate(refiner);
 
-    std::vector<Point> points(size_t(refiner.GetLevel(0).GetNumVertices()));
-    for (size_t i = 0; i < points.size(); ++i)
-        points[i].p = GfVec3d(_cage.points.cdata()[i]);
+    std::unique_ptr<GfVec3d[]> points = _cagePoints(refiner);
     for (int l = 1; l <= level; ++l)
     {
-        std::vector<Point> next(size_t(refiner.GetLevel(l).GetNumVertices()));
-        interpolate.Interpolate(l, points, next);
+        std::unique_ptr<GfVec3d[]> next = roomFor<GfVec3d>(size_t(refiner.GetLevel(l).GetNumVertices()));
+        refinePoints(refiner, l, points.get(), next.get());
         points = std::move(next);
     }
-    std::vector<Point> onSurface(points.size()), alongU(points.size()), alongV(points.size());
-    interpolate.Limit(points, onSurface, alongU, alongV);
 
     MeshInput result;
     result.absentCoordinates = _cage.absentCoordinates;
@@ -660,28 +744,19 @@ MeshInput Subdivision::tessellate(int level, double tolerance) const
         return std::none_of(edges.begin(), edges.end(), [&](int edge) { return finest.IsEdgeInfSharp(edge); });
     };
     // Only the points that are left.
-    std::vector<int> numbers(onSurface.size(), -1);
-    std::vector<GfVec3f> used;
-    const auto numberOf = [&](int point) {
-        int& number = numbers[size_t(point)];
-        if (number < 0)
-        {
-            number = int(used.size());
-            used.push_back(GfVec3f(onSurface[size_t(point)].p));
-            GfVec3f normal(0.0f);
-            if (finest.GetVertexSharpness(point) == 0.0f && !finest.IsVertexBoundary(point) && isRound(point))
-                normal = GfVec3f(GfCross(alongU[size_t(point)].p, alongV[size_t(point)].p).GetNormalized());
-            result.normals.push_back(normal);
-        }
-        return number;
-    };
-    for (GfVec3i& triangle : triangles)
-        for (int i = 0; i < 3; ++i)
-            triangle[i] = numberOf(triangle[i]);
-    for (std::vector<int>& list : pairs)
-        for (int& point : list)
-            point = numberOf(point);
-    result.points.assign(used.begin(), used.end());
+    const std::vector<int> used = numberPoints(size_t(finest.GetNumVertices()), &triangles, &pairs);
+    result.points.resize(used.size());
+    result.normals.resize(used.size());
+    GfVec3f* const places = result.points.data();
+    findLimits(refiner, points.get(), used.data(), used.size(),
+               [&](size_t i, const GfVec3d& place, const GfVec3d& alongU, const GfVec3d& alongV) {
+                   places[i] = GfVec3f(place);
+                   const int point = used[i];
+                   if (finest.GetVertexSharpness(point) == 0.0f && !finest.IsVertexBoundary(point) && isRound(point))
+                       result.normals[i] = GfVec3f(GfCross(alongU, alongV).GetNormalized());
+                   else
+                       result.normals[i] = GfVec3f(0.0f);
+               });
     result.triangles.assign(triangles.begin(), triangles.end());
     result.faceParts = _cage.faceParts;
     result.sharpPairs = std::move(pairs[0]);
