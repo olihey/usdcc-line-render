@@ -375,8 +375,10 @@ std::string toSvg(const Strokes& strokes, const StyleTable& styles, const GfRect
             if (linesOf[size_t(style)].empty())
                 continue;
             // Behind clear surfaces, all levels that look the same are one group.
-            const int order =
-                StyleTable::isThrough(style) ? -1 - int(StyleTable::typeOf(style)) : StyleTable::drawOrder(style);
+            const bool isMarks = styles.isArea(style);
+            const int order = isMarks                        ? -1 - kLineTypeCount
+                              : StyleTable::isThrough(style) ? -1 - int(StyleTable::typeOf(style))
+                                                             : StyleTable::drawOrder(style);
             const float strokeWidth = styles.styles()[size_t(style)].width;
             const auto [found, isNew] = known.emplace(std::make_pair(order, strokeWidth), groups.size());
             if (isNew)
@@ -387,7 +389,8 @@ std::string toSvg(const Strokes& strokes, const StyleTable& styles, const GfRect
                                          : StyleTable::isReflection(style) ? "reflection-"
                                          : StyleTable::isThrough(style)    ? "through-"
                                                                            : "";
-                groups.push_back({part + type, strokeWidth, {}});
+                // The only areas in a file are marks on surfaces, as it has no smoke.
+                groups.push_back({isMarks ? "marks" : part + type, strokeWidth, {}});
             }
             std::vector<size_t>& lines = groups[found->second].lines;
             lines.insert(lines.end(), linesOf[size_t(style)].begin(), linesOf[size_t(style)].end());

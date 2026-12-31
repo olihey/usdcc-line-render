@@ -1,8 +1,8 @@
 # Marks on surfaces
 
 The plan for marks of a pen on solid surfaces: engraved lines, hatching and dots that show light and form, as they do on
-[smoke](../README.md#marks-on-smoke) already. Step 1 of its [steps](#in-steps) is built, and nothing of it shows in a picture yet. The
-plan rests on a trial, whose numbers it quotes.
+[smoke](../README.md#marks-on-smoke) already. Steps 1 and 2 of its [steps](#in-steps) are built: engraving works, and the
+[README](../README.md#marks-on-surfaces) says how to use it. The plan rests on a trial, whose numbers it quotes.
 
 ![Four pictures of the trial: hatching with the marks of smoke, then lines, dots and pale lines that are fixed to the object](marks_trial.jpg)
 
@@ -44,7 +44,8 @@ not. The sky has no marks, as nobody asked for any, and it throws no shadow on t
 
 ### Settings
 
-In a new schema `LineMarksAPI`, for any prim:
+In the schema `LineMarksAPI`, for any prim. `hatching`, `dots` and `npr:marks:material` come with their steps, and the schema does
+not list them before:
 
 | Attribute | Default | |
 |---|---|---|
@@ -114,8 +115,8 @@ From 0 in the light to 1 in the shadow:
   does not count, but a ground that goes on for miles makes that long, and then a wood is dark all over.
 - Times the brightness of the material as the eye sees it, by `npr:marks:material`.
 
-What says `npr:marks:shades = false` throws no shadow, nor does what is clear, as far as the scene knows of it. It knows only
-if something asks for the lines behind clear surfaces. Marks have to ask too, in step 2, without a change to the lines.
+What says `npr:marks:shades = false` throws no shadow, nor does what is clear. The scene knows what is clear only if something asks:
+lines behind clear surfaces, or marks. If it is marks alone, the lines are found as if all were solid.
 
 Something round stands for a smooth shape, however coarse it is: over edges of less than 40 degrees the light goes on evenly.
 The border of its own shadow still has the corners of its faces.
@@ -130,10 +131,12 @@ than its large areas. A mesh without a material that can be read is white, so th
   is a multiple of a step.
 - The step is a power of two of a fixed length, and each pixel has the one that suits the spacing there. A line that
   belongs to a coarser step goes on, and others fade out, so nothing jumps.
-- The width is the tone times the room between the lines. So a surface seen from the side is not darker than its tone.
+- The width is the room between the lines times the tone to the power of 1.25. So a surface seen from the side is not darker than its
+  tone.
+- Pieces that are shorter than four times the spacing are left out, or they would be crumbs where the light fades.
 - Lines end where the number jumps, at an outline or a fold.
 
-The trial follows each level through all of the object's pixels, so many levels are slow. The first version goes once over the
+The trial followed each level through all of the object's pixels, so many levels were slow. Now one pass goes over the
 squares between four pixels, finds all levels that pass through each, and joins the pieces. That costs a pass over the pixels and the
 length of the lines, however many levels there are.
 
@@ -187,11 +190,14 @@ the large one in a final picture. If the first cannot be reached, a preview draw
 Each is a pull request of its own that can be used by itself, but for the first.
 
 1. **The tone.** Built: [surfaceTone](../src/core/surfaceTone.h) with the light and the shadows, and `Placement::shades` for
-   what throws none. It is tested in `src/core` alone, and nothing calls it yet. `npr:marks:shades` comes with the other attributes.
+   what throws none, which step 2 made `Instance::shades`. It is tested in `src/core` alone.
    It takes 0.1 s for a small scene at 1200 by 800, and 0.65 s for the large one of the trial, whose surfaces were not refined
    for this.
-2. **Engraving.** The lines in one pass, `LineMarksAPI` with what a prim hands down, pictures and SVG files, and the README. The most work.
-3. **Quick enough.** Measure both scenes, and do the preview.
+2. **Engraving.** Built: [surfaceMarks](../src/core/surfaceMarks.h) with the lines in one pass, `LineMarksAPI` with what a prim hands down,
+   `npr:marks:light`, pictures and SVG files. When the camera turns by one degree, 5 % of the places on the objects change between ink
+   and paper. Tone and lines take 0.13 s for the small scene at 1200 by 800, and 0.8 s for the large one at 1600 by 588, which takes
+   0.3 s without them.
+3. **Quick enough.** The preview, which takes as long as a final picture so far, and the large scene.
 4. **Dots.**
 5. **Materials** in the tone.
 6. **Meshes that change their shape.**

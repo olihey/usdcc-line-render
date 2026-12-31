@@ -1,6 +1,8 @@
 #include "core/style.h"
 
 #include <algorithm>
+#include <array>
+#include <optional>
 #include <tuple>
 #include <utility>
 
@@ -179,6 +181,37 @@ void StyleEdits::apply(LineStyle* style) const
         style->oil.mixColor = *mixColor;
 }
 
+MarkEdits MarkEdits::over(const MarkEdits& above) const
+{
+    MarkEdits result = *this;
+    const auto complete = [](auto* own, const auto& other) {
+        if (!*own)
+            *own = other;
+    };
+    complete(&result.marks, above.marks);
+    complete(&result.isCrossed, above.isCrossed);
+    complete(&result.isOfLight, above.isOfLight);
+    complete(&result.spacing, above.spacing);
+    complete(&result.axis, above.axis);
+    complete(&result.shades, above.shades);
+    if (style.IsEmpty())
+        result.style = above.style;
+    return result;
+}
+
+bool MarkEdits::operator<(const MarkEdits& other) const
+{
+    const auto keyOf = [](const MarkEdits& m) {
+        std::optional<std::array<float, 3>> axis;
+        if (m.axis)
+            axis = {(*m.axis)[0], (*m.axis)[1], (*m.axis)[2]};
+        return std::make_tuple(m.marks, m.isCrossed, m.isOfLight, m.spacing, axis, m.shades);
+    };
+    if (style != other.style)
+        return SdfPath::FastLessThan()(style, other.style);
+    return keyOf(*this) < keyOf(other);
+}
+
 StyleBinding StyleBinding::over(const StyleBinding& above) const
 {
     const auto choose = [](const SdfPath& own, const SdfPath& other) { return own.IsEmpty() ? other : own; };
@@ -190,6 +223,7 @@ StyleBinding StyleBinding::over(const StyleBinding& above) const
     result.through = choose(through, above.through);
     for (size_t t = 0; t < types.size(); ++t)
         result.types[t] = choose(types[t], above.types[t]);
+    result.marks = marks.over(above.marks);
     return result;
 }
 
@@ -206,7 +240,9 @@ bool StyleBinding::operator<(const StyleBinding& other) const
         return less(reflection, other.reflection);
     if (through != other.through)
         return less(through, other.through);
-    return std::lexicographical_compare(types.begin(), types.end(), other.types.begin(), other.types.end(), less);
+    if (types != other.types)
+        return std::lexicographical_compare(types.begin(), types.end(), other.types.begin(), other.types.end(), less);
+    return marks < other.marks;
 }
 
 double lengthScale(float referenceHeight, double height)

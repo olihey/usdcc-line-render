@@ -511,10 +511,12 @@ void HdUsdccNprMaterial::Sync(HdSceneDelegate* sceneDelegate, HdRenderParam* ren
 
 void HdUsdccNprDirtyUnreadMaterials(HdRenderIndex& index)
 {
+    SdfPathVector unread;
     for (SdfPath const& id : index.GetSprimSubtree(HdPrimTypeTokens->material, SdfPath::AbsoluteRootPath()))
         if (auto* const material = dynamic_cast<HdUsdccNprMaterial*>(index.GetSprim(HdPrimTypeTokens->material, id));
             material && material->_isUnread)
-            index.GetChangeTracker().MarkSprimDirty(id, HdMaterial::AllDirty);
+            unread.push_back(id);
+    HdUsdccNprDirtyMaterials(index, unread);
 }
 
 void HdUsdccNprMaterial::Finalize(HdRenderParam* renderParam)

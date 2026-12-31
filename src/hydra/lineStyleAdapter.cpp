@@ -136,16 +136,20 @@ private:
     UsdAttribute _attribute;
 };
 
-// What any prim may say in an attribute for itself and the prims below it: about its motion, and how smoke is painted.
+// What any prim may say in an attribute for itself and the prims below it: about its motion, about marks on its
+// surfaces, and how smoke is painted.
 bool IsInherited(TfToken const& name)
 {
+    if (name == HdUsdccNprLineTokens->marks ||
+        (name != HdUsdccNprLineTokens->marksStyle && TfStringStartsWith(name.GetString(), "marks:")))
+        return true;
     return name == HdUsdccNprLineTokens->motion || name == HdUsdccNprLineTokens->motionJoints ||
            (name != HdUsdccNprLineTokens->volumeFillStyle && name != HdUsdccNprLineTokens->volumeMarksStyle &&
             TfStringStartsWith(name.GetString(), "volume:"));
 }
 
 // The attributes of a prim that has a look, or the relationships of any other one, that are in the
-// namespace `npr`. Of any other one also what it says about its motion and about smoke.
+// namespace `npr`. Of any other one also what it says about its motion, about marks and about smoke.
 class LineDataSource final : public HdContainerDataSource
 {
 public:

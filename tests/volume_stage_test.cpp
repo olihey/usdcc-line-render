@@ -391,6 +391,21 @@ void testHiding()
     check(around(viewport.render(), 0.0, 0.0) > 0.7f, "thin smoke hides nothing");
     volume.GetPrim().RemoveProperty(TfToken("npr:volume:strength"));
 
+    // Marks on a surface as well.
+    say(panel.GetPrim(), "npr:marks", SdfValueTypeNames->Token, TfToken("engraving"));
+    const auto inkWithin = [](const Result& result, int from, int to) {
+        int count = 0;
+        for (int y = 95; y < 105; ++y)
+            for (int x = from; x < to; ++x)
+                count += result.color[4 * at(x, y) + 3] > 0.5f;
+        return count;
+    };
+    const Result marked = viewport.render();
+    check(viewport.stat("surfaceMarks") > 5 && inkWithin(marked, 80, 98) == 0 && inkWithin(marked, 12, 35) > 20,
+          "smoke hides marks behind it: " + std::to_string(inkWithin(marked, 80, 98)) + ", " +
+              std::to_string(inkWithin(marked, 12, 35)));
+    panel.GetPrim().RemoveProperty(TfToken("npr:marks"));
+
     // The number that a picture found for itself makes the same one.
     const Result found = viewport.render();
     const VtDictionary stats = viewport.stats();

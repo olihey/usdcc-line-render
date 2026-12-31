@@ -35,7 +35,7 @@ GfRange3d shadingBounds(const Scene& scene)
 {
     GfRange3d bounds;
     for (const Instance& instance : scene.instances())
-        if (instance.mesh->placement.shades && !instance.mesh->triangles().empty())
+        if (instance.shades && !instance.mesh->triangles().empty())
             bounds.UnionWith(GfBBox3d(instance.mesh->bounds(), instance.transform).ComputeAlignedRange());
     return bounds;
 }
@@ -118,7 +118,7 @@ public:
         }
         return forPixels([&](int x, int y, SurfaceTone::Place* place) {
             if (_isWanted(*place))
-                tone->dark.set(x, y) = _darkAt(x, y, *place);
+                tone->dark.set(x, y) = _darkAt(x, y, place);
         });
     }
 
@@ -141,7 +141,7 @@ private:
     {
         SurfaceTone::Place place;
         const Seen seen = _scene.firstSeen(_through(x, y, -1.0), _through(x, y, 1.0));
-        if (seen.instance < 0)
+        if (seen.instance < 0 || seen.isBehindClear)
             return place;
         place.instance = seen.instance;
         place.triangle = seen.triangle;
@@ -176,8 +176,10 @@ private:
         return GfVec3d(1.0 - second - third, second, third);
     }
 
-    float _darkAt(int x, int y, const SurfaceTone::Place& place) const
+    // Says which way a place faces, too.
+    float _darkAt(int x, int y, SurfaceTone::Place* found) const
     {
+        const SurfaceTone::Place& place = *found;
         const Instance& instance = _scene.instances()[size_t(place.instance)];
         const Mesh& mesh = *instance.mesh;
         const size_t triangle = size_t(place.triangle);
@@ -202,6 +204,7 @@ private:
         normal = toWorld(normal) * side;
         if (!(normal.Normalize() > 0.0))
             normal = flat;
+        found->normal = GfVec3f(normal);
 
         const Faces faces{{place.instance, place.instance}, {place.triangle, -1}};
         double sun = std::max(GfDot(normal, _light), 0.0);

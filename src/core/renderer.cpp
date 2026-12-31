@@ -7,6 +7,7 @@
 #include "core/rasterizer.h"
 #include "core/round.h"
 #include "core/stroke.h"
+#include "core/surfaceMarks.h"
 #include "core/svg.h"
 #include "core/visibility.h"
 
@@ -267,6 +268,9 @@ bool drawParts(const Scene& scene, const Frame& frame, StyleTable& styles, bool 
     return true;
 }
 
+// Marks in an SVG file are found on so many pixels for each one of the settings.
+constexpr double kSvgMarkPixels = 2.0;
+
 // Pixels that a curve may be off in a preview. The time goes into finding lines and not into drawing them, and coarser
 // surfaces have far fewer edges and faces to look at.
 constexpr float kPreviewTolerance = 1.0f;
@@ -314,6 +318,9 @@ bool render(Scene& scene, const Frame& wanted, const std::function<bool()>& canc
         roundLines(frame.settings.curveTolerance, &strokes);
     if (!addMotion(scene, frame, styleBases, cancelled, &styles, &strokes, stats))
         return false;
+    // Before the smoke, which hides them as it hides lines.
+    if (!addSurfaceMarks(scene, frame, 1.0, cancelled, &styles, &strokes, &stats->surfaceMarks))
+        return false;
     stats->volumes = {};
     if (!addVolumes(scene, frame, cancelled, &styles, &strokes, &stats->volumes))
         return false;
@@ -359,6 +366,10 @@ bool renderSvg(Scene& scene, const Frame& frame, const std::function<bool()>& ca
     if (clipped.settings.roundMeshes != RoundMeshes::kNever)
         roundLines(clipped.settings.curveTolerance, &strokes);
     if (!addMotion(scene, clipped, styleBases, cancelled, &styles, &strokes, &stats))
+        return false;
+    // Always on as many pixels, so that a larger picture has the same file, larger.
+    if (!addSurfaceMarks(scene, clipped, kSvgMarkPixels / styles.scale(), cancelled, &styles, &strokes,
+                         &stats.surfaceMarks))
         return false;
     addUnderlines(styles, &strokes);
     drawByHand(styles, pixelSize(frame), middleDistance(scene, frame), &strokes);

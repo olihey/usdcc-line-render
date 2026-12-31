@@ -120,6 +120,7 @@ VtDictionary HdUsdccNprRenderDelegate::GetRenderStats() const
             {"motionLines", VtValue(int(stats.motionLines))},
             {"multiples", VtValue(int(stats.multiples))},
             {"mirrors", VtValue(int(stats.mirrors))},
+            {"surfaceMarks", VtValue(int(stats.surfaceMarks))},
             {"volumes", VtValue(int(stats.volumes.volumes))},
             {"volumeMarks", VtValue(int(stats.volumes.marks))},
             {"volumeStrokes", VtValue(int(stats.volumes.carried))},
