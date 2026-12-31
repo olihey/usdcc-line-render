@@ -5,10 +5,31 @@
 
 #include <cstdint>
 #include <functional>
+#include <map>
 #include <string>
 #include <vector>
 
 namespace usdcc_npr {
+
+// Which full-frame style each object has: 0 is that of the frame, and the others are counted by whoever draws them.
+struct ObjectStyles
+{
+    std::vector<int> ofPrim;  // by primId
+    // By primId, for one whose instances differ: by instanceId.
+    std::map<int32_t, std::vector<int>> ofInstance;
+
+    bool empty() const { return ofPrim.empty() && ofInstance.empty(); }
+    int find(int32_t primId, int32_t instanceId) const
+    {
+        if (primId < 0)
+            return 0;
+        if (!ofInstance.empty())
+            if (const auto found = ofInstance.find(primId); found != ofInstance.end())
+                return instanceId >= 0 && size_t(instanceId) < found->second.size() ? found->second[size_t(instanceId)]
+                                                                                    : 0;
+        return size_t(primId) < ofPrim.size() ? ofPrim[size_t(primId)] : 0;
+    }
+};
 
 // All channels share the same width x height layout (rows from bottom, matching Hydra buffers).
 // Optional channels may be empty when not produced or not required by a backend.
@@ -26,7 +47,9 @@ struct StyleBuffers
     std::vector<float> indirectDiffuse;  // 3 floats/pixel, lpe:C<RD>.+L
     std::vector<float> specular;         // 3 floats/pixel, lpe:C<RS>.*L
     std::vector<int32_t> primId;         // 1 int/pixel, -1 for background
+    std::vector<int32_t> instanceId;     // 1 int/pixel, -1 for what is no instance
     std::vector<int32_t> volumeIds;      // the primIds that are volumes, sorted
+    ObjectStyles objectStyles;           // nothing if all have that of the frame
 
     // From usdcc_npr_core (lines):
     std::vector<float> linesColor;       // 4 floats/pixel, premultiplied linear RGBA
@@ -53,6 +76,8 @@ struct StyleBuffers
         indirectDiffuse.assign(n * 3, 0.0f);
         specular.assign(n * 3, 0.0f);
         primId.assign(n, -1);
+        instanceId.clear();
+        objectStyles = {};
         volumeIds.clear();
         linesColor.clear();
         linesDepth.clear();
@@ -77,7 +102,10 @@ inline constexpr int32_t kVolumeId = -2;
 // pixel would be an edge. Here smoke is an area with the id kVolumeId where most rays around met it, and elsewhere
 // its pixels have the id and the depth of what is behind it. An object that is clearly in front of smoke nearby has the id
 // -3 - primId: only that one has an edge against smoke. All other ids stay as they are.
-void settleVolumes(const StyleBuffers& buffers, std::vector<int32_t>* primId, std::vector<float>* depth);
+//
+// `from`, if there is one, gets for each pixel the one that has met what is there now.
+void settleVolumes(const StyleBuffers& buffers, std::vector<int32_t>* primId, std::vector<float>* depth,
+                   std::vector<int32_t>* from = nullptr);
 
 // Composites usdcc_npr_core's premultiplied linear lines over a premultiplied linear base image,
 // scaled by `lineMix` in [0, 1]. Output is written into `rgba` in place.

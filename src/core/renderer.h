@@ -21,6 +21,9 @@ struct RenderStats
     double seconds = 0.0;
 };
 
+// Lays the sheet of paper that a frame shows under a picture. For one whose lines were drawn without it.
+void layPaper(const Scene& scene, const Frame& frame, Image* image);
+
 // Renders `scene` into `image`. False when `cancelled` stopped it: the image is of no use then.
 bool render(Scene& scene, const Frame& frame, const std::function<bool()>& cancelled, Image* image,
             RenderStats* stats);

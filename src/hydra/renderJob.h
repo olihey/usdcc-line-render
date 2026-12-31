@@ -86,13 +86,15 @@ private:
         std::optional<double> time;
         bool inParts = false;
         bool pickSurfaces = false;
+        bool hasPaper = false;
 
         bool operator==(const LinesCacheKey& o) const
         {
             return sceneVersion == o.sceneVersion && lineSettingsVersion == o.lineSettingsVersion &&
                    width == o.width && height == o.height && window == o.window && fullHeight == o.fullHeight &&
                    view == o.view && projection == o.projection && renderTags == o.renderTags && lens == o.lens &&
-                   time == o.time && inParts == o.inParts && pickSurfaces == o.pickSurfaces;
+                   time == o.time && inParts == o.inParts && pickSurfaces == o.pickSurfaces &&
+                   hasPaper == o.hasPaper;
         }
     };
 

@@ -5,6 +5,7 @@
 #include <algorithm>
 #include <cmath>
 #include <limits>
+#include <numeric>
 
 using namespace pxr;
 
@@ -43,13 +44,19 @@ std::vector<T> gather(const std::vector<T>& from, int width, int height, T start
 
 }  // namespace
 
-void settleVolumes(const StyleBuffers& buffers, std::vector<int32_t>* primId, std::vector<float>* depth)
+void settleVolumes(const StyleBuffers& buffers, std::vector<int32_t>* primId, std::vector<float>* depth,
+                   std::vector<int32_t>* from)
 {
     const int width = buffers.width, height = buffers.height;
     const size_t pixels = size_t(width) * size_t(height);
     std::vector<int32_t>& ids = *primId;
     ids = buffers.primId;
     *depth = buffers.depth;
+    if (from)
+    {
+        from->resize(pixels);
+        std::iota(from->begin(), from->end(), 0);
+    }
     if (buffers.volumeIds.empty() || ids.size() != pixels || buffers.depth.size() != pixels)
         return;
 
@@ -99,31 +106,43 @@ void settleVolumes(const StyleBuffers& buffers, std::vector<int32_t>* primId, st
                     ids[p] = -3 - ids[p];
                     continue;
                 }
+                // The nearest pixel around whose ray met something of one kind, or -1.
+                const auto findNearest = [&](uint8_t wanted) {
+                    int64_t found = -1;
+                    int best = std::numeric_limits<int>::max();
+                    for (int v = std::max(y - kSettleReach, 0); v <= std::min(y + kSettleReach, height - 1); ++v)
+                        for (int u = std::max(x - kSettleReach, 0); u <= std::min(x + kSettleReach, width - 1); ++u)
+                        {
+                            const size_t q = size_t(v) * width + u;
+                            const int distance = (u - x) * (u - x) + (v - y) * (v - y);
+                            if (kind[q] == wanted && distance < best)
+                            {
+                                best = distance;
+                                found = int64_t(q);
+                            }
+                        }
+                    return found;
+                };
                 const uint32_t smoke = counts[p] & 0xffffu, others = counts[p] >> 16;
                 // Beside something in front, a few rays that met smoke are not yet an area of it.
                 if (smoke > others && smoke * 4 >= kWindow)
                 {
                     ids[p] = kVolumeId;
+                    if (from && kind[p] != kVolume)
+                        (*from)[p] = int32_t(findNearest(kVolume));
                     continue;
                 }
                 if (kind[p] != kVolume)
                     continue;
                 // Thin smoke: what is behind it, as the nearest ray that went through says. Next to something in
                 // front that is not what the ray would have met.
-                int best = std::numeric_limits<int>::max();
-                ids[p] = kVolumeId;
-                for (int v = std::max(y - kSettleReach, 0); v <= std::min(y + kSettleReach, height - 1); ++v)
-                    for (int u = std::max(x - kSettleReach, 0); u <= std::min(x + kSettleReach, width - 1); ++u)
-                    {
-                        const size_t q = size_t(v) * width + u;
-                        const int distance = (u - x) * (u - x) + (v - y) * (v - y);
-                        if (kind[q] == kOther && distance < best)
-                        {
-                            best = distance;
-                            ids[p] = buffers.primId[q];
-                            (*depth)[p] = buffers.depth[q];
-                        }
-                    }
+                const int64_t behind = findNearest(kOther);
+                ids[p] = behind < 0 ? kVolumeId : buffers.primId[size_t(behind)];
+                if (behind < 0)
+                    continue;
+                (*depth)[p] = buffers.depth[size_t(behind)];
+                if (from)
+                    (*from)[p] = int32_t(behind);
             }
     });
 }

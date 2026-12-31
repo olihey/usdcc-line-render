@@ -280,6 +280,11 @@ Settings previewOf(Settings settings)
 
 }  // namespace
 
+void layPaper(const Scene& scene, const Frame& frame, Image* image)
+{
+    laySheet(makeStyles(scene, frame.settings.styles, frame).paper(), frame.window, image);
+}
+
 bool render(Scene& scene, const Frame& wanted, const std::function<bool()>& cancelled, Image* image,
             RenderStats* stats)
 {

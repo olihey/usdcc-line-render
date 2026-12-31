@@ -1,4 +1,4 @@
-// Brings line styles, and the line settings of RenderSettings prims, from a USD stage to Hydra.
+// Brings line styles, the frame styles of objects, and the line settings of RenderSettings prims, from a USD stage to Hydra.
 // usdImaging runs this adapter for every prim, as it is registered without a schema, so none has to be
 // installed for the attributes to arrive. Where ours are (see schemas/), a prim has every attribute they
 // declare. What nobody authored is left out all the same: a default would win over the styles and the settings
@@ -40,11 +40,17 @@ bool IsLineStyle(UsdPrim const& prim)
     return prim.GetTypeName() == typeName;
 }
 
-// Whether a prim says itself how lines look. Any other can ask for a style.
+bool IsFrameStyle(UsdPrim const& prim)
+{
+    static const TfToken typeName("FrameStyle");
+    return prim.GetTypeName() == typeName;
+}
+
+// Whether a prim says itself how something looks. Any other can ask for a style.
 bool HasLook(UsdPrim const& prim)
 {
     static const TfToken renderSettings("RenderSettings");
-    return IsLineStyle(prim) || prim.GetTypeName() == renderSettings;
+    return IsLineStyle(prim) || IsFrameStyle(prim) || prim.GetTypeName() == renderSettings;
 }
 
 // The targets of a relationship. Hydra moves such paths along with the prims of an instance.
@@ -218,7 +224,11 @@ public:
 
     TfToken GetImagingSubprimType(UsdPrim const& prim, TfToken const& subprim, TfToken const&) override
     {
-        return subprim.IsEmpty() && IsLineStyle(prim) ? HdUsdccNprLineTokens->lineStyle : TfToken();
+        if (!subprim.IsEmpty())
+            return TfToken();
+        return IsLineStyle(prim)    ? HdUsdccNprLineTokens->lineStyle
+               : IsFrameStyle(prim) ? HdUsdccNprLineTokens->frameStyle
+                                    : TfToken();
     }
 
     HdContainerDataSourceHandle GetImagingSubprimData(UsdPrim const& prim, TfToken const& subprim, TfToken const&,

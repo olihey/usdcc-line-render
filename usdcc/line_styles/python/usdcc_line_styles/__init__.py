@@ -41,6 +41,9 @@ def activate(plugin):
     # The Attribute Editor's dialog for a target then offers styles only.
     usdcc.usd.set_relationship_targets(
         "npr:*style", types=[styles.STYLE_TYPE], single=True, reason="The lines are drawn as a LineStyle prim says.")
+    # An exact name wins over a pattern.
+    usdcc.usd.set_relationship_targets(
+        "npr:frame:style", types=["FrameStyle"], single=True, reason="The object is stylized as a FrameStyle prim says.")
 
 
 def deactivate(plugin):

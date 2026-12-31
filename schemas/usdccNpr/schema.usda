@@ -769,27 +769,18 @@ class "LineTypeAPI" (
     )
 }
 
-class "LineFrameStyleAPI" (
+class "FrameLookAPI" (
     inherits = </APISchemaBase>
-    doc = "Full-frame stylization powered by usdcc Render (hdUcr) at runtime."
+    doc = "The look of a full-frame style. On a RenderSettings prim it is that of the frame, and on a FrameStyle that of the objects that ask for it."
     customData = {
         token apiSchemaType = "singleApply"
-        token[] apiSchemaCanOnlyApplyTo = ["RenderSettings"]
+        token[] apiSchemaCanOnlyApplyTo = ["FrameStyle", "RenderSettings"]
     }
 )
 {
     token npr:style:mode = "off" (
         allowedTokens = ["off", "watercolor", "painterly", "comic", "cel", "ligneClaire", "gouache", "oil", "sumie", "hatching", "woodblock", "pastel", "pixel", "stylit"]
-        doc = "Full-frame stylization mode."
-    )
-    int npr:style:baseSamples = 32 (
-        doc = "Path-traced samples per pixel requested from hdUcr."
-    )
-    bool npr:style:baseDenoise = true (
-        doc = "Denoise the base render from hdUcr with Open Image Denoise."
-    )
-    float npr:style:lineMix = 0.7 (
-        doc = "How strongly usdcc NPR lines composite on top of the stylized frame."
+        doc = "Full-frame stylization mode. On a FrameStyle, off leaves its objects out: only their lines are drawn."
     )
     int npr:style:seed = 0 (
         doc = "Deterministic seed for paper grain, brush breakup, and halftone/hatch patterns."
@@ -897,5 +888,48 @@ class "LineFrameStyleAPI" (
     color3f npr:style:hatching:paperColor = (0.89, 0.83, 0.7) (
         displayName = "Hatching Paper Color"
         doc = "Linear red, green and blue, from 0 to 1."
+    )
+}
+
+class "LineFrameStyleAPI" (
+    inherits = </APISchemaBase>
+    prepend apiSchemas = ["FrameLookAPI"]
+    doc = "Full-frame stylization powered by usdcc Render (hdUcr) at runtime."
+    customData = {
+        token apiSchemaType = "singleApply"
+        token[] apiSchemaCanOnlyApplyTo = ["RenderSettings"]
+    }
+)
+{
+    int npr:style:baseSamples = 32 (
+        doc = "Path-traced samples per pixel requested from hdUcr."
+    )
+    bool npr:style:baseDenoise = true (
+        doc = "Denoise the base render from hdUcr with Open Image Denoise."
+    )
+    float npr:style:lineMix = 0.7 (
+        doc = "How strongly usdcc NPR lines composite on top of the stylized frame. Without a style for the frame they are at full strength, also over objects that have one."
+    )
+}
+
+class FrameStyle "FrameStyle" (
+    inherits = </Typed>
+    prepend apiSchemas = ["FrameLookAPI"]
+    doc = "A full-frame style for some objects only. A prim asks for it with the relationship of FrameStyleBindingAPI. What it leaves out comes from the render settings."
+)
+{
+}
+
+class "FrameStyleBindingAPI" (
+    inherits = </APISchemaBase>
+    doc = "The full-frame style a prim asks for, for itself and all below it, until another prim there says otherwise."
+    customData = {
+        token apiSchemaType = "singleApply"
+    }
+)
+{
+    rel npr:frame:style (
+        displayName = "Frame Style"
+        doc = "The FrameStyle of the objects. No target asks for the style of the frame, whatever the prims above say."
     )
 }
