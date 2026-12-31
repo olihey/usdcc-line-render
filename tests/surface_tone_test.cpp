@@ -40,7 +40,7 @@ SurfaceTone toneOf(Scene* scene, const Frame& frame, const std::optional<GfVec3d
     for (const Instance& instance : scene->instances())
         wanted.push_back(!isWanted || isWanted(instance) ? 1 : 0);
     SurfaceTone tone;
-    check(findSurfaceTone(*scene, frame, wanted, light, kGoOn, &tone), "a tone is found");
+    check(findTone(*scene, frame, wanted, light, kGoOn, &tone), "a tone is found");
     return tone;
 }
 
@@ -337,8 +337,8 @@ void testOdd()
     addMesh(&scene, "/Sheet", sheet(1.0f));
     scene.commit(frame, kGoOn);
     SurfaceTone stopped;
-    check(!findSurfaceTone(scene, frame, {1}, std::nullopt, [] { return true; }, &stopped), "it stops when asked to");
-    check(findSurfaceTone(scene, frame, {0}, std::nullopt, [] { return true; }, &stopped) &&
+    check(!findTone(scene, frame, {1}, std::nullopt, [] { return true; }, &stopped), "it stops when asked to");
+    check(findTone(scene, frame, {0}, std::nullopt, [] { return true; }, &stopped) &&
               stopped.at(20, 20).instance < 0 && stopped.places.size() == 1600,
           "and does nothing if nobody asks for a tone");
 }
@@ -378,13 +378,45 @@ void testParts()
     check(isSame, "a tile has what the whole has there");
 }
 
+// Only where it is asked for, and with fewer rays.
+void testSome()
+{
+    Scene scene;
+    addMesh(&scene, "/Ball", ball(40, 0.8), {GfMatrix4d().SetTranslate(GfVec3d(0, 0, 0.4))});
+    addMesh(&scene, "/Sheet", sheet(1.8f, -0.5f));
+    const Frame frame = frameOf(100, 100);
+    const SurfaceTone all = toneOf(&scene, frame, std::nullopt);
+    const std::vector<char> wanted(scene.instances().size(), 1);
+    SurfaceTone some;
+    std::vector<char> where(all.places.size(), 0);
+    for (size_t i = 0; i < where.size(); i += 3)
+        where[i] = 1;
+    check(findSurfaces(scene, frame, wanted, kGoOn, &some) &&
+              *std::max_element(some.dark.values.begin(), some.dark.values.end()) == 0.0f,
+          "places have no tone yet");
+    check(findSurfaceTone(scene, frame, wanted, std::nullopt, kToneRays, where, kGoOn, &some), "some have one");
+    size_t wrong = 0;
+    for (size_t i = 0; i < where.size(); ++i)
+        wrong += some.dark.values[i] != (where[i] ? all.dark.values[i] : 0.0f) || some.places[i].normal != all.places[i].normal;
+    check(wrong == 0, "the one they have among all, and others none: " + std::to_string(wrong));
+
+    SurfaceTone quick;
+    findTone(scene, frame, wanted, std::nullopt, kGoOn, &quick, kPreviewToneRays);
+    double off = 0.0;
+    for (size_t i = 0; i < where.size(); ++i)
+        off = std::max(off, std::abs(double(quick.dark.values[i]) - double(all.dark.values[i])));
+    check(isNear(meanOf(quick), meanOf(all), 0.005) && off > 0.0 && off < 0.15,
+          "with fewer rays it is as dark: " + text(meanOf(quick)) + " and " + text(meanOf(all)) + ", " + text(off));
+}
+
 }  // namespace
 
 int main(int argc, char** argv)
 {
     const std::map<std::string, void (*)()> cases = {{"light", testLight}, {"shadow", testShadow}, {"open", testOpen},
                                                      {"round", testRound}, {"place", testPlace},   {"odd", testOdd},
-                                                     {"sky", testSky},     {"parts", testParts}};
+                                                     {"sky", testSky},     {"parts", testParts},
+                                                     {"some", testSome}};
     const auto found = argc > 1 ? cases.find(argv[1]) : cases.end();
     if (found == cases.end())
     {

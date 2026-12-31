@@ -366,6 +366,7 @@ bool renderSvg(Scene& scene, const Frame& frame, const std::function<bool()>& ca
 {
     Frame clipped = frame;
     clipped.settings.visibility = Visibility::kClip;
+    clipped.settings.preview = false;
     StyleTable styles = makeStyles(scene, clipped.settings.styles, clipped);
     Strokes strokes;
     RenderStats stats;

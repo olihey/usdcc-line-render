@@ -1,5 +1,6 @@
-// How dark surfaces are, for what a pen draws on them: from one light, the shadows in it, and how open a place is. One
-// look at each pixel says that, and where on which surface it is.
+// How dark surfaces are, for what a pen draws on them: from one light, the shadows in it, and how open a place is. First
+// one look at each pixel says where on which surface it is. Then the tone is found, which takes most of the time, for all
+// pixels or only for those that matter.
 #pragma once
 
 #include "core/frame.h"
@@ -38,17 +39,26 @@ struct SurfaceTone
     const Place& at(int x, int y) const { return places[size_t(y) * size_t(width) + size_t(x)]; }
 };
 
-// Finds all that for a scene that is committed for the frame. `wanted` says of each of its instances whether its tone
+// Finds the places for a scene that is committed for the frame. `wanted` says of each of its instances whether its tone
 // is asked for: the others only hide what is behind them, and throw shadows unless Instance::shades says no.
+//
+// `frame` may show another part of the picture than the one the scene was committed for, or show it with more pixels.
+// `cancelled` is asked from more than one thread. False if it says yes: what is found is of no use then.
+bool findSurfaces(const Scene& scene, const Frame& frame, const std::vector<char>& wanted,
+                  const std::function<bool()>& cancelled, SurfaceTone* tone);
+
+// Rays around a place that say how open it is. With fewer the tone has more grain.
+inline constexpr int kToneRays = 24, kPreviewToneRays = 8;
+
+// Finds how dark the places are that findSurfaces() has found for the same scene, frame and instances. `where` says for
+// each pixel whether its tone is asked for, and the others stay 0. If it is empty, all are.
 //
 // `light` goes towards the light, in the world. Without it the light is that of paint and smoke, which comes from the
 // upper left in front of the picture, and goes with the camera.
 //
-// What is clear throws no shadow if some instance has marks. `frame` may show another part of the picture than the one
-// the scene was committed for, or show it with more pixels. `cancelled` is asked from more than one thread. False if it
-// says yes: the tone is of no use then.
+// What is clear throws no shadow if some instance has marks.
 bool findSurfaceTone(const Scene& scene, const Frame& frame, const std::vector<char>& wanted,
-                     const std::optional<pxr::GfVec3d>& light, const std::function<bool()>& cancelled,
-                     SurfaceTone* tone);
+                     const std::optional<pxr::GfVec3d>& light, int rays, const std::vector<char>& where,
+                     const std::function<bool()>& cancelled, SurfaceTone* tone);
 
 }  // namespace usdcc_npr

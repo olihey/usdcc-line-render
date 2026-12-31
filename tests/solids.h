@@ -4,13 +4,16 @@
 #include "core/frame.h"
 #include "core/mesh.h"
 #include "core/scene.h"
+#include "core/surfaceTone.h"
 
 #include <pxr/base/gf/frustum.h>
 
 #include <algorithm>
 #include <cmath>
 #include <cstdio>
+#include <functional>
 #include <memory>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -31,6 +34,15 @@ inline bool isNear(double a, double b, double tolerance) { return std::abs(a - b
 
 inline const auto kGoOn = [] { return false; };
 // From z = 10 to the middle of the scene, with y up in the picture. That is 4 high at z = 0.
+// Where surfaces are and how dark, everywhere.
+inline bool findTone(const Scene& scene, const Frame& frame, const std::vector<char>& wanted,
+                     const std::optional<GfVec3d>& light, const std::function<bool()>& cancelled, SurfaceTone* tone,
+                     int rays = kToneRays)
+{
+    return findSurfaces(scene, frame, wanted, cancelled, tone) &&
+           findSurfaceTone(scene, frame, wanted, light, rays, {}, cancelled, tone);
+}
+
 inline Frame frameOf(int width, int height, bool isParallel = true)
 {
     GfFrustum frustum;

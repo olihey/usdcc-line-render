@@ -1,7 +1,7 @@
 # Marks on surfaces
 
 The plan for marks of a pen on solid surfaces: engraved lines, hatching and dots that show light and form, as they do on
-[smoke](../README.md#marks-on-smoke) already. Steps 1 and 2 of its [steps](#in-steps) are built: engraving works, and the
+[smoke](../README.md#marks-on-smoke) already. Steps 1 to 3 of its [steps](#in-steps) are built: engraving works, and the
 [README](../README.md#marks-on-surfaces) says how to use it. The plan rests on a trial, whose numbers it quotes.
 
 ![Four pictures of the trial: hatching with the marks of smoke, then lines, dots and pale lines that are fixed to the object](marks_trial.jpg)
@@ -97,8 +97,9 @@ What went wrong is as useful:
 In `src/core`, without Hydra, between the lines and the smoke. Smoke then hides marks as it hides lines:
 
 1. `surfaceTone` looks at each pixel once with `Scene::firstSeen()` and keeps the instance, the triangle, the place in
-   the object, the depth and the tone.
-2. `surfaceMarks` makes lines or dots of that, as strokes with a width at each point. It adds them with `StyleTable::addArea()`.
+   the object, the depth and which way it faces.
+2. `surfaceMarks` finds where lines or dots are, and asks `surfaceTone` how dark it is there. That makes strokes with a width at each
+   point, which it adds with `StyleTable::addArea()`.
 3. The media, the rasterizer and the SVG writer do the rest, as for any stroke.
 
 Both do nothing if no instance in the picture asks for marks. `renderSvg()` calls them too, with pixels that are half as large.
@@ -179,11 +180,19 @@ belong to a triangle and a place in it, so they need this only for how they are 
 
 ### In a viewport
 
-With `Settings::preview`, the tone is found for one pixel in four and with fewer rays, and lines are followed on that. The trial
-also looked at 130 pixels around the picture that only smoke needs. Without them there are 1.6 times fewer pixels at 1200 by 800.
+The tone took four fifths of the time, with 25 rays for each pixel. But where lines are is known without it. So they are found
+first, those too short or too thin for a mark are left out, and the tone is found only for the pixels beside the others: a quarter of
+the picture for the small scene, and at most two fifths. That changes no pixel. With `Settings::preview` there are 8 rays in place of
+the 24 that say how open a place is.
 
-The aim is a tenth of a second for the small scene of the trial at 1200 by 800 in a preview, and no more than twice the time without marks for
-the large one in a final picture. If the first cannot be reached, a preview draws marks only once the camera stands still.
+| | Before | Final | Preview |
+|---|---|---|---|
+| The small scene, 1200 by 800 | 0.13 s | 0.06 s | 0.03 s |
+| The large one, 1600 by 588 | 0.74 s | 0.44 s | 0.4 s |
+
+The aim was a tenth of a second for the small scene in a preview, which is reached, and no more than twice the time without marks for
+the large one in a final picture. That takes 0.19 s without them, so it is 2.3 times as long. In a preview half of its time goes
+into its lines and not into marks. Fewer rays in a final picture would save more, but leave grain in the tone.
 
 ## In steps
 
@@ -195,9 +204,8 @@ Each is a pull request of its own that can be used by itself, but for the first.
    for this.
 2. **Engraving.** Built: [surfaceMarks](../src/core/surfaceMarks.h) with the lines in one pass, `LineMarksAPI` with what a prim hands down,
    `npr:marks:light`, pictures and SVG files. When the camera turns by one degree, 5 % of the places on the objects change between ink
-   and paper. Tone and lines take 0.13 s for the small scene at 1200 by 800, and 0.8 s for the large one at 1600 by 588, which takes
-   0.3 s without them.
-3. **Quick enough.** The preview, which takes as long as a final picture so far, and the large scene.
+   and paper.
+3. **Quick enough.** Built: the tone only [beside lines](#in-a-viewport), and with fewer rays in a preview.
 4. **Dots.**
 5. **Materials** in the tone.
 6. **Meshes that change their shape.**

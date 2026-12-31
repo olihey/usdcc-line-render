@@ -209,6 +209,8 @@ for the whole renderer, and nothing changes on prims or line styles.
 - Curves may be `npr:preview:curveTolerance` pixels off, 3 unless a setting says otherwise, or more if
   `npr:curveTolerance` says so. Without a preview the setting changes nothing. Now and then a line that lies close behind
   a curved surface shows through it.
+- [Marks on surfaces](#marks-on-surfaces) go by a shadow that is found with fewer rays, so where they are faint they break off
+  more often.
 - No line is blurred, even if the stage asks for `npr:depthOfField`.
 - All types of lines are drawn, with their own styles, and anti-aliased: that costs next to nothing.
 - [SVG files](#svg-files) are the same as without it.
@@ -896,8 +898,8 @@ def Xform "Statue"
 - There are none in mirrors, on what is seen through a clear surface, or on hidden parts.
 - A mesh that changes its shape moves through the planes, so lines swim over it. One that only moves or turns keeps them.
 - Where a round surface only touches a plane, its lines are rings. Another `npr:marks:axis` moves them elsewhere.
-- They take time: 0.13 s for the picture above at 1200 by 800, and 0.8 s at 1600 by 588 for a scene of 283 meshes that takes 0.3 s
-  without. A [preview](#preview) has all of them, too.
+- They take time. The picture above is drawn in 0.06 s at 1200 by 800, and in half of that as a [preview](#preview). A scene of
+  283 meshes takes 0.44 s at 1600 by 588 instead of 0.19, and about 0.4 as a preview.
 - An [SVG file](#svg-files) has them in a group `marks`.
 - The render stats have their number as `surfaceMarks`.
 
