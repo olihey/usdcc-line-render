@@ -167,9 +167,9 @@ void testManyPoints()
     {
         int first = int(i);
         const auto end = firsts.upper_bound(points[i][0] + 2e-3f);
-        for (auto near = firsts.lower_bound(points[i][0] - 2e-3f); near != end; ++near)
-            if ((GfVec3d(points[size_t(near->second)]) - GfVec3d(points[i])).GetLengthSq() <= kSame * kSame)
-                first = std::min(first, near->second);
+        for (auto other = firsts.lower_bound(points[i][0] - 2e-3f); other != end; ++other)
+            if ((GfVec3d(points[size_t(other->second)]) - GfVec3d(points[i])).GetLengthSq() <= kSame * kSame)
+                first = std::min(first, other->second);
         expected.push_back(first);
         if (first == int(i))
             firsts.insert({points[i][0], first});
