@@ -17,6 +17,7 @@
 PXR_NAMESPACE_OPEN_SCOPE
 
 TF_DEFINE_PUBLIC_TOKENS(HdUsdccNprLineTokens, HDUSDCCNPR_LINE_TOKENS);
+TF_DEFINE_PUBLIC_TOKENS(HdUsdccNprMarksTokens, HDUSDCCNPR_MARKS_TOKENS);
 
 namespace {
 
@@ -142,24 +143,24 @@ usdcc_npr::MarkEdits ReadMarks(SdfPath const& id, std::function<VtValue(TfToken 
 {
     usdcc_npr::MarkEdits marks;
     const auto& tokens = *HdUsdccNprLineTokens;
-    marks.marks = ReadWord<usdcc_npr::SurfaceMarks>(id, tokens.marks, get(tokens.marks),
+    marks.marks = ReadWord<usdcc_npr::SurfaceMarks>(id, HdUsdccNprMarksTokens->marks, get(HdUsdccNprMarksTokens->marks),
                                                     {{tokens.none, usdcc_npr::SurfaceMarks::kNone},
                                                      {tokens.engraving, usdcc_npr::SurfaceMarks::kEngraving}});
-    marks.isCrossed = ReadWord<bool>(id, tokens.marksPattern, get(tokens.marksPattern),
+    marks.isCrossed = ReadWord<bool>(id, HdUsdccNprMarksTokens->marksPattern, get(HdUsdccNprMarksTokens->marksPattern),
                                      {{tokens.plain, false}, {tokens.crossed, true}});
     marks.isOfLight =
-        ReadWord<bool>(id, tokens.marksTone, get(tokens.marksTone), {{tokens.shadow, false}, {tokens.light, true}});
-    if (const std::optional<float> spacing = Read<float>(get(tokens.marksSpacing));
+        ReadWord<bool>(id, HdUsdccNprMarksTokens->marksTone, get(HdUsdccNprMarksTokens->marksTone), {{tokens.shadow, false}, {tokens.light, true}});
+    if (const std::optional<float> spacing = Read<float>(get(HdUsdccNprMarksTokens->marksSpacing));
         spacing && std::isfinite(*spacing))
         marks.spacing = std::clamp(*spacing, kLeastPattern, kMostPattern);
-    if (const std::optional<GfVec3f> axis = Read<GfVec3f>(get(tokens.marksAxis)))
+    if (const std::optional<GfVec3f> axis = Read<GfVec3f>(get(HdUsdccNprMarksTokens->marksAxis)))
     {
         if (std::isfinite(axis->GetLength()) && axis->GetLength() > 0.0f)
             marks.axis = axis;
         else
             TF_WARN("usdcc NPR: npr:marks:axis of <%s> is no direction", id.GetText());
     }
-    marks.shades = Read<bool>(get(tokens.marksShades));
+    marks.shades = Read<bool>(get(HdUsdccNprMarksTokens->marksShades));
     return marks;
 }
 
@@ -275,7 +276,7 @@ usdcc_npr::StyleBinding HdUsdccNprReadBinding(HdRenderIndex const& index, SdfPat
         auto const source = HdSampledDataSource::Cast(container->Get(name));
         return source ? source->GetValue(0.0f) : VtValue();
     });
-    binding.marks.style = read(HdUsdccNprLineTokens->marksStyle);
+    binding.marks.style = read(HdUsdccNprMarksTokens->marksStyle);
     return binding;
 }
 

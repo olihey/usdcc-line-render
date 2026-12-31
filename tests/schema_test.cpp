@@ -26,6 +26,7 @@ namespace {
 
 // The delegate's tokens, which a plugin does not hand out.
 TF_DEFINE_PRIVATE_TOKENS(_style, HDUSDCCNPR_LINE_TOKENS);
+TF_DEFINE_PRIVATE_TOKENS(_marks, HDUSDCCNPR_MARKS_TOKENS);
 TF_DEFINE_PRIVATE_TOKENS(_settings, HDUSDCCNPR_SETTINGS_TOKENS);
 
 const SdfPath kCamera("/Camera");
@@ -138,11 +139,8 @@ void testNames()
                                      _style->shadow,       _style->light,        _style->smooth,      _style->broken,
                                      _style->scalloped,    _style->jagged,       _style->tongues};
     const auto isOfVolume = [](const TfToken& token) { return TfStringStartsWith(token.GetString(), "volume:"); };
-    const auto isOfMarks = [](const TfToken& token) {
-        return token == _style->marks || TfStringStartsWith(token.GetString(), "marks:");
-    };
     for (const TfToken& token : _style->allTokens)
-        if (other.count(token) == 0 && !isOfVolume(token) && !isOfMarks(token))
+        if (other.count(token) == 0 && !isOfVolume(token))
             (TfStringEndsWith(token.GetString(), "style") ? relationships : known).insert("npr:" + token.GetString());
     std::set<std::string> style = names("LineStyle");
     check(style == known, "of a style's attributes: " + std::to_string(style.size()) + " of " +
@@ -167,8 +165,10 @@ void testNames()
           "of a prim's motion");
     std::set<std::string> volume, marks;
     for (const TfToken& token : _style->allTokens)
-        if (isOfVolume(token) || isOfMarks(token))
-            (isOfVolume(token) ? volume : marks).insert("npr:" + token.GetString());
+        if (isOfVolume(token))
+            volume.insert("npr:" + token.GetString());
+    for (const TfToken& token : _marks->allTokens)
+        marks.insert("npr:" + token.GetString());
     check(names("LineMarksAPI") == marks, "of marks on surfaces: " + std::to_string(marks.size()));
     check(names("LineVolumeAPI") == volume, "of a volume: " + std::to_string(volume.size()));
 

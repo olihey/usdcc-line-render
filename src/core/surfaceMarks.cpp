@@ -315,8 +315,8 @@ private:
         // Beyond the side of a round shape it would look away.
         if (std::abs(facing) < kFlattest * length)
             facing = facing > 0.0 ? kFlattest * length : -kFlattest * length;
-        const auto step = [&](const GfVec3d& near, const GfVec3d& far) {
-            const GfVec3d aside = near + (far - near) * part;
+        const auto step = [&](const GfVec3d& nearby, const GfVec3d& away) {
+            const GfVec3d aside = nearby + (away - nearby) * part;
             return aside - way * (GfDot(normal, aside) / facing);
         };
         *right = step(_nearX, _farX);
