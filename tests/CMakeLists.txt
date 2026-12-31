@@ -379,6 +379,19 @@ foreach(case metal_watercolor metal_painterly metal_all_styles metal_stylit meta
     set_tests_properties(style_frame.${case} PROPERTIES SKIP_RETURN_CODE 77)
 endforeach()
 
+# How long pictures take, for tools/compare_speed.py. The test only sees that it runs.
+add_executable(render_benchmark render_benchmark.cpp)
+target_link_libraries(render_benchmark PRIVATE usdImagingGL cameraUtil usdGeom usdLux usd hd)
+target_compile_definitions(render_benchmark PRIVATE USDCC_NPR_TEST_SIZE=1000)
+if(TARGET hioOpenVDB)
+    target_link_libraries(render_benchmark PRIVATE usdVol hioOpenVDB)
+    target_compile_definitions(render_benchmark PRIVATE USDCC_NPR_WITH_OPENVDB)
+endif()
+set_target_properties(render_benchmark PROPERTIES BUILD_RPATH "${USDCC_NPR_PXR_ROOT}/lib")
+add_dependencies(render_benchmark hdUsdccNpr)
+add_test(NAME render_benchmark COMMAND render_benchmark --steps 1 dense instances)
+usdcc_npr_test_env(render_benchmark)
+
 # Scenes that are hard to hide lines in, each compared with an exact answer.
 add_executable(corpus_test corpus_test.cpp exact_lines.cpp)
 target_link_libraries(corpus_test PRIVATE usdImagingGL usdGeom usd hd hio work)

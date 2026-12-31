@@ -47,7 +47,7 @@ struct StyleBuffers
     std::vector<float> indirectDiffuse;  // 3 floats/pixel, lpe:C<RD>.+L
     std::vector<float> specular;         // 3 floats/pixel, lpe:C<RS>.*L
     std::vector<int32_t> primId;         // 1 int/pixel, -1 for background
-    std::vector<int32_t> instanceId;     // 1 int/pixel, -1 for what is no instance
+    std::vector<int32_t> instanceId;     // 1 int/pixel, -1 for no instance. Empty if none has a style of its own
     std::vector<int32_t> volumeIds;      // the primIds that are volumes, sorted
     ObjectStyles objectStyles;           // nothing if all have that of the frame
 

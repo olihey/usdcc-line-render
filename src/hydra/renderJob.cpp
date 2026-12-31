@@ -160,10 +160,12 @@ void HdUsdccNprRenderJob::Run(HdRenderThread* renderThread)
             baseKey.seed = fs.seed;
             baseKey.needLpes = _frame.settings.needsLpes();
 
+            // Another prim may have asked for a style since that was drawn.
             const bool baseCacheHit =
                 _hasBaseCache && (baseKey == _cachedBaseKey) && _styleBuffers.width == _frame.width &&
                 _styleBuffers.height == _frame.height &&
-                _styleBuffers.color.size() == size_t(_frame.width) * size_t(_frame.height) * 4;
+                _styleBuffers.color.size() == size_t(_frame.width) * size_t(_frame.height) * 4 &&
+                _baseRenderer->UpdateObjectStyles(objectStyles, &_styleBuffers);
 
             // Overlap CPU line rendering with GPU hdUcr path tracing whenever both are needed.
             std::atomic<bool> linesReady{false};
@@ -291,28 +293,27 @@ void HdUsdccNprRenderJob::Run(HdRenderThread* renderThread)
                 _styleBuffers.linesColor = needLines ? _image.color : std::vector<float>();
                 _styleBuffers.linesDepth = needLines ? _image.depth : std::vector<float>();
 
-                // Another prim may have asked for a style since that was drawn.
-                if (baseCacheHit)
-                    _styleBuffers.objectStyles = _baseRenderer->FindObjectStyles(objectStyles);
                 usdcc_npr::MixedResult res = usdcc_npr::stylizeFrame(_styleBuffers, frameStyles, resDir, needLines);
                 if (!res.ok)
                     TF_WARN("usdcc NPR: stylizer failed: %s", res.error.c_str());
 
-                const auto isDrawn = [&](size_t p) {
-                    return res.pixelStyles.empty() ||
-                           frameStyles[res.pixelStyles[p]].mode != usdcc_npr::FrameStyleMode::kOff;
-                };
+                // Where a style is drawn and no line is, there is the surface.
                 const size_t pixels = _image.depth.size();
-                for (size_t p = 0; p < pixels; ++p)
-                {
-                    if (_image.primId[p] < 0 && isDrawn(p))
+                const bool isAllDrawn = res.pixelStyles.empty();
+                const bool hasDepth = _styleBuffers.depth.size() == pixels;
+                const bool hasIds = _styleBuffers.primId.size() == pixels;
+                WorkParallelForN(pixels, [&](size_t begin, size_t end) {
+                    for (size_t p = begin; p < end; ++p)
                     {
-                        if (p < _styleBuffers.depth.size())
+                        if (_image.primId[p] >= 0 ||
+                            (!isAllDrawn && frameStyles[res.pixelStyles[p]].mode == usdcc_npr::FrameStyleMode::kOff))
+                            continue;
+                        if (hasDepth)
                             _image.depth[p] = _styleBuffers.depth[p];
-                        if (p < _styleBuffers.primId.size())
+                        if (hasIds)
                             _image.primId[p] = _styleBuffers.primId[p];
                     }
-                }
+                });
 
                 _image.color = std::move(res.color);
                 if (hasPaperBelow)

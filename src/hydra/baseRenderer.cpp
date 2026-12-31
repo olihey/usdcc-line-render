@@ -303,10 +303,19 @@ SdfPathSet const& HdUsdccNprBaseRenderer::GetBoundStyles()
     return _boundStyles;
 }
 
-usdcc_npr::ObjectStyles HdUsdccNprBaseRenderer::FindObjectStyles(SdfPathVector const& styles)
+bool HdUsdccNprBaseRenderer::UpdateObjectStyles(SdfPathVector const& styles, usdcc_npr::StyleBuffers* buffers)
 {
     std::lock_guard<std::mutex> lock(_renderMutex);
-    return _FindObjectStyles(styles);
+    buffers->objectStyles = _FindObjectStyles(styles);
+    if (buffers->objectStyles.ofInstance.empty() || !buffers->instanceId.empty())
+        return true;
+    // Instances had no styles of their own when the buffers were filled.
+    if (buffers->baseGeneration == 0 || buffers->baseGeneration != _fullGeneration)
+        return false;
+    for (AovSlot const& slot : _fullPool.slots)
+        if (slot.name == HdAovTokens->instanceId)
+            CopyIntBuffer(slot.buffer, &buffers->instanceId);
+    return true;
 }
 
 usdcc_npr::ObjectStyles HdUsdccNprBaseRenderer::_FindObjectStyles(SdfPathVector const& styles) const
@@ -405,7 +414,13 @@ void HdUsdccNprBaseRenderer::_CopyPoolToBuffers(const BufferPool& pool, usdcc_np
         else if (slot.name == HdAovTokens->primId)
             CopyIntBuffer(slot.buffer, &out->primId);
         else if (slot.name == HdAovTokens->instanceId)
-            CopyIntBuffer(slot.buffer, &out->instanceId);
+        {
+            // Few pictures need it, and a copy takes time.
+            if (out->objectStyles.ofInstance.empty())
+                out->instanceId.clear();
+            else
+                CopyIntBuffer(slot.buffer, &out->instanceId);
+        }
         else if (slot.name == _tokens->lpeDirectDiffuse)
             CopyFloatBuffer(slot.buffer, 3, &out->directDiffuse);
         else if (slot.name == _tokens->lpeIndirectDiffuse)
@@ -451,6 +466,7 @@ bool HdUsdccNprBaseRenderer::Render(HdRenderPassStateSharedPtr const& sourcePass
     key.view = view;
     key.projection = projection;
 
+    _fullGeneration = 0;
     const bool canReuseConverged = _hasCompletedRender && (key == _lastKey) && _ucrRenderPass->IsConverged();
 
     // Snapshot pass state: delegates view/projection/camera/framing cleanly even for free cameras.
@@ -616,6 +632,7 @@ bool HdUsdccNprBaseRenderer::Render(HdRenderPassStateSharedPtr const& sourcePass
     _lastKey = key;
     _hasCompletedRender = true;
     _CopyPoolToBuffers(_fullPool, outBuffers);
+    _fullGeneration = outBuffers->baseGeneration;
     return true;
 }
 
