@@ -163,6 +163,9 @@ struct Settings
     bool depthOfField = false;
     // Draws pictures faster, for a viewport: with coarser curves, and all lines sharp. SVG files stay as they are.
     bool preview = false;
+    // Pixels that a curve may be off in a preview, if `curveTolerance` does not allow more. The time goes into finding
+    // lines and not into drawing them, and coarser surfaces have far fewer edges and faces to look at.
+    float previewTolerance = 3.0f;
     MotionSettings motion;
     // The most mirrors that show lines: the largest ones.
     int mirrors = 8;

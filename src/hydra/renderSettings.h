@@ -21,6 +21,7 @@ PXR_NAMESPACE_OPEN_SCOPE
     ((visibility, "npr:visibility"))         \
     ((depthOfField, "npr:depthOfField"))     \
     ((preview, "npr:preview"))               \
+    ((previewTolerance, "npr:preview:curveTolerance")) \
     ((pickSurfaces, "npr:pickSurfaces"))     \
     ((mirrors, "npr:reflection:mirrors"))    \
     ((throughFade, "npr:through:fade"))      \

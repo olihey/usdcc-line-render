@@ -267,13 +267,9 @@ bool drawParts(const Scene& scene, const Frame& frame, StyleTable& styles, bool 
     return true;
 }
 
-// Pixels that a curve may be off in a preview. The time goes into finding lines and not into drawing them, and coarser
-// surfaces have far fewer edges and faces to look at.
-constexpr float kPreviewTolerance = 1.0f;
-
 Settings previewOf(Settings settings)
 {
-    settings.curveTolerance = std::max(settings.curveTolerance, kPreviewTolerance);
+    settings.curveTolerance = std::max(settings.curveTolerance, settings.previewTolerance);
     settings.depthOfField = false;
     return settings;
 }

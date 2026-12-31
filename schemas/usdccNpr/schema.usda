@@ -450,6 +450,9 @@ class "LineSettingsAPI" (
     bool npr:preview = false (
         doc = "Draws pictures faster, with coarser curves and no depth of field. SVG files stay the same."
     )
+    float npr:preview:curveTolerance = 3 (
+        doc = "Pixels of the picture that a curved surface may be off in a preview, where npr:curveTolerance does not allow more. Larger is faster, most of all close to a mesh that bends."
+    )
     bool npr:pickSurfaces = true (
         doc = "In a viewport, a click between the lines of something picks it, and it hides what a host draws behind it. The depth and the ids are those of the surfaces then, where there is no line. Final renders have those of the lines alone."
     )
