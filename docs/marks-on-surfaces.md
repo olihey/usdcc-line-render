@@ -1,0 +1,235 @@
+# Marks on surfaces
+
+The plan for marks of a pen on solid surfaces: engraved lines, hatching and dots that show light and form, as they do on
+[smoke](../README.md#marks-on-smoke) already. Step 1 of its [steps](#in-steps) is built, and nothing of it shows in a picture yet. The
+plan rests on a trial, whose numbers it quotes.
+
+![Four pictures of the trial: hatching with the marks of smoke, then lines, dots and pale lines that are fixed to the object](marks_trial.jpg)
+
+Marks are fixed to the object and not to the picture. A line is where a plane cuts through the object, and a dot is a place on
+its surface, so they stay where they are when the camera moves. How many of them there are goes by their size in the picture.
+
+The first version has:
+
+- Engraving, hatching and dots on meshes, in any medium, in pictures and in SVG files, on all platforms.
+- Settings for each object. Without them the picture is the same to the byte.
+- A tone from one light, its shadows, how open a place is, and the color of the material.
+
+It does not have marks in mirrors, behind clear surfaces or on hidden parts, lights of the stage, strokes of paint that fill a
+surface, or lines that follow the curvature. The last of these is [the step after it](#after-the-first-version).
+
+## What a user sees
+
+```usda
+def Xform "Statue"
+{
+    token npr:marks = "engraving"
+    token npr:marks:pattern = "crossed"
+    rel npr:marks:style = </Styles/Burin>
+
+    def Mesh "Base"
+    {
+        token npr:marks = "none"
+    }
+}
+
+def Mesh "Sky"
+{
+    bool npr:marks:shades = false
+}
+```
+
+What a prim says goes for all meshes below it, unless one says otherwise, as for volumes. The statue is engraved and its base is
+not. The sky has no marks, as nobody asked for any, and it throws no shadow on the statue either.
+
+### Settings
+
+In a new schema `LineMarksAPI`, for any prim:
+
+| Attribute | Default | |
+|---|---|---|
+| `npr:marks` | `none` | `none`, `engraving`, `hatching` or `dots` |
+| `npr:marks:style` | | A relationship to the `LineStyle` of the pen. Its width is that of a mark at its widest. Without a style it is dark ink, as wide as suits the spacing |
+| `npr:marks:pattern` | `plain` | `crossed` for a second layer in the shadow, of engraving and hatching |
+| `npr:marks:tone` | `shadow` | With `light` marks are widest in the light: for a pale pen on a dark ground, as on a scratchboard |
+| `npr:marks:spacing` | 9 | Pixels at the [reference height](../README.md#picture-size) from one mark to the next |
+| `npr:marks:axis` | (0.28, 0.9, 0.33) | The direction across the planes that cut the lines, in the space of the object |
+| `npr:marks:material` | 0.5 | How much a dark material makes the tone darker, from 0 for not at all to 1 |
+| `npr:marks:shades` | true | Whether the object throws shadows on what has marks |
+
+One on `RenderSettings`, in `LineSettingsAPI`:
+
+| Attribute | Default | |
+|---|---|---|
+| `npr:marks:light` | | The direction towards the light, in the world. Without it the light comes from the upper left of the picture, as for paint and smoke |
+
+- The names are those of smoke where they mean the same. `npr:volume:marks` stays as it is, and a volume does not read `npr:marks`.
+- For a moving camera, set `npr:marks:light`. A light that goes with the camera changes the tone of a place, and marks would swell
+  and shrink with it.
+- The full-frame style [`hatching`](../README.md#full-frame-styles) stays, too. It is a filter over a shaded picture and needs usdcc Render
+  and Metal. Marks are strokes, need neither, and go to SVG files.
+- Marks lie under all lines and have the depth and the ids of their object, so a click on one picks it.
+
+## What the trial showed
+
+| | |
+|---|---|
+| `findMarks()` of the smoke works on solids as it is | Its lines kink where one object covers another, and they slide over a surface. So surfaces get marks of their own, and smoke keeps these |
+| Lines from planes in the object stay in place | Over a camera move of 36 pictures, 14 % of places on the objects changed between ink and paper from one to the next, and 29 % with the marks of smoke. Some of both is the rounding to pixels |
+| A line for every power of two of the spacing | Lines come and go one by one while the camera gets closer, at the same density in the picture |
+| Media | Charcoal worked without a change |
+| SVG | 1,328 marks of a small scene came out as filled paths |
+| A small scene, 1200 by 800 | About 0.25 s for the light and 0.3 s for lines. Twice as wide and high, it is 1.4 s for each |
+| Dots | About 3 s for the first picture, to spread them, and 0.05 s for each one after it. They are the same for every camera |
+| 283 meshes with 2.4 million points, 1600 wide | 3 s for the light, 5 s for lines, 9 s for dots |
+
+What went wrong is as useful:
+
+- The dome of a sky got marks, and put everything into shadow. Hence `npr:marks` is asked for, and `npr:marks:shades` is there.
+- Around a place where a plane only touches a round shape, lines are rings, like a target. See [below](#rings).
+- The materials did nothing, so a black object was as pale as a white one.
+
+## How it works
+
+### Where it goes
+
+In `src/core`, without Hydra, between the lines and the smoke. Smoke then hides marks as it hides lines:
+
+1. `surfaceTone` looks at each pixel once with `Scene::firstSeen()` and keeps the instance, the triangle, the place in
+   the object, the depth and the tone.
+2. `surfaceMarks` makes lines or dots of that, as strokes with a width at each point. It adds them with `StyleTable::addArea()`.
+3. The media, the rasterizer and the SVG writer do the rest, as for any stroke.
+
+Both do nothing if no instance in the picture asks for marks. `renderSvg()` calls them too, with pixels that are half as large.
+
+The two are apart as the tone is of use for more than marks: large areas of black and lines at the border of a shadow
+need the same.
+
+### The tone
+
+From 0 in the light to 1 in the shadow:
+
+- The light, by how much the surface faces it, or none where something is in the way.
+- How open the place is: 24 rays all around it that go 0.18 of the size of all that throws shadows. A sky that throws none
+  does not count, but a ground that goes on for miles makes that long, and then a wood is dark all over.
+- Times the brightness of the material as the eye sees it, by `npr:marks:material`.
+
+What says `npr:marks:shades = false` throws no shadow, nor does what is clear, as far as the scene knows of it. It knows only
+if something asks for the lines behind clear surfaces. Marks have to ask too, in step 2, without a change to the lines.
+
+Something round stands for a smooth shape, however coarse it is: over edges of less than 40 degrees the light goes on evenly.
+The border of its own shadow still has the corners of its faces.
+
+The color is that of `UsdPreviewSurface`, `standard_surface` or OpenPBR. `material.cpp` reads their inputs already, for mirrors, but only
+if a frame draws those; marks are one more reason. A texture counts with its mean at first: marks are too far apart to show more
+than its large areas. A mesh without a material that can be read is white, so that it looks as in the trial.
+
+### Lines
+
+- A place has a number: how far it is along the axis, in the object's axes and the scene's unit of length. A line is where that
+  is a multiple of a step.
+- The step is a power of two of a fixed length, and each pixel has the one that suits the spacing there. A line that
+  belongs to a coarser step goes on, and others fade out, so nothing jumps.
+- The width is the tone times the room between the lines. So a surface seen from the side is not darker than its tone.
+- Lines end where the number jumps, at an outline or a fold.
+
+The trial follows each level through all of the object's pixels, so many levels are slow. The first version goes once over the
+squares between four pixels, finds all levels that pass through each, and joins the pieces. That costs a pass over the pixels and the
+length of the lines, however many levels there are.
+
+The other way is to cut the triangles by the planes and to send the pieces through the visibility of the lines. It is
+exact at any size, and mirrors and clear surfaces would come for free. But a tree has millions of triangles that are smaller
+than a pixel, and the tone would have to be found for each piece all the same. With pixels the cost has a bound. The way is
+open for later, as the numbers and the steps are the same.
+
+### Rings
+
+Where the surface lies almost in a plane of the axis, the lines there take a second axis, and between the two they
+cross for a bit, as an engraver changes direction. Which axis a place has goes by its normal in the object, so it does not
+change with the camera. This is not tried yet.
+
+### Hatching
+
+Engraved lines in pieces. A second number, along the line, says where a stroke ends, with a shift for each line that comes from its
+number. A stroke is there if its place is dark enough, all of it, and gets thin at both ends. So strokes stay in place, too.
+
+### Dots
+
+- They are spread once for each mesh, in an order in which the first so many are always even. A place shows as many as its tone and its
+  size in the picture ask for.
+- That order is kept with the geometry, as the tree for its rays is, and all instances share it. More dots are added when the camera
+  gets closer.
+- A scale that differs along the axes would stretch the pattern. Such an instance has one of its own.
+- Dots outside the picture are left out before anything is asked of them.
+
+### What changes its shape
+
+A mesh that bends moves through the planes, and lines would swim over a figure that walks. The numbers therefore come from its
+points at rest:
+
+1. The primvar `Pref` or `rest` of the mesh, if it has one.
+2. For a mesh that a skeleton or blend shapes move, the points that this starts from.
+3. Else its points as they are, with a warning if they change with time and there are marks.
+
+They have to be refined with a subdivision surface, as texture coordinates are now, but with three numbers in place of two. Dots
+belong to a triangle and a place in it, so they need this only for how they are spread.
+
+### In a viewport
+
+With `Settings::preview`, the tone is found for one pixel in four and with fewer rays, and lines are followed on that. The trial
+also looked at 130 pixels around the picture that only smoke needs. Without them there are 1.6 times fewer pixels at 1200 by 800.
+
+The aim is a tenth of a second for the small scene of the trial at 1200 by 800 in a preview, and no more than twice the time without marks for
+the large one in a final picture. If the first cannot be reached, a preview draws marks only once the camera stands still.
+
+## In steps
+
+Each is a pull request of its own that can be used by itself, but for the first.
+
+1. **The tone.** Built: [surfaceTone](../src/core/surfaceTone.h) with the light and the shadows, and `Placement::shades` for
+   what throws none. It is tested in `src/core` alone, and nothing calls it yet. `npr:marks:shades` comes with the other attributes.
+   It takes 0.1 s for a small scene at 1200 by 800, and 0.65 s for the large one of the trial, whose surfaces were not refined
+   for this.
+2. **Engraving.** The lines in one pass, `LineMarksAPI` with what a prim hands down, pictures and SVG files, and the README. The most work.
+3. **Quick enough.** Measure both scenes, and do the preview.
+4. **Dots.**
+5. **Materials** in the tone.
+6. **Meshes that change their shape.**
+7. **Rings and hatching.** The second axis, and strokes.
+8. **Looks.** A file `styles/marks.usda` with a few that work, such as `Engraved`, `Scratchboard`, `Stippled` and `CharcoalHatched`, and the attributes in the
+   [Line Styles panel](../README.md#styles-in-usdcc).
+
+The code of the trial does not go in. It takes its settings from an environment variable, and the lines are rewritten in step 2.
+
+### Tests
+
+- Without `npr:marks` pictures and files are the same to the byte.
+- A sheet of an even tone has that much ink, at three spacings and seen straight and from the side.
+- No mark lies outside of its object, or over one that is before it.
+- When the camera moves, the same places are followed as in the trial, and no more of them change than there.
+- A tile of a picture has the marks of the whole. So does every run.
+- What a prim hands down, `none` below it, and a change of each attribute while the renderer runs.
+- Instances, a mirrored transform, a mesh without triangles, a camera inside of an object. What has a scale of zero along an axis
+  is not met by rays, so it has no marks, as it hides no lines.
+- A figure that bends keeps its marks in place.
+- Smoke before marks hides them.
+
+### After the first version
+
+- **Lines that follow the curvature**, as in Hertzmann and Zorin's [Illustrating Smooth Surfaces](https://mrl.cs.nyu.edu/publications/illustrating-smooth/).
+  They follow a form better than planes do, on a face or a hand above all. It is a research step: directions have to be smoothed over the
+  mesh, and lines kept evenly apart along them. A trial comes first, beside the second axis of step 7. If the pictures are not clearly
+  better it is not worth its price.
+- **Large areas of black** with lines only where they are needed. They take the same tone.
+- **Strokes of paint** that fill a surface, spread as the dots are.
+- Marks in mirrors and behind clear surfaces, lights of the stage, and textures in full.
+
+## Decided
+
+1. **The light.** One direction, from the upper left unless `npr:marks:light` says otherwise. The first distant light of the stage
+   is what a user would expect in a lit stage, but paint and smoke do not go by that either.
+2. **Asking for marks.** Only on prims, so a whole picture has them by `npr:marks` on its root prim. A setting on
+   `RenderSettings` would be quicker to try from a host, and would put marks on the sky as well.
+3. **The name.** `npr:marks`, beside `npr:volume:marks`. One name for both would be neater, but would change files that are there.
+4. **Material.** 0.5, so dark objects are darker than others and still show their form. With 0 all objects look like plaster, which
+   suits technical drawings.

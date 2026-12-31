@@ -127,7 +127,7 @@ double roundingOf(const pxr::GfRange3d& bounds, const pxr::GfMatrix4d& transform
 constexpr double kGuard = 1.1;
 
 // The triangles a line lies on, which can't hide it: the two at an edge of a mesh, or one of each of
-// two surfaces that meet. -1 where there is none.
+// two surfaces that meet. A triangle is -1 where there is none, and then its instance is that of the other.
 struct Faces
 {
     int instance[2];
@@ -215,7 +215,9 @@ public:
     // Whether something lies between `from`, a point on `faces`, and `to`. Those don't count, nor do
     // triangles in whose plane `from` lies, as far as rounding can tell, nor does what is clear.
     bool occluded(const pxr::GfVec3d& from, const pxr::GfVec3d& to, const Faces& faces) const;
-    // The same, with the clear surfaces on the way.
+    // The same for a way towards a light: what throws no shadow does not count either.
+    bool shaded(const pxr::GfVec3d& from, const pxr::GfVec3d& to, const Faces& faces) const;
+    // As occluded(), with the clear surfaces on the way.
     Sight sight(const pxr::GfVec3d& from, const pxr::GfVec3d& to, const Faces& faces) const;
     // Which part of the way from one place to another is free of surfaces that are not clear. 1 is all of it.
     double firstHit(const pxr::GfVec3d& from, const pxr::GfVec3d& to) const;
@@ -260,8 +262,9 @@ private:
 
     void _buildMesh(Entry& entry);
     // Whether something that is not clear lies on a way, as for occluded(), and what is clear there if `sight` is
-    // not null.
-    bool _trace(const pxr::GfVec3d& from, const pxr::GfVec3d& to, const Faces& faces, Sight* sight) const;
+    // not null. With `isLight` it is something that throws a shadow.
+    bool _trace(const pxr::GfVec3d& from, const pxr::GfVec3d& to, const Faces& faces, Sight* sight,
+                bool isLight = false) const;
     void _sortMeshes();
     // Whether a mesh's parts mirror: the faces without a part first. Empty if none does.
     std::vector<char> _mirrorParts(const Placement& placement) const;

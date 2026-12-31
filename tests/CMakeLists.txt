@@ -298,6 +298,15 @@ foreach(case tones depth surfaces parts nothing borders inside blur whole shapes
     usdcc_npr_test_env(volume.${case})
 endforeach()
 
+# How dark surfaces are, by itself.
+add_executable(surface_tone_test surface_tone_test.cpp)
+target_link_libraries(surface_tone_test PRIVATE usdcc_npr_core)
+set_target_properties(surface_tone_test PROPERTIES BUILD_RPATH "${USDCC_NPR_PXR_ROOT}/lib")
+foreach(case light shadow open round place odd sky parts)
+    add_test(NAME surface_tone.${case} COMMAND surface_tone_test ${case})
+    usdcc_npr_test_env(surface_tone.${case})
+endforeach()
+
 # Volume prims with OpenVDB files, which the test writes.
 if(TARGET hioOpenVDB)
     add_executable(volume_stage_test volume_stage_test.cpp)

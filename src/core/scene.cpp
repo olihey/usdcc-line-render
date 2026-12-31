@@ -47,6 +47,7 @@ struct OcclusionContext
     // The clear surfaces on the way, if someone asks for them. They hide nothing either way.
     Sight* sight = nullptr;
     std::vector<Passage>* passages = nullptr;
+    bool isLight = false;  // what throws no shadow hides nothing then
 };
 
 void ignoreFaces(const RTCFilterFunctionNArguments* args)
@@ -64,7 +65,7 @@ void ignoreFaces(const RTCFilterFunctionNArguments* args)
                                     double(RTCHitN_v(args->hit, args->N, i)));
         if ((int(index) == faces.instance[0] && int(triangle) == faces.triangle[0]) ||
             (int(index) == faces.instance[1] && int(triangle) == faces.triangle[1]) ||
-            (clear > 0.0f && !context->sight))
+            (clear > 0.0f && !context->sight) || (context->isLight && !instance.mesh->placement.shades))
         {
             args->valid[i] = 0;
             continue;
@@ -977,6 +978,11 @@ bool Scene::occluded(const GfVec3d& from, const GfVec3d& to, const Faces& faces)
     return _trace(from, to, faces, nullptr);
 }
 
+bool Scene::shaded(const GfVec3d& from, const GfVec3d& to, const Faces& faces) const
+{
+    return _trace(from, to, faces, nullptr, true);
+}
+
 Sight Scene::sight(const GfVec3d& from, const GfVec3d& to, const Faces& faces) const
 {
     Sight sight;
@@ -984,14 +990,16 @@ Sight Scene::sight(const GfVec3d& from, const GfVec3d& to, const Faces& faces) c
     return sight;
 }
 
-bool Scene::_trace(const GfVec3d& from, const GfVec3d& to, const Faces& faces, Sight* sight) const
+bool Scene::_trace(const GfVec3d& from, const GfVec3d& to, const Faces& faces, Sight* sight,
+                   bool isLight) const
 {
     if (!_top)
         return false;
     const double rounding = std::max(_instances[size_t(faces.instance[0])].rounding,
                                      _instances[size_t(faces.instance[1])].rounding);
     thread_local LastHit last;
-    if (last.commit == _commit && last.hides(from, to, faces, rounding))
+    if (last.commit == _commit && (!isLight || _instances[size_t(last.instance)].mesh->placement.shades) &&
+        last.hides(from, to, faces, rounding))
         return true;
     RTCRay ray = rayBetween(from, to);
 
@@ -1006,6 +1014,7 @@ bool Scene::_trace(const GfVec3d& from, const GfVec3d& to, const Faces& faces, S
     context.way = to - from;
     context.sight = sight;
     context.passages = &passages;
+    context.isLight = isLight;
     RTCOccludedArguments args;
     rtcInitOccludedArguments(&args);
     args.flags = RTCRayQueryFlags(RTC_RAY_QUERY_FLAG_INVOKE_ARGUMENT_FILTER | RTC_RAY_QUERY_FLAG_COHERENT);
