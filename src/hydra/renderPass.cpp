@@ -177,9 +177,10 @@ void HdUsdccNprRenderPass::_Execute(HdRenderPassStateSharedPtr const& renderPass
             if (isKept)
                 return;
         }
-        // A file shows the view it was asked for, so nothing else may be drawn first.
-        // For full-frame stylization, cancel immediately on camera move so the interactive preview updates cleanly.
-        if (!isSame && !styleActive && files.empty() && _renderThread->IsRendering() && _job->FinishBefore(frame))
+        // A file shows the view it was asked for, so nothing else may be drawn first. Nor may a picture that is
+        // rendered for good be one with a full-frame style that ends early (see HdUsdccNprBaseRenderer::Render()).
+        if (!isSame && (!styleActive || isViewport) && files.empty() && _renderThread->IsRendering() &&
+            _job->FinishBefore(frame))
         {
             _isBehind = true;
             return;

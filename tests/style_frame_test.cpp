@@ -7,6 +7,7 @@
 #include "core/styleMix.h"
 #include "viewport.h"
 
+#include <pxr/base/tf/hash.h>
 #include <pxr/imaging/hd/rendererPluginRegistry.h>
 #include <pxr/usd/usdGeom/cube.h>
 #include <pxr/usd/usdGeom/xform.h>
@@ -1233,12 +1234,86 @@ int testHydraSwitch()
     return worst > 0.05 ? fail("a style after another one looks different") : 0;
 }
 
+UsdStageRefPtr makeLitBox()
+{
+    UsdStageRefPtr stage = newStage();
+    UsdGeomCube cube = UsdGeomCube::Define(stage, SdfPath("/Box"));
+    cube.CreateSizeAttr().Set(4.0);
+    cube.CreateDisplayColorAttr().Set(VtVec3fArray{GfVec3f(0.8f, 0.3f, 0.2f)});
+    UsdGeomXformCommonAPI(cube).SetRotate(GfVec3f(25.0f, 35.0f, 0.0f));
+    UsdLuxDomeLight::Define(stage, SdfPath("/Dome")).CreateIntensityAttr().Set(0.7f);
+    return stage;
+}
+
+// A stage says how many samples its pictures of usdcc Render get. The base render has as many as
+// `npr:style:baseSamples` says all the same.
+int testHydraStageSamples()
+{
+    if (!HdRendererPluginRegistry::GetInstance().GetOrCreateRendererPlugin(TfToken("HdUcrRendererPlugin")))
+        return kSkipped;
+    UsdStageRefPtr stage = makeLitBox();
+    UsdRenderSettings settings = UsdRenderSettings::Define(stage, SdfPath("/Render/Settings"));
+    settings.GetPrim().CreateAttribute(TfToken("ucr:maxSamples"), SdfValueTypeNames->Int).Set(64);
+    settings.GetPrim().CreateAttribute(TfToken("ucr:minSamples"), SdfValueTypeNames->Int).Set(64);
+    settings.GetPrim().CreateAttribute(TfToken("npr:style:mode"), SdfValueTypeNames->Token).Set(TfToken("comic"));
+    settings.GetPrim().CreateAttribute(TfToken("npr:style:baseDenoise"), SdfValueTypeNames->Bool).Set(false);
+
+    Viewport viewport(stage, SdfPath("/Camera"));
+    viewport.activate("/Render/Settings");
+    for (const int samples : {3, 1, 5})
+    {
+        viewport.set("npr:style:baseSamples", VtValue(samples));
+        viewport.render();
+        check(viewport.stat("baseSamples") == samples,
+              "the base render has " + std::to_string(samples) + " samples, not the stage's 64: " +
+                  std::to_string(viewport.stat("baseSamples")));
+    }
+    return failures > 0;
+}
+
+// A viewport that moves on before a picture is whole, as one that plays an animation does, shows pictures on the way.
+int testHydraMoving()
+{
+    if (!HdRendererPluginRegistry::GetInstance().GetOrCreateRendererPlugin(TfToken("HdUcrRendererPlugin")))
+        return kSkipped;
+    UsdStageRefPtr stage = makeLitBox();
+    Viewport viewport(stage, SdfPath("/Camera"));
+    viewport.set("npr:style:mode", VtValue(TfToken("comic")));
+    // More than any step here has the time for.
+    viewport.set("npr:style:baseSamples", VtValue(4096));
+    viewport.set("npr:style:baseDenoise", VtValue(false));
+    viewport.set("npr:style:lineMix", VtValue(0.0f));
+
+    const UsdGeomXformCommonAPI box(stage->GetPrimAtPath(SdfPath("/Box")));
+    std::vector<size_t> seen;
+    const auto start = std::chrono::steady_clock::now();
+    for (int i = 0; seen.size() < 4 && std::chrono::steady_clock::now() - start < std::chrono::seconds(20); ++i)
+    {
+        box.SetRotate(GfVec3f(25.0f, 35.0f + 0.5f * float(i), 0.0f));
+        viewport.step();
+        size_t hash = 0;
+        for (const float value : viewport.color())
+            hash = TfHash::Combine(hash, value);
+        if (std::find(seen.begin(), seen.end(), hash) == seen.end())
+            seen.push_back(hash);
+        std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    // The first one is the empty buffer.
+    check(seen.size() >= 4, "pictures are shown while the box turns: " + std::to_string(seen.size() - 1));
+    check(!viewport.isDone(), "none of them is taken for the whole one");
+    // And once it rests, the whole one.
+    viewport.set("npr:style:baseSamples", VtValue(8));
+    viewport.render();
+    check(viewport.stat("baseSamples") == 8, "the picture at rest is whole");
+    return failures > 0;
+}
+
 }  // namespace
 
 int main(int argc, char** argv)
 {
     if (argc < 2)
-        return fail("usage: style_frame_test <metal_watercolor|metal_painterly|metal_all_styles|metal_smoke|palette|metal_pixel|metal_hatching|settle_volumes|object_styles|metal_objects|object_edges|metal_edges|hydra_unbound|hydra_objects|hydra_instances|hydra_switch|metal_stylit|hydra_watercolor|hydra_painterly|hydra_stylit|hydra_mode <mode>>");
+        return fail("usage: style_frame_test <metal_watercolor|metal_painterly|metal_all_styles|metal_smoke|palette|metal_pixel|metal_hatching|settle_volumes|object_styles|metal_objects|object_edges|metal_edges|hydra_unbound|hydra_objects|hydra_instances|hydra_switch|hydra_stage_samples|hydra_moving|metal_stylit|hydra_watercolor|hydra_painterly|hydra_stylit|hydra_mode <mode>>");
     const std::string which = argv[1];
     if (which == "metal_watercolor")
         return testMetalWatercolor();
@@ -1274,6 +1349,10 @@ int main(int argc, char** argv)
         return testHydraInstances();
     if (which == "hydra_switch")
         return testHydraSwitch();
+    if (which == "hydra_stage_samples")
+        return testHydraStageSamples();
+    if (which == "hydra_moving")
+        return testHydraMoving();
     if (which == "hydra_watercolor")
         return testHydraUcr("watercolor");
     if (which == "hydra_painterly")

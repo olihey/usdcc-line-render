@@ -129,6 +129,7 @@ VtDictionary HdUsdccNprRenderDelegate::GetRenderStats() const
             {"volumeStrengths", byPath(stats.volumes.strengths)},
             {"volumeHottest", byPath(stats.volumes.hottest)},
             {"materialsRead", VtValue(_renderParam->GetReadMaterials())},
+            {"baseSamples", VtValue(_baseRenderer.GetSamples())},
             {"seconds", VtValue(stats.seconds)}};
 }
 

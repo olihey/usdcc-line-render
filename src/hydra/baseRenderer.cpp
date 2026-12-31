@@ -9,8 +9,10 @@
 #include <pxr/base/tf/staticTokens.h>
 #include <pxr/base/work/loops.h>
 #include <pxr/imaging/cameraUtil/framing.h>
+#include <pxr/imaging/hd/filteringSceneIndex.h>
 #include <pxr/imaging/hd/instancedBySchema.h>
 #include <pxr/imaging/hd/instancerTopologySchema.h>
+#include <pxr/imaging/hd/renderSettingsSchema.h>
 #include <pxr/imaging/hd/rendererPluginRegistry.h>
 #include <pxr/imaging/hd/sceneIndexPluginRegistry.h>
 #include <pxr/imaging/hd/tokens.h>
@@ -38,6 +40,7 @@ TF_DEFINE_PRIVATE_TOKENS(_tokens,
     ((ucrDenoise, "ucr:denoise"))
     ((ucrViewportDenoise, "ucr:viewportDenoise"))
     ((ucrInteractiveDenoise, "ucr:interactiveDenoise"))
+    ((ucrInteractivePixelSize, "ucr:interactivePixelSize"))
     ((ucrFrameBudgetMs, "ucr:frameBudgetMs"))
     ((ucrSeed, "ucr:seed"))
     ((albedo, "albedo"))
@@ -106,10 +109,117 @@ void CopyIntBuffer(HdRenderBuffer* buffer, std::vector<int32_t>* dst)
     buffer->Unmap();
 }
 
+// What the base render is asked for here, by the settings of this renderer (`npr:style:baseSamples` and so on) and by
+// how a picture is drawn in steps. hdUcr lets the stage's RenderSettings prim decide over what it is told, so a stage
+// that says how many samples its own pictures of usdcc Render get would say it for every base render too.
+bool IsOwnSetting(TfToken const& name)
+{
+    return name == _tokens->ucrMaxSamples || name == _tokens->ucrMinSamples || name == _tokens->ucrNoiseThreshold ||
+           name == _tokens->ucrDenoise || name == _tokens->ucrViewportDenoise ||
+           name == _tokens->ucrInteractiveDenoise || name == _tokens->ucrInteractivePixelSize ||
+           name == _tokens->ucrFrameBudgetMs || name == _tokens->ucrSeed;
+}
+
+// A container with one of its members replaced.
+class ReplacedMember final : public HdContainerDataSource
+{
+public:
+    HD_DECLARE_DATASOURCE(ReplacedMember);
+
+    TfTokenVector GetNames() override { return _input->GetNames(); }
+    HdDataSourceBaseHandle Get(TfToken const& name) override { return name == _name ? _member : _input->Get(name); }
+
+private:
+    ReplacedMember(HdContainerDataSourceHandle const& input, TfToken const& name, HdDataSourceBaseHandle const& member)
+        : _input(input), _name(name), _member(member)
+    {
+    }
+
+    HdContainerDataSourceHandle _input;
+    TfToken _name;
+    HdDataSourceBaseHandle _member;
+};
+
+// The namespaced settings of a RenderSettings prim without those of IsOwnSetting().
+class StageSettings final : public HdContainerDataSource
+{
+public:
+    HD_DECLARE_DATASOURCE(StageSettings);
+
+    TfTokenVector GetNames() override
+    {
+        TfTokenVector names = _input->GetNames();
+        names.erase(std::remove_if(names.begin(), names.end(), IsOwnSetting), names.end());
+        return names;
+    }
+    HdDataSourceBaseHandle Get(TfToken const& name) override
+    {
+        return IsOwnSetting(name) ? nullptr : _input->Get(name);
+    }
+
+private:
+    explicit StageSettings(HdContainerDataSourceHandle const& input) : _input(input) {}
+
+    HdContainerDataSourceHandle _input;
+};
+
+TF_DECLARE_REF_PTRS(BaseSettingsSceneIndex);
+
+// The scene as the base render gets it: all of a stage's settings for usdcc Render but those of IsOwnSetting().
+class BaseSettingsSceneIndex final : public HdSingleInputFilteringSceneIndexBase
+{
+public:
+    static BaseSettingsSceneIndexRefPtr New(HdSceneIndexBaseRefPtr const& input)
+    {
+        return TfCreateRefPtr(new BaseSettingsSceneIndex(input));
+    }
+
+    HdSceneIndexPrim GetPrim(SdfPath const& path) const override
+    {
+        HdSceneIndexPrim prim = _GetInputSceneIndex()->GetPrim(path);
+        if (prim.primType != HdPrimTypeTokens->renderSettings || !prim.dataSource)
+            return prim;
+        HdContainerDataSourceHandle const settings =
+            HdRenderSettingsSchema::GetFromParent(prim.dataSource).GetContainer();
+        HdContainerDataSourceHandle const namespaced =
+            settings ? HdContainerDataSource::Cast(settings->Get(HdRenderSettingsSchemaTokens->namespacedSettings))
+                     : nullptr;
+        if (namespaced)
+            prim.dataSource = ReplacedMember::New(
+                prim.dataSource, HdRenderSettingsSchemaTokens->renderSettings,
+                ReplacedMember::New(settings, HdRenderSettingsSchemaTokens->namespacedSettings,
+                                    StageSettings::New(namespaced)));
+        return prim;
+    }
+    SdfPathVector GetChildPrimPaths(SdfPath const& path) const override
+    {
+        return _GetInputSceneIndex()->GetChildPrimPaths(path);
+    }
+
+protected:
+    explicit BaseSettingsSceneIndex(HdSceneIndexBaseRefPtr const& input) : HdSingleInputFilteringSceneIndexBase(input)
+    {
+    }
+
+    void _PrimsAdded(HdSceneIndexBase const&, HdSceneIndexObserver::AddedPrimEntries const& entries) override
+    {
+        _SendPrimsAdded(entries);
+    }
+    void _PrimsRemoved(HdSceneIndexBase const&, HdSceneIndexObserver::RemovedPrimEntries const& entries) override
+    {
+        _SendPrimsRemoved(entries);
+    }
+    void _PrimsDirtied(HdSceneIndexBase const&, HdSceneIndexObserver::DirtiedPrimEntries const& entries) override
+    {
+        _SendPrimsDirtied(entries);
+    }
+};
+
 // Applies hdUcr's renderer-specific scene index plugins without re-running app/all-renderer
 // scene indices that already ran upstream of the host's terminal scene index.
 HdSceneIndexBaseRefPtr AppendUcrSceneIndices(HdSceneIndexBaseRefPtr scene)
 {
+    scene = BaseSettingsSceneIndex::New(scene);
     auto& reg = HdSceneIndexPluginRegistry::GetInstance();
     static const TfToken plugins[] = {
         TfToken("HdUcr_ExtComputationSceneIndexPlugin"),
@@ -190,6 +300,9 @@ bool HdUsdccNprBaseRenderer::_EnsureInitialized(HdSceneIndexBaseRefPtr const& te
     _SetUcrSettingIfChanged(_tokens->ucrBackend, VtValue(std::string("auto")));
     _SetUcrSettingIfChanged(_tokens->ucrViewportDenoise, VtValue(false));
     _SetUcrSettingIfChanged(_tokens->ucrInteractiveDenoise, VtValue(false));
+    // Without those frames a change is shown in blocks of pixels first, which takes a call that no picture here is
+    // made of.
+    _SetUcrSettingIfChanged(_tokens->ucrInteractivePixelSize, VtValue(1));
     _SetUcrSettingIfChanged(_tokens->ucrFrameBudgetMs, VtValue(250));
 
     _ucrRenderIndex.reset(HdRenderIndex::New(_ucrDelegate.Get(), HdDriverVector{}));
@@ -430,10 +543,10 @@ void HdUsdccNprBaseRenderer::_CopyPoolToBuffers(const BufferPool& pool, usdcc_np
     }
 }
 
-bool HdUsdccNprBaseRenderer::Render(HdRenderPassStateSharedPtr const& sourcePassState, TfTokenVector const& renderTags,
-                                    int width, int height, const usdcc_npr::Settings& settings,
-                                    bool isViewport, const std::function<bool()>& cancelled,
-                                    usdcc_npr::StyleBuffers* outBuffers, const ProgressCallback& onProgress)
+HdUsdccNprBaseRenderer::Result HdUsdccNprBaseRenderer::Render(
+    HdRenderPassStateSharedPtr const& sourcePassState, TfTokenVector const& renderTags, int width, int height,
+    const usdcc_npr::Settings& settings, bool isViewport, const std::function<bool()>& cancelled,
+    usdcc_npr::StyleBuffers* outBuffers, const ProgressCallback& onProgress, const std::function<bool()>& isOutdated)
 {
     HdSceneIndexBaseRefPtr terminalSceneIndex;
     {
@@ -442,9 +555,9 @@ bool HdUsdccNprBaseRenderer::Render(HdRenderPassStateSharedPtr const& sourcePass
     }
     std::lock_guard<std::mutex> lock(_renderMutex);
     if (!outBuffers || width <= 0 || height <= 0 || !sourcePassState)
-        return false;
+        return Result::kFailed;
     if (!_EnsureInitialized(terminalSceneIndex))
-        return false;
+        return Result::kFailed;
 
     const usdcc_npr::FrameStyleSettings& styleSettings = settings.frameStyle;
     SdfPathVector objectStyles;
@@ -557,24 +670,29 @@ bool HdUsdccNprBaseRenderer::Render(HdRenderPassStateSharedPtr const& sourcePass
             for (int iter = 0; iter < 64; ++iter)
             {
                 if (cancelled && cancelled())
-                    return false;
+                    return Result::kFailed;
                 _ucrRenderPass->Execute(previewPassState, renderTags);
                 if (_ucrRenderPass->IsConverged())
                     break;
             }
             if (cancelled && cancelled())
-                return false;
+                return Result::kFailed;
 
             usdcc_npr::StyleBuffers previewBuffers;
             previewBuffers.volumeIds = _VolumeIds();
             previewBuffers.objectStyles = _FindObjectStyles(objectStyles);
             _CopyPoolToBuffers(_previewPool, &previewBuffers);
             onProgress(previewBuffers, 1, false);
+            if (isOutdated && isOutdated())
+            {
+                _samples = 1;
+                return Result::kPreview;
+            }
         }
     }
 
     if (!_AllocatePool(&_fullPool, "/HdUsdccNprBaseAov/buf_", width, height, needLpes))
-        return false;
+        return Result::kFailed;
 
     _SetUcrSettingIfChanged(_tokens->ucrMaxSamples, VtValue(samples));
     _SetUcrSettingIfChanged(_tokens->ucrMinSamples, VtValue(std::min(samples, 16)));
@@ -597,13 +715,21 @@ bool HdUsdccNprBaseRenderer::Render(HdRenderPassStateSharedPtr const& sourcePass
     size_t nextMilestoneIdx = 0;
     auto lastEmit = std::chrono::steady_clock::now();
 
+    bool isPartial = false;
     for (int iter = 0; iter < 10000; ++iter)
     {
         if (cancelled && cancelled())
-            return false;
+            return Result::kFailed;
         _ucrRenderPass->Execute(passState, renderTags);
         if (_ucrRenderPass->IsConverged())
             break;
+        // What there is of it is the picture of this frame, once it has a sample of every pixel.
+        if (isOutdated && !canReuseConverged &&
+            VtDictionaryGet<int>(_ucrDelegate->GetRenderStats(), "samples", VtDefault = 0) > 0 && isOutdated())
+        {
+            isPartial = true;
+            break;
+        }
 
         if (isViewport && onProgress && !canReuseConverged)
         {
@@ -627,13 +753,14 @@ bool HdUsdccNprBaseRenderer::Render(HdRenderPassStateSharedPtr const& sourcePass
         }
     }
     if (cancelled && cancelled())
-        return false;
+        return Result::kFailed;
 
     _lastKey = key;
-    _hasCompletedRender = true;
+    _hasCompletedRender = !isPartial;
+    _samples = VtDictionaryGet<int>(_ucrDelegate->GetRenderStats(), "samples", VtDefault = 0);
     _CopyPoolToBuffers(_fullPool, outBuffers);
     _fullGeneration = outBuffers->baseGeneration;
-    return true;
+    return isPartial ? Result::kPartial : Result::kWhole;
 }
 
 PXR_NAMESPACE_CLOSE_SCOPE

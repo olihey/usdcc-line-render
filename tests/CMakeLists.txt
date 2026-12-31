@@ -408,7 +408,8 @@ set_target_properties(style_frame_test PROPERTIES BUILD_RPATH "${USDCC_NPR_PXR_R
 add_dependencies(style_frame_test hdUsdccNpr)
 foreach(case metal_watercolor metal_painterly metal_all_styles metal_stylit metal_smoke metal_pixel metal_hatching
         palette settle_volumes object_styles metal_objects object_edges metal_edges hydra_unbound
-        hydra_watercolor hydra_painterly hydra_stylit hydra_switch hydra_objects hydra_instances)
+        hydra_watercolor hydra_painterly hydra_stylit hydra_switch hydra_objects hydra_instances hydra_stage_samples
+        hydra_moving)
     add_test(NAME style_frame.${case} COMMAND style_frame_test ${case})
     usdcc_npr_test_env(style_frame.${case})
     set_tests_properties(style_frame.${case} PROPERTIES SKIP_RETURN_CODE 77)
