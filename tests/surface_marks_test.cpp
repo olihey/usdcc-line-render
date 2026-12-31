@@ -7,6 +7,7 @@
 #include <pxr/base/gf/rotation.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdio>
 #include <functional>
@@ -221,7 +222,7 @@ void testInside()
         std::vector<int> seen(500 * 500, -1);
         const std::vector<char> all(things.scene.instances().size(), 1);
         SurfaceTone tone;
-        findSurfaceTone(things.scene, frame, all, kAslant, kGoOn, &tone);
+        findTone(things.scene, frame, all, kAslant, kGoOn, &tone);
         for (size_t i = 0; i < seen.size(); ++i)
             if (tone.places[i].instance >= 0)
                 seen[i] = things.scene.instances()[size_t(tone.places[i].instance)].mesh->placement.primId;
@@ -256,9 +257,9 @@ double changedOf(Things* things, const Frame& from, const Frame& to)
     const Image a = draw(&things->scene, from);
     SurfaceTone first, second;
     const std::vector<char> all(things->scene.instances().size(), 1);
-    findSurfaceTone(things->scene, from, all, kAslant, kGoOn, &first);
+    findTone(things->scene, from, all, kAslant, kGoOn, &first);
     const Image b = draw(&things->scene, to);
-    findSurfaceTone(things->scene, to, all, kAslant, kGoOn, &second);
+    findTone(things->scene, to, all, kAslant, kGoOn, &second);
     size_t count = 0, changed = 0;
     for (int y = 0; y < from.height; ++y)
         for (int x = 0; x < from.width; ++x)
@@ -491,13 +492,50 @@ void testOdd()
     check(!render(stopped.scene, frame, [&] { return ++calls > 3; }, &image, &stats), "it stops when asked to");
 }
 
+// A preview has the same lines, with a tone from fewer rays.
+void testPreview()
+{
+    Things things;
+    things.add(ball(60, 1.0), engraved(), {GfMatrix4d().SetTranslate(GfVec3d(0.3, 0.2, 0.2))});
+    things.add(sheet(1.7f, -1.0f), engraved());
+    const Frame whole = marksOnly(frameOf(400, 400, false));
+    Frame quick = whole;
+    quick.settings.preview = true;
+    const Image a = draw(&things.scene, whole), b = draw(&things.scene, quick);
+    size_t off = 0;
+    for (int y = 0; y < 400; ++y)
+        for (int x = 0; x < 400; ++x)
+            off += std::abs(inkAt(a, x, y) - inkAt(b, x, y)) > 0.5f;
+    check(a.color != b.color && off < 160000 / 50, "a preview is a bit different: " + std::to_string(off));
+    check(isNear(inkOf(a), inkOf(b), 0.01), "with as much ink: " + text(inkOf(a)) + " and " + text(inkOf(b)));
+    double most = 0.0;
+    for (int i = 0; i < 4; ++i)
+        most = std::max(most, changedOf(&things, turned(quick, i * 1.0), turned(quick, i * 1.0 + 1.0)));
+    check(most < 0.1, "a turn of a degree changes little there, too: " + text(most));
+    check(fileOf(&things.scene, whole) == fileOf(&things.scene, quick), "a file is the same");
+
+    // Wherever it is stopped, it says so, and the next picture is whole.
+    size_t stops = 0;
+    for (int last = 1; last < 20000; last = last * 3 / 2 + 1)
+    {
+        std::atomic<int> calls{0};
+        Image image;
+        RenderStats stats;
+        if (render(things.scene, whole, [&] { return ++calls > last; }, &image, &stats))
+            break;
+        ++stops;
+    }
+    check(stops > 5 && draw(&things.scene, whole).color == a.color, "stopped anywhere, it starts again: " + std::to_string(stops));
+}
+
 }  // namespace
 
 int main(int argc, char** argv)
 {
     const std::map<std::string, void (*)()> cases = {{"ink", testInk},     {"inside", testInside}, {"still", testStill},
                                                      {"parts", testParts}, {"file", testFile},     {"clear", testClear},
-                                                     {"odd", testOdd},     {"ends", testEnds},     {"fold", testFold}};
+                                                     {"odd", testOdd},     {"ends", testEnds},     {"fold", testFold},
+                                                     {"preview", testPreview}};
     const auto found = argc > 1 ? cases.find(argv[1]) : cases.end();
     if (found == cases.end())
     {

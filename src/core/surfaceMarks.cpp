@@ -58,8 +58,9 @@ struct Look
     float spacing = 0.0f, width = 0.0f;
     bool isOfLight = false;
     int layers = 1;
-    GfVec3d axes[2];
-    GfMatrix4d toOwn;  // from the mesh's space to the object's own axes, in the scene's unit
+    GfVec3d axes[2], axesInWorld[2];
+    GfMatrix4d toOwn;   // from the mesh's space to the object's own axes, in the scene's unit
+    GfMatrix4d toView;  // from there
     double least = 0.0;  // of the distance between places that rounding does not make
 };
 
@@ -85,6 +86,7 @@ struct Crossing
     uint64_t edge = 0;
     double number = 0.0;
     GfVec2f p{0.0f};
+    float part = 0.0f;  // of the way, from the left or the lower pixel
     float dark = 0.0f, depth = 1.0f;
     float room = 0.0f;  // how much of the picture the line has for itself. 0 where it is not there
     GfVec3f own{0.0f};
@@ -93,6 +95,14 @@ struct Crossing
 
 // The two crossings of a square of four pixels that a line goes through follow each other.
 using Crossings = std::vector<Crossing>;
+
+// One that goes around has its first crossing again at its end.
+struct Line
+{
+    std::vector<Crossing*> on;
+    bool isRing = false;
+    int layer = 0;
+};
 
 // How many times a number is even.
 int evenness(int64_t number)
@@ -170,7 +180,7 @@ public:
         _fine.width += 2 * _margin;
         _fine.height += 2 * _margin;
         _fine.window.Translate(GfVec2i(_margin));
-        if (!findSurfaceTone(_scene, _fine, wanted, _frame.settings.markLight, cancelled, &_tone))
+        if (!findSurfaces(_scene, _fine, wanted, cancelled, &_tone))
             return false;
         _readCamera();
         _slopes.assign(_tone.places.size(), {});
@@ -184,17 +194,44 @@ public:
         const size_t before = strokes->strokes.size();
         for (const auto& [instance, look] : _looks)
             _layers = std::max(_layers, look.layers);
+        std::vector<Crossings> ofLayers(static_cast<size_t>(_layers));
+        std::vector<Line> lines;
         for (int layer = 0; layer < _layers; ++layer)
         {
             std::vector<Crossings> rows(size_t(_tone.height - 1));
             if (!_forRows(_tone.height - 1, cancelled, [&](int y) { _cross(y, layer, &rows[size_t(y)]); }))
                 return false;
-            Crossings all;
             for (const Crossings& row : rows)
-                all.insert(all.end(), row.begin(), row.end());
-            _join(all, layer, strokes);
+                ofLayers[size_t(layer)].insert(ofLayers[size_t(layer)].end(), row.begin(), row.end());
+            _join(&ofLayers[size_t(layer)], layer, &lines);
             if (cancelled && cancelled())
                 return false;
+        }
+
+        // Where lines are is known without the tone, and that takes far longer than they do. So it is found only for the
+        // pixels beside them.
+        std::vector<char> isBeside(_tone.places.size(), 0);
+        for (const Line& line : lines)
+            for (const Crossing* const crossing : line.on)
+                isBeside[_startOf(*crossing)] = isBeside[_endOf(*crossing)] = 1;
+        if (!findSurfaceTone(_scene, _fine, wanted, _frame.settings.markLight,
+                             _frame.settings.preview ? kPreviewToneRays : kToneRays, isBeside, cancelled, &_tone))
+            return false;
+        std::vector<Strokes> marks(lines.size());
+        if (!_forRows(int(lines.size()), cancelled, [&](int i) { _addLine(lines[size_t(i)], &marks[size_t(i)]); }))
+            return false;
+        size_t line = strokes->strokes.empty() ? 0 : strokes->strokes.back().line + 1;
+        for (const Strokes& some : marks)
+        {
+            const size_t first = strokes->points.size();
+            strokes->points.insert(strokes->points.end(), some.points.begin(), some.points.end());
+            for (Stroke stroke : some.strokes)
+            {
+                stroke.begin += first;
+                stroke.end += first;
+                stroke.line = line++;
+                strokes->strokes.push_back(stroke);
+            }
         }
         *count = strokes->strokes.size() - before;
         return true;
@@ -265,7 +302,12 @@ private:
             if (across.GetLength() < 0.1)
                 across = GfCross(axis, GfVec3d(0.0, 1.0, 0.0));
             look.axes[1] = across.GetNormalized();
-            look.toOwn = instance.transform * instance.transform.RemoveScaleShear().GetInverse();
+            // The object's own axes are only turned.
+            const GfMatrix4d turned = instance.transform.RemoveScaleShear();
+            for (int k = 0; k < 2; ++k)
+                look.axesInWorld[k] = turned.TransformDir(look.axes[k]);
+            look.toOwn = instance.transform * turned.GetInverse();
+            look.toView = turned * _fine.view;
             look.least = 16.0 * instance.rounding;
             _widest = std::max(_widest, double(look.width));
             _looks.emplace(int(i), look);
@@ -275,6 +317,13 @@ private:
         for (const auto& [i, look] : _looks)
             _lookOfInstance[size_t(i)] = &look;
         return wanted;
+    }
+
+    // The pixels that a crossing is between.
+    static size_t _startOf(const Crossing& crossing) { return size_t(crossing.edge / 2); }
+    size_t _endOf(const Crossing& crossing) const
+    {
+        return _startOf(crossing) + (crossing.edge % 2 == 1 ? size_t(_tone.width) : 1);
     }
 
     size_t _indexOf(int x, int y) const { return size_t(y) * size_t(_tone.width) + size_t(x); }
@@ -364,9 +413,7 @@ private:
         corner.instance = place.instance;
         corner.own = look->toOwn.Transform(GfVec3d(place.own));
         corner.number[0] = GfDot(corner.own, look->axes[layer]);
-        // The axis as a direction in the world: the object's own axes are only turned.
-        const GfMatrix4d& transform = _scene.instances()[size_t(place.instance)].transform;
-        const GfVec3d axis = transform.RemoveScaleShear().TransformDir(look->axes[layer]);
+        const GfVec3d& axis = look->axesInWorld[layer];
         GfVec3d right, up;
         _stepsAt(x, y, _worldAt(x, y), &right, &up);
         corner.change[0] = float(std::hypot(GfDot(right, axis), GfDot(up, axis)));
@@ -478,7 +525,7 @@ private:
         const auto between = [&](float one, float other) { return one + (other - one) * part; };
         Crossing crossing;
         crossing.p = GfVec2f(between(float(fromX), float(toX)) + 0.5f, between(float(fromY), float(toY)) + 0.5f);
-        crossing.dark = between(_tone.dark.at(fromX, fromY), _tone.dark.at(toX, toY));
+        crossing.part = part;
         crossing.depth = between(from.depth, to.depth);
         crossing.own = GfVec3f(a.own + (b.own - a.own) * t);
         crossing.face =
@@ -502,39 +549,40 @@ private:
         return tone < kFirstTone ? 0.0f : std::pow(tone, 1.25f);
     }
 
-    void _join(const Crossings& all, int layer, Strokes* strokes)
+    // Leaves out the lines that are too short or too thin for a mark, however dark it is there.
+    void _join(Crossings* crossings, int layer, std::vector<Line>* lines) const
     {
+        Crossings& all = *crossings;
         const std::vector<int> partners = partnersOf(all);
         std::vector<char> isUsed(all.size() / 2, 0);
-        std::vector<const Crossing*> line;
-        const auto follow = [&](size_t start) {
-            line.clear();
-            line.push_back(&all[start]);
-            size_t at = start;
-            while (true)
+        const auto follow = [&](size_t start, bool isRing) {
+            Line line{{&all[start]}, isRing, layer};
+            double length = 0.0;
+            float room = all[start].room;
+            for (size_t at = start;; at = size_t(partners[at]))
             {
                 isUsed[at / 2] = 1;
                 at ^= 1;
-                line.push_back(&all[at]);
+                length += double((all[at].p - line.on.back()->p).GetLength());
+                room = std::max(room, all[at].room);
+                line.on.push_back(&all[at]);
                 if (partners[at] < 0 || isUsed[size_t(partners[at]) / 2])
-                    return;
-                at = size_t(partners[at]);
+                    break;
             }
+            const Look& look = _lookOf(all[start]);
+            if (length >= kShortest * _scale && _widthOf(room, 1.0f, look) >= float(kThinnest * _scale))
+                lines->push_back(std::move(line));
         };
         // Those with an end first. What is left goes around.
         for (size_t i = 0; i < all.size(); ++i)
             if (partners[i] < 0 && !isUsed[i / 2])
-            {
-                follow(i);
-                _addLine(line, false, layer, strokes);
-            }
+                follow(i, false);
         for (size_t i = 0; i < all.size(); i += 2)
             if (!isUsed[i / 2])
-            {
-                follow(i);
-                _addLine(line, true, layer, strokes);
-            }
+                follow(i, true);
     }
+
+    static float _widthOf(float room, float share, const Look& look) { return look.width * room / look.spacing * share; }
 
     const Look& _lookOf(const Crossing& crossing) const { return *_lookOf(_pixelOf(crossing.p)[0], _pixelOf(crossing.p)[1]); }
     GfVec2i _pixelOf(const GfVec2f& p) const
@@ -550,9 +598,16 @@ private:
         const Crossing* on;
     };
 
-    // Cuts a line into the pieces that leave a mark. One that goes around has its first crossing again at its end.
-    void _addLine(const std::vector<const Crossing*>& line, bool isRing, int layer, Strokes* strokes)
+    // Finds how dark it is along a line, and cuts it into the pieces that leave a mark.
+    void _addLine(const Line& whole, Strokes* strokes) const
     {
+        const std::vector<Crossing*>& line = whole.on;
+        const bool isRing = whole.isRing;
+        for (Crossing* const crossing : line)
+        {
+            const float from = _tone.dark.values[_startOf(*crossing)], to = _tone.dark.values[_endOf(*crossing)];
+            crossing->dark = from + (to - from) * crossing->part;
+        }
         const Look& look = _lookOf(*line.front());
         const size_t count = line.size();
         std::vector<double> along(count, 0.0);
@@ -578,7 +633,7 @@ private:
             for (size_t j = i + 1; j < count && take(j); ++j)
             {
             }
-            widths[i] = look.width * line[i]->room / look.spacing * _shareOf(float(sum / weights), layer, look);
+            widths[i] = _widthOf(line[i]->room, _shareOf(float(sum / weights), whole.layer, look), look);
         }
         const float thinnest = float(kThinnest * _scale);
         const auto isThere = [&](size_t i) { return widths[i] >= thinnest; };
@@ -627,7 +682,7 @@ private:
     }
 
     void _addMark(const std::vector<Point>& all, bool startsAtEdge, bool endsAtEdge, bool isRing, const Look& look,
-                  Strokes* strokes)
+                  Strokes* strokes) const
     {
         if (all.size() < 2)
             return;
@@ -653,12 +708,10 @@ private:
             points.back() = points.front();
 
         const Instance& instance = _scene.instances()[size_t(_tone.at(_pixelOf(all[0].p)[0], _pixelOf(all[0].p)[1]).instance)];
-        const size_t line = strokes->strokes.empty() ? 0 : strokes->strokes.back().line + 1;
-        Stroke stroke{strokes->points.size(), 0, look.style, line, isClosed, !isClosed, !isClosed, {kEndPoint, kEndPoint}};
+        Stroke stroke{strokes->points.size(), 0, look.style, 0, isClosed, !isClosed, !isClosed, {kEndPoint, kEndPoint}};
         const float usual = look.width;
         const float unit = float(1.0 / _finer[1]);
         float distance = 0.0f;
-        const GfMatrix4d toView = _viewOf(instance);
         for (size_t i = 0; i < points.size(); ++i)
         {
             const Crossing& on = *points[i].on;
@@ -675,17 +728,12 @@ private:
             point.primId = instance.mesh->placement.primId;
             point.instanceId = instance.index;
             point.elementId = on.face;
-            const double away = _isParallel ? 1.0 : std::max(-toView.Transform(GfVec3d(on.own))[2], 1e-9);
+            const double away = _isParallel ? 1.0 : std::max(-look.toView.Transform(GfVec3d(on.own))[2], 1e-9);
             point.place = GfVec4d(on.own[0], on.own[1], on.own[2], 1.0) / away;
             strokes->points.push_back(point);
         }
         stroke.end = strokes->points.size();
         strokes->strokes.push_back(stroke);
-    }
-
-    GfMatrix4d _viewOf(const Instance& instance) const
-    {
-        return instance.transform.RemoveScaleShear() * _fine.view;
     }
 
     // Makes a mark end where its object does, on both sides of it: a wide line that runs into an outline at an angle
