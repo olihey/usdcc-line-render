@@ -378,6 +378,107 @@ void testParts()
     check(isSame, "a tile has what the whole has there");
 }
 
+// A dark material makes a surface darker, as much as its marks say.
+void testMaterial()
+{
+    check(isNear(lightnessOf(0.8), 1.0, 1e-9) && lightnessOf(1.0) == 1.0 && lightnessOf(0.0) == 0.0 &&
+              lightnessOf(-1.0) == 0.0,
+          "white paint is as light as paper, and black is not light at all");
+    // The middle grey of a photographer looks half as light as white.
+    check(isNear(lightnessOf(0.18), 0.54, 0.01), "a middle grey is " + text(lightnessOf(0.18)));
+    double last = 0.0;
+    bool isRising = true;
+    for (int i = 1; i <= 80; ++i)
+    {
+        isRising = isRising && lightnessOf(i / 100.0) > last;
+        last = lightnessOf(i / 100.0);
+    }
+    check(isRising, "a brighter one is lighter");
+
+    const SdfPath grey("/Grey"), black("/Black");
+    // A sheet whose second triangle may have a material of its own.
+    const auto place = [&](Scene* scene, std::optional<float> much, bool hasPart, SurfaceMarks marks) {
+        Placement placement;
+        placement.instances = {GfMatrix4d(1.0)};
+        StyleBinding binding;
+        binding.marks.marks = marks;
+        binding.marks.material = much;
+        placement.styles = {binding};
+        placement.instanceStyles = {0};
+        placement.mirror.material = grey;
+        if (hasPart)
+        {
+            placement.mirror.partMaterials = {black};
+            placement.mirror.faceParts = std::make_shared<const std::vector<int>>(std::vector<int>{-1, 0});
+        }
+        MeshInput input;
+        input.points = {GfVec3f(-1, -1, 0), GfVec3f(1, -1, 0), GfVec3f(1, 1, 0), GfVec3f(-1, 1, 0)};
+        input.triangles = {GfVec3i(0, 1, 2), GfVec3i(0, 2, 3)};
+        input.triangleFaces = {0, 1};
+        const auto mesh = std::make_shared<Mesh>();
+        mesh->build(input);
+        scene->setMesh(SdfPath("/Sheet"), mesh, placement);
+    };
+    const Frame frame = frameOf(60, 60);
+    const GfVec3d aside(0.0, 1.0, 1.0);
+    const double open = openTone(std::sqrt(0.5));
+    // The lower right half of the sheet is its first triangle, and the upper left one the second.
+    const auto tones = [&](Scene* scene) {
+        scene->applyEdits();
+        const SurfaceTone tone = toneOf(scene, frame, aside);
+        return std::pair<double, double>(tone.dark.at(40, 20), tone.dark.at(20, 40));
+    };
+    const auto expected = [&](double much, double brightness) {
+        return 1.0 - (1.0 - open) * (1.0 - much * (1.0 - lightnessOf(brightness)));
+    };
+    const auto are = [&](Scene* scene, double first, double second, const std::string& what) {
+        const auto [a, b] = tones(scene);
+        check(isNear(a, first, 1e-6) && isNear(b, second, 1e-6),
+              what + ": " + text(a) + " and " + text(b) + " for " + text(first) + " and " + text(second));
+    };
+    Scene scene;
+    place(&scene, std::nullopt, true, SurfaceMarks::kEngraving);
+    are(&scene, open, open, "materials that nobody told are white");
+    scene.setColorMaterial(grey, {0.2f, nullptr, ""});
+    scene.setColorMaterial(black, {0.0f, nullptr, ""});
+    are(&scene, expected(0.5, 0.2), expected(0.5, 0.0), "usually it counts by half, and parts have their own");
+    place(&scene, 1.0f, true, SurfaceMarks::kDots);
+    are(&scene, expected(1.0, 0.2), 1.0, "with 1 black is as dark as can be in any light");
+    place(&scene, 0.0f, true, SurfaceMarks::kEngraving);
+    are(&scene, open, open, "with 0 all are white");
+    place(&scene, 1.0f, false, SurfaceMarks::kEngraving);
+    are(&scene, expected(1.0, 0.2), expected(1.0, 0.2), "without parts all of it has one");
+    for (const float odd : {std::numeric_limits<float>::quiet_NaN(), -1.0f, 7.0f})
+    {
+        scene.setColorMaterial(grey, {odd, nullptr, ""});
+        are(&scene, open, open, "what is no brightness is white");
+    }
+    scene.setColorMaterial(grey, {});
+    are(&scene, open, open, "one that is taken away is white again");
+
+    // One that has to be looked up is when a picture needs it, and once.
+    int loads = 0;
+    const auto loaded = [&](std::optional<float> value, const char* key) {
+        return ColorMaterial{1.0f, [&loads, value] { return ++loads, value; }, key};
+    };
+    scene.setColorMaterial(grey, loaded(0.1f, "one"));
+    place(&scene, 0.0f, true, SurfaceMarks::kEngraving);
+    tones(&scene);
+    place(&scene, 1.0f, true, SurfaceMarks::kNone);
+    tones(&scene);
+    check(loads == 0, "none is looked up without need");
+    place(&scene, 1.0f, true, SurfaceMarks::kEngraving);
+    scene.setColorMaterial(black, loaded(0.1f, "one"));
+    are(&scene, expected(1.0, 0.1), expected(1.0, 0.1), "one that is looked up");
+    tones(&scene);
+    check(loads == 1, "two that are the same are looked up once: " + std::to_string(loads));
+    scene.setColorMaterial(grey, loaded(0.3f, "other"));
+    are(&scene, expected(1.0, 0.3), expected(1.0, 0.1), "one that has changed");
+    check(loads == 2, "is looked up again, and no other: " + std::to_string(loads));
+    scene.setColorMaterial(grey, loaded(std::nullopt, "lost"));
+    are(&scene, open, expected(1.0, 0.1), "one that can't say it is white");
+}
+
 // Only where it is asked for, and with fewer rays.
 void testSome()
 {
@@ -416,7 +517,7 @@ int main(int argc, char** argv)
     const std::map<std::string, void (*)()> cases = {{"light", testLight}, {"shadow", testShadow}, {"open", testOpen},
                                                      {"round", testRound}, {"place", testPlace},   {"odd", testOdd},
                                                      {"sky", testSky},     {"parts", testParts},
-                                                     {"some", testSome}};
+                                                     {"some", testSome},   {"material", testMaterial}};
     const auto found = argc > 1 ? cases.find(argv[1]) : cases.end();
     if (found == cases.end())
     {

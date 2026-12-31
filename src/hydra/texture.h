@@ -70,4 +70,31 @@ struct HdUsdccNprClearTexture
     std::shared_ptr<const usdcc_npr::ClearMap> Load() const;
 };
 
+// A sum of products of channels between 0 and 1, as one number for all of a surface. Each texture counts with its mean,
+// so the mean of a product is taken for the product of the means.
+struct HdUsdccNprMeanTexture
+{
+    struct Factor
+    {
+        HdUsdccNprChannel channel;
+        // How much of the surface is there. What is not is not seen, whatever color it has.
+        std::optional<HdUsdccNprChannel> presence;
+    };
+    struct Term
+    {
+        float weight = 1.0f;
+        std::vector<Factor> factors;
+    };
+
+    std::vector<Term> terms;
+
+    bool hasTexture() const;
+    // Without a texture.
+    float Number() const;
+    // Different for any two that differ, and for an image that has changed.
+    std::string Key() const;
+    // Nothing, with a warning, if an image can't be read.
+    std::optional<float> Load() const;
+};
+
 PXR_NAMESPACE_CLOSE_SCOPE

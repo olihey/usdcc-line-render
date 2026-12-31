@@ -162,6 +162,9 @@ usdcc_npr::MarkEdits ReadMarks(SdfPath const& id, std::function<VtValue(TfToken 
             TF_WARN("usdcc NPR: npr:marks:axis of <%s> is no direction", id.GetText());
     }
     marks.shades = Read<bool>(get(HdUsdccNprMarksTokens->marksShades));
+    if (const std::optional<float> material = Read<float>(get(HdUsdccNprMarksTokens->marksMaterial));
+        material && std::isfinite(*material))
+        marks.material = std::clamp(*material, 0.0f, 1.0f);
     return marks;
 }
 

@@ -42,6 +42,15 @@ struct ClearPart
     int least = 0;  // the first level of the map that has not too many values on the mesh
 };
 
+// How bright a material is, for marks: its luminance where white is 1. A texture counts with its mean.
+struct ColorMaterial
+{
+    float brightness = 1.0f;
+    // Null if that number is all. Else it says the number, or nothing if it can't. It is only called when a frame needs it.
+    std::function<std::optional<float>()> load;
+    std::string key;  // the same for those that say the same
+};
+
 // One placed mesh.
 struct Instance
 {
@@ -56,6 +65,8 @@ struct Instance
     // The same for light, which goes through what is clear also where no lines behind it are asked for.
     const std::vector<ClearPart>* glass = nullptr;
     bool shades = true;  // whether it throws a shadow, for what goes by the light: see Scene::shaded()
+    // How bright the parts of its mesh are, in the order of `clear`. Null if all of it is white, or nothing asks.
+    const std::vector<float>* brightness = nullptr;
     // 2 to the power of it are the pixels along a unit of the mesh's space where it is closest. Only if one of its
     // parts has a map.
     double pixels = 0.0;
@@ -68,16 +79,22 @@ struct Instance
     }
 };
 
+// The part a triangle is of: 0 for the faces without one.
+inline size_t partOf(const Instance& instance, int triangle)
+{
+    const MirrorSource& source = instance.mesh->placement.mirror;
+    const int face = instance.mesh->triangleFaces()[size_t(triangle)];
+    const bool isPart = source.faceParts && face >= 0 && size_t(face) < source.faceParts->size();
+    return isPart ? size_t((*source.faceParts)[size_t(face)] + 1) : 0;
+}
+
 // The part a triangle is of, or null if it hides all that is behind it. `parts` are those of the instance for lines or
 // for light.
 inline const ClearPart* clearPartOf(const Instance& instance, int triangle, const std::vector<ClearPart>* parts)
 {
     if (!parts)
         return nullptr;
-    const MirrorSource& source = instance.mesh->placement.mirror;
-    const int face = instance.mesh->triangleFaces()[size_t(triangle)];
-    const bool isPart = source.faceParts && face >= 0 && size_t(face) < source.faceParts->size();
-    const size_t part = isPart ? size_t((*source.faceParts)[size_t(face)] + 1) : 0;
+    const size_t part = partOf(instance, triangle);
     if (part >= parts->size())
         return nullptr;
     const ClearPart& found = (*parts)[part];
@@ -86,6 +103,13 @@ inline const ClearPart* clearPartOf(const Instance& instance, int triangle, cons
 inline const ClearPart* clearPartOf(const Instance& instance, int triangle)
 {
     return clearPartOf(instance, triangle, instance.clear);
+}
+
+// How bright a triangle is, where white is 1.
+inline float brightnessOf(const Instance& instance, int triangle)
+{
+    const size_t part = instance.brightness ? partOf(instance, triangle) : 0;
+    return instance.brightness && part < instance.brightness->size() ? (*instance.brightness)[part] : 1.0f;
 }
 
 // The level of its map that an instance is seen with.
@@ -185,6 +209,8 @@ public:
     // The same with a map. It lies on a mesh by the coordinates it asks for, and a mesh that has none with that name
     // is all at one place of it.
     void setClearMaterial(const pxr::SdfPath& id, ClearMaterial material);
+    // How bright a material is, for marks on what has it. Without a word it is white.
+    void setColorMaterial(const pxr::SdfPath& id, ColorMaterial material);
     // Only while nothing draws the scene.
     void applyEdits();
     // Meshes that are in the scene on top of its own, after them, from the next commit() on and until others
@@ -254,6 +280,7 @@ private:
         std::vector<char> flatParts;
         std::vector<Flat> flats;
         std::vector<ClearPart> clear, glass;  // see Instance
+        std::vector<float> brightness;        // the same
         // The finenesses of its maps, and of which geometry they are.
         uint64_t finenessOf = 0;
         std::vector<std::pair<std::shared_ptr<const ClearMap>, ClearPart>> finenesses;
@@ -288,6 +315,8 @@ private:
     // Says which parts of these meshes are clear, if the frame asks for the lines behind them or for marks, whose light
     // goes through. They must be built.
     void _findClear(const std::vector<Entry*>& shown, const Frame& frame);
+    // Says how bright the parts of those of these meshes are whose marks go by it.
+    void _findBrightness(const std::vector<Entry*>& shown);
     // Finds the borders of what is cut out of these meshes, whose instances must be there.
     void _findCutLines(const std::vector<Entry*>& shown);
     // Makes the maps of these materials, unless they are there.
@@ -309,6 +338,8 @@ private:
     std::set<pxr::SdfPath> _mirrorMaterials;
     std::map<pxr::SdfPath, ClearMaterial> _clearEdits, _clearMaterials;
     std::map<std::string, std::shared_ptr<const ClearMap>> _maps;  // by their keys. Null where nothing shows through
+    std::map<pxr::SdfPath, ColorMaterial> _colorEdits, _colorMaterials;
+    std::map<std::string, float> _brightness;  // by the keys of those that have to be loaded
     bool _hasClear = false;
     std::vector<Mirror> _mirrors;
     std::string _leftOutMirrors;

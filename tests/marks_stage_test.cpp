@@ -2,21 +2,27 @@
 #include "viewport.h"
 
 #include <pxr/base/tf/diagnosticMgr.h>
+#include <pxr/imaging/hio/image.h>
 #include <pxr/usd/usd/references.h>
 #include <pxr/usd/usd/relationship.h>
 #include <pxr/usd/usdGeom/pointInstancer.h>
+#include <pxr/usd/usdGeom/primvarsAPI.h>
 #include <pxr/usd/usdGeom/sphere.h>
+#include <pxr/usd/usdGeom/subset.h>
 #include <pxr/usd/usdGeom/xform.h>
 #include <pxr/usd/usdRender/settings.h>
 #include <pxr/usd/usdShade/material.h>
 #include <pxr/usd/usdShade/materialBindingAPI.h>
 #include <pxr/usd/usdShade/shader.h>
 
+#include <filesystem>
+#include <functional>
 #include <limits>
 #include <map>
 #include <mutex>
 #include <optional>
 #include <utility>
+#include <vector>
 
 namespace {
 
@@ -337,6 +343,261 @@ void testGlass()
     check(text.empty(), "nothing was said: " + text);
 }
 
+// A panel with marks that go by its material alone, and one plain grey to compare with: a material that is as bright
+// as a grey has the very picture that this grey has.
+class Swatch
+{
+public:
+    Swatch() : stage(newStage()), panel(addPanel(stage, "/Panel", 4.0f, 0.0f)), viewport(stage, kCamera)
+    {
+        sayMarks(panel.GetPrim(), "engraving");
+        say(panel.GetPrim(), "npr:marks:material", SdfValueTypeNames->Float, 1.0f);
+        UsdGeomPrimvarsAPI(panel)
+            .CreatePrimvar(TfToken("st"), SdfValueTypeNames->TexCoord2fArray, UsdGeomTokens->vertex)
+            .Set(VtVec2fArray{{0, 0}, {0.5f, 0}, {1, 0}, {0, 1}, {0.5f, 1}, {1, 1}});
+        viewport.set("npr:marks:light", VtValue(std::string("0 0 1")));
+        viewport.set("npr:show", VtValue(true));
+        _grey = add("Grey", "UsdPreviewSurface", {{"diffuseColor", VtValue(GfVec3f(0.5f))}}).second;
+    }
+
+    using Inputs = std::vector<std::pair<const char*, VtValue>>;
+    // A material of one shader, and this shader.
+    std::pair<UsdShadeMaterial, UsdShadeShader> add(const std::string& name, const char* shader, const Inputs& inputs)
+    {
+        UsdShadeMaterial material = UsdShadeMaterial::Define(stage, SdfPath("/Looks/" + name));
+        UsdShadeShader surface = addShader("/Looks/" + name + "/Surface", shader, inputs);
+        const bool isMaterialX = std::string(shader).rfind("ND_", 0) == 0;
+        material.CreateSurfaceOutput(isMaterialX ? TfToken("mtlx") : UsdShadeTokens->universalRenderContext)
+            .ConnectToSource(surface.ConnectableAPI(), TfToken("out"));
+        return {material, surface};
+    }
+    UsdShadeShader addShader(const std::string& path, const char* id, const Inputs& inputs)
+    {
+        UsdShadeShader shader = UsdShadeShader::Define(stage, SdfPath(path));
+        shader.CreateIdAttr().Set(TfToken(id));
+        for (const auto& [input, value] : inputs)
+            shader.CreateInput(TfToken(input), SdfSchema::GetInstance().FindType(value)).Set(value);
+        return shader;
+    }
+    // Two plain greys, and the shader that mixes them. There is nothing of the second one yet.
+    UsdShadeShader addMix(const std::string& name, float first, float second)
+    {
+        const std::string path = "/Looks/" + name;
+        UsdShadeMaterial material = UsdShadeMaterial::Define(stage, SdfPath(path));
+        UsdShadeShader mix = addShader(path + "/Mix", "ND_mix_surfaceshader", {{"mix", VtValue(0.0f)}});
+        for (const auto& [input, grey] : {std::pair("bg", first), std::pair("fg", second)})
+        {
+            const UsdShadeShader part = addShader(path + "/" + input, "ND_open_pbr_surface_surfaceshader",
+                                                  {{"base_color", VtValue(GfVec3f(grey))}});
+            mix.CreateInput(TfToken(input), SdfValueTypeNames->Token)
+                .ConnectToSource(part.ConnectableAPI(), TfToken("out"));
+        }
+        material.CreateSurfaceOutput(TfToken("mtlx")).ConnectToSource(mix.ConnectableAPI(), TfToken("out"));
+        return mix;
+    }
+    void bind(const char* name)
+    {
+        UsdShadeMaterialBindingAPI::Apply(panel.GetPrim())
+            .Bind(UsdShadeMaterial::Get(stage, SdfPath(std::string("/Looks/") + name)));
+    }
+    std::vector<float> pictureOf(const char* name)
+    {
+        bind(name);
+        return viewport.render().color;
+    }
+    // Of a plain material with this brightness.
+    std::vector<float> greyOf(float brightness)
+    {
+        _grey.GetInput(TfToken("diffuseColor")).Set(GfVec3f(brightness));
+        return pictureOf("Grey");
+    }
+    // Whether a material is as bright as that, and not a bit brighter or darker.
+    void check(const char* name, float brightness, const std::string& what)
+    {
+        const std::vector<float> own = pictureOf(name);
+        const auto offFrom = [&](float other) {
+            const std::vector<float> grey = greyOf(other);
+            double sum = 0.0;
+            for (size_t i = 0; i < own.size(); ++i)
+                sum += std::abs(double(own[i]) - double(grey[i]));
+            return sum;
+        };
+        const double off = offFrom(brightness);
+        const double least = std::min(offFrom(brightness * 0.93f), offFrom(brightness * 1.07f));
+        ::check(off < 0.2 * least,
+                what + ": off by " + std::to_string(off) + ", where 7 % would be " + std::to_string(least));
+    }
+
+    UsdStageRefPtr stage;
+    UsdGeomMesh panel;
+    Viewport viewport;
+
+private:
+    UsdShadeShader _grey;
+};
+
+const char* const kPreview = "UsdPreviewSurface";
+const char* const kStandard = "ND_standard_surface_surfaceshader";
+const char* const kPbr = "ND_open_pbr_surface_surfaceshader";
+const char* const kUnlit = "ND_surface_unlit";
+
+void testMaterials()
+{
+    Swatch swatch;
+    Said said;
+    const auto color = [](float r, float g, float b) { return VtValue(GfVec3f(r, g, b)); };
+    // The light parts of what is above are 0.2126 red, 0.7152 green and 0.0722 blue.
+    swatch.add("Red", kPreview, {{"diffuseColor", color(1, 0, 0)}});
+    swatch.check("Red", 0.2126f, "a color counts as bright as it looks");
+    swatch.add("Usual", kPreview, {});
+    swatch.check("Usual", 0.18f, "a material that says nothing has the shader's own");
+    swatch.add("Specular", kPreview, {{"diffuseColor", color(0, 0, 0)},
+                                      {"useSpecularWorkflow", VtValue(1)},
+                                      {"specularColor", color(0.3f, 0.3f, 0.3f)}});
+    swatch.check("Specular", 0.3f, "a metal by its reflection");
+    swatch.add("Standard", kStandard, {{"base", VtValue(0.5f)}, {"base_color", color(0, 0.5f, 0)}});
+    swatch.check("Standard", 0.1788f, "standard_surface");
+    swatch.add("StandardUsual", kStandard, {{"base", VtValue(0.5f)}});
+    swatch.check("StandardUsual", 0.4f, "standard_surface without a color");
+    swatch.add("Pbr", kPbr, {{"base_weight", VtValue(0.5f)}, {"base_color", color(0, 0, 1)}});
+    swatch.check("Pbr", 0.0361f, "OpenPBR");
+    swatch.add("Unlit", kUnlit, {{"emission", VtValue(0.5f)}, {"emission_color", color(0.6f, 0.6f, 0.6f)}});
+    swatch.check("Unlit", 0.3f, "surface_unlit");
+
+    // Edits, and how much of it counts.
+    const UsdShadeShader standard(swatch.stage->GetPrimAtPath(SdfPath("/Looks/Standard/Surface")));
+    standard.GetInput(TfToken("base")).Set(1.0f);
+    swatch.check("Standard", 0.3576f, "one that is edited");
+    const std::vector<float> all = swatch.greyOf(0.05f);
+    const UsdAttribute much = swatch.panel.GetPrim().GetAttribute(TfToken("npr:marks:material"));
+    swatch.panel.GetPrim().RemoveProperty(much.GetName());
+    const std::vector<float> usual = swatch.greyOf(0.05f);
+    say(swatch.panel.GetPrim(), "npr:marks:material", SdfValueTypeNames->Float, 0.5f);
+    check(usual != all && swatch.greyOf(0.05f) == usual, "it counts by half if nobody says it");
+    say(swatch.panel.GetPrim(), "npr:marks:material", SdfValueTypeNames->Float, 0.0f);
+    const std::vector<float> plaster = swatch.greyOf(0.05f);
+    check(plaster != usual && swatch.greyOf(0.8f) == plaster, "with 0 not at all");
+    say(swatch.panel.GetPrim(), "npr:marks:material", SdfValueTypeNames->Float, -3.0f);
+    check(swatch.greyOf(0.05f) == plaster, "less than 0 is 0");
+    say(swatch.panel.GetPrim(), "npr:marks:material", SdfValueTypeNames->Float, 5.0f);
+    check(swatch.greyOf(0.05f) == all, "more than 1 is 1");
+    UsdShadeMaterialBindingAPI(swatch.panel).UnbindAllBindings();
+    check(swatch.viewport.render().color == swatch.greyOf(0.8f), "without a material it is white");
+
+    // A half of it with a material of its own.
+    swatch.greyOf(0.8f);
+    const UsdGeomSubset half =
+        UsdShadeMaterialBindingAPI(swatch.panel).CreateMaterialBindSubset(TfToken("Half"), VtIntArray{1});
+    UsdShadeMaterialBindingAPI::Apply(half.GetPrim()).Bind(UsdShadeMaterial::Get(swatch.stage, SdfPath("/Looks/Red")));
+    const Result parted = swatch.viewport.render();
+    const int inPart = inkIn(parted, 110, 170), inRest = inkIn(parted, 30, 90);
+    check(inPart > inRest + 200,
+          "a part of a mesh has its own: " + std::to_string(inPart) + " and " + std::to_string(inRest));
+    swatch.stage->RemovePrim(half.GetPath());
+
+    // Two surfaces that are mixed.
+    UsdShadeShader mix = swatch.addMix("Mix", 0.5f, 0.1f);
+    mix.GetInput(TfToken("mix")).Set(0.25f);
+    swatch.check("Mix", 0.4f, "a mix is between its two");
+    mix.GetInput(TfToken("mix")).Set(1.0f);
+    swatch.check("Mix", 0.1f, "all of the second");
+    const std::string text = said.take();
+    check(text.empty(), "nothing was said: " + text);
+
+    // One that is not known is white, with one warning.
+    swatch.add("Odd", "ND_disney_principled", {{"baseColor", color(0, 0, 0)}});
+    check(swatch.pictureOf("Odd") == swatch.greyOf(0.8f), "one that is not known is white");
+    const std::string odd = said.take();
+    const auto has = [&odd](const char* text) { return odd.find(text) != std::string::npos; };
+    check(has("ND_disney_principled") && has("</Looks/Odd>") && odd.find("usdcc") == odd.rfind("usdcc"),
+          "with a warning: " + odd);
+    swatch.pictureOf("Odd");
+    check(said.take().empty(), "that is only given once");
+}
+
+const std::filesystem::path kFolder = std::filesystem::temp_directory_path() / "usdcc_npr_marks";
+
+void writeImage(const std::string& name, HioFormat format, const std::function<std::vector<int>(int x, int y)>& pixel,
+                int width = 64, int height = 64)
+{
+    std::vector<unsigned char> data;
+    for (int y = 0; y < height; ++y)
+        for (int x = 0; x < width; ++x)
+            for (const int value : pixel(x, y))
+                data.push_back(static_cast<unsigned char>(value));
+    HioImage::StorageSpec storage;
+    storage.width = width;
+    storage.height = height;
+    storage.depth = 1;
+    storage.format = format;
+    storage.flipped = false;
+    storage.data = data.data();
+    std::filesystem::create_directories(kFolder);
+    const HioImageSharedPtr image = HioImage::OpenForWriting((kFolder / name).string());
+    check(image && image->Write(storage), "wrote " + name);
+}
+
+void testTextures()
+{
+    // In sRGB 188 is a half of the light, and 0 none.
+    writeImage("half.png", HioFormatUNorm8Vec3srgb, [](int x, int) { return std::vector<int>(3, x < 16 ? 188 : 0); });
+    // A thin strip that is longer than what is looked at of a texture, and a quarter of it a half.
+    const auto strip = [](int x, int) { return std::vector<int>(3, x < 512 ? 188 : 0); };
+    writeImage("strip.png", HioFormatUNorm8Vec3srgb, strip, 2048, 1);
+    const auto large = [](int x, int y) { return std::vector<int>(3, x < 700 && y < 550 ? 188 : 0); };
+    writeImage("large.png", HioFormatUNorm8Vec3srgb, large, 1400, 1100);
+    // Bright where it is there, and white where it is not.
+    writeImage("leaf.png", HioFormatUNorm8Vec4srgb, [](int x, int) {
+        return x < 32 ? std::vector<int>{137, 137, 137, 255} : std::vector<int>{255, 255, 255, 0};
+    });
+    Swatch swatch;
+    Said said;
+    // Connects an input of a shader below a material to one output of a texture.
+    const auto connect = [&](UsdShadeShader shader, const char* input, const char* file, const char* output) {
+        const std::string path = shader.GetPath().GetParentPath().GetString();
+        const UsdShadeShader reader = swatch.addShader(path + "/Reader", "UsdPrimvarReader_float2",
+                                                       {{"varname", VtValue(std::string("st"))}});
+        UsdShadeShader texture = swatch.addShader(path + "/Texture", "UsdUVTexture",
+                                                  {{"file", VtValue(SdfAssetPath((kFolder / file).string()))}});
+        texture.CreateInput(TfToken("st"), SdfValueTypeNames->Float2)
+            .ConnectToSource(reader.ConnectableAPI(), TfToken("result"));
+        const bool isColor = std::string(output) == "rgb";
+        shader.CreateInput(TfToken(input), isColor ? SdfValueTypeNames->Color3f : SdfValueTypeNames->Float)
+            .ConnectToSource(texture.ConnectableAPI(), TfToken(output));
+        return texture;
+    };
+    const auto addTextured = [&](const char* name, const char* file) {
+        return connect(swatch.add(name, kPreview, {}).second, "diffuseColor", file, "rgb");
+    };
+    UsdShadeShader half = addTextured("Half", "half.png");
+    // A quarter of it is a half, in light and not in numbers of the file.
+    swatch.check("Half", 0.125f, "a texture counts with the mean of its light");
+    half.CreateInput(TfToken("scale"), SdfValueTypeNames->Float4).Set(GfVec4f(2, 2, 2, 1));
+    swatch.check("Half", 0.25f, "times what the material says");
+    addTextured("Strip", "strip.png");
+    swatch.check("Strip", 0.125f, "a long one");
+    addTextured("Large", "large.png");
+    swatch.check("Large", 0.125f, "and a large one");
+    addTextured("Leaf", "leaf.png");
+    connect(UsdShadeShader(swatch.stage->GetPrimAtPath(SdfPath("/Looks/Leaf/Surface"))), "opacity", "leaf.png", "a");
+    swatch.bind("Leaf");
+    // 137 in sRGB is a quarter of the light.
+    swatch.check("Leaf", 0.25f, "holes do not count");
+    connect(swatch.add("Times", kStandard, {{"base", VtValue(0.4f)}}).second, "base_color", "half.png", "rgb");
+    swatch.check("Times", 0.05f, "a texture times a number");
+    swatch.addMix("Mix", 0.4f, 0.08f);
+    connect(UsdShadeShader(swatch.stage->GetPrimAtPath(SdfPath("/Looks/Mix/Mix"))), "mix", "half.png", "r");
+    swatch.check("Mix", 0.36f, "a texture that mixes two surfaces");
+    const std::string text = said.take();
+    check(text.empty(), "nothing was said: " + text);
+
+    addTextured("Lost", "lost.png");
+    check(swatch.pictureOf("Lost") == swatch.greyOf(0.8f), "one without its file is white");
+    const std::string lost = said.take();
+    check(lost.find("lost.png") != std::string::npos && lost.find("counts as white") != std::string::npos,
+          "with a warning: " + lost);
+}
+
 }  // namespace
 
 int main(int argc, char** argv)
@@ -344,7 +605,8 @@ int main(int argc, char** argv)
     method = argc > 2 ? argv[2] : "rounding";
     const std::map<std::string, void (*)()> cases = {{"inheritance", testInheritance}, {"edits", testEdits},
                                                      {"instances", testInstances},     {"picking", testPicking},
-                                                     {"glass", testGlass}};
+                                                     {"glass", testGlass},             {"materials", testMaterials},
+                                                     {"textures", testTextures}};
     const auto found = argc > 1 ? cases.find(argv[1]) : cases.end();
     if (found == cases.end())
     {

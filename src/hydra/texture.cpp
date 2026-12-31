@@ -16,6 +16,8 @@
 #include <algorithm>
 #include <cmath>
 #include <cstdint>
+#include <cstring>
+#include <map>
 
 PXR_NAMESPACE_OPEN_SCOPE
 
@@ -463,7 +465,9 @@ void Weigh(std::vector<unsigned char> const& pixels, size_t channels, Sum const&
     }
 }
 
-std::optional<Picture> ReadPicture(HdUsdccNprChannel const& channel)
+// `without` says in a warning what comes of it if an image can't be read. With `most` some of
+// its pixels are left out, evenly, if it has more than that along a side. Where they were is lost then.
+std::optional<Picture> ReadPicture(HdUsdccNprChannel const& channel, const char* without, int most = 0)
 {
     HdUsdccNprTexture const& texture = channel.texture;
     const bool isSaidSrgb = texture.colorSpace == "sRGB" || texture.colorSpace == "srgb_texture" ||
@@ -473,7 +477,7 @@ std::optional<Picture> ReadPicture(HdUsdccNprChannel const& channel)
         HioImage::OpenForReading(texture.path, 0, 0,
                                  isSaidSrgb ? HioImage::SRGB : isUnsaid ? HioImage::Auto : HioImage::Raw, true);
     const auto fail = [&]() -> std::optional<Picture> {
-        TF_WARN("usdcc NPR: cannot read the texture @%s@. What has it hides the lines behind it", texture.path.c_str());
+        TF_WARN("usdcc NPR: cannot read the texture @%s@. %s", texture.path.c_str(), without);
         return std::nullopt;
     };
     if (!image || image->GetWidth() <= 0 || image->GetHeight() <= 0)
@@ -497,7 +501,18 @@ std::optional<Picture> ReadPicture(HdUsdccNprChannel const& channel)
     storage.data = pixels.data();
     if (!image->Read(storage))
         return fail();
-    picture.values.resize(count);
+    if (most > 0 && std::max(picture.width, picture.height) > most)
+    {
+        const size_t size = size_t(image->GetBytesPerPixel()), wide = size_t(picture.width);
+        const int across = (picture.width - 1) / most + 1, up = (picture.height - 1) / most + 1;
+        size_t kept = 0;
+        for (int y = up / 2; y < picture.height; y += up)
+            for (int x = across / 2; x < picture.width; x += across)
+                std::memmove(&pixels[size * kept++], &pixels[size * (size_t(y) * wide + size_t(x))], size);
+        picture.width = int(kept);
+        picture.height = 1;
+    }
+    picture.values.resize(size_t(picture.width) * size_t(picture.height));
     const bool isSrgb = texture.isColor && image->IsColorSpaceSRGB();
     const auto weigh = [&](auto sample, auto const& convert) {
         Weigh<decltype(sample)>(pixels, size_t(channels), channel.sum, isSrgb, convert, &picture.values);
@@ -547,6 +562,27 @@ void Resize(Picture* picture, int width, int height)
     *picture = std::move(result);
 }
 
+// Different for any two that differ, and for an image that has changed.
+std::string KeyOf(HdUsdccNprChannel const& channel)
+{
+    std::string key;
+    const auto add = [&key](double number) { key += TfStringPrintf(" %.9g", number); };
+    HdUsdccNprTexture const& texture = channel.texture;
+    const ArTimestamp time =
+        ArGetResolver().GetModificationTimestamp(texture.path, ArResolvedPath(texture.path));
+    key += texture.path + "|" + texture.colorSpace + (texture.isColor ? "|color" : "|");
+    add(time.IsValid() ? time.GetTime() : 0.0);
+    for (int i = 0; i < 2; ++i)
+        add(double(texture.layout.wrap[i]));
+    for (int i = 0; i < 9; ++i)
+        add(texture.layout.transform[i / 3][i % 3]);
+    for (const float number : texture.outside)
+        add(double(number));
+    for (const float number : channel.sum)
+        add(double(number));
+    return key;
+}
+
 }  // namespace
 
 bool HdUsdccNprTexture::liesAs(HdUsdccNprTexture const& other) const
@@ -567,21 +603,7 @@ std::string HdUsdccNprClearTexture::Key() const
     std::string key;
     const auto add = [&key](double number) { key += TfStringPrintf(" %.9g", number); };
     for (HdUsdccNprChannel const& channel : channels)
-    {
-        HdUsdccNprTexture const& texture = channel.texture;
-        const ArTimestamp time =
-            ArGetResolver().GetModificationTimestamp(texture.path, ArResolvedPath(texture.path));
-        key += texture.path + "|" + texture.colorSpace + (texture.isColor ? "|color" : "|");
-        add(time.IsValid() ? time.GetTime() : 0.0);
-        for (int i = 0; i < 2; ++i)
-            add(double(texture.layout.wrap[i]));
-        for (int i = 0; i < 9; ++i)
-            add(texture.layout.transform[i / 3][i % 3]);
-        for (const float number : texture.outside)
-            add(double(number));
-        for (const float number : channel.sum)
-            add(double(number));
-    }
+        key += KeyOf(channel);
     for (const float corner : ofCorners)
         add(double(corner));
     if (cut)
@@ -608,7 +630,7 @@ std::shared_ptr<const usdcc_npr::ClearMap> HdUsdccNprClearTexture::Load() const
     std::array<float, kMostChannels> outside{};
     for (size_t i = 0; i < channels.size() && i < outside.size(); ++i)
     {
-        std::optional<Picture> picture = ReadPicture(channels[i]);
+        std::optional<Picture> picture = ReadPicture(channels[i], "What has it hides the lines behind it");
         if (!picture)
             return nullptr;
         width = std::max(width, picture->width);
@@ -634,6 +656,69 @@ std::shared_ptr<const usdcc_npr::ClearMap> HdUsdccNprClearTexture::Load() const
     const std::optional<usdcc_npr::ClearMap::Cut> by =
         cut ? cut : hasHoles ? usdcc_npr::ClearMap::findCut(width, height, values) : std::nullopt;
     return std::make_shared<const usdcc_npr::ClearMap>(width, height, std::move(values), layout, by);
+}
+
+bool HdUsdccNprMeanTexture::hasTexture() const
+{
+    return std::any_of(terms.begin(), terms.end(), [](Term const& term) { return !term.factors.empty(); });
+}
+
+float HdUsdccNprMeanTexture::Number() const
+{
+    float sum = 0.0f;
+    for (Term const& term : terms)
+        sum += term.weight;
+    return std::clamp(sum, 0.0f, 1.0f);
+}
+
+std::string HdUsdccNprMeanTexture::Key() const
+{
+    std::string key;
+    for (Term const& term : terms)
+    {
+        key += TfStringPrintf("+ %.9g", double(term.weight));
+        for (Factor const& factor : term.factors)
+            key += "* " + KeyOf(factor.channel) + (factor.presence ? "of " + KeyOf(*factor.presence) : std::string());
+    }
+    return key;
+}
+
+std::optional<float> HdUsdccNprMeanTexture::Load() const
+{
+    // More pixels say no more of a mean.
+    constexpr int kMostPixels = 512;
+    const char* const without = "It counts as white for marks on surfaces";
+    std::map<std::string, double> means;
+    double sum = 0.0;
+    for (Term const& term : terms)
+    {
+        double product = double(term.weight);
+        for (Factor const& factor : term.factors)
+        {
+            std::string const key = KeyOf(factor.channel) + (factor.presence ? KeyOf(*factor.presence) : std::string());
+            auto known = means.find(key);
+            if (known == means.end())
+            {
+                std::optional<Picture> const colors = ReadPicture(factor.channel, without, kMostPixels);
+                std::optional<Picture> const there =
+                    factor.presence ? ReadPicture(*factor.presence, without, kMostPixels) : std::nullopt;
+                if (!colors || (factor.presence && !there))
+                    return std::nullopt;
+                double all = 0.0, seen = 0.0, plain = 0.0;
+                for (size_t i = 0; i < colors->values.size(); ++i)
+                {
+                    const double part = there ? double(there->values[i]) : 1.0;
+                    all += part;
+                    seen += part * double(colors->values[i]);
+                    plain += double(colors->values[i]);
+                }
+                known = means.emplace(key, all > 0.0 ? seen / all : plain / double(colors->values.size())).first;
+            }
+            product *= known->second;
+        }
+        sum += product;
+    }
+    return float(std::clamp(sum, 0.0, 1.0));
 }
 
 PXR_NAMESPACE_CLOSE_SCOPE
