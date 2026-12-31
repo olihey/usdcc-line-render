@@ -28,6 +28,7 @@ add_library(usdcc_npr_core STATIC
     core/polygon.cpp
     core/paint.cpp
     core/pencil.cpp
+    core/pixelPalette.cpp
     core/places.cpp
     core/ribbon.cpp
     core/scene.cpp

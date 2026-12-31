@@ -91,6 +91,33 @@
       "expanded": false
     },
     {
+      "name": "Full-Frame Style:Pixel",
+      "keys": [
+        "npr:style:pixel:size",
+        "npr:style:pixel:palette",
+        "npr:style:pixel:colors",
+        "npr:style:pixel:paletteColors",
+        "npr:style:pixel:dither",
+        "npr:style:pixel:outline"
+      ],
+      "expanded": false
+    },
+    {
+      "name": "Full-Frame Style:Hatching",
+      "keys": [
+        "npr:style:hatching:angle",
+        "npr:style:hatching:flow",
+        "npr:style:hatching:spacing",
+        "npr:style:hatching:width",
+        "npr:style:hatching:layers",
+        "npr:style:hatching:tint",
+        "npr:style:hatching:outline",
+        "npr:style:hatching:inkColor",
+        "npr:style:hatching:paperColor"
+      ],
+      "expanded": false
+    },
+    {
       "name": "Full-Frame Style:StyLit",
       "keys": [
         "npr:style:exemplarPreset",
@@ -381,13 +408,13 @@
     },
     "npr:style:brushSize": {
       "label": "Brush Size",
-      "help": "Stroke radius in pixels for wash, painterly, gouache and oil modes, stroke width for hatching, or cell size for pixel mode.",
+      "help": "Stroke radius in pixels for wash, painterly, gouache and oil modes. Pixel and hatching have settings of their own.",
       "min": 1,
       "max": 32
     },
     "npr:style:granulation": {
       "label": "Granulation",
-      "help": "Strength of surface texture: paper granulation, canvas/bristle grain, halftone dots, cross-hatching, wood grain, pastel tooth, or pixel dithering.",
+      "help": "Strength of surface texture: paper granulation, canvas/bristle grain, halftone dots, wood grain, or pastel tooth. For hatching, that of the paper.",
       "min": 0,
       "max": 1
     },
@@ -399,13 +426,13 @@
     },
     "npr:style:wetness": {
       "label": "Wetness",
-      "help": "Secondary medium effect: wet-in-wet bleed (watercolor, sumi-e), color-plate offset (comic, woodblock), impasto relief (oil), smudge (pastel), tint (hatching), or bloom (cel).",
+      "help": "Secondary medium effect: wet-in-wet bleed (watercolor, sumi-e), color-plate offset (comic, woodblock), impasto relief (oil), smudge (pastel), or bloom (cel).",
       "min": 0,
       "max": 1
     },
     "npr:style:paperScale": {
       "label": "Paper Scale",
-      "help": "Scale in pixels for paper/canvas grain, halftone dot pitch, cross-hatch spacing, or woodblock grain.",
+      "help": "Scale in pixels for paper/canvas grain, halftone dot pitch, or woodblock grain.",
       "min": 0.5,
       "max": 64
     },
@@ -465,6 +492,89 @@
       "help": "Scales the exemplar brushstrokes on screen (larger values produce bolder strokes).",
       "min": 0.25,
       "max": 4
+    },
+    "npr:style:pixel:size": {
+      "label": "Size",
+      "help": "Pixels of the picture along one side of a block.",
+      "min": 1,
+      "max": 64
+    },
+    "npr:style:pixel:palette": {
+      "label": "Palette",
+      "help": "Where the colors come from. even: as many shades of red as of green and of blue. picture: the colors that stand for this picture best, so they may change from frame to frame. grays: from black to white. gameBoy, pico8 and commodore64: those of the machine. custom: those of Custom Palette.",
+      "choices": ["even", "picture", "grays", "gameBoy", "pico8", "commodore64", "custom"]
+    },
+    "npr:style:pixel:colors": {
+      "label": "Colors",
+      "help": "The most colors there are, for the palettes even, picture and grays. even has the same number of shades of red, green and blue: 343 is 7 of each, 64 is 4, 27 is 3, and 8 is the fewest.",
+      "min": 2,
+      "max": 512
+    },
+    "npr:style:pixel:paletteColors": {
+      "label": "Custom Palette",
+      "help": "For the palette custom: up to 512 colors as a screen shows them, such as #0f380f #306230 #8bac0f #9bbc0f."
+    },
+    "npr:style:pixel:dither": {
+      "label": "Dithering",
+      "help": "How much a pattern of blocks mixes two colors where the one between them is missing. 0: areas of one color.",
+      "min": 0,
+      "max": 1
+    },
+    "npr:style:pixel:outline": {
+      "label": "Outline",
+      "help": "How dark the blocks at the boundary of an object are. 0: no outline.",
+      "min": 0,
+      "max": 1
+    },
+    "npr:style:hatching:angle": {
+      "label": "Angle",
+      "help": "Degrees from the horizontal, counterclockwise, of the first lines on a flat surface. The other layers are at 90, 45 and 135 degrees to them.",
+      "min": -180,
+      "max": 180
+    },
+    "npr:style:hatching:flow": {
+      "label": "Follow Surfaces",
+      "help": "How much the lines turn with a curved surface. 0: they have the same angle everywhere.",
+      "min": 0,
+      "max": 1
+    },
+    "npr:style:hatching:spacing": {
+      "label": "Spacing",
+      "help": "Pixels of the picture from one line to the next.",
+      "min": 2,
+      "max": 128
+    },
+    "npr:style:hatching:width": {
+      "label": "Line Width",
+      "help": "Pixels of the picture. Lines as wide as the spacing leave no paper between them.",
+      "min": 0.1,
+      "max": 128
+    },
+    "npr:style:hatching:layers": {
+      "label": "Layers",
+      "help": "In how many directions there may be lines: the darker a place is, the more of them it has.",
+      "min": 1,
+      "max": 4
+    },
+    "npr:style:hatching:tint": {
+      "label": "Tint",
+      "help": "How much of the color of a surface the paper takes. 0: ink and paper only.",
+      "min": 0,
+      "max": 1
+    },
+    "npr:style:hatching:outline": {
+      "label": "Outline",
+      "help": "How strong the ink is at silhouettes and creases. 0: no outline.",
+      "min": 0,
+      "max": 1
+    },
+    "npr:style:hatching:inkColor": {
+      "label": "Ink Color",
+      "help": "Linear red, green and blue, from 0 to 1."
+    },
+    "npr:style:hatching:paperColor": {
+      "label": "Paper Color",
+      "help": "Linear red, green and blue, from 0 to 1."
     }
   },
   "commands": {

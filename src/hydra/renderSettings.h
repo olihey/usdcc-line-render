@@ -64,6 +64,21 @@ PXR_NAMESPACE_OPEN_SCOPE
     ((styleStyleWeight, "npr:style:styleWeight")) \
     ((styleColorPreserve, "npr:style:colorPreserve")) \
     ((stylePatchScale, "npr:style:patchScale")) \
+    ((stylePixelSize, "npr:style:pixel:size")) \
+    ((stylePixelPalette, "npr:style:pixel:palette")) \
+    ((stylePixelColors, "npr:style:pixel:colors")) \
+    ((stylePixelPaletteColors, "npr:style:pixel:paletteColors")) \
+    ((stylePixelDither, "npr:style:pixel:dither")) \
+    ((stylePixelOutline, "npr:style:pixel:outline")) \
+    ((styleHatchingAngle, "npr:style:hatching:angle")) \
+    ((styleHatchingFlow, "npr:style:hatching:flow")) \
+    ((styleHatchingSpacing, "npr:style:hatching:spacing")) \
+    ((styleHatchingWidth, "npr:style:hatching:width")) \
+    ((styleHatchingLayers, "npr:style:hatching:layers")) \
+    ((styleHatchingTint, "npr:style:hatching:tint")) \
+    ((styleHatchingOutline, "npr:style:hatching:outline")) \
+    ((styleHatchingInkColor, "npr:style:hatching:inkColor")) \
+    ((styleHatchingPaperColor, "npr:style:hatching:paperColor")) \
     (plain)                                   \
     (coldPressed)                             \
     (rough)                                   \
@@ -96,7 +111,13 @@ PXR_NAMESPACE_OPEN_SCOPE
     (arcane_gouache)                          \
     (charcoal_sketch)                         \
     (gold_lacquer)                            \
-    (custom)
+    (custom)                                  \
+    (even)                                    \
+    (picture)                                 \
+    (grays)                                   \
+    (gameBoy)                                 \
+    (pico8)                                   \
+    (commodore64)
 
 TF_DECLARE_PUBLIC_TOKENS(HdUsdccNprSettingsTokens, HDUSDCCNPR_SETTINGS_TOKENS);
 

@@ -1,8 +1,10 @@
 #include "hydra/renderSettings.h"
 
+#include "core/pixelPalette.h"
 #include "hydra/lineStyle.h"
 
 #include <pxr/base/tf/diagnostic.h>
+#include <pxr/base/tf/stringUtils.h>
 #include <pxr/imaging/hd/sceneIndex.h>
 #include <pxr/imaging/hd/utils.h>
 
@@ -103,6 +105,78 @@ usdcc_npr::StyleEdits ReadStyle(SettingFinder const& settings, std::string const
     if (!kind.empty())
         style.referenceHeight.reset();
     return style;
+}
+
+// A color as the settings of a host have it.
+std::string ColorText(GfVec3f const& color)
+{
+    return TfStringPrintf("%g %g %g", color[0], color[1], color[2]);
+}
+
+// Leaves `number` alone if the setting is none.
+void ReadNumber(SettingFinder const& finder, TfToken const& key, float low, float high, float* number)
+{
+    if (const float value = finder.find(key, *number); std::isfinite(value))
+        *number = std::clamp(value, low, high);
+}
+
+void ReadColor(SettingFinder const& finder, TfToken const& key, GfVec3f* color)
+{
+    const std::optional<GfVec3f> value = HdUsdccNprReadColor(finder.find(key));
+    if (value && std::isfinite((*value)[0]) && std::isfinite((*value)[1]) && std::isfinite((*value)[2]))
+        for (int c = 0; c < 3; ++c)
+            (*color)[c] = std::clamp((*value)[c], 0.0f, 1.0f);
+}
+
+void ReadPixelStyle(SettingFinder const& finder, usdcc_npr::PixelStyle* pixel)
+{
+    pixel->size = std::clamp(finder.find(HdUsdccNprSettingsTokens->stylePixelSize, pixel->size), 1, 64);
+    pixel->colors = std::clamp(finder.find(HdUsdccNprSettingsTokens->stylePixelColors, pixel->colors), 2,
+                               usdcc_npr::kMostPixelColors);
+    ReadNumber(finder, HdUsdccNprSettingsTokens->stylePixelDither, 0.0f, 1.0f, &pixel->dither);
+    ReadNumber(finder, HdUsdccNprSettingsTokens->stylePixelOutline, 0.0f, 1.0f, &pixel->outline);
+
+    const std::pair<TfToken, usdcc_npr::PixelPalette> palettes[] = {
+        {HdUsdccNprSettingsTokens->even, usdcc_npr::PixelPalette::kEven},
+        {HdUsdccNprSettingsTokens->picture, usdcc_npr::PixelPalette::kPicture},
+        {HdUsdccNprSettingsTokens->grays, usdcc_npr::PixelPalette::kGrays},
+        {HdUsdccNprSettingsTokens->gameBoy, usdcc_npr::PixelPalette::kGameBoy},
+        {HdUsdccNprSettingsTokens->pico8, usdcc_npr::PixelPalette::kPico8},
+        {HdUsdccNprSettingsTokens->commodore64, usdcc_npr::PixelPalette::kCommodore64},
+        {HdUsdccNprSettingsTokens->custom, usdcc_npr::PixelPalette::kCustom}};
+    const TfToken name = finder.find(HdUsdccNprSettingsTokens->stylePixelPalette, HdUsdccNprSettingsTokens->even);
+    const auto found =
+        std::find_if(std::begin(palettes), std::end(palettes), [&](auto const& p) { return p.first == name; });
+    if (found == std::end(palettes))
+    {
+        TF_WARN("usdcc NPR: no palette '%s'; using 'even'", name.GetText());
+        return;
+    }
+    pixel->palette = found->second;
+    if (pixel->palette != usdcc_npr::PixelPalette::kCustom)
+        return;
+    const std::string text = finder.find(HdUsdccNprSettingsTokens->stylePixelPaletteColors, std::string());
+    if (const auto colors = usdcc_npr::parseHexColors(text); colors && !colors->empty())
+        pixel->customColors = *colors;
+    else
+    {
+        TF_WARN("usdcc NPR: '%s' is not a palette: colors such as #0f380f, with spaces between; using 'even'",
+                text.c_str());
+        pixel->palette = usdcc_npr::PixelPalette::kEven;
+    }
+}
+
+void ReadHatchingStyle(SettingFinder const& finder, usdcc_npr::HatchingStyle* hatching)
+{
+    ReadNumber(finder, HdUsdccNprSettingsTokens->styleHatchingAngle, -360.0f, 360.0f, &hatching->angle);
+    ReadNumber(finder, HdUsdccNprSettingsTokens->styleHatchingFlow, 0.0f, 1.0f, &hatching->flow);
+    ReadNumber(finder, HdUsdccNprSettingsTokens->styleHatchingSpacing, 2.0f, 128.0f, &hatching->spacing);
+    ReadNumber(finder, HdUsdccNprSettingsTokens->styleHatchingWidth, 0.1f, 128.0f, &hatching->width);
+    ReadNumber(finder, HdUsdccNprSettingsTokens->styleHatchingTint, 0.0f, 1.0f, &hatching->tint);
+    ReadNumber(finder, HdUsdccNprSettingsTokens->styleHatchingOutline, 0.0f, 1.0f, &hatching->outline);
+    hatching->layers = std::clamp(finder.find(HdUsdccNprSettingsTokens->styleHatchingLayers, hatching->layers), 1, 4);
+    ReadColor(finder, HdUsdccNprSettingsTokens->styleHatchingInkColor, &hatching->inkColor);
+    ReadColor(finder, HdUsdccNprSettingsTokens->styleHatchingPaperColor, &hatching->paperColor);
 }
 
 // What the settings say about motion: all of it, or only what says when a mesh is asked where it was.
@@ -261,6 +335,28 @@ HdRenderSettingDescriptorList HdUsdccNprSettingDescriptors()
                     VtValue(fs.stylitColorPreserve)});
     list.push_back({"StyLit Brush / Patch Scale", HdUsdccNprSettingsTokens->stylePatchScale,
                     VtValue(fs.stylitPatchScale)});
+    const usdcc_npr::PixelStyle& pixel = fs.pixel;
+    list.push_back({"Pixel Size (pixels)", HdUsdccNprSettingsTokens->stylePixelSize, VtValue(pixel.size)});
+    list.push_back({"Pixel Palette (even, picture, grays, gameBoy, pico8, commodore64, custom)",
+                    HdUsdccNprSettingsTokens->stylePixelPalette, VtValue(HdUsdccNprSettingsTokens->even)});
+    list.push_back({"Pixel Colors", HdUsdccNprSettingsTokens->stylePixelColors, VtValue(pixel.colors)});
+    list.push_back({"Pixel Custom Palette (such as #0f380f #9bbc0f)", HdUsdccNprSettingsTokens->stylePixelPaletteColors,
+                    VtValue(std::string())});
+    list.push_back({"Pixel Dithering", HdUsdccNprSettingsTokens->stylePixelDither, VtValue(pixel.dither)});
+    list.push_back({"Pixel Outline", HdUsdccNprSettingsTokens->stylePixelOutline, VtValue(pixel.outline)});
+    const usdcc_npr::HatchingStyle& hatching = fs.hatching;
+    list.push_back({"Hatching Angle (degrees)", HdUsdccNprSettingsTokens->styleHatchingAngle, VtValue(hatching.angle)});
+    list.push_back({"Hatching Follows Surfaces", HdUsdccNprSettingsTokens->styleHatchingFlow, VtValue(hatching.flow)});
+    list.push_back(
+        {"Hatching Spacing (pixels)", HdUsdccNprSettingsTokens->styleHatchingSpacing, VtValue(hatching.spacing)});
+    list.push_back({"Hatching Width (pixels)", HdUsdccNprSettingsTokens->styleHatchingWidth, VtValue(hatching.width)});
+    list.push_back({"Hatching Layers", HdUsdccNprSettingsTokens->styleHatchingLayers, VtValue(hatching.layers)});
+    list.push_back({"Hatching Tint", HdUsdccNprSettingsTokens->styleHatchingTint, VtValue(hatching.tint)});
+    list.push_back({"Hatching Outline", HdUsdccNprSettingsTokens->styleHatchingOutline, VtValue(hatching.outline)});
+    list.push_back({"Hatching Ink Color (linear red, green, blue)", HdUsdccNprSettingsTokens->styleHatchingInkColor,
+                    VtValue(ColorText(hatching.inkColor))});
+    list.push_back({"Hatching Paper Color (linear red, green, blue)",
+                    HdUsdccNprSettingsTokens->styleHatchingPaperColor, VtValue(ColorText(hatching.paperColor))});
     return list;
 }
 
@@ -427,6 +523,8 @@ usdcc_npr::Settings HdUsdccNprReadSettings(HdRenderDelegate const& delegate, VtD
         std::clamp(finder.find(HdUsdccNprSettingsTokens->styleColorPreserve, fs.stylitColorPreserve), 0.0f, 1.0f);
     fs.stylitPatchScale =
         std::clamp(finder.find(HdUsdccNprSettingsTokens->stylePatchScale, fs.stylitPatchScale), 0.25f, 4.0f);
+    ReadPixelStyle(finder, &fs.pixel);
+    ReadHatchingStyle(finder, &fs.hatching);
     return settings;
 }
 

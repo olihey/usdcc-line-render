@@ -118,7 +118,7 @@ a host has changed from the default wins over the prim. Styles of objects win ov
 | `npr:motion` | `none` | What shows that something moves: `none`, `lines` or `multiples`, and on a prim also `smear`. See [Motion](#motion) |
 | `npr:motion:length`, `:subframes`, `:threshold` and others | | See [Motion](#motion) |
 | `npr:style:mode` | `off` | Full-frame stylization mode (`off`, `watercolor`, `painterly`, `comic`, `cel`, `ligneClaire`, `gouache`, `oil`, `sumie`, `hatching`, `woodblock`, `pastel`, `pixel`). See [Full-frame styles](#full-frame-styles) |
-| `npr:style:baseSamples`, `:baseDenoise`, `:lineMix` and others | | See [Full-frame styles](#full-frame-styles) |
+| `npr:style:baseSamples`, `:baseDenoise`, `:lineMix`, `:pixel:*`, `:hatching:*` and others | | See [Full-frame styles](#full-frame-styles) |
 | `npr:svgFile` | | Where the command `writeSvg` writes to |
 
 A color, an opacity or dashes for one type only have a setting once a host sets it: they are not in the
@@ -292,7 +292,7 @@ and Light Path Expressions (`lpe:C<RD>L`, `lpe:C<RD>.+L`, `lpe:C<RS>.*L`), styli
 | `hatching` | 4-tier copperplate engraving and cross-hatching aligned to 3D surface flow over antique paper |
 | `woodblock` | Quantized ukiyo-e color plates, subtle per-object/channel plate misregistration, horizontal wood grain |
 | `pastel` | Heavy laid/charcoal paper tooth, chalky value lift, diagonal smudge and powdery edges |
-| `pixel` | `primId`-aware pixel grid snapping with 4×4 Bayer ordered dithering and retro palette quantization |
+| `pixel` | `primId`-aware pixel grid snapping with 4×4 Bayer ordered dithering, and [as few colors](#pixel) as you like or those of an old machine |
 
 | Setting | Default | |
 |---|---|---|
@@ -301,13 +301,49 @@ and Light Path Expressions (`lpe:C<RD>L`, `lpe:C<RD>.+L`, `lpe:C<RS>.*L`), styli
 | `npr:style:baseDenoise` | true | Denoise the final beauty buffer with Open Image Denoise (LPEs are pre-filtered on GPU) |
 | `npr:style:lineMix` | 0.7 | Opacity of `usdcc NPR`'s lines composited over the stylized frame (0 skips line rendering) |
 | `npr:style:seed` | 0 | Deterministic seed for grain, brushwork and halftone/hatch patterns |
-| `npr:style:brushSize` | 5 | Stroke radius (wash, painterly, gouache, oil), stroke width (hatching), or cell size (pixel) |
-| `npr:style:granulation` | 0.45 | Strength of paper/canvas/wood grain, halftone dots, hatching, pastel tooth, or pixel dithering |
+| `npr:style:brushSize` | 5 | Stroke radius (wash, painterly, gouache, oil) |
+| `npr:style:granulation` | 0.45 | Strength of paper/canvas/wood grain (that of the paper for hatching), halftone dots, or pastel tooth |
 | `npr:style:edgeDarkening` | 0.55 | Pigment pooling, ink rims, key-block outlines, or palette-knife edge contrast |
-| `npr:style:wetness` | 0.35 | Wet bleed, CMYK/woodblock plate offset, impasto relief, pastel smudge, etching tint, or cel bloom |
-| `npr:style:paperScale` | 4 | Scale in pixels for paper/canvas/wood grain, halftone pitch, or cross-hatch spacing |
+| `npr:style:wetness` | 0.35 | Wet bleed, CMYK/woodblock plate offset, impasto relief, pastel smudge, or cel bloom |
+| `npr:style:paperScale` | 4 | Scale in pixels for paper/canvas/wood grain, or halftone pitch |
 | `npr:style:lightSteps` | 4 | Quantized light or tonal bands (0 for smooth lighting) |
 | `npr:style:shadowCoolness` | 0.35 | Warm-highlight / cool-shadow color shift (or subtle mineral accent in `sumie`) |
+
+### Pixel
+
+| Setting | Default | |
+|---|---|---|
+| `npr:style:pixel:size` | 5 | Pixels of the picture along one side of a block, 1 to 64 |
+| `npr:style:pixel:palette` | `even` | Where the colors come from, see below |
+| `npr:style:pixel:colors` | 343 | The most colors there are, 2 to 512, for the palettes `even`, `picture` and `grays` |
+| `npr:style:pixel:paletteColors` | | The colors of the palette `custom`, as a screen shows them: `#0f380f #306230 #8bac0f #9bbc0f` |
+| `npr:style:pixel:dither` | 0.5 | How much a pattern of blocks mixes two colors where the one between them is missing. 0 is none |
+| `npr:style:pixel:outline` | 0.5 | How dark the blocks at the boundary of an object are. 0 is none |
+
+| Palette | |
+|---|---|
+| `even` | As many shades of red as of green and of blue: 343 colors are 7 of each, 64 are 4, 27 are 3, and 8 are the fewest |
+| `picture` | The colors that stand for this picture best. 16 are enough for many. They may change from frame to frame, so an animation is better off with another palette |
+| `grays` | From black to white |
+| `gameBoy`, `pico8`, `commodore64` | The 4, 16 and 16 colors of the machine |
+| `custom` | Up to 512 of your own |
+
+Lines of `usdcc NPR` are drawn over the blocks and have their own colors. `npr:style:lineMix = 0` leaves them out.
+
+### Hatching
+
+| Setting | Default | |
+|---|---|---|
+| `npr:style:hatching:angle` | 45 | Degrees from the horizontal, counterclockwise, of the first lines on a flat surface. The other layers are at 90, 45 and 135 degrees to them |
+| `npr:style:hatching:flow` | 1 | How much lines turn with a curved surface. With 0 they have the same angle everywhere, and are cleaner at edges |
+| `npr:style:hatching:spacing` | 5.8 | Pixels of the picture from one line to the next, 2 to 128 |
+| `npr:style:hatching:width` | 2.2 | Pixels of the picture |
+| `npr:style:hatching:layers` | 4 | In how many directions there may be lines, 1 to 4. The darker a place is, the more it has |
+| `npr:style:hatching:tint` | 0.12 | How much of the color of a surface the paper takes. 0 is ink and paper only |
+| `npr:style:hatching:outline` | 0.5 | How strong the ink is at silhouettes and creases |
+| `npr:style:hatching:inkColor`, `:paperColor` | sepia on cream | Linear red, green and blue |
+
+### Notes
 
 - **Interactive viewport:** Renders a fast half-resolution 1-spp stylized preview first, then refines progressively to
   `npr:style:baseSamples`. Base buffers and lines are cached independently so adjusting look sliders re-runs only the

@@ -188,6 +188,9 @@ void HdUsdccNprRenderJob::Run(HdRenderThread* renderThread)
                         {
                             progFs.brushSize = std::max(1.0f, fs.brushSize * scale);
                             progFs.paperScale = std::max(0.5f, fs.paperScale * scale);
+                            progFs.pixel.size = std::max(1, int(std::lround(float(fs.pixel.size) * scale)));
+                            progFs.hatching.spacing = fs.hatching.spacing * scale;
+                            progFs.hatching.width = fs.hatching.width * scale;
                             progFs.stylitPatchScale = std::clamp(fs.stylitPatchScale / scale, 0.25f, 4.0f);
                             progFs.stylitPreview = true;
                         }

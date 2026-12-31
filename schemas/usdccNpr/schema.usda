@@ -795,19 +795,19 @@ class "LineFrameStyleAPI" (
         doc = "Deterministic seed for paper grain, brush breakup, and halftone/hatch patterns."
     )
     float npr:style:brushSize = 5 (
-        doc = "Stroke radius in pixels for wash, painterly, gouache and oil modes, stroke width for hatching, or cell size for pixel mode."
+        doc = "Stroke radius in pixels for wash, painterly, gouache and oil modes. Pixel and hatching have settings of their own."
     )
     float npr:style:granulation = 0.45 (
-        doc = "Strength of paper granulation, canvas/bristle grain, halftone dots, cross-hatching, wood grain, pastel tooth, or pixel dithering."
+        doc = "Strength of paper granulation, canvas/bristle grain, halftone dots, wood grain, or pastel tooth. For hatching, that of the paper."
     )
     float npr:style:edgeDarkening = 0.55 (
         doc = "Edge emphasis along silhouettes, creases and depth jumps: pigment pooling, ink rims, key-block outlines, or palette-knife ridges."
     )
     float npr:style:wetness = 0.35 (
-        doc = "Wet-in-wet bleed (watercolor, sumi-e), color-plate offset (comic, woodblock), impasto relief (oil), smudge (pastel), tint (hatching), or bloom (cel)."
+        doc = "Wet-in-wet bleed (watercolor, sumi-e), color-plate offset (comic, woodblock), impasto relief (oil), smudge (pastel), or bloom (cel)."
     )
     float npr:style:paperScale = 4 (
-        doc = "Scale in pixels for paper/canvas grain, halftone dot pitch, cross-hatch spacing, or woodblock grain."
+        doc = "Scale in pixels for paper/canvas grain, halftone dot pitch, or woodblock grain."
     )
     int npr:style:lightSteps = 4 (
         doc = "Quantized light or tonal bands across stylized modes (0 for smooth lighting)."
@@ -836,5 +836,66 @@ class "LineFrameStyleAPI" (
     )
     float npr:style:patchScale = 1 (
         doc = "Scales StyLit exemplar brushstrokes on screen."
+    )
+    int npr:style:pixel:size = 5 (
+        displayName = "Pixel Size"
+        doc = "Pixels of the picture along one side of a block."
+    )
+    token npr:style:pixel:palette = "even" (
+        displayName = "Pixel Palette"
+        allowedTokens = ["even", "picture", "grays", "gameBoy", "pico8", "commodore64", "custom"]
+        doc = "Where the colors come from. even: as many shades of red as of green and of blue. picture: the colors that stand for this picture best, so they may change from frame to frame. grays: from black to white. gameBoy, pico8 and commodore64: those of the machine. custom: those of Custom Palette."
+    )
+    int npr:style:pixel:colors = 343 (
+        displayName = "Pixel Colors"
+        doc = "The most colors there are, for the palettes even, picture and grays. even has the same number of shades of red, green and blue: 343 is 7 of each, 64 is 4, 27 is 3, and 8 is the fewest."
+    )
+    string npr:style:pixel:paletteColors = "" (
+        displayName = "Pixel Custom Palette"
+        doc = "For the palette custom: up to 512 colors as a screen shows them, such as #0f380f #306230 #8bac0f #9bbc0f."
+    )
+    float npr:style:pixel:dither = 0.5 (
+        displayName = "Pixel Dithering"
+        doc = "How much a pattern of blocks mixes two colors where the one between them is missing. 0: areas of one color."
+    )
+    float npr:style:pixel:outline = 0.5 (
+        displayName = "Pixel Outline"
+        doc = "How dark the blocks at the boundary of an object are. 0: no outline."
+    )
+    float npr:style:hatching:angle = 45 (
+        displayName = "Hatching Angle"
+        doc = "Degrees from the horizontal, counterclockwise, of the first lines on a flat surface. The other layers are at 90, 45 and 135 degrees to them."
+    )
+    float npr:style:hatching:flow = 1 (
+        displayName = "Hatching Follow Surfaces"
+        doc = "How much the lines turn with a curved surface. 0: they have the same angle everywhere."
+    )
+    float npr:style:hatching:spacing = 5.8 (
+        displayName = "Hatching Spacing"
+        doc = "Pixels of the picture from one line to the next."
+    )
+    float npr:style:hatching:width = 2.2 (
+        displayName = "Hatching Line Width"
+        doc = "Pixels of the picture. Lines as wide as the spacing leave no paper between them."
+    )
+    int npr:style:hatching:layers = 4 (
+        displayName = "Hatching Layers"
+        doc = "In how many directions there may be lines: the darker a place is, the more of them it has."
+    )
+    float npr:style:hatching:tint = 0.12 (
+        displayName = "Hatching Tint"
+        doc = "How much of the color of a surface the paper takes. 0: ink and paper only."
+    )
+    float npr:style:hatching:outline = 0.5 (
+        displayName = "Hatching Outline"
+        doc = "How strong the ink is at silhouettes and creases. 0: no outline."
+    )
+    color3f npr:style:hatching:inkColor = (0.009, 0.006, 0.009) (
+        displayName = "Hatching Ink Color"
+        doc = "Linear red, green and blue, from 0 to 1."
+    )
+    color3f npr:style:hatching:paperColor = (0.89, 0.83, 0.7) (
+        displayName = "Hatching Paper Color"
+        doc = "Linear red, green and blue, from 0 to 1."
     )
 }
