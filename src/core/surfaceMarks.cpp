@@ -1,5 +1,7 @@
 #include "core/surfaceMarks.h"
 
+#include "core/dotPattern.h"
+#include "core/noise.h"
 #include "core/scene.h"
 #include "core/surfaceTone.h"
 #include "core/volumeMarks.h"
@@ -13,6 +15,7 @@
 #include <cstdint>
 #include <limits>
 #include <map>
+#include <memory>
 #include <optional>
 #include <tuple>
 #include <utility>
@@ -44,6 +47,15 @@ constexpr float kFirstTone = 0.06f, kCrossTone = 0.55f, kCrossWidth = 0.9f;
 constexpr float kFadeFrom = 0.35f, kFadeTo = 0.95f;
 // The cosine of the flattest angle at which a surface is seen, for how far apart lines are on it.
 constexpr double kFlattest = 0.02;
+// Dots are half as far apart as lines where it is darkest, or they would be too coarse to show a form. This is the least
+// distance of two of them as a part of the spacing, and most are a bit farther from the next one.
+constexpr double kDotsApart = 0.43;
+// How wide a dot is there without a style. Some touch then.
+constexpr float kUsualDotWidth = 0.5f;
+// The least of their widths, where the tone is lightest, and how much two of one tone differ.
+constexpr float kLeastDot = 0.6f, kDotVariety = 0.12f;
+// A dot grows to its whole width while others come so much closer to it than when it came.
+constexpr float kDotGrows = 1.15f;
 // More lines between two pixels than this are a jump and no surface.
 constexpr double kMostLines = 32.0;
 // All marks are under all areas of smoke, whose orders begin at 0.
@@ -56,11 +68,12 @@ struct Look
 {
     int style = -1;
     float spacing = 0.0f, width = 0.0f;
-    bool isOfLight = false;
-    int layers = 1;
+    bool isOfLight = false, isOfDots = false;
+    int layers = 1;  // of lines
     GfVec3d axes[2], axesInWorld[2];
     GfMatrix4d toOwn;   // from the mesh's space to the object's own axes, in the scene's unit
     GfMatrix4d toView;  // from there
+    GfMatrix4d toWorld, fromWorld;
     double least = 0.0;  // of the distance between places that rounding does not make
 };
 
@@ -102,6 +115,17 @@ struct Line
     std::vector<Crossing*> on;
     bool isRing = false;
     int layer = 0;
+};
+
+// A dot of the pattern on a surface, in the pixel that sees its middle.
+struct Spot
+{
+    size_t pixel;
+    int instance;
+    uint32_t sheet, id;
+    GfVec2f p;
+    GfVec3d own;
+    float room;  // how much farther apart dots may be here, for this one to be there, than they are in the darkest place
 };
 
 // How many times a number is even.
@@ -146,10 +170,10 @@ std::vector<int> partnersOf(const Crossings& crossings)
     return partners;
 }
 
-class Engraver
+class Marker
 {
 public:
-    Engraver(const Scene& scene, const Frame& frame, double fineness, StyleTable* styles)
+    Marker(const Scene& scene, const Frame& frame, double fineness, StyleTable* styles)
         : _scene(scene), _frame(frame), _styles(*styles)
     {
         const double pixels = double(frame.window.GetWidth()) * double(frame.window.GetHeight());
@@ -194,6 +218,9 @@ public:
         const size_t before = strokes->strokes.size();
         for (const auto& [instance, look] : _looks)
             _layers = std::max(_layers, look.layers);
+        std::vector<Spot> spots;
+        if (!_findSpots(cancelled, &spots))
+            return false;
         std::vector<Crossings> ofLayers(static_cast<size_t>(_layers));
         std::vector<Line> lines;
         for (int layer = 0; layer < _layers; ++layer)
@@ -214,6 +241,8 @@ public:
         for (const Line& line : lines)
             for (const Crossing* const crossing : line.on)
                 isBeside[_startOf(*crossing)] = isBeside[_endOf(*crossing)] = 1;
+        for (const Spot& spot : spots)
+            _forAround(spot.pixel, [&](size_t pixel) { isBeside[pixel] = 1; });
         if (!findSurfaceTone(_scene, _fine, wanted, _frame.settings.markLight,
                              _frame.settings.preview ? kPreviewToneRays : kToneRays, isBeside, cancelled, &_tone))
             return false;
@@ -233,6 +262,8 @@ public:
                 strokes->strokes.push_back(stroke);
             }
         }
+        if (!_addDots(spots, cancelled, &line, strokes))
+            return false;
         *count = strokes->strokes.size() - before;
         return true;
     }
@@ -261,7 +292,7 @@ private:
     {
         const std::vector<Instance>& instances = _scene.instances();
         std::vector<char> wanted(instances.size(), 0);
-        std::map<std::tuple<SdfPath, float, bool>, int> pens;
+        std::map<std::tuple<SdfPath, float, float>, int> pens;
         for (size_t i = 0; i < instances.size(); ++i)
         {
             const Instance& instance = instances[i];
@@ -273,12 +304,14 @@ private:
             const double size = std::abs(instance.transform.GetDeterminant3());
             if (!(spacing > 0.0f) || !(size > 0.0) || !std::isfinite(size))
                 continue;
-            const bool isCrossed = says.isCrossed.value_or(false);
-            const auto [pen, isNew] = pens.emplace(std::make_tuple(says.style, spacing, isCrossed), -1);
+            const bool isOfDots = *says.marks == SurfaceMarks::kDots;
+            const bool isCrossed = says.isCrossed.value_or(false) && !isOfDots;
+            const float usual = isOfDots ? kUsualDotWidth : isCrossed ? kUsualCrossedWidth : kUsualWidth;
+            const auto [pen, isNew] = pens.emplace(std::make_tuple(says.style, spacing, usual), -1);
             if (isNew)
             {
                 LineStyle style;
-                style.width = (isCrossed ? kUsualCrossedWidth : kUsualWidth) * spacing * float(_styles.scale());
+                style.width = usual * spacing * float(_styles.scale());
                 style.color = kMarkInk;
                 style = _styles.edited(style, says.style);
                 if (style.show && style.width > 0.0f)
@@ -291,7 +324,8 @@ private:
             look.spacing = float(double(spacing) * _scale);
             look.width = float(double(_styles.styles()[size_t(look.style)].width) * _finer[1]);
             look.isOfLight = says.isOfLight.value_or(false);
-            look.layers = isCrossed ? 2 : 1;
+            look.isOfDots = isOfDots;
+            look.layers = isOfDots ? 0 : isCrossed ? 2 : 1;
             GfVec3d axis(says.axis.value_or(kUsualMarkAxis));
             if (!(axis.GetLength() > 0.0) || !std::isfinite(axis.GetLength()))
                 axis = GfVec3d(kUsualMarkAxis);
@@ -308,6 +342,8 @@ private:
                 look.axesInWorld[k] = turned.TransformDir(look.axes[k]);
             look.toOwn = instance.transform * turned.GetInverse();
             look.toView = turned * _fine.view;
+            look.toWorld = turned;
+            look.fromWorld = turned.GetInverse();
             look.least = 16.0 * instance.rounding;
             _widest = std::max(_widest, double(look.width));
             _looks.emplace(int(i), look);
@@ -356,9 +392,13 @@ private:
     // that of the next one above.
     void _stepsAt(int x, int y, const GfVec3d& world, GfVec3d* right, GfVec3d* up) const
     {
+        _stepsAt(x, y, world, GfVec3d(_tone.at(x, y).normal), right, up);
+    }
+    // The same on a plane that looks another way.
+    void _stepsAt(int x, int y, const GfVec3d& world, const GfVec3d& normal, GfVec3d* right, GfVec3d* up) const
+    {
         const GfVec3d first = _near + _nearX * double(x) + _nearY * double(y);
         const GfVec3d way = _far + _farX * double(x) + _farY * double(y) - first;
-        const GfVec3d normal(_tone.at(x, y).normal);
         const double length = way.GetLength(), part = GfDot(world - first, way) / (length * length);
         double facing = GfDot(normal, way);
         // Beyond the side of a round shape it would look away.
@@ -584,6 +624,207 @@ private:
 
     static float _widthOf(float room, float share, const Look& look) { return look.width * room / look.spacing * share; }
 
+    // Which way the triangle that a pixel sees looks, in the object's own axes. It goes by the order of its corners.
+    GfVec3d _flatOwn(const SurfaceTone::Place& place, const Look& look) const
+    {
+        const Mesh& mesh = *_scene.instances()[size_t(place.instance)].mesh;
+        const GfVec3d n(mesh.triangleNormals()[size_t(place.triangle)]);
+        const GfVec3d x = look.toOwn.GetRow3(0), y = look.toOwn.GetRow3(1), z = look.toOwn.GetRow3(2);
+        return (GfCross(y, z) * n[0] + GfCross(z, x) * n[1] + GfCross(x, y) * n[2]).GetNormalized();
+    }
+
+    // The dots of all objects that have some, as many as there are where it is darkest.
+    //
+    // A pattern lies on a surface along the one of the object's axes that it looks along the most. So where a dot is does
+    // not go by the camera, and each pixel can tell by itself which ones are in it.
+    bool _findSpots(const std::function<bool()>& cancelled, std::vector<Spot>* spots) const
+    {
+        if (std::none_of(_looks.begin(), _looks.end(), [](const auto& one) { return one.second.isOfDots; }))
+            return true;
+        const std::shared_ptr<DotPattern> pattern = DotPattern::shared();
+        std::vector<std::vector<Spot>> rows(static_cast<size_t>(_tone.height));
+        if (!_forRows(_tone.height, cancelled, [&](int y) {
+                std::tuple<uint32_t, int, int64_t, int64_t> last;
+                const DotPattern::Block* block = nullptr;
+                for (int x = 0; x < _tone.width; ++x)
+                {
+                    const Look* const look = _lookOf(x, y);
+                    if (look && look->isOfDots)
+                        _findSpotsAt(x, y, *look, pattern.get(), &last, &block, &rows[size_t(y)]);
+                }
+            }))
+            return false;
+        for (const std::vector<Spot>& row : rows)
+            spots->insert(spots->end(), row.begin(), row.end());
+        // Where triangles meet, two pixels may both have one that is between them, not quite in the same place.
+        const auto key = [](const Spot& spot) { return std::tie(spot.instance, spot.sheet, spot.id, spot.pixel); };
+        std::sort(spots->begin(), spots->end(), [&](const Spot& a, const Spot& b) { return key(a) < key(b); });
+        const auto isSame = [&](const Spot& a, const Spot& b) {
+            return a.instance == b.instance && a.sheet == b.sheet && a.id == b.id &&
+                   (a.p - b.p).GetLength() < std::max(0.25f * _lookOfInstance[size_t(a.instance)]->spacing, 1.0f);
+        };
+        spots->erase(std::unique(spots->begin(), spots->end(), isSame), spots->end());
+        return true;
+    }
+
+    void _findSpotsAt(int x, int y, const Look& look, DotPattern* pattern,
+                      std::tuple<uint32_t, int, int64_t, int64_t>* last, const DotPattern::Block** block,
+                      std::vector<Spot>* spots) const
+    {
+        const SurfaceTone::Place& place = _tone.at(x, y);
+        const GfVec3d world = _worldAt(x, y), flat = _flatOwn(place, look);
+        // Not quite the same for all three, or a slope of 45 degrees would go by the rounding of each triangle.
+        const double along[3] = {std::abs(flat[0]), 1.03 * std::abs(flat[1]), 1.015 * std::abs(flat[2])};
+        const size_t axis = size_t(std::max_element(along, along + 3) - along);
+        if (!(along[axis] > 0.0))
+            return;
+        const size_t first = (axis + 1) % 3, second = (axis + 2) % 3;
+        // How far apart dots are on the surface, so that the picture has them as far apart as it should.
+        GfVec3d right, up;
+        _stepsAt(x, y, world, &right, &up);
+        const double area = GfCross(right, up).GetLength() * std::abs(flat[axis]);
+        const double apart = kDotsApart * double(look.spacing) * std::sqrt(area);
+        if (!(apart > 0.0) || !std::isfinite(apart))
+            return;
+        // The pixel as a piece of the pattern.
+        _stepsAt(x, y, world, look.toWorld.TransformDir(flat), &right, &up);
+        right = look.fromWorld.TransformDir(right);
+        up = look.fromWorld.TransformDir(up);
+        const GfVec3d own = look.toOwn.Transform(GfVec3d(place.own));
+        const GfVec2d middle(own[first], own[second]), u(right[first], right[second]), v(up[first], up[second]);
+        const double size = u[0] * v[1] - u[1] * v[0];
+        if (!(std::abs(size) > 0.0) || !std::isfinite(size))
+            return;
+        // A bit more than half to each side: what two pixels have counts once.
+        constexpr double kHalf = 0.51;
+        const int level = DotPattern::levelOf(apart);
+        const double side = DotPattern::sideOf(level);
+        int64_t low[2], high[2];
+        for (size_t i = 0; i < 2; ++i)
+        {
+            const double reach = kHalf * (std::abs(u[i]) + std::abs(v[i]));
+            const double from = std::floor((middle[i] - reach) / side), to = std::floor((middle[i] + reach) / side);
+            if (!(to - from < kMostLines) || !(std::abs(from) < 1e15))
+                return;
+            low[i] = int64_t(from);
+            high[i] = int64_t(to);
+        }
+        constexpr int64_t kBlock = DotPattern::kBlock;
+        for (int64_t row = low[1]; row <= high[1]; ++row)
+            for (int64_t column = low[0]; column <= high[0]; ++column)
+            {
+                const int64_t blockX = column >= 0 ? column / kBlock : -((kBlock - 1 - column) / kBlock);
+                const int64_t blockY = row >= 0 ? row / kBlock : -((kBlock - 1 - row) / kBlock);
+                const auto wanted = std::make_tuple(uint32_t(axis), level, blockX, blockY);
+                if (!*block || *last != wanted)
+                {
+                    *block = &pattern->block(uint32_t(axis), level, blockX, blockY);
+                    *last = wanted;
+                }
+                const size_t square = size_t((row - blockY * kBlock) * kBlock + column - blockX * kBlock);
+                for (uint32_t i = (*block)->begins[square]; i < (*block)->begins[square + 1]; ++i)
+                {
+                    const DotPattern::Dot& dot = (*block)->dots[i];
+                    const GfVec2d off = dot.at - middle;
+                    const double s = (off[0] * v[1] - off[1] * v[0]) / size, t = (u[0] * off[1] - u[1] * off[0]) / size;
+                    if (dot.apart < apart || std::abs(s) > kHalf || std::abs(t) > kHalf)
+                        continue;
+                    spots->push_back({_indexOf(x, y), place.instance, uint32_t(axis), dot.id,
+                                      GfVec2f(float(x + 0.5 + s), float(y + 0.5 + t)), own + right * s + up * t,
+                                      float(dot.apart / apart)});
+                }
+            }
+    }
+
+    // A pixel and those beside it that see the same surface.
+    template <class Do>
+    void _forAround(size_t pixel, Do&& run) const
+    {
+        const int x = int(pixel % size_t(_tone.width)), y = int(pixel / size_t(_tone.width));
+        run(pixel);
+        for (const auto [dx, dy] : {std::pair(1, 0), std::pair(-1, 0), std::pair(0, 1), std::pair(0, -1)})
+            if (_goesOn(x, y, x + dx, y + dy))
+                run(_indexOf(x + dx, y + dy));
+    }
+
+    bool _addDots(const std::vector<Spot>& spots, const std::function<bool()>& cancelled, size_t* line,
+                  Strokes* strokes) const
+    {
+        std::vector<float> widths(spots.size());
+        constexpr size_t kAtOnce = 256;
+        if (!_forRows(int((spots.size() + kAtOnce - 1) / kAtOnce), cancelled, [&](int part) {
+                for (size_t i = size_t(part) * kAtOnce; i < std::min((size_t(part) + 1) * kAtOnce, spots.size()); ++i)
+                    widths[i] = _widthOf(spots[i]);
+            }))
+            return false;
+        for (size_t i = 0; i < spots.size(); ++i)
+            if (widths[i] > 0.0f)
+                _addDot(spots[i], widths[i], line, strokes);
+        return true;
+    }
+
+    // 0 for one that is not there.
+    float _widthOf(const Spot& spot) const
+    {
+        const Look& look = *_lookOfInstance[size_t(spot.instance)];
+        // Each pixel has looked at the light with few rays.
+        float sum = 0.0f, pixels = 0.0f;
+        _forAround(spot.pixel, [&](size_t pixel) { sum += _tone.dark.values[pixel], pixels += 1.0f; });
+        const float share = _shareOf(sum / pixels, 0, look);
+        if (share <= 0.0f)
+            return 0.0f;
+        // What is covered goes with the square of the size, and with how many there are. Both grow with the tone.
+        const float size = kLeastDot + (1.0f - kLeastDot) * share;
+        const float grown = std::sqrt(smoothly(1.0f, kDotGrows, spot.room / (size / std::sqrt(share))));
+        const float variety = 1.0f + kDotVariety * float(2.0 * unitOf(spot.id, 0u, 71u) - 1.0);
+        const float width = _roomAround(spot, look.width * size * grown * variety);
+        return width < float(kThinnest * _scale) ? 0.0f : width;
+    }
+
+    void _addDot(const Spot& spot, float width, size_t* line, Strokes* strokes) const
+    {
+        const Look& look = *_lookOfInstance[size_t(spot.instance)];
+        const Instance& instance = _scene.instances()[size_t(spot.instance)];
+        const SurfaceTone::Place& place = _tone.places[spot.pixel];
+        StrokePoint point;
+        point.p = _toPicture(spot.p);
+        point.depth = place.depth;
+        point.width = width * float(1.0 / _finer[1]);
+        point.part = width / look.width;
+        point.distance = 0.0f;
+        point.primId = instance.mesh->placement.primId;
+        point.instanceId = instance.index;
+        point.elementId = instance.mesh->triangleFaces()[size_t(place.triangle)];
+        point.place = _placeOf(spot.own, look);
+        Stroke stroke{strokes->points.size(), 0, look.style, (*line)++, false, false, false, {kEndPoint, kEndPoint}};
+        stroke.brush = spot.id | 1u;
+        strokes->points.push_back(point);
+        point.p += GfVec2f(0.01f, 0.0f);
+        point.distance = 0.01f;
+        strokes->points.push_back(point);
+        stroke.end = strokes->points.size();
+        strokes->strokes.push_back(stroke);
+    }
+
+    // How wide a dot can be without lying beside its surface.
+    float _roomAround(const Spot& spot, float width) const
+    {
+        constexpr float kSlant = 0.70710678f;
+        // The pixel that has it, as the dot itself may be a bit beyond.
+        const size_t across = size_t(_tone.width);
+        const GfVec2f on(float(spot.pixel % across) + 0.5f, float(spot.pixel / across) + 0.5f);
+        float room = 0.5f * width;
+        for (const GfVec2f way : {GfVec2f(1, 0), GfVec2f(kSlant, kSlant), GfVec2f(0, 1), GfVec2f(-kSlant, kSlant),
+                                  GfVec2f(-1, 0), GfVec2f(-kSlant, -kSlant), GfVec2f(0, -1), GfVec2f(kSlant, -kSlant)})
+            for (float out = 0.5f; out < room + 0.5f; out += 0.5f)
+                if (!_isOnWith(on, spot.p + way * std::min(out, room)))
+                {
+                    room = std::max(out - 0.5f, 0.0f);
+                    break;
+                }
+        return 2.0f * room;
+    }
+
     const Look& _lookOf(const Crossing& crossing) const { return *_lookOf(_pixelOf(crossing.p)[0], _pixelOf(crossing.p)[1]); }
     GfVec2i _pixelOf(const GfVec2f& p) const
     {
@@ -718,9 +959,7 @@ private:
             if (i > 0)
                 distance += (points[i].p - points[i - 1].p).GetLength() * unit;
             StrokePoint point;
-            point.p = GfVec2f(float((double(points[i].p[0]) - _fine.window.GetMinX()) / _finer[0]),
-                              float((double(points[i].p[1]) - _fine.window.GetMinY()) / _finer[1])) +
-                      GfVec2f(_frame.window.GetMin());
+            point.p = _toPicture(points[i].p);
             point.depth = on.depth;
             point.width = points[i].width * unit;
             point.part = points[i].width / usual;
@@ -728,12 +967,42 @@ private:
             point.primId = instance.mesh->placement.primId;
             point.instanceId = instance.index;
             point.elementId = on.face;
-            const double away = _isParallel ? 1.0 : std::max(-look.toView.Transform(GfVec3d(on.own))[2], 1e-9);
-            point.place = GfVec4d(on.own[0], on.own[1], on.own[2], 1.0) / away;
+            point.place = _placeOf(GfVec3d(on.own), look);
             strokes->points.push_back(point);
         }
         stroke.end = strokes->points.size();
         strokes->strokes.push_back(stroke);
+    }
+
+    // From the pixels that are looked at to those of the frame.
+    GfVec2f _toPicture(const GfVec2f& p) const
+    {
+        return GfVec2f(float((double(p[0]) - _fine.window.GetMinX()) / _finer[0]),
+                       float((double(p[1]) - _fine.window.GetMinY()) / _finer[1])) +
+               GfVec2f(_frame.window.GetMin());
+    }
+    GfVec4d _placeOf(const GfVec3d& own, const Look& look) const
+    {
+        const double away = _isParallel ? 1.0 : std::max(-look.toView.Transform(own)[2], 1e-9);
+        return GfVec4d(own[0], own[1], own[2], 1.0) / away;
+    }
+
+    // Whether a place in the picture is on the surface that another one near it is on.
+    bool _isOnWith(const GfVec2f& on, const GfVec2f& p) const
+    {
+        if (p[0] < 0.0f || p[1] < 0.0f || p[0] >= float(_tone.width) || p[1] >= float(_tone.height))
+            return false;
+        const GfVec2i known = _pixelOf(on), pixel = _pixelOf(p), off = pixel - known;
+        const Slope &slope = _slopes[_indexOf(known[0], known[1])], &other = _slopes[_indexOf(pixel[0], pixel[1])];
+        if (_tone.at(pixel[0], pixel[1]).instance != _tone.at(known[0], known[1]).instance)
+            return false;
+        // As far as the two planes let one expect, which are different ones on something round.
+        const float size = float(_pixel) * (_isParallel ? 1.0f : std::abs(slope.z));
+        const float one = slope.x * float(off[0]) + slope.y * float(off[1]);
+        const float two = other.x * float(off[0]) + other.y * float(off[1]);
+        const float slack = 3.0f * size + 0.5f * (std::abs(one) + std::abs(two));
+        const float change = other.z - slope.z;
+        return change >= std::min(one, two) - slack && change <= std::max(one, two) + slack;
     }
 
     // Makes a mark end where its object does, on both sides of it: a wide line that runs into an outline at an angle
@@ -781,25 +1050,7 @@ private:
     {
         const GfVec2f side(-way[1], way[0]);
         const float half = 0.5f * point->width;
-        const GfVec2i known = _pixelOf(on.p);
-        const Slope& slope = _slopes[_indexOf(known[0], known[1])];
-        const int instance = _tone.at(known[0], known[1]).instance;
-        const float size = float(_pixel) * (_isParallel ? 1.0f : std::abs(slope.z));
-        const auto isOn = [&](float aside) {
-            const GfVec2f p = point->p + side * aside;
-            if (p[0] < 0.0f || p[1] < 0.0f || p[0] >= float(_tone.width) || p[1] >= float(_tone.height))
-                return false;
-            const GfVec2i pixel = _pixelOf(p), off = pixel - known;
-            if (_tone.at(pixel[0], pixel[1]).instance != instance)
-                return false;
-            // As far as the two planes let one expect, which are different ones on something round.
-            const Slope& other = _slopes[_indexOf(pixel[0], pixel[1])];
-            const float one = slope.x * float(off[0]) + slope.y * float(off[1]);
-            const float two = other.x * float(off[0]) + other.y * float(off[1]);
-            const float slack = 3.0f * size + 0.5f * (std::abs(one) + std::abs(two));
-            const float change = other.z - slope.z;
-            return change >= std::min(one, two) - slack && change <= std::max(one, two) + slack;
-        };
+        const auto isOn = [&](float aside) { return _isOnWith(on.p, point->p + side * aside); };
         constexpr float kStep = 0.5f;
         const int steps = int(std::ceil(half / kStep));
         // The part of it that is on the surface and nearest to the middle.
@@ -829,7 +1080,7 @@ private:
     GfVec2d _finer{1.0, 1.0}, _origin{0.0, 0.0};
     double _scale = 1.0;  // pixels of it for each one of the settings
     double _widest = 0.0;
-    int _margin = 0, _layers = 1;
+    int _margin = 0, _layers = 0;
     std::map<int, Look> _looks;  // by the instance
     std::vector<const Look*> _lookOfInstance;
     SurfaceTone _tone;
@@ -845,7 +1096,7 @@ bool addSurfaceMarks(const Scene& scene, const Frame& frame, double fineness, co
                      StyleTable* styles, Strokes* strokes, size_t* count)
 {
     *count = 0;
-    return Engraver(scene, frame, fineness, styles).run(cancelled, strokes, count);
+    return Marker(scene, frame, fineness, styles).run(cancelled, strokes, count);
 }
 
 }  // namespace usdcc_npr

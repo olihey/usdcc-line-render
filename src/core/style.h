@@ -220,6 +220,7 @@ enum class SurfaceMarks
 {
     kNone,
     kEngraving,  // parallel lines that are wider where it is darker
+    kDots,       // more and larger ones where it is darker
 };
 
 // What a prim says about that. What it leaves out is up to the prims above.

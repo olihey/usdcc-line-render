@@ -66,6 +66,9 @@ std::string toHex(const GfVec3f& linear)
     return text;
 }
 
+// Pixels. A shorter line is a dot.
+constexpr double kNoLength = 0.02;
+
 // One line as the data of up to three paths.
 class LineWriter
 {
@@ -100,7 +103,11 @@ public:
         }
         const GfVec2d first = line.points[0];
         if (std::all_of(line.points.begin(), line.points.end(), [&](const GfVec2d& p) { return p == first; }))
-            return _addDot(first);
+            return isEven ? _addDot(first) : _addCircle(first, widest);
+        // The dots of marks have a length that no one can see, for what draws along them.
+        if (!isEven && !line.isClosed && line.points.size() == 2 && line.widths[0] == line.widths[1] &&
+            (line.points[1] - first).GetLength() < kNoLength)
+            return _addCircle(first, line.widths[0]);
         if (_pattern.empty() && line.isClosed && isEven)
             _startOutside(&line);
         for (Run& run : _cut(line))
@@ -304,6 +311,24 @@ private:
         _round += 'M';
         _append(p, &_round);
         _round += "h0";
+    }
+
+    // One that is not as wide as the line.
+    void _addCircle(const GfVec2d& p, double width)
+    {
+        if (!_isInside(p) || !(width > 0.0))
+            return;
+        const GfVec2d radii(0.5 * width), over(width, 0.0);
+        _border += 'M';
+        _append(p - GfVec2d(radii[0], 0.0), &_border);
+        for (const GfVec2d& way : {over, -over})
+        {
+            _border += 'a';
+            _append(radii, &_border);
+            _border += " 0 1 0 ";
+            _append(way, &_border);
+        }
+        _border += 'Z';
     }
 
     static void _addPieces(const std::vector<Bezier>& pieces, bool isClosed, std::string* path)

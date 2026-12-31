@@ -188,6 +188,9 @@ void testEdits()
     changes(prim, "npr:marks:pattern", SdfValueTypeNames->Token, TfToken("crossed"));
     changes(prim, "npr:marks:axis", SdfValueTypeNames->Vector3f, GfVec3f(1, 0.2f, 0));
     changes(prim, "npr:marks:tone", SdfValueTypeNames->Token, TfToken("light"));
+    changes(prim, "npr:marks", SdfValueTypeNames->Token, TfToken("dots"));
+    changes(prim, "npr:marks:spacing", SdfValueTypeNames->Float, 9.0f);
+    changes(prim, "npr:marks", SdfValueTypeNames->Token, TfToken("engraving"));
     changes(ball.GetPrim(), "npr:marks:shades", SdfValueTypeNames->Bool, false);
     changes(settings, "npr:marks:light", SdfValueTypeNames->Vector3f, GfVec3f(1, 0, 0.5f));
     settings.RemoveProperty(TfToken("npr:marks:light"));

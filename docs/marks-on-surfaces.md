@@ -1,7 +1,7 @@
 # Marks on surfaces
 
 The plan for marks of a pen on solid surfaces: engraved lines, hatching and dots that show light and form, as they do on
-[smoke](../README.md#marks-on-smoke) already. Steps 1 to 3 of its [steps](#in-steps) are built: engraving works, and the
+[smoke](../README.md#marks-on-smoke) already. Steps 1 to 4 of its [steps](#in-steps) are built: engraving and dots work, and the
 [README](../README.md#marks-on-surfaces) says how to use it. The plan rests on a trial, whose numbers it quotes.
 
 ![Four pictures of the trial: hatching with the marks of smoke, then lines, dots and pale lines that are fixed to the object](marks_trial.jpg)
@@ -44,7 +44,7 @@ not. The sky has no marks, as nobody asked for any, and it throws no shadow on t
 
 ### Settings
 
-In the schema `LineMarksAPI`, for any prim. `hatching`, `dots` and `npr:marks:material` come with their steps, and the schema does
+In the schema `LineMarksAPI`, for any prim. `hatching` and `npr:marks:material` come with their steps, and the schema does
 not list them before:
 
 | Attribute | Default | |
@@ -53,7 +53,7 @@ not list them before:
 | `npr:marks:style` | | A relationship to the `LineStyle` of the pen. Its width is that of a mark at its widest. Without a style it is dark ink, as wide as suits the spacing |
 | `npr:marks:pattern` | `plain` | `crossed` for a second layer in the shadow, of engraving and hatching |
 | `npr:marks:tone` | `shadow` | With `light` marks are widest in the light: for a pale pen on a dark ground, as on a scratchboard |
-| `npr:marks:spacing` | 9 | Pixels at the [reference height](../README.md#picture-size) from one mark to the next |
+| `npr:marks:spacing` | 9 | Pixels at the [reference height](../README.md#picture-size) from one line to the next. Dots are half as far apart where it is darkest |
 | `npr:marks:axis` | (0.28, 0.9, 0.33) | The direction across the planes that cut the lines, in the space of the object |
 | `npr:marks:material` | 0.5 | How much a dark material makes the tone darker, from 0 for not at all to 1 |
 | `npr:marks:shades` | true | Whether the object throws shadows on what has marks |
@@ -159,12 +159,22 @@ number. A stroke is there if its place is dark enough, all of it, and gets thin 
 
 ### Dots
 
-- They are spread once for each mesh, in an order in which the first so many are always even. A place shows as many as its tone and its
-  size in the picture ask for.
-- That order is kept with the geometry, as the tree for its rays is, and all instances share it. More dots are added when the camera
-  gets closer.
-- A scale that differs along the axes would stretch the pattern. Such an instance has one of its own.
-- Dots outside the picture are left out before anything is asked of them.
+The trial spread them over each mesh once. That took 3 s for the first picture, and a ground that goes on for miles would need
+endless dots. So no mesh has any now:
+
+- There is one pattern of dots on a plane without an end, in the object's axes and the scene's unit of length. It lies on a surface along
+  the axis that the surface looks along the most. So each pixel can tell which dots are in it, without its triangles or its neighbors,
+  and it does not matter how large the object is. An object's scale is part of its axes, so it does not stretch the pattern.
+- The dots come in an order: each has a distance, and those with at least that much are never closer to each other than that. There
+  are always 0.41 of them for a square with that side. A place shows those that suit its tone and its size in the picture, so when the
+  camera gets closer, dots come in between and the others stay.
+- The pattern is worked out in blocks where someone looks, and is the same in every run. Blocks are kept from one picture to the next.
+- Slopes are the price. At 45 degrees between two axes the pattern is 1.4 times as long in one direction, and at most 1.7 times. The dots
+  there are as many in the picture as elsewhere, but not as even. Two patterns that meet know nothing of each other, so two dots may touch.
+- What is covered goes with the tone, to the power of 1.25 as for lines. Both the number and the size of the dots grow with it. New dots
+  start small, so nothing jumps.
+- The darkest places have 40 % ink, and lines 86. More dots would grow together.
+- A dot that would lie over the border of its object is made smaller. In an SVG file each is a circle.
 
 ### What changes its shape
 
@@ -176,7 +186,7 @@ points at rest:
 3. Else its points as they are, with a warning if they change with time and there are marks.
 
 They have to be refined with a subdivision surface, as texture coordinates are now, but with three numbers in place of two. Dots
-belong to a triangle and a place in it, so they need this only for how they are spread.
+go by the same numbers.
 
 ### In a viewport
 
@@ -194,6 +204,9 @@ The aim was a tenth of a second for the small scene in a preview, which is reach
 the large one in a final picture. That takes 0.19 s without them, so it is 2.3 times as long. In a preview half of its time goes
 into its lines and not into marks. Fewer rays in a final picture would save more, but leave grain in the tone.
 
+Dots take as long as lines in both, with 7,400 of them in the small scene and 31,600 in the large one. The first picture takes 0.05 s
+more, for the pattern.
+
 ## In steps
 
 Each is a pull request of its own that can be used by itself, but for the first.
@@ -206,7 +219,8 @@ Each is a pull request of its own that can be used by itself, but for the first.
    `npr:marks:light`, pictures and SVG files. When the camera turns by one degree, 5 % of the places on the objects change between ink
    and paper.
 3. **Quick enough.** Built: the tone only [beside lines](#in-a-viewport), and with fewer rays in a preview.
-4. **Dots.**
+4. **Dots.** Built: [dotPattern](../src/core/dotPattern.h), and `surfaceMarks` puts it on the surfaces. When the camera turns by one
+   degree, 3 % of the places on the objects change between ink and paper.
 5. **Materials** in the tone.
 6. **Meshes that change their shape.**
 7. **Rings and hatching.** The second axis, and strokes.
@@ -236,6 +250,7 @@ The code of the trial does not go in. It takes its settings from an environment 
   better it is not worth its price.
 - **Large areas of black** with lines only where they are needed. They take the same tone.
 - **Strokes of paint** that fill a surface, spread as the dots are.
+- **Dots that stay even** on a ground seen from low down. They would have to go by the camera, and then they move.
 - Marks in mirrors and behind clear surfaces, lights of the stage, and textures in full.
 
 ## Decided

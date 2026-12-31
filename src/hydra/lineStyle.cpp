@@ -145,7 +145,8 @@ usdcc_npr::MarkEdits ReadMarks(SdfPath const& id, std::function<VtValue(TfToken 
     const auto& tokens = *HdUsdccNprLineTokens;
     marks.marks = ReadWord<usdcc_npr::SurfaceMarks>(id, HdUsdccNprMarksTokens->marks, get(HdUsdccNprMarksTokens->marks),
                                                     {{tokens.none, usdcc_npr::SurfaceMarks::kNone},
-                                                     {tokens.engraving, usdcc_npr::SurfaceMarks::kEngraving}});
+                                                     {tokens.engraving, usdcc_npr::SurfaceMarks::kEngraving},
+                                                     {tokens.dots, usdcc_npr::SurfaceMarks::kDots}});
     marks.isCrossed = ReadWord<bool>(id, HdUsdccNprMarksTokens->marksPattern, get(HdUsdccNprMarksTokens->marksPattern),
                                      {{tokens.plain, false}, {tokens.crossed, true}});
     marks.isOfLight =

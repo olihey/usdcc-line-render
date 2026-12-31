@@ -33,7 +33,6 @@ inline std::string text(double value) { return std::to_string(value); }
 inline bool isNear(double a, double b, double tolerance) { return std::abs(a - b) <= tolerance; }
 
 inline const auto kGoOn = [] { return false; };
-// From z = 10 to the middle of the scene, with y up in the picture. That is 4 high at z = 0.
 // Where surfaces are and how dark, everywhere.
 inline bool findTone(const Scene& scene, const Frame& frame, const std::vector<char>& wanted,
                      const std::optional<GfVec3d>& light, const std::function<bool()>& cancelled, SurfaceTone* tone,
@@ -43,6 +42,7 @@ inline bool findTone(const Scene& scene, const Frame& frame, const std::vector<c
            findSurfaceTone(scene, frame, wanted, light, rays, {}, cancelled, tone);
 }
 
+// From z = 10 to the middle of the scene, with y up in the picture. That is 4 high at z = 0.
 inline Frame frameOf(int width, int height, bool isParallel = true)
 {
     GfFrustum frustum;
