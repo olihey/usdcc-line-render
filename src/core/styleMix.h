@@ -20,9 +20,9 @@ struct MixedResult : StylizedResult
 };
 
 // Stylizes a frame with the first of `styles`, and the objects that `buffers.objectStyles` names with the others. Each
-// style that shows is drawn for the whole frame, so an object looks as it would if everything had its style. Where a
-// style is `off` nothing is drawn but the lines. With `compositeLines` those lie over all of it, as strong as the first
-// style says.
+// style that shows is drawn as if there were only its objects, so nothing of the colors around gets into them, and then
+// goes on beyond their edges as styleEdge() says. Where a style is `off` nothing is drawn but the lines. With `compositeLines` those
+// lie over all of it, as strong as the first style says.
 //
 // Where a style can't be drawn the base render shows instead, and `ok` is false.
 MixedResult stylizeFrame(const StyleBuffers& buffers, const std::vector<FrameStyleSettings>& styles,

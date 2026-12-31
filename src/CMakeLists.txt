@@ -1,5 +1,6 @@
 # The line pipeline: edges, visibility, rasterizing. No Hydra headers here.
 set(_usdcc_npr_style_sources
+    core/styleEdge.cpp
     core/styleFrame.cpp
     core/styleMix.cpp
 )

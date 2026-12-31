@@ -1389,6 +1389,12 @@ class "FrameLookAPI" (
         }
         doc = "Full-frame stylization mode. On a FrameStyle, off leaves its objects out: only their lines are drawn."
     )
+    float npr:style:overhang = 6 (
+        customData = {
+            string userDocBrief = "How many pixels the style of an object goes on beyond its edge, as its paint would: wet paint runs out, strokes overshoot, color plates are a little off, chalk is smudged, and what is bright glows."
+        }
+        doc = "How many pixels the style of an object goes on beyond its edge, as its paint would: wet paint runs out, strokes overshoot, color plates are a little off, chalk is smudged, and what is bright glows. 0 cuts it off at the edge, which pixel, hatching and ligneClaire always do. It is for the objects of a FrameStyle. On a RenderSettings prim it is that of all which say none."
+    )
     float npr:style:paperScale = 4 (
         customData = {
             string userDocBrief = "Scale in pixels for paper/canvas grain, halftone dot pitch, or woodblock grain."

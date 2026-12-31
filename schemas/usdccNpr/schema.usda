@@ -812,6 +812,9 @@ class "FrameLookAPI" (
     float npr:style:shadowCoolness = 0.35 (
         doc = "Warm-highlight / cool-shadow color shift (or mineral accent tint in sumi-e)."
     )
+    float npr:style:overhang = 6 (
+        doc = "How many pixels the style of an object goes on beyond its edge, as its paint would: wet paint runs out, strokes overshoot, color plates are a little off, chalk is smudged, and what is bright glows. 0 cuts it off at the edge, which pixel, hatching and ligneClaire always do. It is for the objects of a FrameStyle. On a RenderSettings prim it is that of all which say none."
+    )
     token npr:style:exemplarPreset = "oil_impasto" (
         allowedTokens = ["oil_impasto", "watercolor_wash", "colored_pencil", "arcane_gouache", "charcoal_sketch", "gold_lacquer", "custom"]
         doc = "Built-in hand-painted exemplar sphere used by StyLit example-based stylization."

@@ -86,7 +86,8 @@
         "npr:style:wetness",
         "npr:style:paperScale",
         "npr:style:lightSteps",
-        "npr:style:shadowCoolness"
+        "npr:style:shadowCoolness",
+        "npr:style:overhang"
       ],
       "expanded": false
     },
@@ -447,6 +448,12 @@
       "help": "Warm-highlight / cool-shadow color shift (or mineral accent tint in sumi-e).",
       "min": 0,
       "max": 1
+    },
+    "npr:style:overhang": {
+      "label": "Overhang of Objects",
+      "help": "For FrameStyle prims that say none themselves: how many pixels the style of an object goes on beyond its edge. 0 cuts it off there.",
+      "min": 0,
+      "max": 64
     },
     "npr:style:exemplarPreset": {
       "label": "Exemplar Preset",
