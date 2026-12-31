@@ -305,11 +305,108 @@ void testHand()
              {"npr:taper", "npr:tip", "npr:gap", "npr:extend", "npr:breakAngle", "npr:pressure", "npr:wobble",
               "npr:wobbleLength", "npr:nibAngle", "npr:nibContrast"})
             set(style, name, SdfValueTypeNames->Float, VtValue(value));
-        for (const char* const name : {"npr:copies", "npr:seed"})
+        for (const char* const name : {"npr:copies", "npr:seed", "npr:order"})
             set(style, name, SdfValueTypeNames->Int, VtValue(value > 0.0f ? 2147483647 : -2147483647));
         const float sum = all(viewport.render());
         check(std::isfinite(sum), "a picture all the same: " + std::to_string(value));
     }
+}
+
+// Which of two lines lies over the other where they cross.
+void testOrder()
+{
+    std::printf("-- the order of lines\n");
+    const UsdStageRefPtr stage = wideStage();
+    // Edges alone, without a face: one from side to side and one from the top down. They cross in the middle.
+    const auto addLine = [&](const char* path, const GfVec3f& a, const GfVec3f& b, float z) {
+        const UsdGeomMesh mesh = UsdGeomMesh::Define(stage, SdfPath(path));
+        mesh.CreatePointsAttr().Set(VtVec3fArray{a + GfVec3f(0, 0, z), b + GfVec3f(0, 0, z)});
+        mesh.CreateFaceVertexCountsAttr().Set(VtIntArray());
+        mesh.CreateFaceVertexIndicesAttr().Set(VtIntArray());
+        setPairs(mesh, "npr:forcedEdges", {0, 1});
+        return mesh.GetPrim();
+    };
+    const UsdPrim wide = addLine("/World/Wide", GfVec3f(-4, 0, 0), GfVec3f(4, 0, 0), 0.0f);
+    const UsdPrim high = addLine("/World/High", GfVec3f(0, -4, 0), GfVec3f(0, 4, 0), 0.0f);
+    UsdPrim red = addStyle(stage, "/Styles/Red"), blue = addStyle(stage, "/Styles/Blue");
+    setColor(red, kRed);
+    setColor(blue, kBlue);
+    for (const UsdPrim& style : {red, blue})
+        setWidth(style, 10.0f);
+    bind(wide, "npr:style", "/Styles/Red");
+    bind(high, "npr:style", "/Styles/Blue");
+    const auto order = [](const UsdPrim& style, int value) {
+        set(style, "npr:order", SdfValueTypeNames->Int, VtValue(value));
+    };
+    Viewport viewport(stage, kCamera);
+    const auto middle = [&] { return color(viewport.render(), 100, 100); };
+    const Result plain = viewport.render();
+    check(color(plain, 100, 100) == kRed, "by color where nothing says otherwise");
+    order(blue, 1);
+    check(middle() == kBlue, "the higher one is on top");
+    order(red, 2);
+    check(middle() == kRed, "and the other one, once it is higher");
+    order(red, -2);
+    order(blue, -1);
+    check(middle() == kBlue, "below 0 too");
+    order(red, 7);
+    order(blue, 7);
+    check(viewport.render().color == plain.color, "two that are the same are as without any");
+
+    for (const std::string& medium : {"oil", "pastel", "crayon"})
+    {
+        for (const UsdPrim& style : {red, blue})
+        {
+            set(style, "npr:medium", SdfValueTypeNames->Token, VtValue(TfToken(medium)));
+            set(style, "npr:load", SdfValueTypeNames->Float, VtValue(4.0f));
+            set(style, "npr:touch", SdfValueTypeNames->Float, VtValue(1.0f));
+        }
+        const auto isBlue = [&] {
+            const GfVec3f c = middle();
+            return c[2] > c[0];
+        };
+        order(red, 0);
+        order(blue, 1);
+        const bool isFirst = isBlue();
+        order(red, 2);
+        check(isFirst && !isBlue(), medium);
+    }
+    for (const UsdPrim& style : {red, blue})
+        set(style, "npr:medium", SdfValueTypeNames->Token, VtValue(TfToken("ink")));
+
+    std::printf("-- and of types\n");
+    // The front of a cube without a perspective is a square of outlines, over which the edge goes.
+    const UsdGeomSphere ball = UsdGeomSphere::Define(stage, SdfPath("/World/Ball"));
+    ball.CreateRadiusAttr().Set(2.0);
+    UsdGeomXformCommonAPI(ball).SetTranslate(GfVec3d(0, 0, -5));
+    wide.SetActive(false);
+    bind(ball.GetPrim(), "npr:style", "/Styles/Red");
+    order(red, 0);
+    order(blue, 0);
+    check(color(viewport.render(), 100, 80) == kRed, "an outline lies over an edge");
+    order(blue, 1);
+    check(color(viewport.render(), 100, 80) == kBlue, "but not over a higher one");
+    order(blue, 0);
+    viewport.set("npr:authored:order", VtValue(1));
+    blue.RemoveProperty(TfToken("npr:order"));
+    check(color(viewport.render(), 100, 80) == kBlue, "a setting for the type says so too");
+    order(blue, 0);
+    check(color(viewport.render(), 100, 80) == kRed, "and a style wins over it");
+
+    std::printf("-- hidden lines stay below\n");
+    ball.GetPrim().SetActive(false);
+    wide.SetActive(true);
+    UsdGeomXformCommonAPI(UsdGeomMesh(wide)).SetTranslate(GfVec3d(0, 0, -3));
+    const UsdGeomMesh pane = addPanel(stage, "/World/Pane", 6.0f, -1.0f);
+    const UsdPrim none = addStyle(stage, "/Styles/None");
+    set(none, "npr:show", SdfValueTypeNames->Bool, VtValue(false));
+    bind(pane.GetPrim(), "npr:style", "/Styles/None");
+    bind(wide, "npr:hidden:style", "/Styles/Red");
+    set(red, "npr:dashes", SdfValueTypeNames->FloatArray, VtValue(VtFloatArray()));
+    order(red, 100);
+    const Result hidden = viewport.render();
+    check(color(hidden, 75, 100) == kRed, "one shows");
+    check(color(hidden, 100, 100) == kBlue, "but not over a visible one, however high it is");
 }
 
 // A pencil, from each place that can ask for one, and the paper.
@@ -1374,6 +1471,7 @@ int main(int argc, char** argv)
         {"swap", testSwap},
         {"reference", testReference},
         {"sizes", testSizes},
+        {"order", testOrder},
     };
     const auto found = cases.find(name);
     if (found == cases.end())

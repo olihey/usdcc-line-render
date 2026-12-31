@@ -135,6 +135,8 @@ void StyleEdits::apply(LineStyle* style) const
         style->copies = *copies;
     if (seed)
         style->seed = *seed;
+    if (order)
+        style->order = *order;
     if (flatEnds)
         style->flatEnds = *flatEnds;
     if (buildup)
@@ -409,14 +411,18 @@ std::vector<StyleLayer> StyleTable::layers() const
             order.push_back(int(i));
     const auto look = [&](int i) {
         const LineStyle& s = _styles[size_t(i)];
-        return std::make_tuple(s.color[0], s.color[1], s.color[2], s.opacity, buildsUp(s), mediumOf(s));
+        return std::make_tuple(s.order, s.color[0], s.color[1], s.color[2], s.opacity, buildsUp(s), mediumOf(s));
     };
+    // Areas or lines, then hidden before visible and what is between, then what the style says, then the type.
     const auto place = [&](int i) {
         const auto area = _areas.find(i - i % kPerBinding);
-        return area == _areas.end() ? std::make_pair(1, drawOrder(i)) : std::make_pair(0, area->second);
+        if (area != _areas.end())
+            return std::make_tuple(0, area->second, 0, 0);
+        const int usual = drawOrder(i);
+        return std::make_tuple(1, usual / kLineTypeCount, _styles[size_t(i)].order, usual % kLineTypeCount);
     };
     std::stable_sort(order.begin(), order.end(), [&](int x, int y) {
-        const std::pair<int, int> orderX = place(x), orderY = place(y);
+        const auto orderX = place(x), orderY = place(y);
         return orderX != orderY ? orderX < orderY : look(x) < look(y);
     });
     std::vector<StyleLayer> layers;

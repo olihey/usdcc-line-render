@@ -52,6 +52,7 @@ PXR_NAMESPACE_OPEN_SCOPE
     (shapeWeight)                           \
     (copies)                                \
     (seed)                                  \
+    (order)                                 \
     (flatEnds)                              \
     (buildup)                               \
     (medium)                                \

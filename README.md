@@ -335,7 +335,8 @@ bend evenly. A line that ends at such a curve, as it goes on behind it, ends whe
 ## Line styles
 
 A line has one type, the first of these that applies. Where lines overlap, that is also the order from
-the top one down, with lines in mirrors below all of them, and hidden lines at the bottom.
+the top one down, with lines in mirrors below all of them, and hidden lines at the bottom. A style can
+[say otherwise](#which-line-is-on-top).
 
 | Type | |
 |---|---|
@@ -376,7 +377,7 @@ def Scope "Styles"
 ```
 
 - The attributes are `npr:show`, `npr:width`, `npr:referenceHeight` (see [Picture size](#picture-size)),
-  `npr:color`, `npr:opacity`, `npr:dashes` and those for [lines by
+  `npr:color`, `npr:opacity`, `npr:dashes`, `npr:order` and those for [lines by
   hand](#lines-by-hand), for the [pencil](#pencil) and for [paint](#paint). What a style leaves out comes from the
   next one of these: the style for the type, `npr:style`, the setting for the type, the setting for all lines.
 - `npr:dashes` has the lengths of dashes and gaps in turn, as multiples of the line's width. A dash
@@ -392,6 +393,36 @@ def Scope "Styles"
 - Edges that meet are joined into strokes, and dashes run on around their corners.
 
 [tests/scenes/styles.usda](tests/scenes/styles.usda) uses all of this.
+
+### Which line is on top
+
+Lines of one type that overlap lie over each other by their colors, the one with less red at the bottom: always the same,
+but nothing to rely on. `npr:order` of a `LineStyle` is a whole number, 0 unless something says otherwise, and lines with a
+higher one are drawn over those with a lower one, whatever their types and colors. So a picture can be painted in coats:
+
+```usda
+def LineStyle "Ground"
+{
+    token npr:medium = "oil"
+    float npr:width = 60
+    int npr:order = -1
+}
+def LineStyle "Lights"
+{
+    token npr:medium = "oil"
+    float npr:width = 8
+    int npr:order = 1
+}
+```
+
+- With the same order, the type decides and then the color.
+- It is not depth: what a surface hides stays hidden, and a line that is further away can lie over a closer one.
+- Hidden lines, those in mirrors, those behind clear surfaces and what is [under](#line-and-wash) lines stay below all visible
+  lines, in this order. Each of these has an order among its own, but behind clear surfaces the paler ones come first.
+- [Watercolor](#watercolor) lies under all other media, whatever its order. With another order it is another coat, unless
+  that has `npr:wetInWet`.
+- The setting `npr:<type>:order` is for lines that have no style.
+- An [SVG file](#svg-files) has its lines in the same order.
 
 ## Styles in usdcc
 
