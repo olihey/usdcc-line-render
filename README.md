@@ -16,7 +16,8 @@ These come with the renderer, in [styles](styles), and an object asks for one by
 [Lines by hand](#lines-by-hand) for the ink, and [Pencil](#pencil), [Pastel and smudging](#pastel-and-smudging),
 [Wax crayon](#wax-crayon), [Paint](#paint), [Watercolor](#watercolor), [Line and wash](#line-and-wash) and
 [Airbrush](#airbrush) for the others, with the [paper](#paper) that suits them. The picture shows
-[tests/scenes/ink.usda](tests/scenes/ink.usda) with `npr:paper:show`. Seventeen more are for smoke, see [Volumes](#volumes).
+[tests/scenes/ink.usda](tests/scenes/ink.usda) with `npr:paper:show`. Seventeen more are for smoke, see [Volumes](#volumes),
+and six have [marks on surfaces](#marks-on-surfaces).
 
 ## What works
 
@@ -558,6 +559,10 @@ in the layer that is edited.
   Smoke and fire go to the volumes of the selection only, and leave their strength and heat.
 - **Lines** has a row for each relationship, from `npr:style` to `npr:through:style`. A row says
   what the prims above ask for, and sets a style of the stage, a new one, or no style.
+- **Marks on Surfaces** has the [marks](#marks-on-surfaces) of the selection and what is below it. A value that is off is left to the
+  prims above, and shows what they say. Where there are no marks, only whether something throws shadows is left to set. The presets
+  under Marks on surfaces replace the marks that are there, but for their axis and shadows, which are of the object. One for lines
+  alone leaves all marks. The direction of the light is an attribute of the `RenderSettings`, for the Attribute Editor.
 - **Motion** says what shows that the selection moves: [lines, multiples](#motion) or a [smear](#smear-frames), none,
   or what the prims above say. Joints, and the length, lead and threshold of a smear, are there on the prim that
   says so, as they count nowhere else. If the plugin `usdccSmear` is not loaded, the panel says that nothing is
@@ -878,6 +883,19 @@ def Xform "Statue"
     }
 }
 ```
+
+Six looks come with the renderer, in [styles/marks.usda](styles/marks.usda), with lines that go with the marks: `Engraved`,
+`Woodcut`, `PenHatched`, `CharcoalHatched`, `Stippled` and `Scratchboard`. Reference one, or pick it [in usdcc](#styles-in-usdcc):
+
+```usda
+def Xform "Statue" (
+    prepend references = @marks.usda@</Engraved>
+)
+```
+
+![A small scene in the six looks: fine crossed lines, few bold ones, strokes of a pen, strokes of charcoal, dots, and pale lines on black](docs/looks.jpg)
+
+`Scratchboard` needs a dark ground: that of a host, or `npr:paper:show` with `npr:paper:color = (0.01, 0.011, 0.014)`.
 
 ![A small scene with engraved lines, crossed ones, wide ones in charcoal, and pale ones on a dark ground](docs/marks.jpg)
 

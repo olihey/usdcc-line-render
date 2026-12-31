@@ -237,6 +237,35 @@ void testEdits()
     isIgnored(settings, "npr:marks:light", SdfValueTypeNames->Vector3f, GfVec3f(0.0f), false);
 }
 
+// Every look with marks that comes with the renderer, referenced on what is above a ball.
+void testLooks()
+{
+    const UsdStageRefPtr looks = UsdStage::Open(std::string(USDCC_NPR_STYLES_DIR) + "/marks.usda");
+    check(bool(looks), "there are looks with marks");
+    if (!looks)
+        return;
+    Said said;
+    std::vector<std::pair<std::string, Result>> seen;
+    for (const UsdPrim& look : looks->GetPseudoRoot().GetChildren())
+    {
+        const std::string name = look.GetName().GetString();
+        const UsdStageRefPtr stage = newStage();
+        const UsdPrim world = UsdGeomXform::Define(stage, SdfPath("/World")).GetPrim();
+        UsdGeomSphere::Define(stage, SdfPath("/World/Ball")).CreateRadiusAttr().Set(3.0);
+        world.GetReferences().AddReference(looks->GetRootLayer()->GetIdentifier(), look.GetPath());
+        Viewport viewport(stage, kCamera);
+        const Result result = viewport.render();
+        check(viewport.stat("surfaceMarks") > 5, name + " has marks");
+        check(!look.GetDocumentation().empty(), "  and says what it is");
+        for (const auto& [other, picture] : seen)
+            check(changedIn(result, picture) > 200, "  it is not " + other);
+        seen.emplace_back(name, result);
+    }
+    check(seen.size() == 6, std::to_string(seen.size()) + " of them");
+    const std::string text = said.take();
+    check(text.empty(), "nothing was said: " + text);
+}
+
 void testInstances()
 {
     const UsdStageRefPtr stage = newStage();
@@ -808,7 +837,8 @@ int main(int argc, char** argv)
     const std::map<std::string, void (*)()> cases = {{"inheritance", testInheritance}, {"edits", testEdits},
                                                      {"instances", testInstances},     {"picking", testPicking},
                                                      {"glass", testGlass},             {"materials", testMaterials},
-                                                     {"textures", testTextures},       {"rest", testRest}};
+                                                     {"textures", testTextures},       {"rest", testRest},
+                                                     {"looks", testLooks}};
     const auto found = argc > 1 ? cases.find(argv[1]) : cases.end();
     if (found == cases.end())
     {

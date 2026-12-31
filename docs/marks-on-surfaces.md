@@ -1,7 +1,7 @@
 # Marks on surfaces
 
 The plan for marks of a pen on solid surfaces: engraved lines, hatching and dots that show light and form, as they do on
-[smoke](../README.md#marks-on-smoke) already. Steps 1 to 7 of its [steps](#in-steps) are built: engraving, hatching and dots work, and the
+[smoke](../README.md#marks-on-smoke) already. All of its [steps](#in-steps) are built: engraving, hatching and dots work, and the
 [README](../README.md#marks-on-surfaces) says how to use it. The plan rests on a trial, whose numbers it quotes.
 
 ![Four pictures of the trial: hatching with the marks of smoke, then lines, dots and pale lines that are fixed to the object](marks_trial.jpg)
@@ -254,8 +254,8 @@ Each is a pull request of its own that can be used by itself, but for the first.
    dots. By its points as they are it was 13 % and 9 % at least.
 7. **Rings and hatching.** Built: [strokes](#hatching) along the lines, with a second axis [where those would be rings](#rings).
    When the camera turns by one degree, 4 % of the places on the objects change between ink and paper.
-8. **Looks.** A file `styles/marks.usda` with a few that work, such as `Engraved`, `Scratchboard`, `Stippled` and `CharcoalHatched`, and the attributes in the
-   [Line Styles panel](../README.md#styles-in-usdcc).
+8. **Looks.** Built: [styles/marks.usda](../styles/marks.usda) with `Engraved`, `Woodcut`, `PenHatched`, `CharcoalHatched`, `Stippled` and
+   `Scratchboard`, and the attributes in the [Line Styles panel](../README.md#styles-in-usdcc).
 
 The code of the trial does not go in. It takes its settings from an environment variable, and the lines are rewritten in step 2.
 
