@@ -236,6 +236,9 @@ same: surfaces are still not drawn.
   different faces. What has no lines of its own and is smaller than that can be missed.
 - It costs a ray for about a quarter of the pixels of a kitchen at 1920 by 1080, and far fewer where much of the
   picture is empty.
+- In a [preview](#preview), a frame that is outdated before it is done, as in playback or while the camera moves, has a
+  ray for every fourth pixel of every fourth row alone. Its ids and depth can be some pixels off at the edge of
+  something. Its lines are the same, and the frame that stays has all of it.
 - The depth is that of the surface as its lines are drawn: a subdivision surface is smooth, however coarsely a host
   shows it. A host that compares this depth with its own of a coarser one can find parts of it hidden: in usdcc at a
   low complexity, the outline of a selected ball is faint in places.

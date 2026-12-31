@@ -138,7 +138,11 @@ constexpr int kSurfaceTile = 4;
 //
 // Depth changes evenly over a flat face in the picture, so the corners of a square say all about it where they see
 // the same face and no line runs through it. What has no lines of its own and is smaller than a square can be missed.
-bool fillSurfaces(const Scene& scene, const Frame& frame, const std::function<bool()>& cancelled, Image* image)
+//
+// With `isCoarse` no square is looked at closer. Where its corners see different things, a pixel has what the corner
+// nearest to it sees.
+bool fillSurfaces(const Scene& scene, const Frame& frame, bool isCoarse, const std::function<bool()>& cancelled,
+                  Image* image)
 {
     const GfRect2i all = frame.window.GetIntersection(GfRect2i(GfVec2i(0), image->width, image->height));
     if (all.IsEmpty() || scene.instances().empty())
@@ -201,7 +205,7 @@ bool fillSurfaces(const Scene& scene, const Frame& frame, const std::function<bo
                     return other.instance == below->instance && other.face == below->face;
                 };
                 bool isEven = isSame(below[1]) && isSame(above[0]) && isSame(above[1]);
-                for (int y = bottom; y < top && isEven; ++y)
+                for (int y = bottom; y < top && isEven && !isCoarse; ++y)
                     for (int x = left; x < right && isEven; ++x)
                         isEven = image->primId[size_t(y) * size_t(image->width) + size_t(x)] < 0;
                 if (isEven && below->instance < 0)
@@ -218,6 +222,14 @@ bool fillSurfaces(const Scene& scene, const Frame& frame, const std::function<bo
                             write(pixel, *below,
                                   (1.0f - v) * ((1.0f - u) * below[0].depth + u * below[1].depth) +
                                       v * ((1.0f - u) * above[0].depth + u * above[1].depth));
+                            continue;
+                        }
+                        if (isCoarse)
+                        {
+                            const Sample* const side = 2 * (y - bottom) < kSurfaceTile ? below : above;
+                            const Sample& nearest = side[2 * (x - left) < kSurfaceTile ? 0 : 1];
+                            if (nearest.instance >= 0)
+                                write(pixel, nearest, nearest.depth);
                             continue;
                         }
                         const Sample sample = x == left && y == bottom ? *below : look(x, y);
@@ -282,7 +294,7 @@ void layPaper(const Scene& scene, const Frame& frame, Image* image)
 }
 
 bool render(Scene& scene, const Frame& wanted, const std::function<bool()>& cancelled, Image* image,
-            RenderStats* stats)
+            RenderStats* stats, const std::function<bool()>& isOutdated)
 {
     const auto start = std::chrono::steady_clock::now();
     Frame frame = wanted;
@@ -333,8 +345,12 @@ bool render(Scene& scene, const Frame& wanted, const std::function<bool()>& canc
         laySheet(sheet, frame.window, image);
     }
     liftLines(frame, image);
-    if (frame.settings.pickSurfaces && !fillSurfaces(scene, frame, cancelled, image))
-        return false;
+    if (frame.settings.pickSurfaces)
+    {
+        const bool isCoarse = frame.settings.preview && isOutdated && isOutdated();
+        if (!fillSurfaces(scene, frame, isCoarse, cancelled, image))
+            return false;
+    }
     stats->seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
     return true;
 }

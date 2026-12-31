@@ -168,17 +168,18 @@ void HdUsdccNprRenderPass::_Execute(HdRenderPassStateSharedPtr const& renderPass
         width == _width && height == _height && renderTags == _renderTags && aovBindings == _aovBindings &&
         files == _files)
     {
-        if (sceneVersion == _sceneVersion && baseSceneVersion == _baseSceneVersion && view == _view &&
-            projection == _projection && frame.lens == _lens && time == _time)
+        const bool isSame = sceneVersion == _sceneVersion && baseSceneVersion == _baseSceneVersion && view == _view &&
+                            projection == _projection && frame.lens == _lens && time == _time;
+        if (isSame)
         {
-            if (_isBehind)
-                _job->KeepFrame();
+            const bool isKept = !_isBehind || _job->KeepFrame();
             _isBehind = false;
-            return;
+            if (isKept)
+                return;
         }
         // A file shows the view it was asked for, so nothing else may be drawn first.
         // For full-frame stylization, cancel immediately on camera move so the interactive preview updates cleanly.
-        if (!styleActive && files.empty() && _renderThread->IsRendering() && _job->FinishBefore(frame))
+        if (!isSame && !styleActive && files.empty() && _renderThread->IsRendering() && _job->FinishBefore(frame))
         {
             _isBehind = true;
             return;
