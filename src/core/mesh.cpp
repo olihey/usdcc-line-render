@@ -325,6 +325,9 @@ Geometry::Geometry(const MeshInput& input)
 
     // Points at one place become the first of them.
     const size_t pointCount = input.points.size();
+    const GfVec3f* const rest = input.rest.cdata();
+    const bool hasRest = pointCount > 0 && input.rest.size() == pointCount &&
+                         std::all_of(rest, rest + pointCount, [](const GfVec3f& p) { return std::isfinite(p.GetLength()); });
     const GfVec3f* points = input.points.cdata();
     _points.assign(points, points + pointCount);
     _extent = GfVec3d(0.0);
@@ -387,6 +390,8 @@ Geometry::Geometry(const MeshInput& input)
     _triangleNormals.resize(triangleCount);
     for (TextureCoordinates& coordinates : _coordinates)
         coordinates.corners.resize(3 * triangleCount);
+    if (hasRest)
+        _restCorners.resize(3 * triangleCount);
     forBlocks(kept.size(), 1, [&](size_t block, size_t, size_t) {
         for (size_t i = 0; i < kept[block].sources.size(); ++i)
         {
@@ -396,6 +401,8 @@ Geometry::Geometry(const MeshInput& input)
             _triangles[index] = welded(sources[t]);
             _triangleFaces[index] = faceOf(t);
             _triangleNormals[index] = kept[block].normals[i];
+            for (int corner = 0; corner < 3 && hasRest; ++corner)
+                _restCorners[3 * index + size_t(corner)] = rest[sources[t][corner]];
             for (size_t set = 0; set < _coordinates.size(); ++set)
                 std::copy_n(ofTriangles[set]->begin() + std::ptrdiff_t(3 * t), 3,
                             _coordinates[set].corners.begin() + std::ptrdiff_t(3 * index));

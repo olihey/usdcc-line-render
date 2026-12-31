@@ -62,6 +62,9 @@ struct TextureCoordinates
 struct MeshInput
 {
     pxr::VtVec3fArray points;
+    // Where each point is while the mesh is at rest, for marks that stay in place while it bends. Empty if that is where
+    // it is now.
+    pxr::VtVec3fArray rest;
     pxr::VtVec3iArray triangles;
     std::vector<int> triangleFaces;  // the face of each triangle
     // The flat polygon each triangle is a part of, where a face has more than one; may be empty.
@@ -133,6 +136,9 @@ public:
     const pxr::GfVec3i& edgesOf(int triangle) const { return _triangleEdges[size_t(triangle)]; }
     const std::vector<int>& triangleFaces() const { return _triangleFaces; }
     const pxr::GfVec2f* findCoordinates(const pxr::TfToken& name) const;
+    // Where the corners of the triangles are at rest, three for each, or empty as in MeshInput. Points that are at one
+    // place now need not be at one then.
+    const std::vector<pxr::GfVec3f>& restCorners() const { return _restCorners; }
     bool lacksCoordinates(const pxr::TfToken& name) const;
     const std::vector<pxr::GfVec3d>& triangleNormals() const { return _triangleNormals; }
     // Which way the surface faces at the corners of its triangles, three for each: even over an edge where it bends
@@ -153,6 +159,7 @@ private:
     std::vector<pxr::GfVec3i> _triangles;
     std::vector<int> _triangleFaces;
     std::vector<TextureCoordinates> _coordinates;
+    std::vector<pxr::GfVec3f> _restCorners;
     std::vector<pxr::TfToken> _absentCoordinates;
     std::vector<pxr::GfVec3d> _triangleNormals;  // unit length, by the winding
     std::vector<Edge> _edges;
@@ -194,6 +201,8 @@ public:
     const std::vector<int>& triangleFaces() const { return _geometry->triangleFaces(); }
     // Three for each triangle, or null if it has none with this name.
     const pxr::GfVec2f* findCoordinates(const pxr::TfToken& name) const { return _geometry->findCoordinates(name); }
+    // See Geometry.
+    const std::vector<pxr::GfVec3f>& restCorners() const { return _geometry->restCorners(); }
     // Whether it was asked for them and has none at all: see MeshInput.
     bool lacksCoordinates(const pxr::TfToken& name) const { return _geometry->lacksCoordinates(name); }
     const std::vector<pxr::GfVec3d>& triangleNormals() const { return _geometry->triangleNormals(); }

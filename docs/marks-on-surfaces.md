@@ -1,7 +1,7 @@
 # Marks on surfaces
 
 The plan for marks of a pen on solid surfaces: engraved lines, hatching and dots that show light and form, as they do on
-[smoke](../README.md#marks-on-smoke) already. Steps 1 to 4 of its [steps](#in-steps) are built: engraving and dots work, and the
+[smoke](../README.md#marks-on-smoke) already. Steps 1 to 6 of its [steps](#in-steps) are built: engraving and dots work, and the
 [README](../README.md#marks-on-surfaces) says how to use it. The plan rests on a trial, whose numbers it quotes.
 
 ![Four pictures of the trial: hatching with the marks of smoke, then lines, dots and pale lines that are fixed to the object](marks_trial.jpg)
@@ -185,10 +185,16 @@ points at rest:
 
 1. The primvar `Pref` or `rest` of the mesh, if it has one.
 2. For a mesh that a skeleton or blend shapes move, the points that this starts from.
-3. Else its points as they are, with a warning if they change with time and there are marks.
+3. Else its points as they are first in the file, so every frame has the same. If its faces change with time there is no such place:
+   it goes by its points as they are, with one warning.
 
-They have to be refined with a subdivision surface, as texture coordinates are now, but with three numbers in place of two. Dots
-go by the same numbers.
+A primvar with another number of points is left out. All of this is read only for a mesh with marks.
+
+They are refined with a subdivision surface as its points are, as a surface of their own. Each triangle then says how a place on it
+goes over into one at rest, and so do the steps from a pixel to the next, by which lines and dots know how far apart they are in the
+picture. So a part that is stretched has as much ink as before, with other marks in between. Dots go by the same numbers.
+
+Two parts that touch, such as lips, may be apart at rest. Lines end there, as they would run along the seam otherwise.
 
 ### In a viewport
 
@@ -227,7 +233,9 @@ Each is a pull request of its own that can be used by itself, but for the first.
 4. **Dots.** Built: [dotPattern](../src/core/dotPattern.h), and `surfaceMarks` puts it on the surfaces. When the camera turns by one
    degree, 3 % of the places on the objects change between ink and paper.
 5. **Materials.** Built: `Scene::setColorMaterial()` has how bright each one is, and `surfaceTone` makes the tone darker by it.
-6. **Meshes that change their shape.**
+6. **Meshes that change their shape.** Built: `MeshInput::rest` has [where the points are at rest](#what-changes-its-shape). When a
+   shape bends by four degrees for each unit of its length, 4 % of its places change between ink and paper with lines, and 2 % with
+   dots. By its points as they are it was 13 % and 9 % at least.
 7. **Rings and hatching.** The second axis, and strokes.
 8. **Looks.** A file `styles/marks.usda` with a few that work, such as `Engraved`, `Scratchboard`, `Stippled` and `CharcoalHatched`, and the attributes in the
    [Line Styles panel](../README.md#styles-in-usdcc).

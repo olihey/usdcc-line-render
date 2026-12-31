@@ -90,8 +90,6 @@ private:
     // The same for each face of these levels and of the cage, and for all that comes of it.
     mutable std::vector<std::vector<double>> _faceErrors;
     void _measure() const;
-    // The points of the cage. `refiner` is one of the topology's.
-    std::unique_ptr<pxr::GfVec3d[]> _cagePoints(const OpenSubdiv::Far::TopologyRefiner& refiner) const;
 };
 
 }  // namespace usdcc_npr

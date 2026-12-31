@@ -480,6 +480,140 @@ void testStill()
     check(*high - *low < 0.03, "at every distance is as much ink: " + text(*low) + " to " + text(*high));
 }
 
+// A ball that is long, and bent about z by so many degrees for each unit of x.
+MeshInput bent(double degrees, bool hasRest)
+{
+    MeshInput input = ball(80, 1.0);
+    for (GfVec3f& p : input.points)
+        p[0] *= 1.6f;
+    if (hasRest)
+        input.rest = input.points;
+    if (degrees != 0.0)
+        for (GfVec3f& p : input.points)
+        {
+            const double turn = GfDegreesToRadians(degrees) * p[0], radius = 1.0 / GfDegreesToRadians(degrees);
+            p = GfVec3f(float(std::sin(turn) * (radius - p[1])), float(radius - std::cos(turn) * (radius - p[1])), p[2]);
+        }
+    return input;
+}
+
+// How many places are ink in the picture of one mesh and paper in that of another with the same triangles.
+double changedBetween(Things* one, Things* two, const Frame& frame)
+{
+    SurfaceTone first, second;
+    const Image a = draw(&one->scene, frame), b = draw(&two->scene, frame);
+    findTone(one->scene, frame, {1}, kAslant, kGoOn, &first);
+    findTone(two->scene, frame, {1}, kAslant, kGoOn, &second);
+    const Mesh &from = *one->scene.instances()[0].mesh, &to = *two->scene.instances()[0].mesh;
+    size_t count = 0, changed = 0;
+    for (int y = 0; y < frame.height; ++y)
+        for (int x = 0; x < frame.width; ++x)
+        {
+            const SurfaceTone::Place& place = first.at(x, y);
+            if (place.instance < 0)
+                continue;
+            const GfVec3i &corners = from.triangles()[size_t(place.triangle)], &others = to.triangles()[size_t(place.triangle)];
+            const GfVec3d p0(from.points()[size_t(corners[0])]), u = GfVec3d(from.points()[size_t(corners[1])]) - p0,
+                v = GfVec3d(from.points()[size_t(corners[2])]) - p0, way = GfVec3d(place.own) - p0, normal = GfCross(u, v);
+            const double s = GfDot(GfCross(way, v), normal) / normal.GetLengthSq();
+            const double t = GfDot(GfCross(u, way), normal) / normal.GetLengthSq();
+            const GfVec3d there = GfVec3d(to.points()[size_t(others[0])]) * (1.0 - s - t) +
+                                  GfVec3d(to.points()[size_t(others[1])]) * s + GfVec3d(to.points()[size_t(others[2])]) * t;
+            const GfVec3d p = (frame.view * frame.projection).Transform(there);
+            const int tx = int(std::floor((p[0] + 1.0) * 0.5 * frame.width)), ty = int(std::floor((p[1] + 1.0) * 0.5 * frame.height));
+            if (tx < 0 || ty < 0 || tx >= frame.width || ty >= frame.height || second.at(tx, ty).instance < 0 ||
+                (GfVec3d(second.at(tx, ty).own) - there).GetLength() > 0.05)
+                continue;
+            ++count;
+            changed += (inkAt(a, x, y) > 0.5f) != (inkAt(b, tx, ty) > 0.5f);
+        }
+    check(count > 10000, "places are seen in both: " + std::to_string(count));
+    return double(changed) / double(count);
+}
+
+// Marks stay where they are on an object that bends, if it is known where its points are at rest.
+void testBend()
+{
+    const Frame frame = marksOnly(frameOf(400, 400, false));
+    double most[2] = {0.0, 0.0}, least = 1.0;
+    for (const bool hasRest : {false, true})
+        for (int i = 0; i < 4; ++i)
+        {
+            Things one, two;
+            one.add(bent(i * 12.0, hasRest), marked());
+            two.add(bent(i * 12.0 + 4.0, hasRest), marked());
+            const double changed = changedBetween(&one, &two, frame);
+            most[hasRest] = std::max(most[hasRest], changed);
+            if (!hasRest)
+                least = std::min(least, changed);
+        }
+    check(most[1] < 0.1 && most[1] < 0.6 * least,
+          "bending changes " + text(most[1]) + " at most, and without a rest " + text(least) + " at least");
+
+    // One that is at rest looks as if nothing was said of it, and so does one whose rest is no use.
+    Things plain, resting, wrong, broken;
+    plain.add(bent(0.0, false), marked());
+    resting.add(bent(0.0, true), marked());
+    MeshInput input = bent(0.0, true);
+    input.rest.resize(input.rest.size() - 1);
+    wrong.add(input, marked());
+    input = bent(0.0, true);
+    input.rest[7][1] = std::numeric_limits<float>::quiet_NaN();
+    broken.add(input, marked());
+    const Image image = draw(&plain.scene, frame), other = draw(&resting.scene, frame);
+    size_t off = 0;
+    for (int y = 0; y < 400; ++y)
+        for (int x = 0; x < 400; ++x)
+            off += std::abs(inkAt(image, x, y) - inkAt(other, x, y)) > 0.02f;
+    check(off < 20, "at rest it has the marks that it has without: " + std::to_string(off) + " differ");
+    check(image.color == draw(&wrong.scene, frame).color, "too few points at rest are none");
+    check(image.color == draw(&broken.scene, frame).color, "and so are ones that are no numbers");
+
+    // However it is stretched since, there is as much ink as is due, and as many marks as fit.
+    const double tone = 0.5, due = (kind == SurfaceMarks::kDots ? 0.4 : 0.86) * std::pow(tone, 1.25);
+    for (const GfVec3f& scale : {GfVec3f(1, 1, 1), GfVec3f(3, 0.7f, 1), GfVec3f(0.2f, 0.2f, 1), GfVec3f(-1, 4, 1)})
+        for (const double tilt : {0.0, 55.0})
+        {
+            MeshInput stretched = sheet(30.0f);
+            const GfRotation turn(GfVec3d(1, 0.3, 0), tilt), fold(GfVec3d(0.3, 1, 0), 35.0);
+            for (const GfVec3f& p : stretched.points)
+                stretched.rest.push_back(GfVec3f(fold.TransformDir(GfVec3d(p[0] * scale[0], p[1] * scale[1], 0.0))));
+            Things things;
+            things.add(stretched, marked(), {GfMatrix4d().SetRotate(turn)});
+            const Frame seen = marksOnly(frameOf(360, 360), lightFor(turn.TransformDir(GfVec3d(0, 0, 1)), tone));
+            const double ink = inkOf(draw(&things.scene, seen), 0.8);
+            check(isNear(ink, due, 0.15 * due), "stretched by " + text(scale[0]) + ", " + text(scale[1]) + " and turned by " +
+                                                    text(tilt) + " it has " + text(ink) + " for " + text(due));
+        }
+
+    // Two halves that touch now and are apart at rest: no mark goes over from one to the other, or along the seam.
+    for (const float apart : {0.35f, 0.8f, 7.3f})
+    {
+        MeshInput halves = quad({-2, -2, 0}, {0, -2, 0}, {0, 2, 0}, {-2, 2, 0});
+        const MeshInput right = quad({0, -2, 0}, {2, -2, 0}, {2, 2, 0}, {0, 2, 0});
+        const int first = int(halves.points.size());
+        halves.rest = halves.points;
+        for (const GfVec3f& p : right.points)
+        {
+            halves.points.push_back(p);
+            halves.rest.push_back(p + GfVec3f(0, apart, 0));
+        }
+        for (const GfVec3i& triangle : right.triangles)
+            halves.triangles.push_back(triangle + GfVec3i(first));
+        halves.triangleFaces.clear();
+        Things things;
+        things.add(halves, marked());
+        const Image image = draw(&things.scene, marksOnly(frameOf(360, 360), lightFor(GfVec3d(0, 0, 1), tone)));
+        double seam = 0.0;
+        for (int y = 60; y < 300; ++y)
+            for (int x = 178; x < 182; ++x)
+                seam += double(inkAt(image, x, y)) / (240.0 * 4.0);
+        const double ink = inkOf(image, 0.6);
+        check(isNear(ink, due, 0.15 * due) && isNear(seam, due, 0.3 * due),
+              "parts that only touch now have their own marks: " + text(ink) + " and at the seam " + text(seam) + " for " + text(due));
+    }
+}
+
 // A tile has what the whole picture has there, and every run the same.
 void testParts()
 {
@@ -734,7 +868,7 @@ int main(int argc, char** argv)
                                                      {"parts", testParts}, {"file", testFile},     {"clear", testClear},
                                                      {"odd", testOdd},     {"ends", testEnds},     {"fold", testFold},
                                                      {"preview", testPreview}, {"dots", testDots},
-                                                     {"pattern", testPattern}};
+                                                     {"pattern", testPattern}, {"bend", testBend}};
     const auto found = argc > 1 ? cases.find(argv[1]) : cases.end();
     if (found == cases.end())
     {
