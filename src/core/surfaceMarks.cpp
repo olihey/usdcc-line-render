@@ -71,6 +71,7 @@ struct Look
     bool isOfLight = false, isOfDots = false;
     int layers = 1;  // of lines
     GfVec3d axes[2], axesInWorld[2];
+    bool hasRest = false;  // whether marks go by where the mesh is at rest, and not by where it is
     GfMatrix4d toOwn;   // from the mesh's space to the object's own axes, in the scene's unit
     GfMatrix4d toView;  // from there
     GfMatrix4d toWorld, fromWorld;
@@ -84,11 +85,45 @@ struct Slope
     float z = 0.0f, x = 0.0f, y = 0.0f;
 };
 
+// The same for where that is at rest.
+struct Rest
+{
+    GfVec3f place{0.0f};  // in the object's own axes
+    float step = 0.0f;    // how much farther it is to the next pixel on the same triangle, or less. Below 0 without one
+};
+
+// How the triangle that a pixel sees goes over into where it is at rest. Both are in the object's own axes.
+class ToRest
+{
+public:
+    // A direction that is not along the triangle, such as one along the round shape that it stands for, is turned with it.
+    ToRest(const GfVec3d now[3], const GfVec3d rest[3])
+        : _a(now[0]), _u(now[1] - now[0]), _v(now[2] - now[0]), _normal(GfCross(_u, _v)), _restA(rest[0]),
+          _restU(rest[1] - rest[0]), _restV(rest[2] - rest[0]), _restNormal(GfCross(_restU, _restV))
+    {
+        const double area = _normal.GetLengthSq(), restArea = _restNormal.GetLengthSq();
+        _perArea = area > 0.0 ? 1.0 / area : 0.0;
+        // As much longer as the triangle is larger along each side.
+        _up = restArea > 0.0 ? _restNormal * (std::pow(_perArea, 0.75) / std::pow(restArea, 0.25)) : GfVec3d(0.0);
+    }
+    GfVec3d place(const GfVec3d& own) const { return _restA + direction(own - _a); }
+    GfVec3d direction(const GfVec3d& way) const
+    {
+        return _restU * (GfDot(GfCross(way, _v), _normal) * _perArea) +
+               _restV * (GfDot(GfCross(_u, way), _normal) * _perArea) + _up * GfDot(way, _normal);
+    }
+    GfVec3d flat() const { return _restNormal.GetNormalized(); }
+
+private:
+    GfVec3d _a, _u, _v, _normal, _restA, _restU, _restV, _restNormal, _up;
+    double _perArea = 0.0;
+};
+
 // The same for the lines.
 struct Corner
 {
     int instance = -1;
-    GfVec3d own{0.0};
+    GfVec3d own{0.0}, rest{0.0};  // where it is in the object's own axes, now and at rest
     double number[2] = {0.0, 0.0};  // along the axis of each layer: a line is where it is a multiple of the step
     float change[2] = {0.0f, 0.0f};  // of that for each pixel
 };
@@ -102,7 +137,7 @@ struct Crossing
     float part = 0.0f;  // of the way, from the left or the lower pixel
     float dark = 0.0f, depth = 1.0f;
     float room = 0.0f;  // how much of the picture the line has for itself. 0 where it is not there
-    GfVec3f own{0.0f};
+    GfVec3f own{0.0f}, rest{0.0f};
     int face = -1;
 };
 
@@ -124,7 +159,7 @@ struct Spot
     int instance;
     uint32_t sheet, id;
     GfVec2f p;
-    GfVec3d own;
+    GfVec3d own, rest;
     float room;  // how much farther apart dots may be here, for this one to be there, than they are in the darkest place
 };
 
@@ -212,6 +247,15 @@ public:
                 for (int x = 0; x < _tone.width; ++x)
                     if (_lookOf(x, y))
                         _slopes[_indexOf(x, y)] = _slopeAt(x, y);
+            }))
+            return false;
+        const bool hasRest = std::any_of(_looks.begin(), _looks.end(), [](const auto& look) { return look.second.hasRest; });
+        if (hasRest)
+            _rests.assign(_tone.places.size(), {GfVec3f(0.0f), -1.0f});
+        if (hasRest && !_forRows(_tone.height, cancelled, [&](int y) {
+                for (int x = 0; x < _tone.width; ++x)
+                    if (const Look* const look = _lookOf(x, y); look && look->hasRest)
+                        _rests[_indexOf(x, y)] = _restAt(x, y, *look);
             }))
             return false;
 
@@ -345,6 +389,16 @@ private:
             look.toWorld = turned;
             look.fromWorld = turned.GetInverse();
             look.least = 16.0 * instance.rounding;
+            if (const std::vector<GfVec3f>& corners = instance.mesh->restCorners(); !corners.empty())
+            {
+                look.hasRest = true;
+                GfRange3d rest;
+                for (const GfVec3f& corner : corners)
+                    rest.UnionWith(GfVec3d(corner));
+                const double now = instance.mesh->bounds().GetSize().GetLength();
+                look.least = std::max(now > 0.0 ? look.least * rest.GetSize().GetLength() / now : 0.0,
+                                      16.0 * roundingOf(rest, look.toOwn));
+            }
             _widest = std::max(_widest, double(look.width));
             _looks.emplace(int(i), look);
             wanted[i] = 1;
@@ -427,11 +481,35 @@ private:
                 float(_fine.view.TransformDir(up)[2])};
     }
 
+    Rest _restAt(int x, int y, const Look& look) const
+    {
+        const SurfaceTone::Place& place = _tone.at(x, y);
+        const ToRest toRest = _toRest(place, look);
+        GfVec3d right, up;
+        _stepsAt(x, y, _worldAt(x, y), &right, &up);
+        const double step = std::max(toRest.direction(look.fromWorld.TransformDir(right)).GetLength(),
+                                     toRest.direction(look.fromWorld.TransformDir(up)).GetLength());
+        return {GfVec3f(toRest.place(look.toOwn.Transform(GfVec3d(place.own)))), float(step + look.least)};
+    }
+
+    // Whether what two pixels see of an object is as close to each other at rest, and not on two parts that only touch
+    // now, as lips do.
+    bool _isCloseAtRest(size_t one, size_t other, const GfVec2i& off) const
+    {
+        constexpr float kSlack = 4.0f;
+        if (_rests.empty() || one == other || _rests[one].step < 0.0f || _rests[other].step < 0.0f)
+            return true;
+        const float pixels = float(std::max(std::abs(off[0]), std::abs(off[1])));
+        return (_rests[other].place - _rests[one].place).GetLength() <=
+               kSlack * pixels * (_rests[one].step + _rests[other].step);
+    }
+
     // Whether two pixels that are next to each other see one surface that goes on between them.
     bool _goesOn(int x, int y, int toX, int toY) const
     {
         if (toX < 0 || toY < 0 || toX >= _tone.width || toY >= _tone.height ||
-            _tone.at(x, y).instance != _tone.at(toX, toY).instance)
+            _tone.at(x, y).instance != _tone.at(toX, toY).instance ||
+            !_isCloseAtRest(_indexOf(x, y), _indexOf(toX, toY), GfVec2i(toX - x, toY - y)))
             return false;
         const Slope &a = _slopes[_indexOf(x, y)], &b = _slopes[_indexOf(toX, toY)];
         const float dx = float(toX - x), dy = float(toY - y);
@@ -451,11 +529,18 @@ private:
             return corner;
         const SurfaceTone::Place& place = _tone.at(x, y);
         corner.instance = place.instance;
-        corner.own = look->toOwn.Transform(GfVec3d(place.own));
-        corner.number[0] = GfDot(corner.own, look->axes[layer]);
-        const GfVec3d& axis = look->axesInWorld[layer];
+        corner.own = corner.rest = look->toOwn.Transform(GfVec3d(place.own));
         GfVec3d right, up;
         _stepsAt(x, y, _worldAt(x, y), &right, &up);
+        if (look->hasRest)
+        {
+            const ToRest toRest = _toRest(place, *look);
+            corner.rest = toRest.place(corner.own);
+            right = toRest.direction(look->fromWorld.TransformDir(right));
+            up = toRest.direction(look->fromWorld.TransformDir(up));
+        }
+        corner.number[0] = GfDot(corner.rest, look->axes[layer]);
+        const GfVec3d& axis = look->hasRest ? look->axes[layer] : look->axesInWorld[layer];
         corner.change[0] = float(std::hypot(GfDot(right, axis), GfDot(up, axis)));
         return corner;
     }
@@ -568,6 +653,7 @@ private:
         crossing.part = part;
         crossing.depth = between(from.depth, to.depth);
         crossing.own = GfVec3f(a.own + (b.own - a.own) * t);
+        crossing.rest = GfVec3f(a.rest + (b.rest - a.rest) * t);
         crossing.face =
             _scene.instances()[size_t(from.instance)].mesh->triangleFaces()[size_t((t < 0.5 ? from : to).triangle)];
         // Which power of two suits the place, and how far it is on the way to the next one.
@@ -624,6 +710,20 @@ private:
 
     static float _widthOf(float room, float share, const Look& look) { return look.width * room / look.spacing * share; }
 
+    // For what a pixel sees of an instance with a mesh that has a rest.
+    ToRest _toRest(const SurfaceTone::Place& place, const Look& look) const
+    {
+        const Mesh& mesh = *_scene.instances()[size_t(place.instance)].mesh;
+        const GfVec3i& corners = mesh.triangles()[size_t(place.triangle)];
+        GfVec3d now[3], rest[3];
+        for (int i = 0; i < 3; ++i)
+        {
+            now[i] = look.toOwn.Transform(GfVec3d(mesh.points()[size_t(corners[i])]));
+            rest[i] = look.toOwn.Transform(GfVec3d(mesh.restCorners()[3 * size_t(place.triangle) + size_t(i)]));
+        }
+        return ToRest(now, rest);
+    }
+
     // Which way the triangle that a pixel sees looks, in the object's own axes. It goes by the order of its corners.
     GfVec3d _flatOwn(const SurfaceTone::Place& place, const Look& look) const
     {
@@ -672,7 +772,11 @@ private:
                       std::vector<Spot>* spots) const
     {
         const SurfaceTone::Place& place = _tone.at(x, y);
-        const GfVec3d world = _worldAt(x, y), flat = _flatOwn(place, look);
+        const GfVec3d world = _worldAt(x, y), flatNow = _flatOwn(place, look);
+        std::optional<ToRest> toRest;
+        if (look.hasRest)
+            toRest.emplace(_toRest(place, look));
+        const GfVec3d flat = toRest ? toRest->flat() : flatNow;
         // Not quite the same for all three, or a slope of 45 degrees would go by the rounding of each triangle.
         const double along[3] = {std::abs(flat[0]), 1.03 * std::abs(flat[1]), 1.015 * std::abs(flat[2])};
         const size_t axis = size_t(std::max_element(along, along + 3) - along);
@@ -682,16 +786,24 @@ private:
         // How far apart dots are on the surface, so that the picture has them as far apart as it should.
         GfVec3d right, up;
         _stepsAt(x, y, world, &right, &up);
+        if (toRest)
+        {
+            right = toRest->direction(look.fromWorld.TransformDir(right));
+            up = toRest->direction(look.fromWorld.TransformDir(up));
+        }
         const double area = GfCross(right, up).GetLength() * std::abs(flat[axis]);
         const double apart = kDotsApart * double(look.spacing) * std::sqrt(area);
         if (!(apart > 0.0) || !std::isfinite(apart))
             return;
         // The pixel as a piece of the pattern.
-        _stepsAt(x, y, world, look.toWorld.TransformDir(flat), &right, &up);
+        _stepsAt(x, y, world, look.toWorld.TransformDir(flatNow), &right, &up);
         right = look.fromWorld.TransformDir(right);
         up = look.fromWorld.TransformDir(up);
         const GfVec3d own = look.toOwn.Transform(GfVec3d(place.own));
-        const GfVec2d middle(own[first], own[second]), u(right[first], right[second]), v(up[first], up[second]);
+        const GfVec3d rest = toRest ? toRest->place(own) : own;
+        const GfVec3d restRight = toRest ? toRest->direction(right) : right, restUp = toRest ? toRest->direction(up) : up;
+        const GfVec2d middle(rest[first], rest[second]), u(restRight[first], restRight[second]),
+            v(restUp[first], restUp[second]);
         const double size = u[0] * v[1] - u[1] * v[0];
         if (!(std::abs(size) > 0.0) || !std::isfinite(size))
             return;
@@ -731,6 +843,7 @@ private:
                         continue;
                     spots->push_back({_indexOf(x, y), place.instance, uint32_t(axis), dot.id,
                                       GfVec2f(float(x + 0.5 + s), float(y + 0.5 + t)), own + right * s + up * t,
+                                      rest + restRight * s + restUp * t,
                                       float(dot.apart / apart)});
                 }
             }
@@ -795,7 +908,7 @@ private:
         point.primId = instance.mesh->placement.primId;
         point.instanceId = instance.index;
         point.elementId = instance.mesh->triangleFaces()[size_t(place.triangle)];
-        point.place = _placeOf(spot.own, look);
+        point.place = _placeOf(spot.own, spot.rest, look);
         Stroke stroke{strokes->points.size(), 0, look.style, (*line)++, false, false, false, {kEndPoint, kEndPoint}};
         stroke.brush = spot.id | 1u;
         strokes->points.push_back(point);
@@ -967,7 +1080,7 @@ private:
             point.primId = instance.mesh->placement.primId;
             point.instanceId = instance.index;
             point.elementId = on.face;
-            point.place = _placeOf(GfVec3d(on.own), look);
+            point.place = _placeOf(GfVec3d(on.own), GfVec3d(on.rest), look);
             strokes->points.push_back(point);
         }
         stroke.end = strokes->points.size();
@@ -981,10 +1094,11 @@ private:
                        float((double(p[1]) - _fine.window.GetMinY()) / _finer[1])) +
                GfVec2f(_frame.window.GetMin());
     }
-    GfVec4d _placeOf(const GfVec3d& own, const Look& look) const
+    // Where a point of a mark is on its object at rest, for the grain of a medium, over how far away it is now.
+    GfVec4d _placeOf(const GfVec3d& own, const GfVec3d& rest, const Look& look) const
     {
         const double away = _isParallel ? 1.0 : std::max(-look.toView.Transform(own)[2], 1e-9);
-        return GfVec4d(own[0], own[1], own[2], 1.0) / away;
+        return GfVec4d(rest[0], rest[1], rest[2], 1.0) / away;
     }
 
     // Whether a place in the picture is on the surface that another one near it is on.
@@ -1050,7 +1164,12 @@ private:
     {
         const GfVec2f side(-way[1], way[0]);
         const float half = 0.5f * point->width;
-        const auto isOn = [&](float aside) { return _isOnWith(on.p, point->p + side * aside); };
+        // A dot may lie over a seam between two parts, but a line would go on in the middle of what the other part has.
+        const auto isOn = [&](float aside) {
+            const GfVec2f p = point->p + side * aside;
+            const GfVec2i known = _pixelOf(on.p), pixel = _pixelOf(p);
+            return _isOnWith(on.p, p) && _isCloseAtRest(_indexOf(known[0], known[1]), _indexOf(pixel[0], pixel[1]), pixel - known);
+        };
         constexpr float kStep = 0.5f;
         const int steps = int(std::ceil(half / kStep));
         // The part of it that is on the surface and nearest to the middle.
@@ -1085,6 +1204,7 @@ private:
     std::vector<const Look*> _lookOfInstance;
     SurfaceTone _tone;
     std::vector<Slope> _slopes;
+    std::vector<Rest> _rests;  // empty if nothing has one
     bool _isParallel = false;
     double _pixel = 0.0;
     GfVec3d _near{0.0}, _nearX{0.0}, _nearY{0.0}, _far{0.0}, _farX{0.0}, _farY{0.0};

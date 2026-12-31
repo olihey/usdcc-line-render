@@ -12,7 +12,15 @@
 #include <pxr/imaging/hd/capsuleSchema.h>
 #include <pxr/imaging/hd/coneSchema.h>
 #include <pxr/imaging/hd/cylinderSchema.h>
+#include <pxr/imaging/hd/extComputationInputComputationSchema.h>
+#include <pxr/imaging/hd/extComputationPrimvarSchema.h>
+#include <pxr/imaging/hd/extComputationPrimvarsSchema.h>
+#include <pxr/imaging/hd/extComputationSchema.h>
 #include <pxr/imaging/hd/extComputationUtils.h>
+#include <pxr/imaging/hd/meshSchema.h>
+#include <pxr/imaging/hd/meshTopologySchema.h>
+#include <pxr/imaging/hd/primvarSchema.h>
+#include <pxr/imaging/hd/primvarsSchema.h>
 #include <pxr/imaging/hd/renderIndex.h>
 #include <pxr/imaging/hd/sceneDelegate.h>
 #include <pxr/imaging/hd/sceneIndex.h>
@@ -35,6 +43,11 @@ TF_DEFINE_PRIVATE_TOKENS(_tokens,
                          ((forcedEdges, "npr:forcedEdges"))
                          ((conditionalEdges, "npr:conditionalEdges"))
                          ((suppressedEdges, "npr:suppressedEdges"))
+                         // Where the points are at rest, by the names that others have for it.
+                         (Pref)
+                         (rest)
+                         // The same for a computation that moves them.
+                         (restPoints)
                          // Whether its flat faces are mirrors, whatever its materials are.
                          ((mirror, "npr:mirror"))
                          // How much of what is behind it shows through, from 0 to 1, whatever its materials are.
@@ -175,6 +188,71 @@ PointSamples SamplePoints(HdSceneDelegate* sceneDelegate, SdfPath const& id, flo
     return samples;
 }
 
+// Before all samples, where a source has the value of the first one. That is the same one for every frame.
+constexpr HdSampledDataSource::Time kFirst = -1e9f;
+
+template <class T>
+T ReadAt(HdSampledDataSourceHandle const& source, HdSampledDataSource::Time time)
+{
+    VtValue value = source ? source->GetValue(time) : VtValue();
+    return value.IsHolding<T>() ? value.UncheckedRemove<T>() : VtValue::Cast<T>(value).template GetWithDefault<T>();
+}
+
+// The points that a computation starts from, or one that it has its inputs from. A skeleton and blend shapes have two.
+VtVec3fArray ReadComputedRest(HdSceneIndexBaseRefPtr const& scene, SdfPath const& computation, int depth = 0)
+{
+    constexpr int kMostSteps = 4;
+    HdExtComputationSchema const schema = HdExtComputationSchema::GetFromParent(scene->GetPrim(computation).dataSource);
+    if (!schema || depth >= kMostSteps)
+        return {};
+    if (HdSampledDataSourceContainerSchema const values = schema.GetInputValues())
+        if (VtVec3fArray points = ReadAt<VtVec3fArray>(values.Get(_tokens->restPoints), kFirst); !points.empty())
+            return points;
+    if (HdExtComputationInputComputationContainerSchema const inputs = schema.GetInputComputations())
+        for (TfToken const& name : inputs.GetNames())
+            if (HdPathDataSourceHandle const from = inputs.Get(name).GetSourceComputation())
+                if (VtVec3fArray points = ReadComputedRest(scene, from->GetTypedValue(0.0f), depth + 1); !points.empty())
+                    return points;
+    return {};
+}
+
+// Where the points of a mesh are at rest: what a primvar says, what its skeleton or its blend shapes start from, or else
+// where they are first. Empty if none of these has as many. `isMissed` then says that they do change.
+VtVec3fArray ReadRest(HdRenderIndex const& index, SdfPath const& id, VtVec3fArray const& points, bool* isMissed)
+{
+    *isMissed = false;
+    const HdSceneIndexBaseRefPtr scene = index.GetTerminalSceneIndex();
+    HdContainerDataSourceHandle const prim = scene ? scene->GetPrim(id).dataSource : nullptr;
+    HdPrimvarsSchema const primvars = HdPrimvarsSchema::GetFromParent(prim);
+    if (!prim || points.empty())
+        return {};
+    if (primvars)
+        for (TfToken const& name : {_tokens->Pref, _tokens->rest})
+            if (HdPrimvarSchema const primvar = primvars.GetPrimvar(name))
+                if (VtVec3fArray rest = ReadAt<VtVec3fArray>(primvar.GetPrimvarValue(), 0.0f); rest.size() == points.size())
+                    return rest;
+    if (HdExtComputationPrimvarsSchema const computed = HdExtComputationPrimvarsSchema::GetFromParent(prim))
+        if (HdExtComputationPrimvarSchema const primvar = computed.GetExtComputationPrimvar(HdTokens->points))
+            if (HdPathDataSourceHandle const from = primvar.GetSourceComputation())
+            {
+                VtVec3fArray rest = ReadComputedRest(scene, from->GetTypedValue(0.0f));
+                *isMissed = rest.size() != points.size();
+                return *isMissed ? VtVec3fArray() : rest;
+            }
+    HdPrimvarSchema const primvar = primvars ? primvars.GetPrimvar(HdTokens->points) : HdPrimvarSchema(nullptr);
+    VtVec3fArray rest = primvar ? ReadAt<VtVec3fArray>(primvar.GetPrimvarValue(), kFirst) : VtVec3fArray();
+    if (rest.empty() || rest == points)
+        return {};
+    // With other faces the points are others, too.
+    HdMeshTopologySchema const faces = HdMeshSchema::GetFromParent(prim).GetTopology();
+    const auto isSame = [](HdSampledDataSourceHandle const& source) {
+        return ReadAt<VtIntArray>(source, kFirst) == ReadAt<VtIntArray>(source, 0.0f);
+    };
+    *isMissed = rest.size() != points.size() ||
+                (faces && (!isSame(faces.GetFaceVertexCounts()) || !isSame(faces.GetFaceVertexIndices())));
+    return *isMissed ? VtVec3fArray() : rest;
+}
+
 // For each of the joints that are named and that the mesh follows: how much each of its points follows the
 // joint or one below it, as a skeleton binds them.
 std::vector<std::vector<float>> ReadParts(HdSceneDelegate* sceneDelegate, SdfPath const& id,
@@ -305,7 +383,7 @@ struct HdUsdccNprMesh::Shared
     // All that the geometry of a mesh of flat faces is made from.
     struct Source
     {
-        VtVec3fArray points;
+        VtVec3fArray points, rest;
         usdcc_npr::Polygons polygons;
         std::vector<int> faceParts, sharpPairs;
         VtIntArray forcedPairs, conditionalPairs, suppressedPairs;
@@ -316,7 +394,7 @@ struct HdUsdccNprMesh::Shared
         {
             // An array that two prims have from one file is the same without a look at what is in it.
             return smooth == other.smooth && polygons.leftHanded == other.polygons.leftHanded &&
-                   points == other.points && polygons.counts == other.polygons.counts &&
+                   points == other.points && rest == other.rest && polygons.counts == other.polygons.counts &&
                    polygons.indices == other.polygons.indices && polygons.holes == other.polygons.holes &&
                    faceParts == other.faceParts && sharpPairs == other.sharpPairs &&
                    forcedPairs == other.forcedPairs && conditionalPairs == other.conditionalPairs &&
@@ -335,6 +413,7 @@ struct HdUsdccNprMesh::Shared
             };
             size_t hash = TfHash::Combine(
                 smooth, polygons.leftHanded, points.size(), bytes(points.cdata(), points.size()),
+                rest.size(), bytes(rest.cdata(), rest.size()),
                 polygons.counts.size(), bytes(polygons.counts.cdata(), polygons.counts.size()),
                 bytes(polygons.indices.cdata(), polygons.indices.size()),
                 bytes(polygons.holes.cdata(), polygons.holes.size()), bytes(faceParts.data(), faceParts.size()),
@@ -430,7 +509,7 @@ void HdUsdccNprMesh::_Build(bool sameTopology)
             return;
         }
     }
-    _shared = Shared::Find({_input.points, _polygons, _input.faceParts, _input.sharpPairs, _input.forcedPairs,
+    _shared = Shared::Find({_input.points, _input.rest, _polygons, _input.faceParts, _input.sharpPairs, _input.forcedPairs,
                             _input.conditionalPairs, _input.suppressedPairs, _input.smooth, _coordinates});
     bool isFirst = false;
     std::call_once(_shared->once, [&] {
@@ -502,6 +581,34 @@ bool HdUsdccNprMesh::_SyncCoordinates(HdSceneDelegate* sceneDelegate, HdRenderPa
                                               });
     _coordinates = std::move(read);
     return !isEqual;
+}
+
+bool HdUsdccNprMesh::_SyncRest(HdSceneDelegate* sceneDelegate, HdDirtyBits dirtyBits)
+{
+    SdfPath const& id = GetId();
+    // Something round only gets larger or smaller.
+    const bool isWanted = _hasMarks && !_shape;
+    if (isWanted == _isRestRead && !(isWanted && (HdChangeTracker::IsTopologyDirty(dirtyBits, id) ||
+                                                  HdChangeTracker::IsPrimvarDirty(dirtyBits, id, HdTokens->points) ||
+                                                  HdChangeTracker::IsPrimvarDirty(dirtyBits, id, _tokens->Pref) ||
+                                                  HdChangeTracker::IsPrimvarDirty(dirtyBits, id, _tokens->rest))))
+        return false;
+    _isRestRead = isWanted;
+    VtVec3fArray rest;
+    if (isWanted)
+    {
+        const bool wasMissed = _isRestMissed;
+        rest = ReadRest(sceneDelegate->GetRenderIndex(), id, _input.points, &_isRestMissed);
+        if (_isRestMissed && !wasMissed)
+            TF_WARN("usdcc NPR: the marks on <%s> do not stay in place while it changes its shape: its faces change, and "
+                    "it has no primvar Pref or rest with its points at rest", id.GetText());
+    }
+    if (rest == _input.points)
+        rest.clear();
+    if (rest == _input.rest)
+        return false;
+    _input.rest = std::move(rest);
+    return true;
 }
 
 void HdUsdccNprMesh::_PlaceCoordinates(std::vector<GfVec3i> const& corners)
@@ -594,6 +701,8 @@ void HdUsdccNprMesh::_SyncGeometry(HdSceneDelegate* sceneDelegate, HdRenderParam
         _shape = shape;
     }
     if (_SyncCoordinates(sceneDelegate, renderParam, dirtyBits))
+        hasChanged = true;
+    if (_SyncRest(sceneDelegate, dirtyBits))
         hasChanged = true;
     if (!hasChanged)
         return;
@@ -695,9 +804,6 @@ void HdUsdccNprMesh::Sync(HdSceneDelegate* sceneDelegate, HdRenderParam* renderP
     SdfPath const& id = GetId();
     if (*dirtyBits & HdChangeTracker::DirtyMaterialId)
         _mirror.material = sceneDelegate->GetMaterialId(id);
-    _SyncGeometry(sceneDelegate, renderParam, *dirtyBits);
-    _SyncMirror(sceneDelegate, *dirtyBits);
-
     _UpdateVisibility(sceneDelegate, dirtyBits);
     _UpdateInstancer(sceneDelegate, dirtyBits);
     HdInstancer::_SyncInstancerAndParents(sceneDelegate->GetRenderIndex(), GetInstancerId());
@@ -709,6 +815,7 @@ void HdUsdccNprMesh::Sync(HdSceneDelegate* sceneDelegate, HdRenderParam* renderP
         _motion = HdUsdccNprReadMotion(sceneDelegate->GetRenderIndex(), id);
     }
     _placement = {};
+    std::optional<std::vector<GfMatrix4d>> within;  // the places of its instances in their instancer
     if (IsVisible())
     {
         if (GetInstancerId().IsEmpty())
@@ -716,21 +823,29 @@ void HdUsdccNprMesh::Sync(HdSceneDelegate* sceneDelegate, HdRenderParam* renderP
             _placement.instances.push_back(transform);
             _placement.styles.push_back(_styles);
             _placement.instanceStyles.push_back(0);
-            _placement.motion = _ReadMotion(sceneDelegate, renderParam, transform, nullptr);
         }
         else if (const auto* instancer =
                      static_cast<HdUsdccNprInstancer*>(sceneDelegate->GetRenderIndex().GetInstancer(GetInstancerId())))
         {
             HdUsdccNprInstances instances = instancer->ComputeInstances(id);
-            _placement.motion = _ReadMotion(sceneDelegate, renderParam, transform, &instances.transforms);
             for (GfMatrix4d const& instance : instances.transforms)
                 _placement.instances.push_back(transform * instance);
             for (usdcc_npr::StyleBinding const& above : instances.styles)
                 _placement.styles.push_back(_styles.over(above));
             _placement.instanceStyles = std::move(instances.instanceStyles);
             _placement.order = instancer->ComputeOrder(id);
+            within = std::move(instances.transforms);
         }
+        _hasMarks = std::any_of(_placement.styles.begin(), _placement.styles.end(),
+                                [](usdcc_npr::StyleBinding const& binding) {
+                                    return binding.marks.marks.value_or(usdcc_npr::SurfaceMarks::kNone) !=
+                                           usdcc_npr::SurfaceMarks::kNone;
+                                });
     }
+    _SyncGeometry(sceneDelegate, renderParam, *dirtyBits);
+    _SyncMirror(sceneDelegate, *dirtyBits);
+    if (IsVisible() && (within || GetInstancerId().IsEmpty()))
+        _placement.motion = _ReadMotion(sceneDelegate, renderParam, transform, within ? &*within : nullptr);
     // As the scene asks: a style for lines in mirrors or behind clear surfaces has them drawn, whatever the settings
     // say. The light that marks go by falls through what is clear.
     for (usdcc_npr::StyleBinding const& binding : _placement.styles)

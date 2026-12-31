@@ -784,13 +784,44 @@ void testReshape()
     check(viewport.render().color == before, "and as it was");
 }
 
+// Where the points are at rest is refined as the points are, with the same creases and wherever triangles are left out.
+void testRest()
+{
+    std::printf("-- rest\n");
+    const auto toRest = [](const GfVec3f& p) {
+        return GfVec3f(2.0f * p[0] - p[1] + 3.0f, 0.5f * p[1] + p[2], p[0] - 0.7f * p[2]);
+    };
+    const std::map<std::string, Cage> cages = {{"torus", torus(8, 6)}, {"sheet", sheet(5, false, 1)},
+                                               {"split sheet", sheet(6, true, 1)}, {"held box", heldBox(1.0, 0.1)},
+                                               {"loop", triangulated(torus(8, 6))}};
+    for (const auto& [name, cage] : cages)
+    {
+        usdcc_npr::MeshInput input;
+        for (const GfVec3f& p : cage.points)
+            input.rest.push_back(toRest(p));
+        const auto surface = subdivide(cage, input), plain = subdivide(cage);
+        for (const int level : {0, 1, 3})
+            for (const double tolerance : {0.0, 0.01})
+            {
+                const usdcc_npr::MeshInput found = surface->tessellate(level, tolerance);
+                const usdcc_npr::MeshInput without = plain->tessellate(level, tolerance);
+                float most = found.rest.size() == found.points.size() ? 0.0f : HUGE_VALF;
+                for (size_t i = 0; i < std::min(found.rest.size(), found.points.size()); ++i)
+                    most = std::max(most, (found.rest.cdata()[i] - toRest(found.points.cdata()[i])).GetLength());
+                check(most < 1e-5f, name + " at level " + std::to_string(level) + " is off by " + std::to_string(most));
+                check(found.points == without.points && found.triangles == without.triangles && without.rest.empty(),
+                      "and the rest changes nothing else");
+            }
+    }
+}
+
 int main(int argc, char** argv)
 {
     const std::string name = argc > 1 ? argv[1] : "";
     if (argc > 2)
         method = argv[2];
     const std::map<std::string, std::function<void()>> cases = {
-        {"error", testError}, {"edges", testEdges}, {"adaptive", testAdaptive}, {"shapes", testShapes}, {"zoom", testZoom},
+        {"error", testError}, {"rest", testRest}, {"edges", testEdges}, {"adaptive", testAdaptive}, {"shapes", testShapes}, {"zoom", testZoom},
         {"subdivision", testSubdivision}, {"reshape", testReshape}, {"shallow", testShallow}, {"meeting", testMeeting},
         {"folds", testFolds},
     };

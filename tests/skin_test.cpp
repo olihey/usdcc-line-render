@@ -10,6 +10,7 @@
 #include <pxr/base/gf/vec3h.h>
 #include <pxr/usd/usd/primRange.h>
 #include <pxr/usd/usd/references.h>
+#include <pxr/usd/usdGeom/primvarsAPI.h>
 #include <pxr/usd/usdSkel/animation.h>
 #include <pxr/usd/usdSkel/bakeSkinning.h>
 #include <pxr/usd/usdSkel/bindingAPI.h>
@@ -264,6 +265,61 @@ void testEdits()
     check(difference(alone, fresh.render()) == 0.0f, "no skeleton: is as in a new viewport");
 }
 
+// Marks go by the points that a skeleton or blend shapes start from, as if a primvar said where those are.
+void testMarks()
+{
+    for (const char* const marks : {"engraving", "dots"})
+        for (const TfToken& scheme : {UsdGeomTokens->none, UsdGeomTokens->catmullClark})
+            for (const int posed : {1, 2, 3})
+            {
+                const UsdStageRefPtr stage = newStage();
+                const UsdGeomMesh mesh = addArm(stage, "/Arm", scheme);
+                if (posed & 2)
+                    addBlendShape(stage, mesh);
+                if (!(posed & 1))
+                    stage->GetPrimAtPath(SdfPath("/Arm/Skeleton/Animation")).RemoveProperty(TfToken("rotations"));
+                if (!(posed & 1))
+                    UsdSkelAnimation(stage->GetPrimAtPath(SdfPath("/Arm/Skeleton/Animation")))
+                        .CreateRotationsAttr()
+                        .Set(VtQuatfArray{bend(0), bend(0)});
+                mesh.GetPrim().CreateAttribute(TfToken("npr:marks"), SdfValueTypeNames->Token, true).Set(TfToken(marks));
+                mesh.GetPrim().CreateAttribute(TfToken("npr:marks:spacing"), SdfValueTypeNames->Float, true).Set(6.0f);
+                VtVec3fArray points;
+                mesh.GetPointsAttr().Get(&points);
+
+                const UsdStageRefPtr baked = bake(stage);
+                const UsdGeomPrimvarsAPI primvars(baked->GetPrimAtPath(mesh.GetPath()));
+                Viewport viewport(stage, SdfPath("/Camera")), expected(baked, SdfPath("/Camera"));
+                // All that faces the camera is dark, so its marks are wide.
+                for (Viewport* const each : {&viewport, &expected})
+                    each->set("npr:marks:light", VtValue(std::string("1 0 -1")));
+                const std::string name = std::string(marks) + " on " + scheme.GetString() + ", " + std::to_string(posed);
+                for (const double frame : {20.0, 7.0})
+                {
+                    // Points that are where they are now give other marks.
+                    VtVec3fArray now;
+                    UsdGeomMesh(primvars.GetPrim()).GetPointsAttr().Get(&now, UsdTimeCode(frame));
+                    const UsdGeomPrimvar rest =
+                        primvars.CreatePrimvar(TfToken("Pref"), SdfValueTypeNames->Point3fArray, UsdGeomTokens->vertex);
+                    rest.Set(now);
+                    viewport.setFrame(frame);
+                    expected.setFrame(frame);
+                    const Result swimming = expected.render();
+                    rest.Set(points);
+                    const Result due = expected.render(), found = viewport.render();
+                    const auto changed = [&](const Result& other) {
+                        size_t count = 0;
+                        for (size_t i = 3; i < found.color.size(); i += 4)
+                            count += std::abs(found.color[i] - other.color[i]) > 0.1f;
+                        return count;
+                    };
+                    check(viewport.stat("surfaceMarks") > 4 && changed(due) < 3 && changed(swimming) > 25,
+                          name + ": " + std::to_string(changed(due)) + " pixels differ from what is due, " +
+                              std::to_string(changed(swimming)) + " from marks that swim");
+                }
+            }
+}
+
 }  // namespace
 
 int main(int argc, char** argv)
@@ -285,6 +341,8 @@ int main(int argc, char** argv)
         testInstances();
     else if (name == "edits")
         testEdits();
+    else if (name == "marks")
+        testMarks();
     else
         check(false, "knows the case " + name);
     return failures ? 1 : 0;

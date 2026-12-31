@@ -598,6 +598,205 @@ void testTextures()
           "with a warning: " + lost);
 }
 
+// A cloth of so many quads to a side, flat at rest. Bent by 1, it is a wave that is wider than it was.
+VtVec3fArray clothAt(float bend, int side = 12)
+{
+    VtVec3fArray points;
+    for (int y = 0; y <= side; ++y)
+        for (int x = 0; x <= side; ++x)
+        {
+            const float u = 6.0f * float(x) / float(side) - 3.0f, v = 6.0f * float(y) / float(side) - 3.0f;
+            points.push_back(GfVec3f(u * (1.0f + 0.3f * bend) + 0.4f * bend * std::sin(v), v + 0.5f * bend * std::sin(u),
+                                     bend * std::sin(1.5f * u)));
+        }
+    return points;
+}
+
+void setClothFaces(const UsdGeomMesh& mesh, UsdTimeCode time = UsdTimeCode::Default(), int side = 12)
+{
+    VtIntArray indices;
+    for (int y = 0; y < side; ++y)
+        for (int x = 0; x < side; ++x)
+            for (const int i : {0, 1, side + 2, side + 1})
+                indices.push_back(y * (side + 1) + x + i);
+    mesh.CreateFaceVertexCountsAttr().Set(VtIntArray(size_t(side * side), 4), time);
+    mesh.CreateFaceVertexIndicesAttr().Set(indices, time);
+}
+
+UsdGeomMesh addCloth(const UsdStageRefPtr& stage, const VtVec3fArray& points)
+{
+    const UsdGeomMesh mesh = UsdGeomMesh::Define(stage, SdfPath("/Cloth"));
+    setClothFaces(mesh);
+    mesh.CreatePointsAttr().Set(points);
+    mesh.CreateSubdivisionSchemeAttr().Set(UsdGeomTokens->none);
+    sayMarks(mesh.GetPrim(), "engraving");
+    return mesh;
+}
+
+UsdGeomPrimvar setRest(const UsdGeomMesh& mesh, const char* name, const VtVec3fArray& points)
+{
+    const UsdGeomPrimvar primvar =
+        UsdGeomPrimvarsAPI(mesh).CreatePrimvar(TfToken(name), SdfValueTypeNames->Point3fArray, UsdGeomTokens->vertex);
+    primvar.Set(points);
+    return primvar;
+}
+
+// Marks go by where a mesh is at rest, wherever the stage says so.
+void testRest()
+{
+    const VtVec3fArray flat = clothAt(0.0f), bent = clothAt(1.0f);
+    Said said;
+    const auto pictureOf = [](const UsdStageRefPtr& stage, double frame = 0.0) {
+        Viewport viewport(stage, kCamera);
+        darken(&viewport);
+        viewport.setFrame(frame);
+        return viewport.render();
+    };
+    for (const char* const marks : {"engraving", "dots"})
+        for (const TfToken& scheme : {UsdGeomTokens->none, UsdGeomTokens->catmullClark})
+        {
+            const std::string name = std::string(marks) + " on " + scheme.GetString() + ": ";
+            const UsdStageRefPtr stage = newStage();
+            const UsdGeomMesh mesh = addCloth(stage, bent);
+            mesh.GetSubdivisionSchemeAttr().Set(scheme);
+            sayMarks(mesh.GetPrim(), marks);
+            Viewport viewport(stage, kCamera);
+            darken(&viewport);
+            const Result plain = viewport.render();
+            const UsdGeomPrimvar pref = setRest(mesh, "Pref", flat);
+            const Result due = viewport.render();
+            check(changedIn(plain, due) > 1000, name + "where it is at rest matters: " + std::to_string(changedIn(plain, due)));
+            check(due.color == pictureOf(stage).color, "as in a new viewport");
+            setRest(mesh, "rest", bent);
+            check(viewport.render().color == due.color, "Pref goes before rest");
+            pref.Set(clothAt(0.0f, 5));
+            check(viewport.render().color == plain.color, "one with other points is left out");
+            UsdGeomPrimvarsAPI(mesh).RemovePrimvar(TfToken("Pref"));
+            setRest(mesh, "rest", flat);
+            check(viewport.render().color == due.color, "rest says it as well");
+            UsdGeomPrimvarsAPI(mesh).RemovePrimvar(TfToken("rest"));
+            check(viewport.render().color == plain.color, "and without them it is the first picture again");
+            UsdGeomPrimvarsAPI(mesh).CreatePrimvar(TfToken("Pref"), SdfValueTypeNames->FloatArray, UsdGeomTokens->vertex)
+                .Set(VtFloatArray(flat.size(), 1.0f));
+            check(viewport.render().color == plain.color, "numbers that are no points are left out");
+            UsdGeomPrimvarsAPI(mesh).RemovePrimvar(TfToken("Pref"));
+
+            // Points that change with time: they are at rest where they are first.
+            const UsdStageRefPtr moving = newStage();
+            const UsdGeomMesh other = addCloth(moving, flat);
+            other.GetSubdivisionSchemeAttr().Set(scheme);
+            sayMarks(other.GetPrim(), marks);
+            for (const auto& [time, bend] : {std::pair(3.0, 0.0f), {5.0, 0.4f}, {8.0, 1.0f}, {9.0, 0.2f}})
+                other.GetPointsAttr().Set(clothAt(bend), UsdTimeCode(time));
+            Viewport player(moving, kCamera);
+            darken(&player);
+            for (const double frame : {8.0, 5.0, 3.0, 9.0, 8.0})
+            {
+                player.setFrame(frame);
+                const Result found = player.render();
+                VtVec3fArray now;
+                other.GetPointsAttr().Get(&now, UsdTimeCode(frame));
+                mesh.GetPointsAttr().Set(now);
+                const UsdGeomPrimvar rest = setRest(mesh, "Pref", flat);
+                check(found.color == viewport.render().color, "frame " + std::to_string(int(frame)) + " goes by the first one");
+                rest.GetAttr().Clear();
+            }
+        }
+    std::string text = said.take();
+    check(text.empty(), "nothing was said: " + text);
+
+    // Only marks go by it, and nothing is built again where there are none.
+    const UsdStageRefPtr stage = newStage();
+    const UsdGeomMesh mesh = addCloth(stage, bent);
+    sayMarks(mesh.GetPrim(), "none");
+    Viewport viewport(stage, kCamera);
+    darken(&viewport);
+    const Result bare = viewport.render();
+    setRest(mesh, "Pref", flat);
+    const Result still = viewport.render();
+    check(still.color == bare.color && still.built == 0, "without marks it does nothing: " + std::to_string(still.built));
+    sayMarks(mesh.GetPrim(), "engraving");
+    const Result marked = viewport.render();
+    check(marked.color == pictureOf(stage).color, "and it is there as soon as there are some");
+    mesh.CreateVisibilityAttr().Set(UsdGeomTokens->invisible);
+    viewport.render();
+    setRest(mesh, "Pref", clothAt(0.5f));
+    viewport.render();
+    mesh.CreateVisibilityAttr().Set(UsdGeomTokens->inherited);
+    check(viewport.render().color == pictureOf(stage).color, "a change while it is hidden is seen after that");
+
+    // Two that are the same but for this do not share it.
+    const UsdStageRefPtr both = newStage();
+    for (const char* const path : {"/Left", "/Right"})
+    {
+        const UsdGeomMesh half = addPanel(both, path, 1.5f, 0.0f);
+        UsdGeomXformCommonAPI(half).SetTranslate(GfVec3d(path[1] == 'L' ? -kApart : kApart, 0, 0));
+        sayMarks(half.GetPrim(), "engraving");
+        VtVec3fArray points;
+        half.GetPointsAttr().Get(&points);
+        if (path[1] == 'R')
+            for (GfVec3f& p : points)
+                p = GfVec3f(p[1], -p[0], p[2]);
+        setRest(half, "Pref", points);
+    }
+    const Result two = pictureOf(both);
+    size_t differ = 0;
+    for (int y = 85; y < 115; ++y)
+        for (int x = 5; x < 55; ++x)
+            differ += std::abs(two.color[4 * at(x, y) + 3] - two.color[4 * at(x + 140, y) + 3]) > 0.3f;
+    check(differ > 100, "one that is turned at rest has other marks: " + std::to_string(differ));
+    text = said.take();
+    check(text.empty(), "nothing was said: " + text);
+
+    // Where the faces change there is nothing to go by, which is said once.
+    const UsdStageRefPtr odd = newStage();
+    const UsdGeomMesh changing = addCloth(odd, flat);
+    for (const int side : {12, 9, 7})
+    {
+        setClothFaces(changing, UsdTimeCode(side), side);
+        changing.GetPointsAttr().Set(clothAt(side == 7 ? 0.0f : 0.5f, side), UsdTimeCode(side));
+    }
+    Viewport player(odd, kCamera);
+    darken(&player);
+    size_t count = 0;
+    for (const double frame : {7.0, 9.0, 12.0, 9.0, 12.0})
+    {
+        player.setFrame(frame);
+        const Result found = player.render();
+        for (size_t at = 0; (text = said.take()).size() > 0;)
+            for (; (at = text.find("/Cloth", at)) != std::string::npos; ++at)
+                ++count;
+        mesh.GetPointsAttr().Set(clothAt(frame == 7.0 ? 0.0f : 0.5f, int(frame)));
+        setClothFaces(mesh, UsdTimeCode::Default(), int(frame));
+        UsdGeomPrimvarsAPI(mesh).RemovePrimvar(TfToken("Pref"));
+        check(found.color == viewport.render().color, "with other faces it goes by its points as they are");
+    }
+    check(count == 1, "with one warning: " + std::to_string(count));
+    // As many points and faces, but others: the numbers of the points are those from the other end.
+    const UsdStageRefPtr turned = newStage();
+    const UsdGeomMesh shuffled = addCloth(turned, flat);
+    VtIntArray indices, reversed;
+    shuffled.GetFaceVertexIndicesAttr().Get(&indices);
+    for (const int index : indices)
+        reversed.push_back(int(flat.size()) - 1 - index);
+    shuffled.GetFaceVertexIndicesAttr().Set(indices, UsdTimeCode(1.0));
+    shuffled.GetFaceVertexIndicesAttr().Set(reversed, UsdTimeCode(2.0));
+    shuffled.GetPointsAttr().Set(flat, UsdTimeCode(1.0));
+    shuffled.GetPointsAttr().Set(VtVec3fArray(bent.rbegin(), bent.rend()), UsdTimeCode(2.0));
+    const Result found = pictureOf(turned, 2.0);
+    text = said.take();
+    mesh.GetPointsAttr().Set(VtVec3fArray(bent.rbegin(), bent.rend()));
+    mesh.GetFaceVertexCountsAttr().Set(VtIntArray(indices.size() / 4, 4));
+    mesh.GetFaceVertexIndicesAttr().Set(reversed);
+    check(found.color == viewport.render().color && text.find("/Cloth") != std::string::npos,
+          "as many points of other faces are no use either: " + text);
+
+    setRest(changing, "Pref", clothAt(0.0f, 12));
+    player.render();
+    text = said.take();
+    check(text.empty(), "and none if it is said: " + text);
+}
+
 }  // namespace
 
 int main(int argc, char** argv)
@@ -606,7 +805,7 @@ int main(int argc, char** argv)
     const std::map<std::string, void (*)()> cases = {{"inheritance", testInheritance}, {"edits", testEdits},
                                                      {"instances", testInstances},     {"picking", testPicking},
                                                      {"glass", testGlass},             {"materials", testMaterials},
-                                                     {"textures", testTextures}};
+                                                     {"textures", testTextures},       {"rest", testRest}};
     const auto found = argc > 1 ? cases.find(argv[1]) : cases.end();
     if (found == cases.end())
     {

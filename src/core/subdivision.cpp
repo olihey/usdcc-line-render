@@ -660,19 +660,37 @@ double Subdivision::error(int level) const
     return last == 0 ? 0.0 : _measured[size_t(last - 1)] * std::pow(0.25, level - last);
 }
 
-std::unique_ptr<GfVec3d[]> Subdivision::_cagePoints(const Far::TopologyRefiner& refiner) const
+namespace {
+
+// The points of the cage, or where those are at rest.
+std::unique_ptr<GfVec3d[]> pointsOf(const Far::TopologyRefiner& refiner, const VtVec3fArray& ofCage)
 {
     const size_t count = size_t(refiner.GetLevel(0).GetNumVertices());
     std::unique_ptr<GfVec3d[]> points = roomFor<GfVec3d>(count);
     for (size_t i = 0; i < count; ++i)
-        points[i] = GfVec3d(_cage.points.cdata()[i]);
+        points[i] = GfVec3d(ofCage.cdata()[i]);
     return points;
 }
+
+// Those of a level that come from them.
+std::unique_ptr<GfVec3d[]> refinedPoints(const Far::TopologyRefiner& refiner, int level, const VtVec3fArray& ofCage)
+{
+    std::unique_ptr<GfVec3d[]> points = pointsOf(refiner, ofCage);
+    for (int l = 1; l <= level; ++l)
+    {
+        std::unique_ptr<GfVec3d[]> next = roomFor<GfVec3d>(size_t(refiner.GetLevel(l).GetNumVertices()));
+        refinePoints(refiner, l, points.get(), next.get());
+        points = std::move(next);
+    }
+    return points;
+}
+
+}  // namespace
 
 void Subdivision::_measure() const
 {
     const Far::TopologyRefiner& refiner = _topology->_coarse();
-    std::unique_ptr<GfVec3d[]> points = _cagePoints(refiner);
+    std::unique_ptr<GfVec3d[]> points = pointsOf(refiner, _cage.points);
     _faceErrors.assign(size_t(refiner.GetMaxLevel()) + 1, {});
     _faceErrors[0].assign(size_t(refiner.GetLevel(0).GetNumFaces()), 0.0);
     for (int l = 1; l <= refiner.GetMaxLevel(); ++l)
@@ -707,13 +725,7 @@ MeshInput Subdivision::tessellate(int level, double tolerance) const
     const SubdivisionTopology::Level& refined = _topology->_refine(level);
     const Far::TopologyRefiner& refiner = *_topology->_refiner;
 
-    std::unique_ptr<GfVec3d[]> points = _cagePoints(refiner);
-    for (int l = 1; l <= level; ++l)
-    {
-        std::unique_ptr<GfVec3d[]> next = roomFor<GfVec3d>(size_t(refiner.GetLevel(l).GetNumVertices()));
-        refinePoints(refiner, l, points.get(), next.get());
-        points = std::move(next);
-    }
+    const std::unique_ptr<GfVec3d[]> points = refinedPoints(refiner, level, _cage.points);
 
     MeshInput result;
     result.absentCoordinates = _cage.absentCoordinates;
@@ -757,6 +769,15 @@ MeshInput Subdivision::tessellate(int level, double tolerance) const
                    else
                        result.normals[i] = GfVec3f(0.0f);
                });
+    // The surface at rest is one of its own, from the same faces.
+    if (!_cage.rest.empty() && _cage.rest.size() == _cage.points.size())
+    {
+        const std::unique_ptr<GfVec3d[]> rest = refinedPoints(refiner, level, _cage.rest);
+        result.rest.resize(used.size());
+        GfVec3f* const restPlaces = result.rest.data();
+        findLimits(refiner, rest.get(), used.data(), used.size(),
+                   [&](size_t i, const GfVec3d& place, const GfVec3d&, const GfVec3d&) { restPlaces[i] = GfVec3f(place); });
+    }
     result.triangles.assign(triangles.begin(), triangles.end());
     result.faceParts = _cage.faceParts;
     result.sharpPairs = std::move(pairs[0]);

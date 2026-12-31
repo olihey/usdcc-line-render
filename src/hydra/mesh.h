@@ -37,6 +37,8 @@ private:
     bool _SyncCoordinates(HdSceneDelegate* sceneDelegate, HdRenderParam* renderParam, HdDirtyBits dirtyBits);
     // Gives them to the corners of the triangles.
     void _PlaceCoordinates(std::vector<GfVec3i> const& corners);
+    // Reads where the points are at rest, if there are marks that go by it. False when that is the same as before.
+    bool _SyncRest(HdSceneDelegate* sceneDelegate, HdDirtyBits dirtyBits);
     // False when it is the same as before.
     bool _SetTopology(HdSceneDelegate* sceneDelegate);
     // Reads what is dirty of what says where this is a mirror, and how clear it is.
@@ -70,6 +72,8 @@ private:
     std::shared_ptr<const usdcc_npr::RoundShape> _shape;  // null unless it was one
     std::shared_ptr<usdcc_npr::SubdivisionTopology> _subdivision;  // null unless it is one
     bool _isBuilt = false;
+    bool _hasMarks = false;  // as of the last time that it was visible
+    bool _isRestRead = false, _isRestMissed = false;  // whether it was asked for, and could not be told
     usdcc_npr::MirrorSource _mirror;
     std::optional<float> _transmission;  // see usdcc_npr::Placement
     usdcc_npr::StyleBinding _styles;  // of this prim and those above it, not of its instances

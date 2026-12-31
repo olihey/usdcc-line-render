@@ -885,6 +885,8 @@ def Xform "Statue"
 
 ![Nine balls of different materials, from white to nearly black, with lines and with dots](docs/materials.jpg)
 
+![A figure at three moments of its walk, with lines and with dots that stay where they are on it](docs/walk.jpg)
+
 | Attribute | Default | |
 |---|---|---|
 | `npr:marks` | `none` | `none`, `engraving` or `dots` |
@@ -908,7 +910,10 @@ def Xform "Statue"
   so is one whose material can't be read, with a warning.
 - Marks lie under all lines, and under smoke. A click on one [picks](#picking) its object.
 - There are none in mirrors, on what is seen through a clear surface, or on hidden parts.
-- A mesh that changes its shape moves through the planes, so lines swim over it, and dots do as well. One that only moves or turns keeps them.
+- A mesh that changes its shape keeps its marks in place, as they go by where its points are at rest: what its primvar `Pref` or
+  `rest` says, or else the points that its skeleton or its blend shapes start from, or else where its points are first in the file.
+  If its faces change with time they need such a primvar. Without one there is a warning, and marks swim over it.
+- So a figure whose arms are stretched out at rest has the lines on them that suit them there: with the usual axis, along its arms.
 - Where a round surface only touches a plane, its lines are rings. Another `npr:marks:axis` moves them elsewhere.
 - They take time. The picture above is drawn in 0.06 s at 1200 by 800, and in half of that as a [preview](#preview). A scene of
   283 meshes takes 0.44 s at 1600 by 588 instead of 0.19, and about 0.4 as a preview.
@@ -916,7 +921,7 @@ def Xform "Statue"
 - An [SVG file](#svg-files) has them in a group `marks`.
 - The render stats have their number as `surfaceMarks`.
 
-[The plan](docs/marks-on-surfaces.md) says how they are found and what is to come: hatching, and meshes that change their shape.
+[The plan](docs/marks-on-surfaces.md) says how they are found and what is to come, such as hatching.
 
 ## Volumes
 
