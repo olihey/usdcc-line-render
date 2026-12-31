@@ -142,7 +142,12 @@ public:
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
         } while (std::chrono::steady_clock::now() - start < std::chrono::seconds(30));
         check(_engine.IsConverged(), "converges");
+        return shown();
+    }
 
+    // What there is to see now, whether or not the last render is done.
+    Result shown()
+    {
         Result result;
         result.color = _read<float>(HdAovTokens->color, 4);
         result.depth = _read<float>(HdAovTokens->depth, 1);

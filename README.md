@@ -236,6 +236,9 @@ same: surfaces are still not drawn.
   different faces. What has no lines of its own and is smaller than that can be missed.
 - It costs a ray for about a quarter of the pixels of a kitchen at 1920 by 1080, and far fewer where much of the
   picture is empty.
+- In a [preview](#preview), a frame that is outdated before it is done, as in playback or while the camera moves, has a
+  ray for every fourth pixel of every fourth row alone. Its ids and depth can be some pixels off at the edge of
+  something. Its lines are the same, and the frame that stays has all of it.
 - The depth is that of the surface as its lines are drawn: a subdivision surface is smooth, however coarsely a host
   shows it. A host that compares this depth with its own of a coarser one can find parts of it hidden: in usdcc at a
   low complexity, the outline of a selected ball is faint in places.
@@ -1571,6 +1574,7 @@ PYTHONPATH=$HOME/deps/usd-26.11/lib/python3.13/site-packages python3.13 -m unitt
   the sticks from `pencil`, the finger from `smudge`, the drops from `spray`, the frayed borders from `feather`, the
   brush from `paint` and the water from `wash`. For a file, `overlap` makes one line of those that lie on each
   other or meet, `curve` makes them smooth and `svg` writes them.
+  `surfaceTone` finds how dark surfaces are, for the [marks](docs/marks-on-surfaces.md) that are to come.
   `volume` is smoke, `toneMap` finds how much of it a pixel sees and how lit that is, `shapes` finds the borders of
   its tones, `volumeForms` tears, rounds or facets those, `volumeMarks` finds the lines and dots that go over them,
   `volumePaint` draws all that and takes out the lines that smoke hides, and `places` remembers where strokes were.

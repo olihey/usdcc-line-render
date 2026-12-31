@@ -3,6 +3,7 @@
 
 #include <pxr/usd/usd/prim.h>
 #include <pxr/usd/usdGeom/sphere.h>
+#include <pxr/usd/usdGeom/xformCommonAPI.h>
 #include <pxr/usd/usdRender/settings.h>
 
 #include <filesystem>
@@ -148,6 +149,108 @@ void testFiles()
     check(svgOf(viewport) != full, "which a coarser file would not be");
 }
 
+// Two sheets with waves, one behind the other: a frame of them takes longer than a step of the camera.
+UsdStageRefPtr waveStage()
+{
+    constexpr int kSide = 400;
+    UsdStageRefPtr stage = newStage();
+    VtVec3fArray points;
+    VtIntArray counts, indices;
+    for (int y = 0; y <= kSide; ++y)
+        for (int x = 0; x <= kSide; ++x)
+        {
+            const float u = 6.0f * float(x) / kSide - 3.0f, v = 6.0f * float(y) / kSide - 3.0f;
+            points.push_back(GfVec3f(u, v, 0.4f * std::sin(6.0f * u) * std::cos(5.0f * v)));
+            if (x < kSide && y < kSide)
+            {
+                const int p = y * (kSide + 1) + x;
+                counts.push_back(4);
+                for (int i : {p, p + 1, p + kSide + 2, p + kSide + 1})
+                    indices.push_back(i);
+            }
+        }
+    for (const char* const path : {"/Front", "/Back"})
+    {
+        const UsdGeomMesh sheet = UsdGeomMesh::Define(stage, SdfPath(path));
+        sheet.CreatePointsAttr().Set(points);
+        sheet.CreateFaceVertexCountsAttr().Set(counts);
+        sheet.CreateFaceVertexIndicesAttr().Set(indices);
+        const bool isFront = std::string(path) == "/Front";
+        UsdGeomXformCommonAPI(sheet).SetRotate(GfVec3f(40, 0, 0));
+        UsdGeomXformCommonAPI(sheet).SetTranslate(GfVec3d(isFront ? -1.5 : 1.5, 0, isFront ? 2 : -2));
+    }
+    return stage;
+}
+
+// A frame that is outdated before it is done. Whether one is, is the machine's part: it is tried until one was.
+void testOutdated()
+{
+    UsdStageRefPtr stage = waveStage();
+    const UsdGeomXformCommonAPI camera(stage->GetPrimAtPath(kCamera));
+    const auto turn = [&](double angle) { camera.SetRotate(GfVec3f(0, 0, float(angle))); };
+    const auto start = [&](Viewport& viewport, bool isPreview) {
+        viewport.set("npr:pickSurfaces", VtValue(true));
+        viewport.set("npr:preview", VtValue(isPreview));
+    };
+    const auto fresh = [&](double angle, bool isPreview) {
+        turn(angle);
+        Viewport viewport(stage, kCamera);
+        start(viewport, isPreview);
+        return viewport.render();
+    };
+    for (const bool isPreview : {true, false})
+    {
+        const Result at20 = fresh(20.0, isPreview), at50 = fresh(50.0, isPreview);
+        turn(0.0);
+        Viewport viewport(stage, kCamera);
+        start(viewport, isPreview);
+        const std::vector<float> rest = viewport.render().color;
+        int outdated = 0, coarse = 0, wrong = 0, off = 0;
+        // A frame whose lines are done before the camera turns again is not outdated yet, and rightly fine.
+        for (int i = 0; i < 40 && (isPreview ? coarse : outdated) < 5; ++i)
+        {
+            turn(0.0);
+            viewport.render();
+            turn(20.0);
+            viewport.step();
+            turn(50.0);
+            viewport.step();
+            const auto since = std::chrono::steady_clock::now();
+            while (viewport.color() == rest && std::chrono::steady_clock::now() - since < std::chrono::seconds(30))
+                std::this_thread::sleep_for(std::chrono::milliseconds(1));
+            // The ids are written after the color.
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            const Result shown = viewport.shown();
+            if (shown.color == at20.color)
+            {
+                ++outdated;
+                wrong += viewport.isDone();
+                int others = 0;
+                for (size_t p = 0; p < shown.primId.size(); ++p)
+                    others += shown.primId[p] != at20.primId[p];
+                coarse += shown.depth != at20.depth;
+                off = std::max(off, others);
+            }
+            // Back to the view of that frame: it is the last one now, and has to have all of it.
+            if (i % 2 == 0)
+            {
+                turn(20.0);
+                check(isSame(viewport.render(), at20), "back where it was, the ids and the depth are whole");
+            }
+            else
+                check(isSame(viewport.render(), at50), "the frame that stays has all of the ids and the depth");
+        }
+        check(outdated >= 5, "outdated frames are shown, with the lines of any other: " + std::to_string(outdated));
+        check(wrong == 0, "and not taken for the last one");
+        if (isPreview)
+            check(coarse >= 5 && off > 0 && off < kSize * kSize / 20,
+                  "the surfaces of " + std::to_string(coarse) + " are coarse, with another id at " +
+                      std::to_string(off) + " pixels at most");
+        else
+            check(coarse == 0, "without a preview they are as fine as those of any other");
+    }
+}
+
 }  // namespace
 
 int main(int argc, char** argv)
@@ -156,7 +259,8 @@ int main(int argc, char** argv)
     if (argc > 2)
         method = argv[2];
     const std::map<std::string, std::function<void()>> cases = {
-        {"picture", testPicture}, {"tolerance", testTolerance}, {"stage", testStage}, {"files", testFiles}};
+        {"picture", testPicture}, {"tolerance", testTolerance}, {"stage", testStage}, {"files", testFiles},
+        {"outdated", testOutdated}};
     const auto found = cases.find(name);
     if (found == cases.end())
     {

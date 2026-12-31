@@ -25,8 +25,12 @@ struct RenderStats
 void layPaper(const Scene& scene, const Frame& frame, Image* image);
 
 // Renders `scene` into `image`. False when `cancelled` stopped it: the image is of no use then.
+//
+// `isOutdated` is asked once, in a preview, when the lines are there: whether another frame is wanted already. Then
+// the ids and the depth of the surfaces between the lines (Settings::pickSurfaces) come from a few places only. They
+// are right to some pixels, in much less time, and the lines are the same.
 bool render(Scene& scene, const Frame& frame, const std::function<bool()>& cancelled, Image* image,
-            RenderStats* stats);
+            RenderStats* stats, const std::function<bool()>& isOutdated = {});
 
 // The same lines as an SVG document of the frame's window. They are found by clipping, whatever the
 // settings say: a file may be enlarged, and nothing about it depends on the size of a pixel then but

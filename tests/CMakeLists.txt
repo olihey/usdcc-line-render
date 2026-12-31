@@ -219,7 +219,7 @@ add_executable(preview_test preview_test.cpp)
 target_link_libraries(preview_test PRIVATE usdImagingGL cameraUtil usdGeom usdRender usd hd)
 set_target_properties(preview_test PROPERTIES BUILD_RPATH "${USDCC_NPR_PXR_ROOT}/lib")
 add_dependencies(preview_test hdUsdccNpr)
-foreach(case picture tolerance stage files)
+foreach(case picture tolerance stage files outdated)
     foreach(method rounding clip)
         add_test(NAME preview.${case}.${method} COMMAND preview_test ${case} ${method})
         usdcc_npr_test_env(preview.${case}.${method})
@@ -296,6 +296,15 @@ foreach(case tones depth surfaces parts nothing borders inside blur whole shapes
         patterns marks edges mist layers)
     add_test(NAME volume.${case} COMMAND volume_test ${case})
     usdcc_npr_test_env(volume.${case})
+endforeach()
+
+# How dark surfaces are, by itself.
+add_executable(surface_tone_test surface_tone_test.cpp)
+target_link_libraries(surface_tone_test PRIVATE usdcc_npr_core)
+set_target_properties(surface_tone_test PROPERTIES BUILD_RPATH "${USDCC_NPR_PXR_ROOT}/lib")
+foreach(case light shadow open round place odd sky parts)
+    add_test(NAME surface_tone.${case} COMMAND surface_tone_test ${case})
+    usdcc_npr_test_env(surface_tone.${case})
 endforeach()
 
 # Volume prims with OpenVDB files, which the test writes.

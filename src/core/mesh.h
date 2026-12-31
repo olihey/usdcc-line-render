@@ -19,6 +19,7 @@
 
 #include <cstdint>
 #include <memory>
+#include <mutex>
 #include <optional>
 #include <vector>
 
@@ -112,6 +113,8 @@ struct Placement
     MirrorSource mirror;
     // How much of what is behind the mesh shows through it, from 0 to 1, whatever its materials are.
     std::optional<float> transmission;
+    // Whether it throws a shadow, for what goes by the light: see Scene::shaded().
+    bool shades = true;
 };
 
 // What a mesh is made of: its triangles, and the edges that may become lines. It stays as it is made, so meshes that
@@ -134,6 +137,10 @@ public:
     const pxr::GfVec2f* findCoordinates(const pxr::TfToken& name) const;
     bool lacksCoordinates(const pxr::TfToken& name) const;
     const std::vector<pxr::GfVec3d>& triangleNormals() const { return _triangleNormals; }
+    // Which way the surface faces at the corners of its triangles, three for each: even over an edge where it bends
+    // little, as if a coarse mesh were round, and that of the triangle beside a sharper one. Those of the input, where
+    // it has them. Made by the first who asks, which must not be a part of a parallel loop.
+    const std::vector<pxr::GfVec3f>& cornerNormals() const;
     const std::vector<Edge>& edges() const { return _edges; }
     int findEdge(int a, int b) const;
     const pxr::GfVec3d& extent() const { return _extent; }
@@ -142,6 +149,7 @@ public:
 
 private:
     void _markPairs(const int* pairs, size_t count, const std::vector<int>& weld, uint32_t kind);
+    std::vector<pxr::GfVec3f> _makeCornerNormals() const;
 
     std::vector<pxr::GfVec3f> _points;
     std::vector<pxr::GfVec3i> _triangles;
@@ -156,6 +164,8 @@ private:
     uint64_t _version = 0;
     std::vector<pxr::GfVec3f> _normals;
     std::vector<pxr::GfVec3i> _triangleEdges;
+    mutable std::once_flag _hasCornerNormals;
+    mutable std::vector<pxr::GfVec3f> _cornerNormals;
 };
 
 class Mesh
@@ -189,6 +199,8 @@ public:
     // Whether it was asked for them and has none at all: see MeshInput.
     bool lacksCoordinates(const pxr::TfToken& name) const { return _geometry->lacksCoordinates(name); }
     const std::vector<pxr::GfVec3d>& triangleNormals() const { return _geometry->triangleNormals(); }
+    // See Geometry.
+    const std::vector<pxr::GfVec3f>& cornerNormals() const { return _geometry->cornerNormals(); }
     // By their points, so in the same order every time.
     const std::vector<Edge>& edges() const { return _geometry->edges(); }
     // The index of the edge between two points of a triangle, or -1.

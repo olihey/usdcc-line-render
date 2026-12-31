@@ -4,6 +4,7 @@
 #include "core/surface.h"
 
 #include <pxr/base/gf/range3d.h>
+#include <pxr/base/work/loops.h>
 
 #include <algorithm>
 #include <array>
@@ -31,6 +32,10 @@ constexpr double kCellWidth = 64.0;
 // Meshes with fewer points than this are welded by one thread.
 constexpr size_t kPointsToShare = 16384;
 constexpr size_t kPointsPerBlock = 4096, kTrianglesPerBlock = 4096, kEdgesPerBlock = 8192;
+// The cosine of 40 degrees: faces that bend less stand for something round. A ring of 10 is a tube, and one of 8 a nut.
+constexpr double kRound = 0.766044443118978;
+// The middle of a disc may have a triangle for each point around it. What so many of them share is flat there, or a tip.
+constexpr int kMostAround = 256;
 
 using Cell = std::array<int64_t, 3>;
 
@@ -510,6 +515,52 @@ Geometry::Geometry(const MeshInput& input)
 
     // It may have grown, and stays as long as any mesh has it.
     _edges.shrink_to_fit();
+}
+
+const std::vector<GfVec3f>& Geometry::cornerNormals() const
+{
+    std::call_once(_hasCornerNormals, [this] { _cornerNormals = _makeCornerNormals(); });
+    return _cornerNormals;
+}
+
+std::vector<GfVec3f> Geometry::_makeCornerNormals() const
+{
+    // The triangles around each point: those of point p are from firsts[p] to firsts[p + 1].
+    std::vector<int> firsts(_points.size() + 1, 0), around(_triangles.size() * 3);
+    for (const GfVec3i& triangle : _triangles)
+        for (int i = 0; i < 3; ++i)
+            ++firsts[size_t(triangle[i]) + 1];
+    for (size_t p = 0; p < _points.size(); ++p)
+        firsts[p + 1] += firsts[p];
+    std::vector<int> next(firsts.begin(), firsts.end() - 1);
+    std::vector<double> areas(_triangles.size());
+    for (size_t t = 0; t < _triangles.size(); ++t)
+    {
+        const GfVec3i& triangle = _triangles[t];
+        const GfVec3d a(_points[size_t(triangle[0])]), b(_points[size_t(triangle[1])]), c(_points[size_t(triangle[2])]);
+        areas[t] = GfCross(b - a, c - a).GetLength();
+        for (int i = 0; i < 3; ++i)
+            around[size_t(next[size_t(triangle[i])]++)] = int(t);
+    }
+    std::vector<GfVec3f> normals(_triangles.size() * 3);
+    WorkParallelForN(_triangles.size(), [&](size_t begin, size_t end) {
+        for (size_t t = begin; t < end; ++t)
+            for (int i = 0; i < 3; ++i)
+            {
+                const size_t point = size_t(_triangles[t][i]);
+                const GfVec3d& own = _triangleNormals[t];
+                GfVec3d normal(0.0);
+                if (!_normals.empty())
+                    normal = GfVec3d(_normals[point]);
+                if (normal == GfVec3d(0.0) && firsts[point + 1] - firsts[point] <= kMostAround)
+                    for (int k = firsts[point]; k < firsts[point + 1]; ++k)
+                        if (const size_t other = size_t(around[size_t(k)]); GfDot(own, _triangleNormals[other]) > kRound)
+                            normal += _triangleNormals[other] * areas[other];
+                const double length = normal.GetLength();
+                normals[t * 3 + size_t(i)] = GfVec3f(length > 0.0 ? normal / length : own);
+            }
+    });
+    return normals;
 }
 
 const GfVec2f* Geometry::findCoordinates(const TfToken& name) const
