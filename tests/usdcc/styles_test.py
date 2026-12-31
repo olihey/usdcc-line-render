@@ -301,6 +301,47 @@ class VolumeTest(unittest.TestCase):
             self.assertIsNone(styles.parse_cuts(text, 3), text)
 
 
+class MarksTest(unittest.TestCase):
+    def test_each_value_comes_from_the_nearest_prim(self):
+        stage = make_stage()
+        world, ball = stage.GetPrimAtPath("/World"), stage.GetPrimAtPath("/World/Group/Ball")
+        self.assertEqual(styles.inherited(ball, styles.SURFACE_MARKS), ("none", None))
+        self.assertEqual(styles.inherited(ball, styles.SURFACE_MARKS_SHADES), (True, None))
+        styles.set_value(world, styles.SURFACE_MARKS, "dots")
+        styles.set_value(world, styles.SURFACE_MARKS_SHADES, False)
+        styles.set_value(ball, styles.SURFACE_MARKS, "none")
+        self.assertEqual(styles.inherited(ball, styles.SURFACE_MARKS), ("none", ball.GetPath()))
+        self.assertEqual(styles.inherited(ball, styles.SURFACE_MARKS_SHADES), (False, world.GetPath()))
+        styles.clear_value(ball, styles.SURFACE_MARKS)
+        self.assertEqual(styles.inherited(ball, styles.SURFACE_MARKS), ("dots", world.GetPath()))
+
+    def test_a_preset_leaves_what_is_of_the_object(self):
+        found = {preset.name: preset for preset in styles.presets(STYLES_DIR)}
+        stage = make_stage()
+        box = stage.GetPrimAtPath("/World/Box")
+        styles.set_value(box, styles.SURFACE_MARKS_AXIS, Gf.Vec3f(1, 0, 0))
+        styles.set_value(box, styles.SURFACE_MARKS_SHADES, False)
+        styles.set_value(box, styles.SURFACE_MARKS_MATERIAL, 1.0)
+        styles.apply_preset(stage, [box], found["Scratchboard"])
+        self.assertEqual(styles.value(box, styles.SURFACE_MARKS), "engraving")
+        self.assertEqual(styles.value(box, styles.SURFACE_MARKS_TONE), "light")
+        self.assertIsNone(styles.value(box, styles.SURFACE_MARKS_MATERIAL))
+        self.assertEqual(styles.value(box, styles.SURFACE_MARKS_AXIS), Gf.Vec3f(1, 0, 0))
+        self.assertIs(styles.value(box, styles.SURFACE_MARKS_SHADES), False)
+        self.assertEqual(styles.binding(box, styles.SURFACE_MARKS_STYLE).style,
+                         Sdf.Path("/World/LineStyles/Scratchboard/Scratch"))
+        # Another one takes the place of all of its look.
+        styles.apply_preset(stage, [box], found["Stippled"])
+        self.assertEqual(styles.value(box, styles.SURFACE_MARKS), "dots")
+        self.assertIsNone(styles.value(box, styles.SURFACE_MARKS_TONE))
+        self.assertEqual(styles.binding(box, styles.SURFACE_MARKS_STYLE).style, Sdf.Path("/World/LineStyles/Stippled/Dots"))
+        # One for lines leaves the marks, and so does one for smoke, which goes to volumes only.
+        styles.apply_preset(stage, [box], found["TechnicalPen"])
+        self.assertEqual(styles.value(box, styles.SURFACE_MARKS), "dots")
+        self.assertEqual(styles.binding(box, styles.SURFACE_MARKS_STYLE).style, Sdf.Path("/World/LineStyles/Stippled/Dots"))
+        self.assertEqual(styles.binding(box, "npr:style").style, Sdf.Path("/World/LineStyles/TechnicalPen/Line"))
+
+
 @unittest.skipIf(SCHEMALESS, "without the schemas")
 class SchemaTest(unittest.TestCase):
     """The schemas give prims attributes and relationships that nobody authored."""
@@ -370,6 +411,27 @@ class SchemaTest(unittest.TestCase):
         smoke.AddAppliedSchema("LineVolumeAPI")
         self.assertEqual(styles.inherited(smoke, styles.FILL), ("strokes", Sdf.Path("/World")))
 
+    def test_marks(self):
+        marks = Usd.SchemaRegistry().FindAppliedAPIPrimDefinition("LineMarksAPI")
+        # The panel has all of them.
+        self.assertEqual({styles.SURFACE_MARKS_STYLE, *styles.SURFACE_FIELDS}, set(marks.GetPropertyNames()))
+        for name, (kind, default) in styles.SURFACE_FIELDS.items():
+            attribute = marks.GetAttributeDefinition(name)
+            self.assertEqual(attribute.GetTypeName(), kind, name)
+            stage = Usd.Stage.CreateInMemory()
+            made = stage.DefinePrim("/Made").CreateAttribute(name, kind)
+            made.Set(default)
+            self.assertEqual(attribute.GetFallbackValue(), made.Get(), name)
+        for name, words in styles.SURFACE_WORDS.items():
+            known = marks.GetAttributeDefinition(name).GetMetadata("allowedTokens")
+            self.assertEqual([word for word, _ in words], list(known), name)
+        # A default is no value here either.
+        stage = make_stage()
+        box = stage.GetPrimAtPath("/World/Box")
+        styles.set_value(stage.GetPrimAtPath("/World"), styles.SURFACE_MARKS, "hatching")
+        box.AddAppliedSchema("LineMarksAPI")
+        self.assertEqual(styles.inherited(box, styles.SURFACE_MARKS), ("hatching", Sdf.Path("/World")))
+
     def test_a_motion_nobody_authored_says_nothing(self):
         stage = make_stage()
         world, box = stage.GetPrimAtPath("/World"), stage.GetPrimAtPath("/World/Box")
@@ -384,12 +446,16 @@ class PresetTest(unittest.TestCase):
     def test_the_presets_that_come_with_the_renderer(self):
         found = styles.presets(STYLES_DIR)
         names = [preset.name for preset in found]
-        self.assertEqual(len(names), 46)
-        self.assertEqual(len(set(names)), 46)
+        self.assertEqual(len(names), 52)
+        self.assertEqual(len(set(names)), 52)
         self.assertEqual({preset.name for preset in found if preset.is_of_volumes},
                          {"InkedSmoke", "FlatSmoke", "OilSmoke", "Fire", "Shimmer", "WashedSmoke", "ReliefSmoke",
                           "EngravedSmoke", "HatchedSmoke", "DottedSmoke", "RibbonSmoke", "PaperSmoke", "CrystalSmoke",
                           "CloudSmoke", "TornSmoke", "FlameTongues", "Mist"})
+        marked = [preset for preset in found if preset.has_marks]
+        self.assertEqual([preset.name for preset in marked],
+                         ["Engraved", "Woodcut", "PenHatched", "CharcoalHatched", "Stippled", "Scratchboard"])
+        self.assertEqual({preset.group for preset in marked}, {"Marks on surfaces"})
         brush = next(preset for preset in found if preset.name == "BrushPen")
         self.assertEqual(brush.group, "Ink")
         self.assertTrue(brush.doc)

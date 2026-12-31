@@ -115,10 +115,35 @@ VOLUME_FIELDS = {
 # What is of the smoke and not of the look, so a preset leaves it.
 _OF_THE_SMOKE = {STRENGTH, HOTTEST, "npr:volume:places", "npr:volume:resolution"}
 
-_TYPES = {**FIELDS, **MOTION_FIELDS, MOTION: Sdf.ValueTypeNames.Token,
-          **{name: kind for name, (kind, _) in VOLUME_FIELDS.items()}}
+# What a pen draws on surfaces for light and form. Each value goes for all meshes below the prim that says it, by itself.
+SURFACE_MARKS, SURFACE_MARKS_STYLE = "npr:marks", "npr:marks:style"
+SURFACE_MARKS_PATTERN, SURFACE_MARKS_TONE = "npr:marks:pattern", "npr:marks:tone"
+SURFACE_MARKS_SPACING, SURFACE_MARKS_AXIS = "npr:marks:spacing", "npr:marks:axis"
+SURFACE_MARKS_MATERIAL, SURFACE_MARKS_SHADES = "npr:marks:material", "npr:marks:shades"
+SURFACE_WORDS = {
+    SURFACE_MARKS: (("none", "None"), ("engraving", "Engraved lines"), ("hatching", "Hatching"), ("dots", "Dots")),
+    SURFACE_MARKS_PATTERN: (("plain", "Plain"), ("crossed", "Crossed")),
+    SURFACE_MARKS_TONE: (("shadow", "The shadow"), ("light", "The light")),
+}
+SURFACE_FIELDS = {
+    SURFACE_MARKS: (Sdf.ValueTypeNames.Token, "none"),
+    SURFACE_MARKS_PATTERN: (Sdf.ValueTypeNames.Token, "plain"),
+    SURFACE_MARKS_TONE: (Sdf.ValueTypeNames.Token, "shadow"),
+    SURFACE_MARKS_SPACING: (Sdf.ValueTypeNames.Float, 9.0),
+    SURFACE_MARKS_AXIS: (Sdf.ValueTypeNames.Vector3f, (0.28, 0.9, 0.33)),
+    SURFACE_MARKS_MATERIAL: (Sdf.ValueTypeNames.Float, 0.5),
+    SURFACE_MARKS_SHADES: (Sdf.ValueTypeNames.Bool, True),
+}
+# What is of the object and not of the look, so a preset leaves it.
+_OF_THE_OBJECT = {SURFACE_MARKS_AXIS, SURFACE_MARKS_SHADES}
 
-_GROUPS = {"drymedia": "Dry media", "linewash": "Line and wash", "spray": "Airbrush", "volumes": "Smoke and fire"}
+WORDS = {**VOLUME_WORDS, **SURFACE_WORDS}
+_INHERITED = {**VOLUME_FIELDS, **SURFACE_FIELDS}
+
+_TYPES = {**FIELDS, **MOTION_FIELDS, MOTION: Sdf.ValueTypeNames.Token,
+          **{name: kind for name, (kind, _) in _INHERITED.items()}}
+
+_GROUPS = {"drymedia": "Dry media", "linewash": "Line and wash", "marks": "Marks on surfaces", "spray": "Airbrush", "volumes": "Smoke and fire"}
 
 
 @dataclass(frozen=True)
@@ -146,6 +171,7 @@ class Preset:
     file: str
     doc: str
     is_of_volumes: bool = False  # It paints smoke, and goes to volumes only
+    has_marks: bool = False  # It has marks on surfaces
 
 
 def is_style(prim) -> bool:
@@ -222,7 +248,7 @@ def volumes(prims, most: int | None = None) -> list[Usd.Prim]:
 
 
 def inherited(prim, name: str, time=Usd.TimeCode.Default()):
-    """What the renderer finds for a value of volumes, and the prim that says so: the nearest one, itself or above.
+    """What the renderer finds for a value of volumes or of marks on surfaces, and the prim that says so: the nearest one, itself or above.
     The renderer's own value and None if nobody does."""
     at = prim
     while at and not at.IsPseudoRoot():
@@ -230,7 +256,12 @@ def inherited(prim, name: str, time=Usd.TimeCode.Default()):
         if found is not None:
             return found, at.GetPath()
         at = at.GetParent()
-    return VOLUME_FIELDS[name][1], None
+    return usual(name), None
+
+
+def usual(name: str):
+    """What the renderer has for a value of volumes or of marks where nobody says anything."""
+    return _INHERITED[name][1]
 
 
 def painted(prim, name: str, time=Usd.TimeCode.Default()):
@@ -321,7 +352,8 @@ def presets(folder: str) -> list[Preset]:
         for prim in layer.rootPrims:
             if SCOPE_NAME in prim.nameChildren and any(rel.name.startswith("npr:") for rel in prim.relationships):
                 found.append(Preset(prim.name, _GROUPS.get(stem, stem.capitalize()), layer.realPath, prim.documentation,
-                                    any(attribute.name.startswith(VOLUME) for attribute in prim.attributes)))
+                                    any(attribute.name.startswith(VOLUME) for attribute in prim.attributes),
+                                    SURFACE_MARKS in prim.attributes))
     return found
 
 
@@ -331,6 +363,7 @@ def apply_preset(stage, prims, preset: Preset) -> Sdf.Path:
     The preset's styles are copied into the stage, which then needs no other file. Those that are
     there already from an earlier time are used as they are, with what was changed in them.
     One for smoke goes to the volumes among `prims` and below them, and nothing else gets its lines.
+    One with marks replaces those that `prims` have. One for lines alone leaves them, as it leaves how smoke is painted.
     Returns the scope of the preset's styles.
     """
     if preset.is_of_volumes:
@@ -356,8 +389,11 @@ def apply_preset(stage, prims, preset: Preset) -> Sdf.Path:
             for name in prim.GetAuthoredPropertyNames(lambda name: name.startswith(VOLUME)):
                 if name not in _OF_THE_SMOKE:
                     prim.RemoveProperty(name)
-            for attribute in spec.attributes:
-                prim.CreateAttribute(attribute.name, attribute.typeName, custom=False).Set(attribute.default)
+        if preset.has_marks:
+            for name in {SURFACE_MARKS_STYLE, *SURFACE_FIELDS} - _OF_THE_OBJECT:
+                prim.RemoveProperty(name)
+        for attribute in spec.attributes:
+            prim.CreateAttribute(attribute.name, attribute.typeName, custom=False).Set(attribute.default)
         for rel in spec.relationships:
             targets = [path.ReplacePrefix(source_styles, target) for path in rel.targetPathList.GetAddedOrExplicitItems()]
             prim.CreateRelationship(rel.name, custom=False).SetTargets(targets)

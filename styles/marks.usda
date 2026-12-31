@@ -1,0 +1,247 @@
+#usda 1.0
+(
+    doc = """Looks with marks on surfaces: engraved lines, hatching and dots that show light and form, and lines that go
+with them. Reference one on the prim that is to have them:
+
+    def Xform "World" (
+        prepend references = @marks.usda@</Engraved>
+    )
+
+It goes for all meshes below. One that is to have none, such as the dome of a sky, says npr:marks = "none", and
+npr:marks:shades = false if it is not to throw a shadow either. For a moving camera set npr:marks:light on the
+RenderSettings, or the light goes with it.
+
+CharcoalHatched is best on rough paper: npr:paper:kind = "rough", npr:grain:size = 3.5. Scratchboard needs a dark ground: a
+host's, or npr:paper:show with npr:paper:color = (0.01, 0.011, 0.014)."""
+)
+
+def "Engraved" (
+    doc = "Fine lines that swell in the shadow and cross where it is deepest, as on a copper plate."
+)
+{
+    token npr:marks = "engraving"
+    token npr:marks:pattern = "crossed"
+    float npr:marks:spacing = 7
+    rel npr:marks:style = <LineStyles/Burin>
+    rel npr:style = <LineStyles/Line>
+    rel npr:outline:style = <LineStyles/Outline>
+
+    def Scope "LineStyles"
+    {
+        def LineStyle "Burin"
+        {
+            token npr:medium = "ink"
+            color3f npr:color = (0.014, 0.011, 0.009)
+            float npr:width = 4.8
+            float npr:referenceHeight = 1080
+        }
+        def LineStyle "Line"
+        {
+            token npr:medium = "ink"
+            color3f npr:color = (0.014, 0.011, 0.009)
+            float npr:width = 1.4
+            float npr:referenceHeight = 1080
+        }
+        def LineStyle "Outline" (
+            inherits = <../Line>
+        )
+        {
+            float npr:width = 2
+            float npr:referenceHeight = 1080
+        }
+    }
+}
+
+def "Woodcut" (
+    doc = "Few, bold lines and a heavy outline, as cut with a gouge."
+)
+{
+    token npr:marks = "engraving"
+    float npr:marks:spacing = 15
+    rel npr:marks:style = <LineStyles/Gouge>
+    rel npr:style = <LineStyles/Line>
+    rel npr:outline:style = <LineStyles/Outline>
+
+    def Scope "LineStyles"
+    {
+        def LineStyle "Gouge"
+        {
+            token npr:medium = "ink"
+            color3f npr:color = (0.01, 0.01, 0.012)
+            float npr:width = 13.5
+            float npr:referenceHeight = 1080
+        }
+        def LineStyle "Line"
+        {
+            token npr:medium = "ink"
+            color3f npr:color = (0.01, 0.01, 0.012)
+            float npr:width = 4
+            float npr:referenceHeight = 1080
+            float npr:pressure = 0.3
+        }
+        def LineStyle "Outline" (
+            inherits = <../Line>
+        )
+        {
+            float npr:width = 7
+            float npr:referenceHeight = 1080
+        }
+    }
+}
+
+def "PenHatched" (
+    doc = "Strokes of a fine pen that cross in the shadow, and lines drawn by hand."
+)
+{
+    token npr:marks = "hatching"
+    token npr:marks:pattern = "crossed"
+    float npr:marks:spacing = 9
+    rel npr:marks:style = <LineStyles/Hatch>
+    rel npr:style = <LineStyles/Line>
+    rel npr:outline:style = <LineStyles/Outline>
+
+    def Scope "LineStyles"
+    {
+        def LineStyle "Hatch"
+        {
+            token npr:medium = "ink"
+            color3f npr:color = (0.012, 0.014, 0.028)
+            float npr:width = 3
+            float npr:referenceHeight = 1080
+        }
+        def LineStyle "Line"
+        {
+            token npr:medium = "ink"
+            color3f npr:color = (0.012, 0.014, 0.028)
+            float npr:width = 1.8
+            float npr:referenceHeight = 1080
+            float npr:taper = 14
+            float npr:tip = 0.25
+            float npr:extend = 2
+            float npr:breakAngle = 50
+            float npr:pressure = 0.3
+            float npr:wobble = 0.5
+            float npr:wobbleLength = 60
+        }
+        def LineStyle "Outline" (
+            inherits = <../Line>
+        )
+        {
+            float npr:width = 2.6
+            float npr:referenceHeight = 1080
+        }
+    }
+}
+
+def "CharcoalHatched" (
+    doc = "Broad strokes of charcoal in the shadow, and an outline with the same stick."
+)
+{
+    token npr:marks = "hatching"
+    float npr:marks:spacing = 17
+    rel npr:marks:style = <LineStyles/Hatch>
+    rel npr:style = <LineStyles/Line>
+    rel npr:outline:style = <LineStyles/Outline>
+
+    def Scope "LineStyles"
+    {
+        def LineStyle "Hatch"
+        {
+            token npr:medium = "pencil"
+            color3f npr:color = (0.012, 0.011, 0.011)
+            float npr:width = 13
+            float npr:referenceHeight = 1080
+            float npr:touch = 0.8
+            float npr:darkness = 1
+        }
+        def LineStyle "Line"
+        {
+            token npr:medium = "pencil"
+            color3f npr:color = (0.012, 0.011, 0.011)
+            float npr:width = 7
+            float npr:referenceHeight = 1080
+            float npr:touch = 0.85
+            float npr:darkness = 1
+            float npr:extend = 1
+            float npr:breakAngle = 45
+            float npr:taper = 2
+            float npr:tip = 0.5
+            float npr:pressure = 0.35
+            float npr:wobble = 0.3
+            float npr:wobbleLength = 25
+        }
+        def LineStyle "Outline" (
+            inherits = <../Line>
+        )
+        {
+            float npr:width = 11
+            float npr:referenceHeight = 1080
+            float npr:touch = 0.95
+        }
+    }
+}
+
+def "Stippled" (
+    doc = "Dots of a technical pen, more and larger ones in the shadow, and a thin line around them."
+)
+{
+    token npr:marks = "dots"
+    float npr:marks:spacing = 8
+    rel npr:marks:style = <LineStyles/Dots>
+    rel npr:style = <LineStyles/Line>
+    rel npr:outline:style = <LineStyles/Outline>
+
+    def Scope "LineStyles"
+    {
+        def LineStyle "Dots"
+        {
+            token npr:medium = "ink"
+            color3f npr:color = (0.01, 0.01, 0.015)
+            float npr:width = 4
+            float npr:referenceHeight = 1080
+        }
+        def LineStyle "Line"
+        {
+            token npr:medium = "ink"
+            color3f npr:color = (0.01, 0.01, 0.015)
+            float npr:width = 1.2
+            float npr:referenceHeight = 1080
+        }
+        def LineStyle "Outline" (
+            inherits = <../Line>
+        )
+        {
+            float npr:width = 2
+            float npr:referenceHeight = 1080
+        }
+    }
+}
+
+def "Scratchboard" (
+    doc = "Pale lines that are widest in the light, as scratched out of a black board. It needs a dark ground."
+)
+{
+    token npr:marks = "engraving"
+    token npr:marks:tone = "light"
+    float npr:marks:spacing = 8
+    rel npr:marks:style = <LineStyles/Scratch>
+    rel npr:style = <LineStyles/Line>
+
+    def Scope "LineStyles"
+    {
+        def LineStyle "Scratch"
+        {
+            token npr:medium = "ink"
+            color3f npr:color = (0.87, 0.85, 0.77)
+            float npr:width = 6.4
+            float npr:referenceHeight = 1080
+        }
+        def LineStyle "Line"
+        {
+            token npr:medium = "ink"
+            color3f npr:color = (0.87, 0.85, 0.77)
+            float npr:width = 1.6
+            float npr:referenceHeight = 1080
+        }
+    }
+}

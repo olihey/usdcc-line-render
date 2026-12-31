@@ -1,5 +1,5 @@
-"""The Line Styles panel: presets, styles and motion for the selected prims, how smoke among them is painted, and the
-main values of a style.
+"""The Line Styles panel: presets, styles, marks and motion for the selected prims, how smoke among them is painted, and
+the main values of a style.
 
 Every change is one undo step in the stage's edit target. The panel shows the current stage and
 follows its selection.
@@ -74,18 +74,24 @@ MARK_TITLES = {styles.MARKS: "Marks", styles.MARKS_PATTERN: "Pattern", styles.MA
                styles.MARKS_LIGHT_COLOR: "Light side"}
 EDGE_TITLES = {styles.EDGE: "Edge", styles.EDGE_SIZE: "Size", styles.EDGE_AMOUNT: "Amount", styles.LOST: "Lost outline"}
 ALL_VOLUME_TITLES = {**VOLUME_TITLES, **MARK_TITLES, **EDGE_TITLES}
+SURFACE_TITLES = {styles.SURFACE_MARKS: "Marks", styles.SURFACE_MARKS_PATTERN: "Pattern",
+                  styles.SURFACE_MARKS_TONE: "Widest in", styles.SURFACE_MARKS_SPACING: "Spacing",
+                  styles.SURFACE_MARKS_AXIS: "Axis", styles.SURFACE_MARKS_MATERIAL: "Material",
+                  styles.SURFACE_MARKS_SHADES: "Shadows"}
 # Of a number: from, to, a step and digits after the point.
-VOLUME_NUMBERS = {
+VALUE_NUMBERS = {
     styles.STRENGTH: (0, 1e9, None, 5), styles.HOTTEST: (0, 1e9, None, 5),
     styles.SMOOTH: (0, 100, 0.5, 2), styles.CALM: (0, 100, 1, 2),
     styles.FACET_SIZE: (2, 400, 5, 1), styles.SHADOW: (0, 100, 1, 1),
     styles.MARKS_SPACING: (2, 400, 1, 2), styles.MARKS_ANGLE: (-360, 360, 5, 1), styles.MARKS_BEND: (-4, 4, 0.05, 2),
     styles.EDGE_SIZE: (2, 400, 5, 1), styles.EDGE_AMOUNT: (0, 1, 0.1, 2), styles.LOST: (0, 1, 0.1, 2),
+    styles.SURFACE_MARKS_SPACING: (2, 400, 1, 2), styles.SURFACE_MARKS_MATERIAL: (0, 1, 0.1, 2),
 }
 # What a value starts with when it is turned on, if the renderer has none, or one that does nothing.
-VOLUME_STARTS = {styles.CALM: 9.0, styles.SHADOW: 6.0, styles.LOST: 0.5, styles.MARKS: "engraving", styles.EDGE: "scalloped",
-                 styles.MARKS_LIGHT_COLOR: Gf.Vec3f(0.93, 0.92, 0.88)}
-VOLUME_TIPS = {
+VALUE_STARTS = {styles.CALM: 9.0, styles.SHADOW: 6.0, styles.LOST: 0.5, styles.MARKS: "engraving", styles.EDGE: "scalloped",
+                 styles.MARKS_LIGHT_COLOR: Gf.Vec3f(0.93, 0.92, 0.88), styles.SURFACE_MARKS: "engraving",
+                styles.SURFACE_MARKS_SHADES: False}
+VALUE_TIPS = {
     styles.COLORS_FROM: "Whether smoke and fire have the colors of the volume's material. Those below are for what it "
                         "does not say, and win over it unless this says The material. Off: they win.",
     styles.COLORS: "One for each tone, from shadow to light. Off: what the prims above say, or else the renderer's.",
@@ -113,6 +119,15 @@ VOLUME_TIPS = {
     styles.EDGE_SIZE: "Of a lobe, a spike, a tongue or a tear, in pixels.",
     styles.EDGE_AMOUNT: "How far they get out of the smoke.",
     styles.LOST: "How much of the outline is left out, from the side of the light on.",
+    styles.SURFACE_MARKS: "What a pen draws on the selected meshes, and on those below the selection, for light and form. "
+                          "None is for one that is to have no marks when the prims above ask for them.",
+    styles.SURFACE_MARKS_PATTERN: "Crossed has a second set of engraved lines or strokes where it is dark.",
+    styles.SURFACE_MARKS_TONE: "Where marks are widest. The light is for a pale pen on a dark ground.",
+    styles.SURFACE_MARKS_SPACING: "Pixels from one line to the next. Strokes and dots are closer where it is darkest.",
+    styles.SURFACE_MARKS_AXIS: "The direction across the lines, in the space of the object: each is where a plane cuts "
+                               "through it.",
+    styles.SURFACE_MARKS_MATERIAL: "How much a dark material makes the tone darker. With 0 all looks like plaster.",
+    styles.SURFACE_MARKS_SHADES: "Whether it throws shadows on what has marks. Turn it off for the dome of a sky.",
 }
 HOLD_TIP = ("Takes the strength and the heat that the renderer found for the picture in the viewport, and gives them "
             "to the volumes, so that all frames have the same. Go to a frame with much smoke first.")
@@ -189,6 +204,33 @@ class _Swatches(QtWidgets.QWidget):
             self._changed([*self.colors[:i], _to_linear(color), *self.colors[i + 1:]])
 
 
+class _Direction(QtWidgets.QWidget):
+    """Three numbers. `changed` gets all of them when one is another."""
+
+    def __init__(self, changed):
+        super().__init__()
+        row = QtWidgets.QHBoxLayout(self)
+        row.setContentsMargins(0, 0, 0, 0)
+        row.setSpacing(2)
+        self.boxes = []
+        for axis in "XYZ":
+            box = QtWidgets.QDoubleSpinBox()
+            box.setObjectName("lineStylesDirection" + axis)
+            box.setRange(-1000, 1000)
+            box.setDecimals(3)
+            box.setSingleStep(0.1)
+            box.setMinimumWidth(48)
+            box.setButtonSymbols(QtWidgets.QAbstractSpinBox.ButtonSymbols.NoButtons)
+            box.setKeyboardTracking(False)  # One undo step for a number that is typed
+            box.valueChanged.connect(lambda _: changed(Gf.Vec3f(*(box.value() for box in self.boxes))))
+            row.addWidget(box, 1)
+            self.boxes.append(box)
+
+    def show_direction(self, direction) -> None:
+        for box, number in zip(self.boxes, direction):
+            box.setValue(number)
+
+
 def _numbers_of_volumes(stage) -> dict:
     """What usdcc NPR found for the volumes in the viewport that shows the stage, the one worked in first. Raises
     RuntimeError with what to do if there is none, or if it isn't done."""
@@ -233,7 +275,7 @@ class StylePanel(QtWidgets.QWidget):
         self._motion_animated = False  # What shows of it changes with the frame
         self._color = DEFAULTS["npr:color"]
         self._fill_choices = []  # What each entry of the box for how smoke is painted stands for
-        self._volumes_animated = False
+        self._values_animated = False
 
         content = QtWidgets.QWidget()
         layout = QtWidgets.QVBoxLayout(content)
@@ -245,6 +287,7 @@ class StylePanel(QtWidgets.QWidget):
         layout.addWidget(self._volume_group())
         layout.addWidget(self._marks_group())
         layout.addWidget(self._lines_group())
+        layout.addWidget(self._surface_group())
         layout.addWidget(self._motion_group())
         layout.addWidget(self._style_group())
         self.status = QtWidgets.QLabel()
@@ -314,7 +357,8 @@ class StylePanel(QtWidgets.QWidget):
             self._add_style_row(grid, row, relationship, title)
         return self.lines_group
 
-    def _add_style_row(self, grid: QtWidgets.QGridLayout, row: int, relationship: str, title: str) -> None:
+    def _add_style_row(self, grid: QtWidgets.QGridLayout, row: int, relationship: str, title: str) -> tuple:
+        """Returns the widgets of the row."""
         box = QtWidgets.QComboBox()
         box.setObjectName("lineStyles." + relationship)
         box.setSizeAdjustPolicy(QtWidgets.QComboBox.SizeAdjustPolicy.AdjustToMinimumContentsLengthWithIcon)
@@ -323,11 +367,13 @@ class StylePanel(QtWidgets.QWidget):
         button.setText("Edit")
         button.setToolTip("Shows this style's values below.")
         button.clicked.connect(lambda _=False: self._edit_row(relationship))
-        grid.addWidget(QtWidgets.QLabel(title), row, 0)
+        label = QtWidgets.QLabel(title)
+        grid.addWidget(label, row, 0)
         grid.addWidget(box, row, 1)
         grid.addWidget(button, row, 2)
         self.boxes[relationship] = box
         self.edit_buttons[relationship] = button
+        return label, box, button
 
     def _motion_group(self) -> QtWidgets.QWidget:
         self.motion_group = QtWidgets.QGroupBox("Motion")
@@ -385,7 +431,7 @@ class StylePanel(QtWidgets.QWidget):
         for _, title in styles.SOURCES:
             self.source_box.addItem(title)
         self.source_box.activated.connect(
-            lambda index: self._set_volume_value(styles.COLORS_FROM, styles.SOURCES[index][0]))
+            lambda index: self._set_prim_value(styles.COLORS_FROM, styles.SOURCES[index][0]))
         self.tones = _Swatches("Tone", "Color of a Tone", "One more tone, lighter than the last.",
                                "Takes the lightest tone away.", lambda colors: self._set_colors(styles.COLORS, colors))
         self.heats = _Swatches("Heat", "Color of What Is Hot", "One more color for what is hotter than the last.",
@@ -393,9 +439,9 @@ class StylePanel(QtWidgets.QWidget):
                                lambda colors: self._set_colors(styles.HEAT_COLORS, colors))
         self.cuts_edit = QtWidgets.QLineEdit()
         self.cuts_edit.editingFinished.connect(self._cuts_edited)
-        self.volume_editors = {styles.COLORS_FROM: self.source_box, styles.COLORS: self.tones,
+        self.value_editors = {styles.COLORS_FROM: self.source_box, styles.COLORS: self.tones,
                                styles.CUTS: self.cuts_edit, styles.HEAT_COLORS: self.heats}
-        for name, (least, most, step, digits) in VOLUME_NUMBERS.items():
+        for name, (least, most, step, digits) in VALUE_NUMBERS.items():
             box = QtWidgets.QDoubleSpinBox()
             box.setRange(least, most)
             box.setDecimals(digits)
@@ -405,21 +451,21 @@ class StylePanel(QtWidgets.QWidget):
             else:
                 box.setSingleStep(step)
             box.setKeyboardTracking(False)  # One undo step for a number that is typed
-            box.valueChanged.connect(lambda number, name=name: self._set_volume_value(name, float(number)))
-            self.volume_editors[name] = box
-        for name in (styles.MARKS, styles.MARKS_PATTERN, styles.MARKS_TONE, styles.EDGE):
+            box.valueChanged.connect(lambda number, name=name: self._set_prim_value(name, float(number)))
+            self.value_editors[name] = box
+        for name in (styles.MARKS, styles.MARKS_PATTERN, styles.MARKS_TONE, styles.EDGE, *styles.SURFACE_WORDS):
             words = QtWidgets.QComboBox()
-            for _, title in styles.VOLUME_WORDS[name]:
+            for _, title in styles.WORDS[name]:
                 words.addItem(title)
             words.activated.connect(
-                lambda index, name=name: self._set_volume_value(name, styles.VOLUME_WORDS[name][index][0]))
-            self.volume_editors[name] = words
+                lambda index, name=name: self._set_prim_value(name, styles.WORDS[name][index][0]))
+            self.value_editors[name] = words
         self.light_button = QtWidgets.QPushButton()
         self.light_button.clicked.connect(self._pick_light_color)
-        self._light_color = VOLUME_STARTS[styles.MARKS_LIGHT_COLOR]
-        self.volume_editors[styles.MARKS_LIGHT_COLOR] = self.light_button
-        self.volume_checks = {}
-        self._add_volume_rows(grid, 2, VOLUME_TITLES)
+        self._light_color = VALUE_STARTS[styles.MARKS_LIGHT_COLOR]
+        self.value_editors[styles.MARKS_LIGHT_COLOR] = self.light_button
+        self.value_checks = {}
+        self._add_value_rows(grid, 2, VOLUME_TITLES)
         self.hold_button = QtWidgets.QPushButton("Hold for Animation")
         self.hold_button.setObjectName("lineStylesHold")
         self.hold_button.setToolTip(HOLD_TIP)
@@ -433,19 +479,37 @@ class StylePanel(QtWidgets.QWidget):
         grid = QtWidgets.QGridLayout(self.marks_group)
         grid.setColumnStretch(1, 1)
         self._add_style_row(grid, 0, styles.MARKS_STYLE, "Pen")
-        self._add_volume_rows(grid, 1, MARK_TITLES)
-        self._add_volume_rows(grid, 1 + len(MARK_TITLES), EDGE_TITLES)
+        self._add_value_rows(grid, 1, MARK_TITLES)
+        self._add_value_rows(grid, 1 + len(MARK_TITLES), EDGE_TITLES)
         return self.marks_group
 
-    def _add_volume_rows(self, grid: QtWidgets.QGridLayout, first: int, titles: dict) -> None:
+    def _surface_group(self) -> QtWidgets.QWidget:
+        """What is drawn on surfaces. After _volume_group(), too."""
+        self.surface_group = QtWidgets.QGroupBox("Marks on Surfaces")
+        grid = QtWidgets.QGridLayout(self.surface_group)
+        grid.setColumnStretch(1, 1)
+        self.axis_editor = _Direction(self._axis_edited)
+        self.shades_box = QtWidgets.QCheckBox("Throws shadows")
+        self.shades_box.toggled.connect(lambda on: self._set_prim_value(styles.SURFACE_MARKS_SHADES, bool(on)))
+        self.value_editors[styles.SURFACE_MARKS_AXIS] = self.axis_editor
+        self.value_editors[styles.SURFACE_MARKS_SHADES] = self.shades_box
+        self._add_value_rows(grid, 0, SURFACE_TITLES)
+        # What counts only where there are marks. Whether something throws shadows also counts where there are none.
+        self._of_marks = list(self._add_style_row(grid, len(SURFACE_TITLES), styles.SURFACE_MARKS_STYLE, "Pen"))
+        for name in SURFACE_TITLES:
+            if name not in (styles.SURFACE_MARKS, styles.SURFACE_MARKS_SHADES):
+                self._of_marks += [self.value_checks[name], self.value_editors[name]]
+        return self.surface_group
+
+    def _add_value_rows(self, grid: QtWidgets.QGridLayout, first: int, titles: dict) -> None:
         for line, (name, title) in enumerate(titles.items(), first):
             check = QtWidgets.QCheckBox(title)
             check.setObjectName("lineStylesHas." + name)
-            check.toggled.connect(lambda on, name=name: self._volume_value_toggled(name, on))
-            self.volume_editors[name].setObjectName("lineStylesValue." + name)
+            check.toggled.connect(lambda on, name=name: self._prim_value_toggled(name, on))
+            self.value_editors[name].setObjectName("lineStylesValue." + name)
             grid.addWidget(check, line, 0)
-            grid.addWidget(self.volume_editors[name], line, 1, 1, 2)
-            self.volume_checks[name] = check
+            grid.addWidget(self.value_editors[name], line, 1, 1, 2)
+            self.value_checks[name] = check
 
     def _style_group(self) -> QtWidgets.QWidget:
         self.style_group = QtWidgets.QGroupBox("Style")
@@ -535,7 +599,7 @@ class StylePanel(QtWidgets.QWidget):
     def _time_changed(self, *_) -> None:
         style = self._style_prim()
         is_animated = bool(style) and any(styles.is_animated(style, name) for name in styles.FIELDS)
-        if self._motion_animated or self._volumes_animated or is_animated:
+        if self._motion_animated or self._values_animated or is_animated:
             self._schedule()
 
     def _schedule(self) -> None:
@@ -593,9 +657,10 @@ class StylePanel(QtWidgets.QWidget):
         has_volumes = bool(styles.volumes(self._prims, MOST_PRIMS_SEARCHED))
         self.volume_group.setVisible(has_volumes)
         self.marks_group.setVisible(has_volumes)
-        self._volumes_animated = False
+        self._values_animated = False
         if has_volumes:
             self._fill_volume(read)
+        self._fill_surface(self._moving[:MOST_PRIMS_READ])
 
         known = self._styles or []
         if self._follow:
@@ -647,6 +712,8 @@ class StylePanel(QtWidgets.QWidget):
             "Ink for shapes and oil for strokes, whatever the prims above ask for." if relationship == styles.FILL_STYLE
             else "Dark ink, or the colors of the smoke for ribbons, whatever the prims above ask for."
             if relationship == styles.MARKS_STYLE
+            else "Dark ink, as wide as suits the spacing, whatever the prims above ask for."
+            if relationship == styles.SURFACE_MARKS_STYLE
             else "Only the renderer's settings, whatever the prims above ask for.")
         if self._styles:
             separator()
@@ -777,38 +844,54 @@ class StylePanel(QtWidgets.QWidget):
         self.fill_box.setEnabled(not keyed)
         self.fill_box.setToolTip(ANIMATED_MOTION_TIP if keyed else FILL_TIP)
 
-        for name, title in ALL_VOLUME_TITLES.items():
+        self._fill_values(ALL_VOLUME_TITLES, prims, time)
+        self._values_animated |= keyed
+
+    def _fill_surface(self, prims) -> None:
+        self.surface_group.setEnabled(bool(prims))
+        time = usdcc.usd.current_time(self._stage) if self._stage is not None else 0.0
+        self._fill_row(styles.SURFACE_MARKS_STYLE, prims)
+        self._fill_values(SURFACE_TITLES, prims, time)
+        has_marks = any(styles.inherited(prim, styles.SURFACE_MARKS, time)[0] != "none" for prim in prims)
+        for widget in self._of_marks:
+            widget.setVisible(has_marks)
+
+    def _fill_values(self, titles: dict, prims, time) -> None:
+        for name, title in titles.items():
             names = self._names_of(name)
             animated = any(styles.is_animated(prim, one) for prim in prims for one in names)
             has_value = any(styles.value(prim, one, time) is not None for prim in prims for one in names)
             # Also what a prim above says shows, to start from when it is turned on.
-            found = [styles.painted(prim, name, time) for prim in prims]
-            check, editor = self.volume_checks[name], self.volume_editors[name]
+            found = [styles.painted(prim, name, time) for prim in prims] or [(styles.usual(name), None)]
+            check, editor = self.value_checks[name], self.value_editors[name]
             is_mixed = any(value != found[0][0] for value, _ in found)
             check.setText(title + " (mixed)" if is_mixed else title)
             check.setChecked(has_value)
             check.setEnabled(not animated)
             source = found[0][1]
             from_above = "" if has_value or source is None or is_mixed else "\nFrom %s" % source
-            check.setToolTip(ANIMATED_MOTION_TIP if animated else VOLUME_TIPS[name] + from_above)
+            check.setToolTip(ANIMATED_MOTION_TIP if animated else VALUE_TIPS[name] + from_above)
             editor.setEnabled(has_value and not animated)
-            self._show_volume_value(name, found[0][0])
-            self._volumes_animated |= animated
-        self._volumes_animated |= keyed
+            self._show_prim_value(name, found[0][0])
+            self._values_animated |= animated
 
-    def _show_volume_value(self, name: str, value) -> None:
+    def _show_prim_value(self, name: str, value) -> None:
         if name in CUTS_OF:
-            self.volume_editors[name].show_colors(value)
+            self.value_editors[name].show_colors(value)
         elif name == styles.CUTS:
             self.cuts_edit.setText(styles.format_dashes(value))
-        elif name in styles.VOLUME_WORDS:
-            words = [word for word, _ in styles.VOLUME_WORDS[name]]
-            self.volume_editors[name].setCurrentIndex(words.index(value) if value in words else -1)
+        elif name in styles.WORDS:
+            words = [word for word, _ in styles.WORDS[name]]
+            self.value_editors[name].setCurrentIndex(words.index(value) if value in words else -1)
+        elif name == styles.SURFACE_MARKS_AXIS:
+            self.axis_editor.show_direction(value)
+        elif name == styles.SURFACE_MARKS_SHADES:
+            self.shades_box.setChecked(bool(value))
         elif name == styles.MARKS_LIGHT_COLOR:
-            self._light_color = VOLUME_STARTS[name] if value is None else Gf.Vec3f(*value)
+            self._light_color = VALUE_STARTS[name] if value is None else Gf.Vec3f(*value)
             _show_color(self.light_button, self._light_color)
         else:
-            self.volume_editors[name].setValue(value)
+            self.value_editors[name].setValue(value)
 
     def _fill_style(self, known) -> None:
         stage = self._stage
@@ -939,10 +1022,10 @@ class StylePanel(QtWidgets.QWidget):
             return
         fill = self._fill_choices[index]
         if fill is not None:
-            self._change_volume(lambda prim: styles.clear_value(prim, styles.FILL) if fill == INHERIT
+            self._change_prims(lambda prim: styles.clear_value(prim, styles.FILL) if fill == INHERIT
                                 else styles.set_value(prim, styles.FILL, fill))
 
-    def _change_volume(self, change) -> None:
+    def _change_prims(self, change, what: str = "Volume") -> None:
         """One undo step, for each of the selected prims."""
         prims = self._prims
 
@@ -950,13 +1033,13 @@ class StylePanel(QtWidgets.QWidget):
             for prim in prims:
                 change(prim)
 
-        self._edit("Edit Volume", all_of_them)
+        self._edit("Edit " + what, all_of_them)
 
-    def _set_volume_value(self, name: str, value) -> None:
+    def _set_prim_value(self, name: str, value) -> None:
         if not self._filling and self._prims:
-            self._change_volume(lambda prim: styles.set_value(prim, name, value))
+            self._change_prims(lambda prim: styles.set_value(prim, name, value), self._what_has(name))
 
-    def _volume_value_toggled(self, name: str, on: bool) -> None:
+    def _prim_value_toggled(self, name: str, on: bool) -> None:
         if self._filling or not self._prims:
             return
         if not on:
@@ -964,23 +1047,36 @@ class StylePanel(QtWidgets.QWidget):
                 for one in self._names_of(name):
                     styles.clear_value(prim, one)
 
-            self._change_volume(clear)
+            self._change_prims(clear, self._what_has(name))
             return
         # What was found before, so nothing changes by that. One that does nothing gets another to begin with.
         time = usdcc.usd.current_time(self._stage)
 
         def start(prim):
             value, source = styles.painted(prim, name, time)
-            if source is None and name in VOLUME_STARTS:
-                value = VOLUME_STARTS[name]
+            if source is None and name in VALUE_STARTS:
+                value = VALUE_STARTS[name]
             styles.set_value(prim, name, 1.0 if not value and name in (styles.STRENGTH, styles.HOTTEST) else value)
 
-        self._change_volume(start)
+        self._change_prims(start, self._what_has(name))
+
+    @staticmethod
+    def _what_has(name: str) -> str:
+        return "Marks" if name in styles.SURFACE_FIELDS else "Volume"
+
+    def _axis_edited(self, axis) -> None:
+        if self._filling or not self._prims:
+            return
+        if axis == Gf.Vec3f(0):
+            self.refresh()  # Back to what it showed
+            self.status.setText("An axis needs one number that is not 0.")
+            return
+        self._set_prim_value(styles.SURFACE_MARKS_AXIS, axis)
 
     def _pick_light_color(self) -> None:
         color = QtWidgets.QColorDialog.getColor(_to_qcolor(self._light_color), self, "Color of the Light Side")
         if color.isValid():
-            self._set_volume_value(styles.MARKS_LIGHT_COLOR, _to_linear(color))
+            self._set_prim_value(styles.MARKS_LIGHT_COLOR, _to_linear(color))
 
     @staticmethod
     def _names_of(name: str) -> tuple:
@@ -995,7 +1091,7 @@ class StylePanel(QtWidgets.QWidget):
                 styles.clear_value(prim, CUTS_OF[name])
 
         if not self._filling and self._prims:
-            self._change_volume(change)
+            self._change_prims(change)
 
     def _cuts_edited(self) -> None:
         # Also when the field only loses the focus.
@@ -1007,7 +1103,7 @@ class StylePanel(QtWidgets.QWidget):
             self.status.setText("%d tones have %d cuts between them, from 0 to 1 and each above the one before."
                                 % (tones, tones - 1))
             return
-        self._set_volume_value(styles.CUTS, cuts)
+        self._set_prim_value(styles.CUTS, cuts)
 
     def _hold(self) -> None:
         try:
