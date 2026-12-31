@@ -492,6 +492,18 @@ void testWriter()
                  third = names.find("id=\"crease-2\"");
     check(first < second && second < third && third != std::string::npos, "hidden lines first, and no name twice");
     has(names, "#ff007c");
+
+    // Black comes before red by color, but not if it has a higher order.
+    settings.line.order = 1;
+    red.order = 0;
+    usdcc_npr::StyleTable coats(settings, [&](const SdfPath&) { return &red; });
+    coats.add({});
+    coats.add(binding);
+    const std::string ordered = usdcc_npr::toSvg(strokes, coats, window, 0.1);
+    check(names.find("stroke=\"#000000\"", second - 60) < names.find("#ff007c"), "by color");
+    check(ordered.find("#ff007c") < ordered.rfind("stroke=\"#000000\"") &&
+              ordered.find("id=\"hidden-crease\"") < ordered.find("#ff007c"),
+          "or in the order that the styles say, with hidden lines first all the same");
 }
 
 void testPicture()

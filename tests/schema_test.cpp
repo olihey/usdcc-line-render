@@ -222,6 +222,7 @@ void testDefaults()
         {"shapeWeight", VtValue(line.shapeWeight)},
         {"copies", VtValue(line.copies)},
         {"seed", VtValue(line.seed)},
+        {"order", VtValue(line.order)},
         {"flatEnds", VtValue(line.flatEnds)},
         {"buildup", VtValue(line.buildup)},
         {"touch", VtValue(line.pencil.touch)},

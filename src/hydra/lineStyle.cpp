@@ -169,6 +169,7 @@ usdcc_npr::StyleEdits HdUsdccNprReadStyle(std::function<VtValue(TfToken const&)>
     if (style.copies)
         style.copies = std::clamp(*style.copies, 1, kMostCopies);
     style.seed = Read<int>(get(HdUsdccNprLineTokens->seed));
+    style.order = Read<int>(get(HdUsdccNprLineTokens->order));
     style.flatEnds = Read<bool>(get(HdUsdccNprLineTokens->flatEnds));
     style.buildup = Read<bool>(get(HdUsdccNprLineTokens->buildup));
     style.medium = ReadMedium(get(HdUsdccNprLineTokens->medium));

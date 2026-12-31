@@ -64,6 +64,9 @@ class "LineLookAPI" (
     float npr:bleed = 0 (
         doc = "For ink: how far it runs out of a line at most, as a multiple of the width, up to 4."
     )
+    int npr:order = 0 (
+        doc = "Lines with a higher one are drawn over those with a lower one, whatever their types and colors. Lines with the same one lie over each other by type and then by color. Visible lines always lie over hidden ones, those in mirrors, those behind clear surfaces and what is under lines."
+    )
 }
 
 class "LineHandAPI" (
@@ -670,6 +673,9 @@ class "LineTypeAPI" (
     )
     float bleed = 0 (
         doc = "For ink: how far it runs out of a line at most, as a multiple of the width, up to 4."
+    )
+    int order = 0 (
+        doc = "Lines with a higher one are drawn over those with a lower one, whatever their types and colors. Lines with the same one lie over each other by type and then by color. Visible lines always lie over hidden ones, those in mirrors, those behind clear surfaces and what is under lines."
     )
     float taper = 0 (
         doc = "The length on which an end runs out. An end that something hides stays wide."

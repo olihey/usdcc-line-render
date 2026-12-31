@@ -177,6 +177,9 @@ struct LineStyle
     int seed = 0;               // another number gives another wobble
     bool flatEnds = false;      // cut off square, not round
     bool buildup = false;       // strokes that are not opaque add up where they overlap
+    // Lines with a higher one are drawn over those with a lower one, whatever their types and colors. Visible lines
+    // still lie over hidden ones and all the others: see StyleTable::drawOrder().
+    int order = 0;
 
     // Whether lines need more than to be as wide as they are, where they are, in an even tone.
     bool isByHand() const;
@@ -197,7 +200,7 @@ struct StyleEdits
     std::optional<std::vector<float>> dashes;
     std::optional<float> taper, tip, gap, extend, breakAngle, pressure, wobble, wobbleLength, nibAngle, nibContrast;
     std::optional<float> distanceWeight, fullDistance, shapeWeight;
-    std::optional<int> copies, seed;
+    std::optional<int> copies, seed, order;
     std::optional<bool> flatEnds, buildup;
     std::optional<Medium> medium;
     std::optional<float> touch, darkness;  // of the pencil, the pastel or the crayon
@@ -248,7 +251,7 @@ struct StyleSettings
 // nothing says how high the picture is, which is a height of 0.
 double lengthScale(float referenceHeight, double height);
 
-// Styles that are drawn as one, in one color: nothing goes between them.
+// Styles that are drawn as one, in one color and with one LineStyle::order: nothing goes between them.
 struct StyleLayer
 {
     pxr::GfVec3f color;
@@ -351,7 +354,8 @@ public:
     // Of a line behind clear surfaces that let so much of it through: from 1, the least, to kThroughLevels.
     static int throughOf(int visibleStyle, int level) { return visibleStyle + (2 + level) * kLineTypeCount; }
     // Hidden lines first, then those in mirrors, then those behind clear surfaces, the palest first, then what lies
-    // under all visible ones, then these. Of each, the types in their order.
+    // under all visible ones, then these. Of each, the types in their order. layers() has LineStyle::order go before
+    // the types.
     static int drawOrder(int style)
     {
         constexpr int kOrder[] = {0, kThroughLevels + 3, kThroughLevels + 2, 1};
