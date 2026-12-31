@@ -333,6 +333,8 @@ HdRenderSettingDescriptorList HdUsdccNprSettingDescriptors()
                     VtValue(0.0f)});
     list.push_back({"Fade behind Clear Surfaces (0: not at all, 1: by what they hold back)",
                     HdUsdccNprSettingsTokens->throughFade, VtValue(defaults.styles.throughFade)});
+    list.push_back({"Light on Marks (direction towards it; empty: from the upper left)",
+                    HdUsdccNprSettingsTokens->marksLight, VtValue(solid)});
     list.push_back({"Paper Grain (pixels at the reference height)", HdUsdccNprSettingsTokens->grainSize,
                     VtValue(defaults.styles.paper.grain)});
     list.push_back({"Grain Stays On (paper, line)", HdUsdccNprSettingsTokens->grainAnchor,
@@ -489,6 +491,10 @@ usdcc_npr::Settings HdUsdccNprReadSettings(HdRenderDelegate const& delegate, VtD
     if (const float fade = finder.find(HdUsdccNprSettingsTokens->throughFade, settings.styles.throughFade);
         std::isfinite(fade))
         settings.styles.throughFade = std::clamp(fade, 0.0f, 1.0f);
+    if (const std::optional<GfVec3f> light =
+            HdUsdccNprReadThree(finder.find(HdUsdccNprSettingsTokens->marksLight), "a direction: x, y and z");
+        light && std::isfinite(light->GetLength()) && light->GetLength() > 0.0f)
+        settings.markLight = GfVec3d(*light);
     usdcc_npr::Paper& paper = settings.styles.paper;
     const float grain = finder.find(HdUsdccNprSettingsTokens->grainSize, paper.grain);
     if (std::isfinite(grain))

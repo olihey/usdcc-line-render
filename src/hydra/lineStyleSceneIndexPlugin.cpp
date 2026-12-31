@@ -8,6 +8,7 @@
 #include <pxr/imaging/hd/flatteningSceneIndex.h>
 #include <pxr/imaging/hd/instanceSchema.h>
 #include <pxr/imaging/hd/instancerTopologySchema.h>
+#include <pxr/imaging/hd/material.h>
 #include <pxr/imaging/hd/materialBindingSchema.h>
 #include <pxr/imaging/hd/materialBindingsSchema.h>
 #include <pxr/imaging/hd/materialSchema.h>
@@ -67,6 +68,15 @@ public:
             for (SdfPath const& child : GetChildPrimPaths(path))
                 open.push_back(child);
         }
+        if (!entries.empty())
+            _SendPrimsDirtied(entries);
+    }
+
+    void DirtyMaterials(SdfPathVector const& materials)
+    {
+        HdSceneIndexObserver::DirtiedPrimEntries entries;
+        for (SdfPath const& path : materials)
+            entries.push_back({path, HdMaterialSchema::GetDefaultLocator()});
         if (!entries.empty())
             _SendPrimsDirtied(entries);
     }
@@ -188,11 +198,9 @@ private:
     std::optional<SdfPathSet> _volumes;  // none until a field has changed
 };
 
-}  // namespace
-
-void HdUsdccNprDirtyPlacements(HdRenderIndex const& index)
+// The one of the scene indices above that the scene comes through on its way to the delegate.
+DirtyBindingSceneIndexRefPtr FindOwn(HdRenderIndex const& index)
 {
-    // The scene index above is one of those the scene comes through on its way to the delegate.
     std::vector<HdSceneIndexBaseRefPtr> open{index.GetTerminalSceneIndex()};
     std::set<const HdSceneIndexBase*> seen;
     while (!open.empty())
@@ -202,14 +210,29 @@ void HdUsdccNprDirtyPlacements(HdRenderIndex const& index)
         if (!scene || !seen.insert(get_pointer(scene)).second)
             continue;
         if (DirtyBindingSceneIndexRefPtr const own = TfDynamic_cast<DirtyBindingSceneIndexRefPtr>(scene))
-        {
-            own->DirtyPlacements();
-            return;
-        }
+            return own;
         if (HdFilteringSceneIndexBaseRefPtr const filter = TfDynamic_cast<HdFilteringSceneIndexBaseRefPtr>(scene))
             for (HdSceneIndexBaseRefPtr const& input : filter->GetInputScenes())
                 open.push_back(input);
     }
+    return nullptr;
+}
+
+}  // namespace
+
+void HdUsdccNprDirtyPlacements(HdRenderIndex const& index)
+{
+    if (DirtyBindingSceneIndexRefPtr const own = FindOwn(index))
+        own->DirtyPlacements();
+}
+
+void HdUsdccNprDirtyMaterials(HdRenderIndex& index, SdfPathVector const& materials)
+{
+    if (DirtyBindingSceneIndexRefPtr const own = FindOwn(index))
+        own->DirtyMaterials(materials);
+    else
+        for (SdfPath const& id : materials)
+            index.GetChangeTracker().MarkSprimDirty(id, HdMaterial::AllDirty);
 }
 
 class HdUsdccNpr_LineStyleSceneIndexPlugin final : public HdSceneIndexPlugin

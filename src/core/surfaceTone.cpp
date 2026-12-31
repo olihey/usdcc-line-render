@@ -19,8 +19,7 @@ namespace usdcc_npr {
 
 namespace {
 
-// Rays around a place that say how open it is, and how far they go: a part of the size of all that throws shadows.
-constexpr int kRays = 24;
+// How far the rays go that say how open a place is: a part of the size of all that throws shadows.
 constexpr double kReach = 0.18;
 // How light a place is that faces the light, and how much an open one gets from everywhere else. Together a bit more
 // than all, so that the paper stays white around the lightest place and not only there.
@@ -35,7 +34,7 @@ GfRange3d shadingBounds(const Scene& scene)
 {
     GfRange3d bounds;
     for (const Instance& instance : scene.instances())
-        if (instance.mesh->placement.shades && !instance.mesh->triangles().empty())
+        if (instance.shades && !instance.mesh->triangles().empty())
             bounds.UnionWith(GfBBox3d(instance.mesh->bounds(), instance.transform).ComputeAlignedRange());
     return bounds;
 }
@@ -59,56 +58,31 @@ private:
     GfVec3d _x, _y, _z;
 };
 
-class Toner
+// Looks at the pixels of a frame.
+class Looker
 {
 public:
-    Toner(const Scene& scene, const Frame& frame, const std::vector<char>& wanted, const std::optional<GfVec3d>& light)
+    Looker(const Scene& scene, const Frame& frame, const std::vector<char>& wanted)
         : _scene(scene), _frame(frame), _wanted(wanted), _toClip(frame.view * frame.projection),
-          _toWorld(_toClip.GetInverse()), _shading(shadingBounds(scene)),
-          _size(_shading.IsEmpty() ? 0.0 : _shading.GetSize().GetLength())
+          _toWorld(_toClip.GetInverse())
     {
-        const double length = light ? light->GetLength() : 0.0;
-        _light = length > 0.0 && std::isfinite(length)
-                     ? *light / length
-                     : frame.view.GetInverse().TransformDir(GfVec3d(kLight)).GetNormalized();
-        _normals.reserve(scene.instances().size());
-        for (const Instance& instance : scene.instances())
-            _normals.emplace_back(instance.transform);
     }
 
     bool run(const std::function<bool()>& cancelled, SurfaceTone* tone) const
     {
-        const int width = _frame.width, height = _frame.height;
-        tone->width = width;
-        tone->height = height;
-        tone->places.assign(size_t(width) * size_t(height), {});
-        tone->dark = Field(width, height);
+        tone->width = _frame.width;
+        tone->height = _frame.height;
+        tone->places.assign(size_t(_frame.width) * size_t(_frame.height), {});
+        tone->dark = Field(_frame.width, _frame.height);
         if (std::find(_wanted.begin(), _wanted.end(), char(1)) == _wanted.end())
             return true;
-
-        std::atomic<bool> isStopped{false};
-        const auto forPixels = [&](auto const& run) {
-            WorkParallelForN(size_t(height), [&](size_t begin, size_t end) {
-                for (size_t y = begin; y < end; ++y)
-                {
-                    if (isStopped || (cancelled && cancelled()))
-                    {
-                        isStopped = true;
-                        return;
-                    }
-                    for (int x = 0; x < width; ++x)
-                        run(x, int(y), &tone->places[y * size_t(width) + size_t(x)]);
-                }
-            });
-            return !isStopped;
-        };
-        if (!forPixels([&](int x, int y, SurfaceTone::Place* place) { *place = _look(x, y); }))
+        if (!forPixels(cancelled, tone, [&](int x, int y, SurfaceTone::Place* place) { *place = _look(x, y); }))
             return false;
 
         // Of the meshes that are seen only: there may be many more.
         std::set<int> seen;
         for (const SurfaceTone::Place& place : tone->places)
-            if (_isWanted(place) && (seen.empty() || *seen.rbegin() != place.instance))
+            if (isWanted(place) && (seen.empty() || *seen.rbegin() != place.instance))
                 seen.insert(place.instance);
         for (const int instance : seen)
         {
@@ -116,14 +90,39 @@ public:
                 return false;
             _scene.instances()[size_t(instance)].mesh->cornerNormals();
         }
-        return forPixels([&](int x, int y, SurfaceTone::Place* place) {
-            if (_isWanted(*place))
-                tone->dark.set(x, y) = _darkAt(x, y, *place);
+        return forPixels(cancelled, tone, [&](int x, int y, SurfaceTone::Place* place) {
+            if (isWanted(*place))
+                place->normal = GfVec3f(facingAt(x, y, *place).round);
         });
     }
 
-private:
-    bool _isWanted(const SurfaceTone::Place& place) const
+protected:
+    // Which way a place faces, in the world and on the side that is seen.
+    struct Facing
+    {
+        GfVec3d here, flat, round;  // where it is, and that of the triangle and of the shape it stands for
+    };
+
+    template <class Do>
+    static bool forPixels(const std::function<bool()>& cancelled, SurfaceTone* tone, Do&& run)
+    {
+        std::atomic<bool> isStopped{false};
+        WorkParallelForN(size_t(tone->height), [&](size_t begin, size_t end) {
+            for (size_t y = begin; y < end; ++y)
+            {
+                if (isStopped || (cancelled && cancelled()))
+                {
+                    isStopped = true;
+                    return;
+                }
+                for (int x = 0; x < tone->width; ++x)
+                    run(x, int(y), &tone->places[y * size_t(tone->width) + size_t(x)]);
+            }
+        });
+        return !isStopped;
+    }
+
+    bool isWanted(const SurfaceTone::Place& place) const
     {
         return place.instance >= 0 && size_t(place.instance) < _wanted.size() && _wanted[size_t(place.instance)];
     }
@@ -141,7 +140,7 @@ private:
     {
         SurfaceTone::Place place;
         const Seen seen = _scene.firstSeen(_through(x, y, -1.0), _through(x, y, 1.0));
-        if (seen.instance < 0)
+        if (seen.instance < 0 || seen.isBehindClear)
             return place;
         place.instance = seen.instance;
         place.triangle = seen.triangle;
@@ -176,21 +175,20 @@ private:
         return GfVec3d(1.0 - second - third, second, third);
     }
 
-    float _darkAt(int x, int y, const SurfaceTone::Place& place) const
+protected:
+    Facing facingAt(int x, int y, const SurfaceTone::Place& place) const
     {
         const Instance& instance = _scene.instances()[size_t(place.instance)];
         const Mesh& mesh = *instance.mesh;
         const size_t triangle = size_t(place.triangle);
-        const NormalTransform& toWorld = _normals[size_t(place.instance)];
+        const NormalTransform toWorld(instance.transform);
         const GfVec3d here = instance.transform.Transform(GfVec3d(place.own));
-        // Of the triangle, on the side that is seen.
         GfVec3d flat = toWorld(mesh.triangleNormals()[triangle]);
         const GfVec3d toEye = _through(x, y, -1.0) - here;
         if (!(flat.Normalize() > 0.0))
             flat = toEye.GetNormalized();
         const double side = GfDot(flat, toEye) < 0.0 ? -1.0 : 1.0;
         flat *= side;
-        // Of the round shape that the triangles stand for.
         const GfVec3i& corners = mesh.triangles()[triangle];
         const GfVec3d a(mesh.points()[size_t(corners[0])]);
         const GfVec3d parts = _partsOf(GfVec3d(place.own) - a, GfVec3d(mesh.points()[size_t(corners[1])]) - a,
@@ -202,7 +200,43 @@ private:
         normal = toWorld(normal) * side;
         if (!(normal.Normalize() > 0.0))
             normal = flat;
+        return {here, flat, normal};
+    }
 
+    const Scene& _scene;
+    const Frame& _frame;
+    const std::vector<char>& _wanted;
+
+private:
+    GfMatrix4d _toClip, _toWorld;
+};
+
+class Toner : public Looker
+{
+public:
+    Toner(const Scene& scene, const Frame& frame, const std::vector<char>& wanted, const std::optional<GfVec3d>& light,
+          int rays)
+        : Looker(scene, frame, wanted), _rays(rays), _shading(shadingBounds(scene)),
+          _size(_shading.IsEmpty() ? 0.0 : _shading.GetSize().GetLength())
+    {
+        const double length = light ? light->GetLength() : 0.0;
+        _light = length > 0.0 && std::isfinite(length)
+                     ? *light / length
+                     : frame.view.GetInverse().TransformDir(GfVec3d(kLight)).GetNormalized();
+    }
+
+    bool run(const std::vector<char>& where, const std::function<bool()>& cancelled, SurfaceTone* tone) const
+    {
+        return forPixels(cancelled, tone, [&](int x, int y, SurfaceTone::Place* place) {
+            if (isWanted(*place) && (where.empty() || where[size_t(y) * size_t(tone->width) + size_t(x)]))
+                tone->dark.set(x, y) = _darkAt(x, y, *place);
+        });
+    }
+
+private:
+    float _darkAt(int x, int y, const SurfaceTone::Place& place) const
+    {
+        const auto [here, flat, normal] = facingAt(x, y, place);
         const Faces faces{{place.instance, place.instance}, {place.triangle, -1}};
         double sun = std::max(GfDot(normal, _light), 0.0);
         if (sun > 0.0 && _size > 0.0)
@@ -229,34 +263,39 @@ private:
         const uint32_t column = uint32_t(x - _frame.window.GetMinX()), row = uint32_t(y - _frame.window.GetMinY());
         const double turn = 2.0 * M_PI * unitOf(column, row, 11u);
         int open = 0;
-        for (int i = 0; i < kRays; ++i)
+        for (int i = 0; i < _rays; ++i)
         {
-            const double part = (i + 0.5) / kRays, out = std::sqrt(part), angle = turn + kGoldenAngle * i;
+            const double part = (i + 0.5) / _rays, out = std::sqrt(part), angle = turn + kGoldenAngle * i;
             GfVec3d way = (aside * std::cos(angle) + across * std::sin(angle)) * out + normal * std::sqrt(1.0 - part);
             // A ray into the triangle would meet the other side of a round shape, which is not in its way.
             if (const double above = GfDot(way, flat); above < 0.0)
                 way -= flat * (2.0 * above);
             open += _scene.shaded(here, here + way * (kReach * _size), faces) ? 0 : 1;
         }
-        return double(open) / kRays;
+        return double(open) / _rays;
     }
 
-    const Scene& _scene;
-    const Frame& _frame;
-    const std::vector<char>& _wanted;
-    GfMatrix4d _toClip, _toWorld;
+    int _rays;
     GfRange3d _shading;
     double _size;  // of that. 0 if nothing throws shadows
     GfVec3d _light;
-    std::vector<NormalTransform> _normals;  // for each instance
 };
 
 }  // namespace
 
-bool findSurfaceTone(const Scene& scene, const Frame& frame, const std::vector<char>& wanted,
-                     const std::optional<GfVec3d>& light, const std::function<bool()>& cancelled, SurfaceTone* tone)
+bool findSurfaces(const Scene& scene, const Frame& frame, const std::vector<char>& wanted,
+                  const std::function<bool()>& cancelled, SurfaceTone* tone)
 {
-    return Toner(scene, frame, wanted, light).run(cancelled, tone);
+    return Looker(scene, frame, wanted).run(cancelled, tone);
+}
+
+bool findSurfaceTone(const Scene& scene, const Frame& frame, const std::vector<char>& wanted,
+                     const std::optional<GfVec3d>& light, int rays, const std::vector<char>& where,
+                     const std::function<bool()>& cancelled, SurfaceTone* tone)
+{
+    if (std::find(wanted.begin(), wanted.end(), char(1)) == wanted.end())
+        return true;
+    return Toner(scene, frame, wanted, light, rays).run(where, cancelled, tone);
 }
 
 }  // namespace usdcc_npr

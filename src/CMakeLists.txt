@@ -46,6 +46,8 @@ add_library(usdcc_npr_core STATIC
     core/style.cpp
     core/subdivision.cpp
     core/surface.cpp
+    core/surfaceMarks.cpp
+    core/dotPattern.cpp
     core/surfaceTone.cpp
     core/toneMap.cpp
     core/stroke.cpp

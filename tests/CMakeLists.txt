@@ -302,9 +302,32 @@ endforeach()
 add_executable(surface_tone_test surface_tone_test.cpp)
 target_link_libraries(surface_tone_test PRIVATE usdcc_npr_core)
 set_target_properties(surface_tone_test PROPERTIES BUILD_RPATH "${USDCC_NPR_PXR_ROOT}/lib")
-foreach(case light shadow open round place odd sky parts)
+foreach(case light shadow open round place odd sky parts some)
     add_test(NAME surface_tone.${case} COMMAND surface_tone_test ${case})
     usdcc_npr_test_env(surface_tone.${case})
+endforeach()
+
+# Marks on surfaces that go by that.
+add_executable(surface_marks_test surface_marks_test.cpp)
+target_link_libraries(surface_marks_test PRIVATE usdcc_npr_core)
+set_target_properties(surface_marks_test PROPERTIES BUILD_RPATH "${USDCC_NPR_PXR_ROOT}/lib")
+foreach(case ink dots pattern inside ends fold still parts file clear odd preview)
+    add_test(NAME surface_marks.${case} COMMAND surface_marks_test ${case})
+    usdcc_npr_test_env(surface_marks.${case})
+endforeach()
+foreach(case inside ends fold still parts file clear odd preview)
+    add_test(NAME surface_marks.${case}_of_dots COMMAND surface_marks_test ${case} dots)
+    usdcc_npr_test_env(surface_marks.${case}_of_dots)
+endforeach()
+
+# The same from a stage.
+add_executable(marks_stage_test marks_stage_test.cpp)
+target_link_libraries(marks_stage_test PRIVATE usdImagingGL cameraUtil usdGeom usdRender usdShade usd hd)
+set_target_properties(marks_stage_test PROPERTIES BUILD_RPATH "${USDCC_NPR_PXR_ROOT}/lib")
+add_dependencies(marks_stage_test hdUsdccNpr)
+foreach(case inheritance edits instances picking glass)
+    add_test(NAME marks_stage.${case} COMMAND marks_stage_test ${case})
+    usdcc_npr_test_env(marks_stage.${case})
 endforeach()
 
 # Volume prims with OpenVDB files, which the test writes.

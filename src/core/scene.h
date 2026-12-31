@@ -53,6 +53,9 @@ struct Instance
     int styles = 0;  // of its mesh's
     // The parts of its mesh, the faces without a part first. Null if all of it hides what is behind.
     const std::vector<ClearPart>* clear = nullptr;
+    // The same for light, which goes through what is clear also where no lines behind it are asked for.
+    const std::vector<ClearPart>* glass = nullptr;
+    bool shades = true;  // whether it throws a shadow, for what goes by the light: see Scene::shaded()
     // 2 to the power of it are the pixels along a unit of the mesh's space where it is closest. Only if one of its
     // parts has a map.
     double pixels = 0.0;
@@ -65,19 +68,24 @@ struct Instance
     }
 };
 
-// The part a triangle is of, or null if it hides all that is behind it.
-inline const ClearPart* clearPartOf(const Instance& instance, int triangle)
+// The part a triangle is of, or null if it hides all that is behind it. `parts` are those of the instance for lines or
+// for light.
+inline const ClearPart* clearPartOf(const Instance& instance, int triangle, const std::vector<ClearPart>* parts)
 {
-    if (!instance.clear)
+    if (!parts)
         return nullptr;
     const MirrorSource& source = instance.mesh->placement.mirror;
     const int face = instance.mesh->triangleFaces()[size_t(triangle)];
     const bool isPart = source.faceParts && face >= 0 && size_t(face) < source.faceParts->size();
     const size_t part = isPart ? size_t((*source.faceParts)[size_t(face)] + 1) : 0;
-    if (part >= instance.clear->size())
+    if (part >= parts->size())
         return nullptr;
-    const ClearPart& found = (*instance.clear)[part];
+    const ClearPart& found = (*parts)[part];
     return found.map || found.through > 0.0f ? &found : nullptr;
+}
+inline const ClearPart* clearPartOf(const Instance& instance, int triangle)
+{
+    return clearPartOf(instance, triangle, instance.clear);
 }
 
 // The level of its map that an instance is seen with.
@@ -87,15 +95,20 @@ inline int levelOf(const Instance& instance, const ClearPart& part)
 }
 
 // How much shows through a triangle at a place on it, as the parts of its second and third corner in it.
-inline float clearAt(const Instance& instance, int triangle, double second, double third)
+inline float clearAt(const Instance& instance, int triangle, double second, double third,
+                     const std::vector<ClearPart>* parts)
 {
-    const ClearPart* const part = clearPartOf(instance, triangle);
+    const ClearPart* const part = clearPartOf(instance, triangle, parts);
     if (!part || !part->map)
         return part ? part->through : 0.0f;
     const pxr::GfVec2f* const corners = part->coordinates + 3 * size_t(triangle);
     return part->map->at(pxr::GfVec2d(corners[0]) * (1.0 - second - third) + pxr::GfVec2d(corners[1]) * second +
                              pxr::GfVec2d(corners[2]) * third,
                          levelOf(instance, *part));
+}
+inline float clearAt(const Instance& instance, int triangle, double second, double third)
+{
+    return clearAt(instance, triangle, second, third, instance.clear);
 }
 
 // Whether a ray meets two planes at one place, as far as a rounding of the points tells: two triangles of one
@@ -116,6 +129,7 @@ struct Seen
 {
     int instance = -1, triangle = -1;
     pxr::GfVec3d place{0.0};  // on the triangle, in the world
+    bool isBehindClear = false;  // whether something clear is before it, other than a hole
 };
 
 // The rounding of an instance of a mesh.
@@ -215,7 +229,8 @@ public:
     // Whether something lies between `from`, a point on `faces`, and `to`. Those don't count, nor do
     // triangles in whose plane `from` lies, as far as rounding can tell, nor does what is clear.
     bool occluded(const pxr::GfVec3d& from, const pxr::GfVec3d& to, const Faces& faces) const;
-    // The same for a way towards a light: what throws no shadow does not count either.
+    // The same for a way towards a light: what throws no shadow does not count either, and what is clear lets it
+    // through also if no lines behind it are asked for. For that some instance has to ask for marks.
     bool shaded(const pxr::GfVec3d& from, const pxr::GfVec3d& to, const Faces& faces) const;
     // As occluded(), with the clear surfaces on the way.
     Sight sight(const pxr::GfVec3d& from, const pxr::GfVec3d& to, const Faces& faces) const;
@@ -238,7 +253,7 @@ private:
         std::shared_ptr<const Mesh> flatsOf;
         std::vector<char> flatParts;
         std::vector<Flat> flats;
-        std::vector<ClearPart> clear;  // see Instance
+        std::vector<ClearPart> clear, glass;  // see Instance
         // The finenesses of its maps, and of which geometry they are.
         uint64_t finenessOf = 0;
         std::vector<std::pair<std::shared_ptr<const ClearMap>, ClearPart>> finenesses;
@@ -270,7 +285,8 @@ private:
     std::vector<char> _mirrorParts(const Placement& placement) const;
     // Finds what the frame's camera sees of the mirrors among these meshes, without their triangles.
     void _findMirrors(const std::vector<Entry*>& shown, const Frame& frame);
-    // Says which parts of these meshes are clear, if the frame asks for the lines behind them. They must be built.
+    // Says which parts of these meshes are clear, if the frame asks for the lines behind them or for marks, whose light
+    // goes through. They must be built.
     void _findClear(const std::vector<Entry*>& shown, const Frame& frame);
     // Finds the borders of what is cut out of these meshes, whose instances must be there.
     void _findCutLines(const std::vector<Entry*>& shown);

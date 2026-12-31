@@ -731,9 +731,11 @@ void HdUsdccNprMesh::Sync(HdSceneDelegate* sceneDelegate, HdRenderParam* renderP
             _placement.order = instancer->ComputeOrder(id);
         }
     }
-    // As the scene asks: a style for lines in mirrors or behind clear surfaces has them drawn, whatever the settings say.
+    // As the scene asks: a style for lines in mirrors or behind clear surfaces has them drawn, whatever the settings
+    // say. The light that marks go by falls through what is clear.
     for (usdcc_npr::StyleBinding const& binding : _placement.styles)
-        if (!binding.reflection.IsEmpty() || !binding.through.IsEmpty())
+        if (!binding.reflection.IsEmpty() || !binding.through.IsEmpty() ||
+            binding.marks.marks.value_or(usdcc_npr::SurfaceMarks::kNone) != usdcc_npr::SurfaceMarks::kNone)
             static_cast<HdUsdccNprRenderParam*>(renderParam)->AskForMaterials();
     _placement.primId = GetPrimId();
     _placement.renderTag = GetRenderTag();

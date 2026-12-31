@@ -4,6 +4,7 @@
 #include "viewport.h"
 
 #include "core/style.h"
+#include "core/surfaceMarks.h"
 #include "hydra/lineStyle.h"
 #include "hydra/renderSettings.h"
 
@@ -25,6 +26,7 @@ namespace {
 
 // The delegate's tokens, which a plugin does not hand out.
 TF_DEFINE_PRIVATE_TOKENS(_style, HDUSDCCNPR_LINE_TOKENS);
+TF_DEFINE_PRIVATE_TOKENS(_marks, HDUSDCCNPR_MARKS_TOKENS);
 TF_DEFINE_PRIVATE_TOKENS(_settings, HDUSDCCNPR_SETTINGS_TOKENS);
 
 const SdfPath kCamera("/Camera");
@@ -115,7 +117,7 @@ void testGenerated()
         const bool hasBuiltIn = schema == "LineStyle" || schema == "FrameStyle" || schema == "LineFrameStyleAPI";
         check(hasBuiltIn ? !declared.empty() : declared.empty(), schema + " has nothing else");
     }
-    check(schemas == 16, "all of them: " + std::to_string(schemas));
+    check(schemas == 17, "all of them: " + std::to_string(schemas));
 }
 
 // Every name the renderer knows is in a schema, and every name in a schema is one it knows.
@@ -161,10 +163,13 @@ void testNames()
     check(names("LineMotionAPI") == std::set<std::string>{"npr:motion", "npr:motion:joints", "npr:motion:length",
                                                           "npr:motion:lead", "npr:motion:smearThreshold"},
           "of a prim's motion");
-    std::set<std::string> volume;
+    std::set<std::string> volume, marks;
     for (const TfToken& token : _style->allTokens)
         if (isOfVolume(token))
             volume.insert("npr:" + token.GetString());
+    for (const TfToken& token : _marks->allTokens)
+        marks.insert("npr:" + token.GetString());
+    check(names("LineMarksAPI") == marks, "of marks on surfaces: " + std::to_string(marks.size()));
     check(names("LineVolumeAPI") == volume, "of a volume: " + std::to_string(volume.size()));
 
     std::set<std::string> settings, declared;
@@ -275,6 +280,14 @@ void testDefaults()
         {"lost", VtValue(look.lost)}};
     for (const auto& [name, value] : ofVolume)
         check(fallback("LineVolumeAPI", "npr:volume:" + name) == value, "npr:volume:" + name);
+
+    check(fallback("LineMarksAPI", "npr:marks") == VtValue(_style->none) &&
+              fallback("LineMarksAPI", "npr:marks:pattern") == VtValue(_style->plain) &&
+              fallback("LineMarksAPI", "npr:marks:tone") == VtValue(_style->shadow) &&
+              fallback("LineMarksAPI", "npr:marks:spacing") == VtValue(usdcc_npr::kUsualMarkSpacing) &&
+              fallback("LineMarksAPI", "npr:marks:axis") == VtValue(usdcc_npr::kUsualMarkAxis) &&
+              fallback("LineMarksAPI", "npr:marks:shades") == VtValue(true),
+          "of marks on surfaces");
 
     // What the renderer tells a host. Colors are a text there, and tokens too.
     UsdImagingGLEngine engine(engineParameters());

@@ -25,6 +25,7 @@ PXR_NAMESPACE_OPEN_SCOPE
     ((pickSurfaces, "npr:pickSurfaces"))     \
     ((mirrors, "npr:reflection:mirrors"))    \
     ((throughFade, "npr:through:fade"))      \
+    ((marksLight, "npr:marks:light"))        \
     ((svgFile, "npr:svgFile"))               \
     ((grainSize, "npr:grain:size"))          \
     ((grainAnchor, "npr:grain:anchor"))      \

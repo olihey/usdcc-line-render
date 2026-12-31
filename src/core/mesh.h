@@ -113,8 +113,6 @@ struct Placement
     MirrorSource mirror;
     // How much of what is behind the mesh shows through it, from 0 to 1, whatever its materials are.
     std::optional<float> transmission;
-    // Whether it throws a shadow, for what goes by the light: see Scene::shaded().
-    bool shades = true;
 };
 
 // What a mesh is made of: its triangles, and the edges that may become lines. It stays as it is made, so meshes that

@@ -8,6 +8,7 @@
 #include <pxr/pxr.h>
 #include <pxr/base/gf/rect2i.h>
 #include <pxr/base/gf/vec2f.h>
+#include <pxr/base/gf/vec3f.h>
 
 #include <algorithm>
 #include <cstdint>
@@ -63,6 +64,9 @@ std::vector<Mark> findMarks(const Form& form, const MarkLook& look,
 
 // The same numbers, blurred with others as their weights. Where there is nothing near it is `outside`.
 Field blurWithin(Field field, const Field& weight, double sigma, float outside);
+
+// The ink of marks without a style.
+inline const pxr::GfVec3f kMarkInk(0.012f, 0.014f, 0.022f);
 
 // From 0 to 1 while x goes from one number to the other, flat at both ends.
 inline float smoothly(float from, float to, float x)

@@ -146,14 +146,28 @@ PXR_NAMESPACE_OPEN_SCOPE
 
 TF_DECLARE_PUBLIC_TOKENS(HdUsdccNprLineTokens, HDUSDCCNPR_LINE_TOKENS);
 
-// A color as three numbers, or as a text of them: a host's UI may have no other way.
+// What a prim says about marks on its surfaces, in the same container `lineBinding`. A list of its own, as the one above is
+// about as long as Microsoft's compiler takes.
+#define HDUSDCCNPR_MARKS_TOKENS       \
+    (marks)                           \
+    ((marksStyle, "marks:style"))     \
+    ((marksPattern, "marks:pattern")) \
+    ((marksTone, "marks:tone"))       \
+    ((marksSpacing, "marks:spacing")) \
+    ((marksAxis, "marks:axis"))       \
+    ((marksShades, "marks:shades"))
+
+TF_DECLARE_PUBLIC_TOKENS(HdUsdccNprMarksTokens, HDUSDCCNPR_MARKS_TOKENS);
+
+// Three numbers, or a text of them: a host's UI may have no other way. `what` is for the warning about another text.
+std::optional<GfVec3f> HdUsdccNprReadThree(VtValue const& value, const char* what);
 std::optional<GfVec3f> HdUsdccNprReadColor(VtValue const& value);
 
 // The parts of a style that `get` has a value for, asked for by the names above. Dashes are an array
 // of numbers or a string of them.
 usdcc_npr::StyleEdits HdUsdccNprReadStyle(std::function<VtValue(TfToken const&)> const& get);
 
-// The styles that a prim or one of its parents asks for. A native instance's parents end at the root
+// The styles that a prim or one of its parents asks for, and the marks on its surfaces. A native instance's parents end at the root
 // of what is instanced.
 usdcc_npr::StyleBinding HdUsdccNprReadBinding(HdRenderIndex const& index, SdfPath const& id);
 
@@ -190,6 +204,9 @@ usdcc_npr::VolumeLook HdUsdccNprReadVolumeLook(HdRenderIndex const& index, SdfPa
 // Makes every mesh read again where it is and was, before the next frame. For settings that change which
 // times that is: nothing else tells a mesh.
 void HdUsdccNprDirtyPlacements(HdRenderIndex const& index);
+
+// Has materials read again before the next frame. Not every host lets a delegate ask for that by the change tracker.
+void HdUsdccNprDirtyMaterials(HdRenderIndex& index, SdfPathVector const& materials);
 
 class HdUsdccNprLineStyle final : public HdSprim
 {

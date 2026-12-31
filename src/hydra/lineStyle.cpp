@@ -17,6 +17,7 @@
 PXR_NAMESPACE_OPEN_SCOPE
 
 TF_DEFINE_PUBLIC_TOKENS(HdUsdccNprLineTokens, HDUSDCCNPR_LINE_TOKENS);
+TF_DEFINE_PUBLIC_TOKENS(HdUsdccNprMarksTokens, HDUSDCCNPR_MARKS_TOKENS);
 
 namespace {
 
@@ -118,9 +119,60 @@ std::optional<usdcc_npr::Medium> ReadMedium(VtValue const& value)
     return std::nullopt;
 }
 
+// One of some words, for what a prim says. Anything else is as if nobody had said anything, with a warning.
+template <class T>
+std::optional<T> ReadWord(SdfPath const& id, TfToken const& name, VtValue const& value,
+                          std::vector<std::pair<TfToken, T>> const& words)
+{
+    const std::optional<TfToken> said = Read<TfToken>(value);
+    if (!said || said->IsEmpty())
+        return std::nullopt;
+    std::string known;
+    for (auto const& [word, meaning] : words)
+    {
+        if (*said == word)
+            return meaning;
+        known += (known.empty() ? "'" : ", '") + word.GetString() + "'";
+    }
+    TF_WARN("usdcc NPR: <%s> can't have '%s' as its npr:%s; there are %s", id.GetText(), said->GetText(),
+            name.GetText(), known.c_str());
+    return std::nullopt;
+}
+
+usdcc_npr::MarkEdits ReadMarks(SdfPath const& id, std::function<VtValue(TfToken const&)> const& get)
+{
+    usdcc_npr::MarkEdits marks;
+    const auto& tokens = *HdUsdccNprLineTokens;
+    marks.marks = ReadWord<usdcc_npr::SurfaceMarks>(id, HdUsdccNprMarksTokens->marks, get(HdUsdccNprMarksTokens->marks),
+                                                    {{tokens.none, usdcc_npr::SurfaceMarks::kNone},
+                                                     {tokens.engraving, usdcc_npr::SurfaceMarks::kEngraving},
+                                                     {tokens.dots, usdcc_npr::SurfaceMarks::kDots}});
+    marks.isCrossed = ReadWord<bool>(id, HdUsdccNprMarksTokens->marksPattern, get(HdUsdccNprMarksTokens->marksPattern),
+                                     {{tokens.plain, false}, {tokens.crossed, true}});
+    marks.isOfLight =
+        ReadWord<bool>(id, HdUsdccNprMarksTokens->marksTone, get(HdUsdccNprMarksTokens->marksTone), {{tokens.shadow, false}, {tokens.light, true}});
+    if (const std::optional<float> spacing = Read<float>(get(HdUsdccNprMarksTokens->marksSpacing));
+        spacing && std::isfinite(*spacing))
+        marks.spacing = std::clamp(*spacing, kLeastPattern, kMostPattern);
+    if (const std::optional<GfVec3f> axis = Read<GfVec3f>(get(HdUsdccNprMarksTokens->marksAxis)))
+    {
+        if (std::isfinite(axis->GetLength()) && axis->GetLength() > 0.0f)
+            marks.axis = axis;
+        else
+            TF_WARN("usdcc NPR: npr:marks:axis of <%s> is no direction", id.GetText());
+    }
+    marks.shades = Read<bool>(get(HdUsdccNprMarksTokens->marksShades));
+    return marks;
+}
+
 }  // namespace
 
 std::optional<GfVec3f> HdUsdccNprReadColor(VtValue const& value)
+{
+    return HdUsdccNprReadThree(value, "a color: red, green and blue from 0 to 1");
+}
+
+std::optional<GfVec3f> HdUsdccNprReadThree(VtValue const& value, const char* what)
 {
     if (!value.IsHolding<std::string>())
         return Read<GfVec3f>(value);
@@ -129,7 +181,7 @@ std::optional<GfVec3f> HdUsdccNprReadColor(VtValue const& value)
     if (numbers && numbers->size() == 3)
         return GfVec3f(numbers->data());
     if (!numbers || !numbers->empty())
-        TF_WARN("usdcc NPR: '%s' is not a color: red, green and blue from 0 to 1", text.c_str());
+        TF_WARN("usdcc NPR: '%s' is not %s", text.c_str(), what);
     return std::nullopt;
 }
 
@@ -221,6 +273,11 @@ usdcc_npr::StyleBinding HdUsdccNprReadBinding(HdRenderIndex const& index, SdfPat
     for (int t = 0; t < usdcc_npr::kLineTypeCount; ++t)
         binding.types[size_t(t)] =
             read(TfToken(std::string(usdcc_npr::lineTypeName(usdcc_npr::LineType(t))) + ":style"));
+    binding.marks = ReadMarks(id, [&](TfToken const& name) {
+        auto const source = HdSampledDataSource::Cast(container->Get(name));
+        return source ? source->GetValue(0.0f) : VtValue();
+    });
+    binding.marks.style = read(HdUsdccNprMarksTokens->marksStyle);
     return binding;
 }
 
@@ -270,23 +327,8 @@ usdcc_npr::VolumeLook HdUsdccNprReadVolumeLook(HdRenderIndex const& index, SdfPa
         return source ? source->GetValue(0.0f) : VtValue();
     };
     using Look = usdcc_npr::VolumeLook;
-    // One of some words. Anything else is as if nobody had said anything, with a warning.
     const auto readWord = [&](TfToken const& name, auto const& words, auto* value) {
-        const std::optional<TfToken> said = Read<TfToken>(read(name));
-        if (!said || said->IsEmpty())
-            return;
-        std::string known;
-        for (auto const& [word, meaning] : words)
-        {
-            if (*said == word)
-            {
-                *value = meaning;
-                return;
-            }
-            known += (known.empty() ? "'" : ", '") + word.GetString() + "'";
-        }
-        TF_WARN("usdcc NPR: <%s> can't have '%s' as its npr:%s; there are %s", id.GetText(), said->GetText(),
-                name.GetText(), known.c_str());
+        *value = ReadWord(id, name, read(name), words).value_or(*value);
     };
     const auto& tokens = *HdUsdccNprLineTokens;
     using Fills = std::vector<std::pair<TfToken, Look::Fill>>;
