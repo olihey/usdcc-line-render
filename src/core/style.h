@@ -215,12 +215,36 @@ struct StyleEdits
     void apply(LineStyle* style) const;
 };
 
+// What a pen draws on a surface to show light and form.
+enum class SurfaceMarks
+{
+    kNone,
+    kEngraving,  // parallel lines that are wider where it is darker
+};
+
+// What a prim says about that. What it leaves out is up to the prims above.
+struct MarkEdits
+{
+    std::optional<SurfaceMarks> marks;
+    pxr::SdfPath style;  // of the pen
+    std::optional<bool> isCrossed;  // whether there is a second layer where it is dark
+    std::optional<bool> isOfLight;  // whether marks are widest in the light
+    std::optional<float> spacing;   // pixels from one to the next, as lengths of a style are
+    // Across the planes that cut the lines out of the surface, in the object's own axes.
+    std::optional<pxr::GfVec3f> axis;
+    std::optional<bool> shades;  // whether it throws shadows, for whatever has marks
+
+    MarkEdits over(const MarkEdits& above) const;
+    bool operator<(const MarkEdits& other) const;
+};
+
 // The styles a prim asks for, by path. An empty path leaves the choice to the prims above, and the
 // root path, which no style has, asks for none whatever those say.
 struct StyleBinding
 {
     pxr::SdfPath all, hidden, under, reflection, through;
     std::array<pxr::SdfPath, kLineTypeCount> types;
+    MarkEdits marks;
 
     // This one, completed by what `above` says.
     StyleBinding over(const StyleBinding& above) const;
@@ -334,6 +358,7 @@ public:
     // A style for strokes that together make an area of paint. All areas lie under all lines, those with a lower
     // order first. Its width is pixels of this picture.
     int addArea(const LineStyle& look, int order);
+    bool isArea(int style) const { return _areas.count(style - style % kPerBinding) > 0; }
     // A look with what a prim's style says about it. The width that says is the only one that is made to fit this
     // picture. The same look if there is no such style.
     LineStyle edited(const LineStyle& look, const pxr::SdfPath& style) const;

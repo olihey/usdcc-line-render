@@ -103,8 +103,6 @@ constexpr float kLosing = 0.45f, kLostStray = 0.3f, kLostCell = 45.0f;
 // Shadows of layers fall to the lower right, in a color of the layer below that is so much darker.
 constexpr float kLayerShadow = 0.4f;
 const GfVec2f kShadowWay(0.66f, -0.75f);
-// The ink of marks without a style.
-const GfVec3f kMarkInk(0.012f, 0.014f, 0.022f);
 
 // The place in the world of a pixel's, and back.
 struct Projection

@@ -40,6 +40,11 @@
       "keys": ["npr:through:show", "npr:through:width", "npr:through:fade"]
     },
     {
+      "name": "Marks",
+      "keys": ["npr:marks:light"],
+      "expanded": false
+    },
+    {
       "name": "Motion",
       "keys": [
         "npr:motion",
@@ -265,6 +270,10 @@
       "help": "How much paler a line is there. 1: by what the surface holds back. 0: not at all.",
       "min": 0,
       "max": 1
+    },
+    "npr:marks:light": {
+      "label": "Light from",
+      "help": "Where the light on marks comes from: a direction in the world, as x, y and z. Empty: from the upper left of the picture."
     },
     "npr:motion": {
       "label": "Show Motion as",

@@ -61,11 +61,12 @@ void ignoreFaces(const RTCFilterFunctionNArguments* args)
         const unsigned triangle = RTCHitN_primID(args->hit, args->N, i);
         const Faces& faces = context->faces;
         const Instance& instance = (*context->instances)[index];
-        const float clear = clearAt(instance, int(triangle), double(RTCHitN_u(args->hit, args->N, i)),
-                                    double(RTCHitN_v(args->hit, args->N, i)));
+        const float clear =
+            clearAt(instance, int(triangle), double(RTCHitN_u(args->hit, args->N, i)),
+                    double(RTCHitN_v(args->hit, args->N, i)), context->isLight ? instance.glass : instance.clear);
         if ((int(index) == faces.instance[0] && int(triangle) == faces.triangle[0]) ||
             (int(index) == faces.instance[1] && int(triangle) == faces.triangle[1]) ||
-            (clear > 0.0f && !context->sight) || (context->isLight && !instance.mesh->placement.shades))
+            (clear > 0.0f && !context->sight) || (context->isLight && !instance.shades))
         {
             args->valid[i] = 0;
             continue;
@@ -669,17 +670,24 @@ void Scene::_findClear(const std::vector<Entry*>& shown, const Frame& frame)
     for (size_t i = 0; i < shown.size() && !isAsked; ++i)
         for (const StyleBinding& binding : shown[i]->mesh->placement.styles)
             isAsked = isAsked || !binding.through.IsEmpty();
+    const bool hasMarks = std::any_of(shown.begin(), shown.end(), [](const Entry* entry) {
+        const std::vector<StyleBinding>& styles = entry->mesh->placement.styles;
+        return std::any_of(styles.begin(), styles.end(), [](const StyleBinding& binding) {
+            return binding.marks.marks.value_or(SurfaceMarks::kNone) != SurfaceMarks::kNone;
+        });
+    });
     std::set<SdfPath> materials;
     for (Entry* const entry : shown)
     {
         entry->clear.clear();
+        entry->glass.clear();
         const Placement& placement = entry->mesh->placement;
-        if (!isAsked || placement.transmission)
+        if (!(isAsked || hasMarks) || placement.transmission)
             continue;
         materials.insert(placement.mirror.material);
         materials.insert(placement.mirror.partMaterials.begin(), placement.mirror.partMaterials.end());
     }
-    if (!isAsked)
+    if (!isAsked && !hasMarks)
         return;
     _loadMaps(materials);
     for (Entry* const entry : shown)
@@ -732,8 +740,10 @@ void Scene::_findClear(const std::vector<Entry*>& shown, const Frame& frame)
         if (std::none_of(parts.begin(), parts.end(),
                          [](const ClearPart& part) { return part.map || part.through > 0.0f; }))
             continue;
-        entry->clear = std::move(parts);
-        _hasClear = true;
+        if (isAsked)
+            entry->clear = parts;
+        _hasClear = isAsked;
+        entry->glass = std::move(parts);
     }
 }
 
@@ -923,14 +933,16 @@ bool Scene::commit(const Frame& frame, const std::function<bool()>& cancelled)
     {
         const Mesh& mesh = *entry->mesh;
         const Placement& placement = mesh.placement;
-        const bool hasMap = std::any_of(entry->clear.begin(), entry->clear.end(),
+        const bool hasMap = std::any_of(entry->glass.begin(), entry->glass.end(),
                                         [](const ClearPart& part) { return bool(part.map); });
         for (size_t i = 0; i < placement.instances.size(); ++i)
         {
             const GfMatrix4d& instance = placement.instances[i];
             const unsigned index = unsigned(_instances.size());
             _instances.push_back({&mesh, instance, int(i), roundingOf(mesh, instance), placement.instanceStyles[i],
-                                  entry->clear.empty() ? nullptr : &entry->clear});
+                                  entry->clear.empty() ? nullptr : &entry->clear,
+                                  entry->glass.empty() ? nullptr : &entry->glass,
+                                  placement.styles[size_t(placement.instanceStyles[i])].marks.shades.value_or(true)});
             if (hasMap)
                 _instances.back().pixels = std::log2(pixelsFor(mesh.bounds(), &instance, 1, frame, _mirrors));
             if (!entry->bvh)
@@ -998,8 +1010,12 @@ bool Scene::_trace(const GfVec3d& from, const GfVec3d& to, const Faces& faces, S
     const double rounding = std::max(_instances[size_t(faces.instance[0])].rounding,
                                      _instances[size_t(faces.instance[1])].rounding);
     thread_local LastHit last;
-    if (last.commit == _commit && (!isLight || _instances[size_t(last.instance)].mesh->placement.shades) &&
-        last.hides(from, to, faces, rounding))
+    // What hides a line may let light through.
+    const auto isForAll = [&] {
+        const Instance& hit = _instances[size_t(last.instance)];
+        return !isLight || (hit.shades && !clearPartOf(hit, last.triangle, hit.glass));
+    };
+    if (last.commit == _commit && isForAll() && last.hides(from, to, faces, rounding))
         return true;
     RTCRay ray = rayBetween(from, to);
 
@@ -1098,6 +1114,7 @@ Seen Scene::firstSeen(const GfVec3d& from, const GfVec3d& to) const
     }
     if (ray.hit.geomID != RTC_INVALID_GEOMETRY_ID)
     {
+        seen.isBehindClear = instance != RTC_INVALID_GEOMETRY_ID;
         instance = ray.hit.instID[0];
         triangle = ray.hit.primID;
         at = ray.ray.tfar;

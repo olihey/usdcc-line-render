@@ -427,6 +427,67 @@ class "LineMotionAPI" (
     )
 }
 
+class "LineMarksAPI" (
+    customData = {
+        string userDocBrief = "Marks of a pen on the surfaces of a prim and all below it, which show light and form."
+    }
+    doc = "Marks of a pen on the surfaces of a prim and all below it, which show light and form. They are fixed to the object, so they stay where they are when the camera moves."
+)
+{
+    token npr:marks = "none" (
+        allowedTokens = ["none", "engraving"]
+        customData = {
+            string userDocBrief = "What the pen draws: nothing, or parallel lines that get wider in the shadow."
+        }
+        displayName = "Marks"
+        doc = "What the pen draws: nothing, or parallel lines that get wider in the shadow."
+    )
+    vector3f npr:marks:axis = (0.28, 0.9, 0.33) (
+        customData = {
+            string userDocBrief = "The direction across the planes that cut the lines out of a surface, in the space of the object."
+        }
+        displayName = "Marks Axis"
+        doc = "The direction across the planes that cut the lines out of a surface, in the space of the object."
+    )
+    token npr:marks:pattern = "plain" (
+        allowedTokens = ["plain", "crossed"]
+        customData = {
+            string userDocBrief = "Crossed marks have a second set of lines where it is dark."
+        }
+        displayName = "Marks Pattern"
+        doc = "Crossed marks have a second set of lines where it is dark."
+    )
+    bool npr:marks:shades = 1 (
+        customData = {
+            string userDocBrief = "Whether the prim throws shadows on what has marks."
+        }
+        displayName = "Throws Shadows"
+        doc = "Whether the prim throws shadows on what has marks. Turn it off for a sky."
+    )
+    float npr:marks:spacing = 9 (
+        customData = {
+            string userDocBrief = "From one mark to the next, in pixels of a picture as high as the reference height."
+        }
+        displayName = "Marks Spacing"
+        doc = "From one mark to the next, in pixels of a picture as high as the reference height."
+    )
+    rel npr:marks:style (
+        customData = {
+            string userDocBrief = "The LineStyle of the marks."
+        }
+        displayName = "Marks Style"
+        doc = "The LineStyle of the marks. Its width is that of the widest ones. Without one they are dark ink, as wide as suits the spacing."
+    )
+    token npr:marks:tone = "shadow" (
+        allowedTokens = ["shadow", "light"]
+        customData = {
+            string userDocBrief = "Where marks are widest: in the shadow, or in the light, for a pale pen on a dark ground."
+        }
+        displayName = "Marks Tone"
+        doc = "Where marks are widest: in the shadow, or in the light, for a pale pen on a dark ground."
+    )
+}
+
 class "LineVolumeAPI" (
     customData = {
         string userDocBrief = "How the smoke of a Volume is painted, for itself and all volumes below it."
@@ -752,6 +813,13 @@ class "LineSettingsAPI" (
         }
         displayName = "Intersection Width"
         doc = "Pixels at the reference height, of the lines where two surfaces run through each other. 0 is the width of all lines."
+    )
+    vector3f npr:marks:light (
+        customData = {
+            string userDocBrief = "The direction towards the light that marks on surfaces go by, in the world."
+        }
+        displayName = "Light on Marks"
+        doc = "The direction towards the light that marks on surfaces go by, in the world. Without it the light comes from the upper left of the picture."
     )
     bool npr:motion:show = 1 (
         customData = {

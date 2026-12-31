@@ -47,6 +47,7 @@ These come with the renderer, in [styles](styles), and an object asks for one by
   `comic`, `cel`, `ligneClaire`, `gouache`, `oil`, `sumie`, `hatching`, `woodblock`, `pastel`, `pixel`) driven at
   runtime by `usdcc Render` (`hdUcr`) G-buffers and Light Path Expressions, composited under usdcc NPR's lines.
 - [Volumes](#volumes) from OpenVDB files: smoke as outlines, or painted in a few flat tones or with strokes that go with it.
+- [Marks on surfaces](#marks-on-surfaces): engraved lines that show light and form, and stay on the object when the camera moves.
 - [Paper](#paper) of five kinds, canvas among them, that pencil and paint feel, and that can be drawn too.
 - Hidden line removal with Embree, and anti-aliased lines from a deterministic CPU rasterizer.
 - [Depth of field](#depth-of-field): lines as blurred as the camera's lens makes what they are on.
@@ -118,6 +119,7 @@ a host has changed from the default wins over the prim. Styles of objects win ov
 | `npr:pickSurfaces` | true | In a viewport, the depth and the ids are those of the surfaces where there is no line. See [Picking](#picking) |
 | `npr:motion` | `none` | What shows that something moves: `none`, `lines` or `multiples`, and on a prim also `smear`. See [Motion](#motion) |
 | `npr:motion:length`, `:subframes`, `:threshold` and others | | See [Motion](#motion) |
+| `npr:marks:light` | | The direction towards the light of [marks on surfaces](#marks-on-surfaces), in the world. Without it the light comes from the upper left of the picture |
 | `npr:style:mode` | `off` | Full-frame stylization mode (`off`, `watercolor`, `painterly`, `comic`, `cel`, `ligneClaire`, `gouache`, `oil`, `sumie`, `hatching`, `woodblock`, `pastel`, `pixel`). See [Full-frame styles](#full-frame-styles) |
 | `npr:style:baseSamples`, `:baseDenoise`, `:lineMix`, `:pixel:*`, `:hatching:*` and others | | See [Full-frame styles](#full-frame-styles) |
 | `npr:svgFile` | | Where the command `writeSvg` writes to |
@@ -259,6 +261,7 @@ same with and without it.
 | `LineStyleBindingAPI` | any prim | `npr:style`, `npr:outline:style` and the other relationships |
 | `LineMotionAPI` | any prim | `npr:motion`, `npr:motion:joints` and the numbers of a [smear](#smear-frames) |
 | `LineVolumeAPI` | any prim | `npr:volume:*` for the [volumes](#volumes) in it |
+| `LineMarksAPI` | any prim | `npr:marks` and `npr:marks:*` for [marks on surfaces](#marks-on-surfaces) |
 | `LineSettingsAPI` | `RenderSettings` | Which lines there are, how wide each type is, and how they are found |
 | `LineLookAPI`, `LineHandAPI`, `LineDryMediaAPI`, `LinePaintAPI` | `RenderSettings` | The look of all lines. A `LineStyle` has these built in |
 | `LineTypeAPI:<type>` | `RenderSettings` | The look of one type: `outline`, `hidden`, `under` and so on |
@@ -854,6 +857,52 @@ A style of your own:
 - Picking finds a line in all of its width.
 - An [SVG file](#svg-files) has no soft border. A line has its mean tone there, in all of its width.
 
+## Marks on surfaces
+
+`npr:marks = "engraving"` on a prim draws parallel lines on it that get wider in the shadow, as on a copper plate. It goes for
+all meshes below the prim, unless one says otherwise:
+
+```usda
+def Xform "Statue"
+{
+    token npr:marks = "engraving"
+    token npr:marks:pattern = "crossed"
+    rel npr:marks:style = </Styles/Burin>
+
+    def Mesh "Base"
+    {
+        token npr:marks = "none"
+    }
+}
+```
+
+![A small scene with engraved lines, crossed ones, wide ones in charcoal, and pale ones on a dark ground](docs/marks.jpg)
+
+| Attribute | Default | |
+|---|---|---|
+| `npr:marks` | `none` | `none` or `engraving` |
+| `npr:marks:style` | | A relationship to the `LineStyle` of the pen, in any medium. Its width is that of a mark at its widest. Without a style it is dark ink, as wide as suits the spacing |
+| `npr:marks:pattern` | `plain` | `crossed` adds a second layer in the shadow |
+| `npr:marks:tone` | `shadow` | With `light` marks are widest in the light: for a pale pen on a dark ground |
+| `npr:marks:spacing` | 9 | Pixels at the [reference height](#picture-size) from one mark to the next |
+| `npr:marks:axis` | (0.28, 0.9, 0.33) | The direction across the lines, in the space of the object: each is where a plane cuts through it |
+| `npr:marks:shades` | true | Whether the prim throws shadows on what has marks. Turn it off for the dome of a sky |
+
+- Lines are fixed to the object, so they stay where they are when the camera moves. When it gets closer, others come in between.
+- There is one light, from the upper left of the picture. For a moving camera give it a direction in the world with
+  `npr:marks:light` on the `RenderSettings`, or shadows move over the objects. The lights of the stage do nothing.
+- Everything throws shadows, also what has no marks itself, but for what is clear. Dark materials look as pale as others.
+- Marks lie under all lines, and under smoke. A click on one [picks](#picking) its object.
+- There are none in mirrors, on what is seen through a clear surface, or on hidden parts.
+- A mesh that changes its shape moves through the planes, so lines swim over it. One that only moves or turns keeps them.
+- Where a round surface only touches a plane, its lines are rings. Another `npr:marks:axis` moves them elsewhere.
+- They take time: 0.13 s for the picture above at 1200 by 800, and 0.8 s at 1600 by 588 for a scene of 283 meshes that takes 0.3 s
+  without. A [preview](#preview) has all of them, too.
+- An [SVG file](#svg-files) has them in a group `marks`.
+- The render stats have their number as `surfaceMarks`.
+
+[The plan](docs/marks-on-surfaces.md) says how they are found and what is to come: dots, hatching and the tone of materials.
+
 ## Volumes
 
 A `Volume` prim with an `OpenVDBAsset` is drawn as smoke is in a comic. By itself it gets lines: its border is an `outline`,
@@ -1417,7 +1466,7 @@ Round lines are smooth: the file has Bézier curves in place of the straight pie
 outlines and for edges alike. Corners stay sharp and straight lines straight.
 
 In the file every type of line has a group with a name, such as `outline`, `hidden-crease`,
-`reflection-outline` or `through-outline`, and is split
+`reflection-outline` or `through-outline`, and `marks` for those on surfaces, and is split
 further only where colors or widths differ. A line is one path. If its width changes it is a filled path
 along its border, as SVG has no other way, and its middle is not in the file. A dashed one has a second path
 for its round ends and its dots.
@@ -1440,7 +1489,7 @@ resolution or a small tolerance.
 ## What is missing
 
 - No `LineSet` prims that choose lines by a collection.
-- No washes over faces: only lines are drawn, also in [watercolor](#watercolor), and the smoke of [volumes](#volumes).
+- No washes over faces: only lines and [marks](#marks-on-surfaces) are drawn, also in [watercolor](#watercolor), and the smoke of [volumes](#volumes).
 - A thin line is not cut back beside a thick one, only drawn below it. In a picture, dashed lines
   of two objects at the same place fill each other's gaps. In an SVG file they do not.
 - A `RenderProduct` has no line settings of its own: all products look like their `RenderSettings` prim
@@ -1574,7 +1623,7 @@ PYTHONPATH=$HOME/deps/usd-26.11/lib/python3.13/site-packages python3.13 -m unitt
   the sticks from `pencil`, the finger from `smudge`, the drops from `spray`, the frayed borders from `feather`, the
   brush from `paint` and the water from `wash`. For a file, `overlap` makes one line of those that lie on each
   other or meet, `curve` makes them smooth and `svg` writes them.
-  `surfaceTone` finds how dark surfaces are, for the [marks](docs/marks-on-surfaces.md) that are to come.
+  `surfaceTone` finds how dark surfaces are, and `surfaceMarks` the [lines on them](#marks-on-surfaces) that show it.
   `volume` is smoke, `toneMap` finds how much of it a pixel sees and how lit that is, `shapes` finds the borders of
   its tones, `volumeForms` tears, rounds or facets those, `volumeMarks` finds the lines and dots that go over them,
   `volumePaint` draws all that and takes out the lines that smoke hides, and `places` remembers where strokes were.

@@ -7,6 +7,7 @@
 #include <pxr/pxr.h>
 #include <pxr/base/gf/matrix4d.h>
 #include <pxr/base/gf/rect2i.h>
+#include <pxr/base/gf/vec3d.h>
 #include <pxr/base/tf/token.h>
 #include <pxr/usd/sdf/path.h>
 
@@ -167,6 +168,8 @@ struct Settings
     // lines and not into drawing them, and coarser surfaces have far fewer edges and faces to look at.
     float previewTolerance = 3.0f;
     MotionSettings motion;
+    // Towards the light that the marks on surfaces go by, in the world. Without it that is the light of paint.
+    std::optional<pxr::GfVec3d> markLight;
     // The most mirrors that show lines: the largest ones.
     int mirrors = 8;
     // Whether the ids and the depth are those of the surfaces where there is no line. Then a click between the lines
