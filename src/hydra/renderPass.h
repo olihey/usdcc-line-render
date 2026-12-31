@@ -10,6 +10,7 @@
 #include <pxr/imaging/hd/renderPass.h>
 
 #include <optional>
+#include <utility>
 
 PXR_NAMESPACE_OPEN_SCOPE
 
@@ -26,6 +27,9 @@ protected:
     void _Execute(HdRenderPassStateSharedPtr const& renderPassState, TfTokenVector const& renderTags) override;
 
 private:
+    // The FrameStyles that prims ask for. None if nothing in the picture would have a style.
+    void _ReadObjectStyles(VtDictionary const& stageSettings, usdcc_npr::Settings* settings) const;
+
     HdUsdccNprRenderParam* _renderParam;
     HdRenderThread* _renderThread;
     HdUsdccNprRenderJob* _job;
@@ -38,6 +42,8 @@ private:
     int _lineSettingsVersion = 0;
     VtDictionary _nonStyleSettings;
     VtDictionary _stageSettings;
+    // Of the styles of objects and of who asks for them, or nothing if no object has one.
+    std::pair<int, int> _objectStylesVersion{-1, -1};
     GfMatrix4d _view{0.0}, _projection{0.0};
     GfRect2i _window;
     double _fullHeight = 0.0;

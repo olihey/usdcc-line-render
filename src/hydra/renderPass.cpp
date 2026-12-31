@@ -15,6 +15,7 @@
 #include <pxr/imaging/hd/tokens.h>
 
 #include <cmath>
+#include <map>
 
 PXR_NAMESPACE_OPEN_SCOPE
 
@@ -40,6 +41,28 @@ bool HdUsdccNprRenderPass::IsConverged() const
         if (binding.renderBuffer && !binding.renderBuffer->IsConverged())
             return false;
     return true;
+}
+
+void HdUsdccNprRenderPass::_ReadObjectStyles(VtDictionary const& stageSettings, usdcc_npr::Settings* settings) const
+{
+    const std::map<SdfPath, VtDictionary> styles = _renderParam->GetFrameStyles();
+    if (styles.empty())
+        return;
+    SdfPathSet const& bound = _baseRenderer->GetBoundStyles();
+    const HdRenderDelegate& delegate = *GetRenderIndex()->GetRenderDelegate();
+    bool isSeen = settings->frameStyle.mode != usdcc_npr::FrameStyleMode::kOff;
+    const bool isWhole = isSeen;
+    for (auto const& [id, own] : styles)
+        if (bound.count(id))
+        {
+            settings->objectStyles.emplace_back(id, HdUsdccNprReadFrameStyle(delegate, stageSettings, own));
+            isSeen = isSeen || settings->objectStyles.back().second.mode != usdcc_npr::FrameStyleMode::kOff;
+        }
+    if (!isSeen)
+        settings->objectStyles.clear();
+    // Without a style for the frame there are lines alone around the objects, as strong as they are without any.
+    else if (!isWhole)
+        settings->frameStyle.lineMix = 1.0f;
 }
 
 void HdUsdccNprRenderPass::_Execute(HdRenderPassStateSharedPtr const& renderPassState, TfTokenVector const& renderTags)
@@ -119,7 +142,16 @@ void HdUsdccNprRenderPass::_Execute(HdRenderPassStateSharedPtr const& renderPass
     frame.settings = HdUsdccNprReadSettings(*delegate, stageSettings);
     // A picture that is rendered for good has the depth and the ids of its lines alone, as a file of it says.
     frame.settings.pickSurfaces = frame.settings.pickSurfaces && isViewport;
-    const bool styleActive = frame.settings.frameStyle.mode != usdcc_npr::FrameStyleMode::kOff;
+    std::pair<int, int> objectStylesVersion{-1, -1};
+    if (_baseRenderer)
+    {
+        // Before they are read: what changes after that is seen the next time.
+        const std::pair<int, int> now{_renderParam->GetFrameStyleVersion(), _baseRenderer->GetBindingVersion()};
+        _ReadObjectStyles(stageSettings, &frame.settings);
+        if (!frame.settings.objectStyles.empty())
+            objectStylesVersion = now;
+    }
+    const bool styleActive = frame.settings.isStylized();
     if (styleActive && _baseRenderer)
         _baseRenderer->SetTerminalSceneIndex(GetRenderIndex()->GetTerminalSceneIndex());
     const int baseSceneVersion = (styleActive && _baseRenderer) ? _baseRenderer->GetSceneVersion() : 0;
@@ -131,8 +163,9 @@ void HdUsdccNprRenderPass::_Execute(HdRenderPassStateSharedPtr const& renderPass
         TF_WARN("usdcc NPR: %s", problems.c_str());
     _problems = problems;
 
-    if (settingsVersion == _settingsVersion && stageSettings == _stageSettings && window == _window &&
-        fullHeight == _fullHeight && width == _width && height == _height && renderTags == _renderTags && aovBindings == _aovBindings &&
+    if (settingsVersion == _settingsVersion && stageSettings == _stageSettings &&
+        objectStylesVersion == _objectStylesVersion && window == _window && fullHeight == _fullHeight &&
+        width == _width && height == _height && renderTags == _renderTags && aovBindings == _aovBindings &&
         files == _files)
     {
         if (sceneVersion == _sceneVersion && baseSceneVersion == _baseSceneVersion && view == _view &&
@@ -157,6 +190,7 @@ void HdUsdccNprRenderPass::_Execute(HdRenderPassStateSharedPtr const& renderPass
     _baseSceneVersion = baseSceneVersion;
     _settingsVersion = settingsVersion;
     _stageSettings = stageSettings;
+    _objectStylesVersion = objectStylesVersion;
     _view = view;
     _projection = projection;
     _window = window;

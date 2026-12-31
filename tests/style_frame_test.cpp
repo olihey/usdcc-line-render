@@ -3,10 +3,12 @@
 #include "core/pixelPalette.h"
 #include "core/styleFrame.h"
 #include "core/styleMetal.h"
+#include "core/styleMix.h"
 #include "viewport.h"
 
 #include <pxr/imaging/hd/rendererPluginRegistry.h>
 #include <pxr/usd/usdGeom/cube.h>
+#include <pxr/usd/usdGeom/xform.h>
 #include <pxr/usd/usdLux/distantLight.h>
 #include <pxr/usd/usdLux/domeLight.h>
 #include <pxr/usd/usdRender/settings.h>
@@ -634,6 +636,340 @@ int testMetalSmoke()
     return failed ? fail("smoke has edges") : 0;
 }
 
+// Two objects side by side in front of nothing: 1 on the left and 2 on the right, 40 pixels high and wide each.
+usdcc_npr::StyleBuffers makeTwoObjects(int w, int h)
+{
+    usdcc_npr::StyleBuffers b;
+    b.reset(w, h);
+    b.instanceId.assign(size_t(w) * h, -1);
+    for (int y = h / 2 - 20; y < h / 2 + 20; ++y)
+        for (int x = w / 2 - 40; x < w / 2 + 40; ++x)
+        {
+            const size_t p = size_t(y) * w + x;
+            const bool isLeft = x < w / 2;
+            const float shade = 0.3f + 0.01f * float(y - h / 2 + 20);
+            for (int c = 0; c < 3; ++c)
+            {
+                b.color[p * 4 + c] = shade * (c == (isLeft ? 0 : 2) ? 1.0f : 0.3f);
+                b.albedo[p * 3 + c] = c == (isLeft ? 0 : 2) ? 0.8f : 0.2f;
+                b.directDiffuse[p * 3 + c] = b.color[p * 4 + c];
+            }
+            b.color[p * 4 + 3] = 1.0f;
+            b.normal[p * 3 + 2] = 1.0f;
+            b.depth[p] = 0.5f;
+            b.primId[p] = isLeft ? 1 : 2;
+        }
+    return b;
+}
+
+int testObjectStyles()
+{
+    using Mode = usdcc_npr::FrameStyleMode;
+    const int w = 128, h = 96;
+    usdcc_npr::StyleBuffers b = makeTwoObjects(w, h);
+    std::vector<usdcc_npr::FrameStyleSettings> styles(3);
+    styles[1].mode = Mode::kHatching;
+    styles[2].mode = Mode::kPixel;
+    styles[2].pixel.size = 10;
+    const auto at = [&](const std::vector<uint16_t>& found, int x, int y) { return int(found[size_t(y) * w + x]); };
+
+    if (const auto found = usdcc_npr::findPixelStyles(b, styles);
+        std::any_of(found.begin(), found.end(), [](uint16_t style) { return style != 0; }))
+        return fail("objects have a style that nobody has given them");
+
+    b.objectStyles.ofPrim = {0, 1};
+    std::vector<uint16_t> found = usdcc_npr::findPixelStyles(b, styles);
+    for (size_t p = 0; p < found.size(); ++p)
+        if (found[p] != (b.primId[p] == 1 ? 1 : 0))
+            return fail("an object has not the style that it was given, or something else has it");
+
+    // Blocks are whole, also where they reach beyond the object or not quite to its edge.
+    b.objectStyles.ofPrim = {0, 1, 2};
+    found = usdcc_npr::findPixelStyles(b, styles);
+    int beyond = 0, less = 0;
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x)
+        {
+            const int cell = styles[2].pixel.size;
+            const int middleX = std::min(x / cell * cell + cell / 2, w - 1);
+            const int middleY = std::min(y / cell * cell + cell / 2, h - 1);
+            const int inMiddle = b.primId[size_t(middleY) * w + middleX];
+            const int own = b.primId[size_t(y) * w + x];
+            if ((at(found, x, y) == 2) != (inMiddle == 2))
+                return fail("a block is not whole");
+            beyond += inMiddle == 2 && own != 2;
+            less += inMiddle != 2 && own == 2;
+        }
+    std::cout << "blocks reach over " << beyond << " pixels, and leave out " << less << "\n";
+    if (beyond == 0 || less == 0)
+        return fail("no block says anything about edges");
+
+    // Instances of one prim, each with its own.
+    for (size_t p = 0; p < b.primId.size(); ++p)
+        if (b.primId[p] >= 0)
+        {
+            b.instanceId[p] = b.primId[p] - 1;
+            b.primId[p] = 4;
+        }
+    b.objectStyles = {};
+    b.objectStyles.ofInstance[4] = {0, 1};
+    found = usdcc_npr::findPixelStyles(b, styles);
+    for (size_t p = 0; p < found.size(); ++p)
+        if (found[p] != (b.instanceId[p] == 1 ? 1 : 0))
+            return fail("an instance has the style of another one");
+
+    // Around smoke with a style there is one area and not noise, and nothing behind it has that style.
+    usdcc_npr::StyleBuffers smoke = makeSmokeBuffers(160, 120, true, true);
+    smoke.objectStyles.ofPrim = {0, 0, 0, 1};
+    found = usdcc_npr::findPixelStyles(smoke, styles);
+    int changes = 0;
+    for (size_t p = 1; p < found.size(); ++p)
+        changes += found[p] != found[p - 1];
+    std::cout << "changes of style along rows of smoke: " << changes << "\n";
+    if (changes > 120 * 8 || changes == 0)
+        return fail("the style of smoke is noise, or is missing");
+    if (found[size_t(120 / 2 + 5) * 160 + 160 / 2 + 10] != 1 || found[size_t(3) * 160 + 3] != 0 ||
+        found[size_t(120 / 2) * 160 + 160 / 2] != 0)
+        return fail("smoke has not its style, or something else has it");
+
+    // Nothing but lines, which needs no GPU.
+    std::vector<usdcc_npr::FrameStyleSettings> off(2);
+    off[0].lineMix = 1.0f;
+    b.linesColor.assign(b.color.size(), 0.0f);
+    b.linesColor[size_t(w) * 4 * 10 + 3] = 1.0f;
+    const usdcc_npr::MixedResult lines = usdcc_npr::stylizeFrame(b, off, {}, true);
+    if (!lines.ok || lines.color != b.linesColor)
+        return fail("without any style there is more than the lines");
+    return 0;
+}
+
+int testMetalObjects()
+{
+    if (!usdcc_npr::metalStyleAvailable())
+        return kSkipped;
+    using Mode = usdcc_npr::FrameStyleMode;
+    const int w = 128, h = 96;
+    usdcc_npr::StyleBuffers b = makeTwoObjects(w, h);
+    std::vector<usdcc_npr::FrameStyleSettings> styles(3);
+    styles[1].mode = Mode::kHatching;
+    styles[2].mode = Mode::kPixel;
+    b.objectStyles.ofPrim = {0, 1, 2};
+    const usdcc_npr::StylizedResult hatching = usdcc_npr::stylizeFrameMetal(b, styles[1]);
+    const usdcc_npr::StylizedResult pixel = usdcc_npr::stylizeFrameMetal(b, styles[2]);
+    if (!hatching.ok || !pixel.ok)
+        return fail(hatching.ok ? pixel.error.c_str() : hatching.error.c_str());
+    // Well inside an object it is what the style makes of the whole frame, and far from both what the frame's does.
+    const auto isAsExpected = [&](const usdcc_npr::MixedResult& mixed, const std::vector<float>& around) {
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x)
+            {
+                const int dx = std::abs(x - w / 2), dy = std::abs(y - h / 2);
+                const bool isIn = dx > 8 && dx < 32 && dy < 12, isOut = dx > 48 || dy > 28;
+                const std::vector<float>& expected = isOut ? around : x < w / 2 ? hatching.color : pixel.color;
+                for (size_t c = 0; c < 4 && (isIn || isOut); ++c)
+                {
+                    const size_t i = (size_t(y) * w + x) * 4 + c;
+                    if (mixed.color[i] != expected[i])
+                        return false;
+                }
+            }
+        return true;
+    };
+    const usdcc_npr::MixedResult alone = usdcc_npr::stylizeFrame(b, styles);
+    if (!alone.ok || !isAsExpected(alone, std::vector<float>(b.color.size(), 0.0f)))
+        return fail("two objects without a style for the frame");
+    styles[0].mode = Mode::kWatercolor;
+    const usdcc_npr::StylizedResult watercolor = usdcc_npr::stylizeFrameMetal(b, styles[0]);
+    const usdcc_npr::MixedResult among = usdcc_npr::stylizeFrame(b, styles);
+    if (!among.ok || !watercolor.ok || !isAsExpected(among, watercolor.color))
+        return fail("two objects in a frame with a style");
+
+    // A palette of the picture has the colors of the object: here the shades of one color.
+    styles[0].mode = Mode::kOff;
+    styles[2].pixel.palette = usdcc_npr::PixelPalette::kPicture;
+    styles[2].pixel.colors = 3;
+    styles[2].pixel.dither = styles[2].pixel.outline = 0.0f;
+    const usdcc_npr::MixedResult own = usdcc_npr::stylizeFrame(b, styles);
+    std::set<float> blues;
+    for (int y = h / 2 - 12; y < h / 2 + 12; ++y)
+        blues.insert(own.color[(size_t(y) * w + w / 2 + 20) * 4 + 2]);
+    std::cout << "shades of one object with three colors: " << blues.size() << "\n";
+    if (!own.ok || blues.size() < 2 || blues.size() > 3)
+        return fail("the palette is not that of the object");
+    return 0;
+}
+
+// Two boxes, and two styles that nobody asks for yet.
+UsdStageRefPtr makeStyledBoxes()
+{
+    UsdStageRefPtr stage = newStage();
+    for (const auto& [name, x] : {std::pair<const char*, double>{"Left", -2.5}, {"Right", 2.5}})
+    {
+        const UsdGeomCube cube = UsdGeomCube::Define(stage, SdfPath("/World").AppendChild(TfToken(name)));
+        cube.CreateSizeAttr().Set(3.0);
+        cube.CreateDisplayColorAttr().Set(VtVec3fArray{GfVec3f(0.8f, 0.3f, 0.2f)});
+        UsdGeomXformCommonAPI(cube).SetTranslate(GfVec3d(x, 0.0, 0.0));
+    }
+    UsdLuxDomeLight::Define(stage, SdfPath("/Dome")).CreateIntensityAttr().Set(0.7f);
+    for (const char* const mode : {"pixel", "hatching"})
+        stage->DefinePrim(SdfPath("/Styles").AppendChild(TfToken(mode)), TfToken("FrameStyle"))
+            .CreateAttribute(TfToken("npr:style:mode"), SdfValueTypeNames->Token)
+            .Set(TfToken(mode));
+    UsdRenderSettings::Define(stage, SdfPath("/Render/Settings"));
+    return stage;
+}
+
+void bindFrameStyle(const UsdStageRefPtr& stage, const char* prim, const SdfPathVector& targets)
+{
+    stage->OverridePrim(SdfPath(prim)).CreateRelationship(TfToken("npr:frame:style")).SetTargets(targets);
+}
+
+// A style that nobody asks for, or one that is `off`, starts no other renderer and leaves the lines as they are.
+int testHydraUnbound()
+{
+    const UsdStageRefPtr stage = makeStyledBoxes();
+    Viewport viewport(stage, SdfPath("/Camera"));
+    const std::vector<float> plain = viewport.render().color;
+    const UsdStageRefPtr without = makeStyledBoxes();
+    without->RemovePrim(SdfPath("/Styles"));
+    check(Viewport(without, SdfPath("/Camera")).render().color == plain, "a style that nobody asks for does nothing");
+    stage->GetPrimAtPath(SdfPath("/Styles/pixel")).GetAttribute(TfToken("npr:style:mode")).Set(TfToken("off"));
+    bindFrameStyle(stage, "/World/Left", {SdfPath("/Styles/pixel")});
+    check(viewport.render().color == plain, "nor does one that is off");
+    bindFrameStyle(stage, "/World/Left", {SdfPath("/Styles/None")});
+    check(viewport.render().color == plain, "nor one that is not there");
+    if (!HdRendererPluginRegistry::GetInstance().GetOrCreateRendererPlugin(TfToken("HdUcrRendererPlugin")))
+    {
+        bindFrameStyle(stage, "/World/Left", {SdfPath("/Styles/hatching")});
+        check(viewport.render().color == plain, "without usdcc Render there are the lines alone");
+    }
+    return failures > 0;
+}
+
+// The opaque pixels of the left and of the right half.
+std::pair<int, int> countFilled(const std::vector<float>& color)
+{
+    std::pair<int, int> filled;
+    for (int y = 0; y < kSize; ++y)
+        for (int x = 0; x < kSize; ++x)
+            if (const float* const px = &color[size_t(y * kSize + x) * 4]; px[3] > 0.5f && px[0] > 0.05f)
+                ++(x < kSize / 2 ? filled.first : filled.second);
+    return filled;
+}
+
+bool isSame(const std::vector<float>& a, const std::vector<float>& b)
+{
+    double sum = 0.0;
+    for (size_t i = 0; i < a.size(); ++i)
+        sum += std::abs(double(a[i]) - double(b[i]));
+    return sum / double(a.size()) < 0.002;
+}
+
+// Every edit gives the picture that a new viewport has of the same stage.
+int testHydraObjects()
+{
+    if (!HdRendererPluginRegistry::GetInstance().GetOrCreateRendererPlugin(TfToken("HdUcrRendererPlugin")))
+        return kSkipped;
+    const UsdStageRefPtr stage = makeStyledBoxes();
+    const auto prepare = [](Viewport& viewport) {
+        viewport.set("npr:style:baseSamples", VtValue(16));
+        viewport.set("npr:style:baseDenoise", VtValue(false));
+    };
+    Viewport viewport(stage, SdfPath("/Camera"));
+    prepare(viewport);
+    viewport.activate("/Render/Settings");
+    const std::vector<float> plain = viewport.render().color;
+    std::vector<float> last = plain;
+    const auto edit = [&](const char* what, bool changes) {
+        const std::vector<float> now = viewport.render().color;
+        Viewport fresh(stage, SdfPath("/Camera"));
+        prepare(fresh);
+        fresh.activate("/Render/Settings");
+        check(isSame(now, fresh.render().color), std::string(what) + ": as if it had been so from the start");
+        check(isSame(now, last) != changes, changes ? "  and it shows" : "  and it looks as before");
+        last = now;
+        return countFilled(now);
+    };
+    const SdfPath pixel("/Styles/pixel"), hatching("/Styles/hatching");
+
+    bindFrameStyle(stage, "/World/Left", {pixel});
+    const std::pair<int, int> left = edit("one object has a style", true);
+    check(left.first > 1000 && left.second == 0, "only that one is filled");
+    const std::vector<float> one = last;
+    bindFrameStyle(stage, "/World/Right", {hatching});
+    const std::pair<int, int> both = edit("the other one has another", true);
+    check(both.first == left.first && both.second > 1000, "both are filled");
+    stage->GetPrimAtPath(pixel).CreateAttribute(TfToken("npr:style:pixel:size"), SdfValueTypeNames->Int).Set(13);
+    edit("a style changes", true);
+    stage->GetPrimAtPath(pixel).GetAttribute(TfToken("npr:style:pixel:size")).Clear();
+    bindFrameStyle(stage, "/World/Right", {});
+    edit("a relationship without a target", true);
+    check(isSame(last, one), "it is as before that");
+    bindFrameStyle(stage, "/World", {hatching});
+    edit("a style from above", false);
+    stage->GetPrimAtPath(SdfPath("/World/Right")).RemoveProperty(TfToken("npr:frame:style"));
+    edit("that the object no longer refuses", true);
+    const UsdAttribute mode = stage->GetPrimAtPath(SdfPath("/Render/Settings"))
+                                  .CreateAttribute(TfToken("npr:style:mode"), SdfValueTypeNames->Token);
+    bindFrameStyle(stage, "/World", {});
+    mode.Set(TfToken("watercolor"));
+    const std::pair<int, int> among = edit("a style for the frame", true);
+    check(among.second > 1000, "which an object without its own follows");
+    // The style of the frame leaves no gap but this one.
+    stage->GetPrimAtPath(pixel).GetAttribute(TfToken("npr:style:mode")).Set(TfToken("off"));
+    check(edit("a style that is off", true).first < among.first - 500, "leaves its object out");
+    mode.Set(TfToken("off"));
+    edit("nothing has a style", true);
+    check(isSame(last, plain), "there are the lines alone again");
+    stage->GetPrimAtPath(pixel).GetAttribute(TfToken("npr:style:mode")).Set(TfToken("pixel"));
+    edit("and one again", true);
+    stage->RemovePrim(pixel);
+    edit("its style is gone", true);
+    check(isSame(last, plain), "there are the lines alone once more");
+    return failures > 0;
+}
+
+// Native instances share the prims below them, and each has the style of its own place. So do those in instances.
+int testHydraInstances()
+{
+    if (!HdRendererPluginRegistry::GetInstance().GetOrCreateRendererPlugin(TfToken("HdUcrRendererPlugin")))
+        return kSkipped;
+    const auto draw = [](bool instanceable, bool nested) {
+        const UsdStageRefPtr stage = makeStyledBoxes();
+        stage->RemovePrim(SdfPath("/World"));
+        const UsdPrim asset = stage->CreateClassPrim(SdfPath("/Asset"));
+        const UsdGeomCube cube = UsdGeomCube::Define(stage, SdfPath("/Asset/Box"));
+        cube.CreateSizeAttr().Set(3.0);
+        const UsdPrim outer = stage->CreateClassPrim(SdfPath("/Outer"));
+        const UsdPrim inner = stage->DefinePrim(SdfPath("/Outer/Inner"), TfToken("Xform"));
+        inner.GetReferences().AddInternalReference(asset.GetPath());
+        inner.SetInstanceable(instanceable);
+        const char* const styles[] = {"pixel", "hatching"};
+        for (int i = 0; i < 2; ++i)
+        {
+            const SdfPath path = SdfPath("/World").AppendChild(TfToken(i == 0 ? "Left" : "Right"));
+            const UsdGeomXform place = UsdGeomXform::Define(stage, path);
+            place.GetPrim().GetReferences().AddInternalReference((nested ? outer : asset).GetPath());
+            place.GetPrim().SetInstanceable(instanceable);
+            UsdGeomXformCommonAPI(place).SetTranslate(GfVec3d(i == 0 ? -2.5 : 2.5, 0.0, 0.0));
+            // One box in a box of each has one style: the ids don't say which outer one a pixel shows.
+            bindFrameStyle(stage, path.GetText(), {SdfPath("/Styles").AppendChild(TfToken(styles[nested ? 0 : i]))});
+        }
+        Viewport viewport(stage, SdfPath("/Camera"));
+        viewport.set("npr:style:baseSamples", VtValue(16));
+        viewport.set("npr:style:baseDenoise", VtValue(false));
+        return viewport.render().color;
+    };
+    for (const bool nested : {false, true})
+    {
+        const std::vector<float> plain = draw(false, nested), instanced = draw(true, nested);
+        const std::pair<int, int> filled = countFilled(instanced);
+        check(filled.first > 1000 && filled.second > 1000, "both instances are filled");
+        check(isSame(plain, instanced), nested ? "nested instances look as prims do" : "instances look as prims do");
+    }
+    return failures > 0;
+}
+
 int testHydraUcr(const std::string& modeStr)
 {
     if (!HdRendererPluginRegistry::GetInstance().GetOrCreateRendererPlugin(TfToken("HdUcrRendererPlugin")))
@@ -714,7 +1050,7 @@ int testHydraSwitch()
 int main(int argc, char** argv)
 {
     if (argc < 2)
-        return fail("usage: style_frame_test <metal_watercolor|metal_painterly|metal_all_styles|metal_smoke|palette|metal_pixel|metal_hatching|settle_volumes|hydra_switch|metal_stylit|hydra_watercolor|hydra_painterly|hydra_stylit|hydra_mode <mode>>");
+        return fail("usage: style_frame_test <metal_watercolor|metal_painterly|metal_all_styles|metal_smoke|palette|metal_pixel|metal_hatching|settle_volumes|object_styles|metal_objects|hydra_unbound|hydra_objects|hydra_instances|hydra_switch|metal_stylit|hydra_watercolor|hydra_painterly|hydra_stylit|hydra_mode <mode>>");
     const std::string which = argv[1];
     if (which == "metal_watercolor")
         return testMetalWatercolor();
@@ -734,6 +1070,16 @@ int main(int argc, char** argv)
         return testSettleVolumes();
     if (which == "metal_smoke")
         return testMetalSmoke();
+    if (which == "object_styles")
+        return testObjectStyles();
+    if (which == "metal_objects")
+        return testMetalObjects();
+    if (which == "hydra_unbound")
+        return testHydraUnbound();
+    if (which == "hydra_objects")
+        return testHydraObjects();
+    if (which == "hydra_instances")
+        return testHydraInstances();
     if (which == "hydra_switch")
         return testHydraSwitch();
     if (which == "hydra_watercolor")

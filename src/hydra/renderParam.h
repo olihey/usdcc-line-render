@@ -4,6 +4,7 @@
 #include "core/scene.h"
 
 #include <pxr/pxr.h>
+#include <pxr/base/vt/dictionary.h>
 #include <pxr/imaging/hd/renderDelegate.h>
 #include <pxr/imaging/hd/renderThread.h>
 
@@ -13,6 +14,7 @@
 #include <map>
 #include <mutex>
 #include <set>
+#include <utility>
 
 PXR_NAMESPACE_OPEN_SCOPE
 
@@ -65,6 +67,27 @@ public:
     void AddCarried(int count) { _carried += count; }
     bool HasCarried() const { return _carried.load() > 0; }
 
+    // What each FrameStyle prim says, by the names of the settings. The lines have nothing to do with it, so the scene
+    // stays as it is.
+    void SetFrameStyle(SdfPath const& id, VtDictionary values)
+    {
+        std::lock_guard<std::mutex> lock(_frameStylesMutex);
+        _frameStyles[id] = std::move(values);
+        ++_frameStyleVersion;
+    }
+    void RemoveFrameStyle(SdfPath const& id)
+    {
+        std::lock_guard<std::mutex> lock(_frameStylesMutex);
+        _frameStyles.erase(id);
+        ++_frameStyleVersion;
+    }
+    std::map<SdfPath, VtDictionary> GetFrameStyles() const
+    {
+        std::lock_guard<std::mutex> lock(_frameStylesMutex);
+        return _frameStyles;
+    }
+    int GetFrameStyleVersion() const { return _frameStyleVersion.load(); }
+
     // The texture coordinates that a material asks its meshes for, or an empty name for none. True if meshes must be
     // read again, as one has asked for this material and got another answer.
     bool SetCoordinates(SdfPath const& material, TfToken const& name)
@@ -98,6 +121,9 @@ private:
     std::atomic<uint64_t> _sampling{0};
     std::atomic<bool> _materialsShown{false}, _materialsAsked{false};
     std::atomic<int> _unreadMaterials{0}, _readMaterials{0}, _carried{0};
+    std::atomic<int> _frameStyleVersion{0};
+    mutable std::mutex _frameStylesMutex;
+    std::map<SdfPath, VtDictionary> _frameStyles;
     std::mutex _coordinatesMutex;
     std::map<SdfPath, TfToken> _coordinates;  // by material
     std::set<SdfPath> _asked;                 // the materials that meshes have been read with

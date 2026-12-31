@@ -1,6 +1,7 @@
 # The line pipeline: edges, visibility, rasterizing. No Hydra headers here.
 set(_usdcc_npr_style_sources
     core/styleFrame.cpp
+    core/styleMix.cpp
 )
 if(APPLE)
     list(APPEND _usdcc_npr_style_sources
@@ -110,6 +111,7 @@ add_library(hdUsdccNpr SHARED
     hydra/renderSettings.cpp
     hydra/renderProducts.cpp
     hydra/baseRenderer.cpp
+    hydra/frameStyle.cpp
     hydra/material.cpp
     hydra/mesh.cpp
     hydra/instancer.cpp

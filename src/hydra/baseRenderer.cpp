@@ -1,5 +1,7 @@
 #include "hydra/baseRenderer.h"
 
+#include "hydra/frameStyle.h"
+
 #include <pxr/base/gf/vec3f.h>
 #include <pxr/base/gf/vec3i.h>
 #include <pxr/base/gf/vec4f.h>
@@ -7,6 +9,8 @@
 #include <pxr/base/tf/staticTokens.h>
 #include <pxr/base/work/loops.h>
 #include <pxr/imaging/cameraUtil/framing.h>
+#include <pxr/imaging/hd/instancedBySchema.h>
+#include <pxr/imaging/hd/instancerTopologySchema.h>
 #include <pxr/imaging/hd/rendererPluginRegistry.h>
 #include <pxr/imaging/hd/sceneIndexPluginRegistry.h>
 #include <pxr/imaging/hd/tokens.h>
@@ -16,7 +20,9 @@
 #include <chrono>
 #include <cmath>
 #include <cstring>
+#include <functional>
 #include <iterator>
+#include <map>
 
 PXR_NAMESPACE_OPEN_SCOPE
 
@@ -242,6 +248,7 @@ bool HdUsdccNprBaseRenderer::_AllocatePool(BufferPool* pool, const char* prefix,
         {_tokens->Neye, HdFormatFloat32Vec3},
         {HdAovTokens->depth, HdFormatFloat32},
         {HdAovTokens->primId, HdFormatInt32},
+        {HdAovTokens->instanceId, HdFormatInt32},
     };
     if (needLpes)
     {
@@ -281,6 +288,96 @@ std::vector<int32_t> HdUsdccNprBaseRenderer::_VolumeIds() const
     return ids;
 }
 
+SdfPathSet const& HdUsdccNprBaseRenderer::GetBoundStyles()
+{
+    HdSceneIndexBaseRefPtr scene;
+    {
+        std::lock_guard<std::mutex> lock(_sceneIndexMutex);
+        scene = _terminalSceneIndex;
+    }
+    if (const int version = _bindingVersion.load(); version != _boundVersion)
+    {
+        _boundStyles = scene ? HdUsdccNprFindFrameBindings(*scene) : SdfPathSet();
+        _boundVersion = version;
+    }
+    return _boundStyles;
+}
+
+usdcc_npr::ObjectStyles HdUsdccNprBaseRenderer::FindObjectStyles(SdfPathVector const& styles)
+{
+    std::lock_guard<std::mutex> lock(_renderMutex);
+    return _FindObjectStyles(styles);
+}
+
+usdcc_npr::ObjectStyles HdUsdccNprBaseRenderer::_FindObjectStyles(SdfPathVector const& styles) const
+{
+    usdcc_npr::ObjectStyles found;
+    if (styles.empty() || !_attachedSceneIndex || !_ucrRenderIndex)
+        return found;
+    HdSceneIndexBase const& scene = *_attachedSceneIndex;
+    // One that is no FrameStyle asks for nothing.
+    const auto placeOf = [&](SdfPath const& style) {
+        const auto place = std::find(styles.begin(), styles.end(), style);
+        return place == styles.end() ? 0 : int(place - styles.begin()) + 1;
+    };
+
+    // The styles of the instances that a prim is in, one after the other, or one for all of them. A prim in a native
+    // instance can't inherit from where that is, and an instance in another one goes by the outer one if it says
+    // nothing itself: the ids don't tell which of those a pixel shows, so that only counts if they all agree.
+    std::map<SdfPath, std::vector<int>> known;
+    const std::function<std::vector<int>(SdfPath const&)> ofInstances =
+        [&](SdfPath const& path) -> std::vector<int> {
+        const HdInstancedBySchema instancedBy = HdInstancedBySchema::GetFromParent(scene.GetPrim(path).dataSource);
+        HdPathArrayDataSourceHandle const paths = instancedBy ? instancedBy.GetPaths() : nullptr;
+        const VtArray<SdfPath> instancers = paths ? paths->GetTypedValue(0.0f) : VtArray<SdfPath>();
+        if (instancers.empty())
+            return {0};
+        const SdfPath instancer = instancers.cfront();
+        // Nothing yet for one that is instanced by itself, which no scene should have.
+        const auto [entry, isNew] = known.emplace(instancer, std::vector<int>{0});
+        if (!isNew)
+            return entry->second;
+        const SdfPath own = HdUsdccNprReadFrameBinding(scene, instancer);
+        std::vector<int> outer = own.IsEmpty() ? ofInstances(instancer) : std::vector<int>{placeOf(own)};
+        const bool agrees = std::all_of(outer.begin(), outer.end(), [&](int style) { return style == outer[0]; });
+        const int above = agrees && !outer.empty() ? outer[0] : 0;
+        std::vector<int> all;
+        const HdInstancerTopologySchema topology =
+            HdInstancerTopologySchema::GetFromParent(scene.GetPrim(instancer).dataSource);
+        if (HdPathArrayDataSourceHandle const source = topology ? topology.GetInstanceLocations() : nullptr)
+        {
+            const VtArray<SdfPath> locations = source->GetTypedValue(0.0f);
+            for (SdfPath const& location : locations.AsConst())
+            {
+                const SdfPath style = HdUsdccNprReadFrameBinding(scene, location);
+                all.push_back(style.IsEmpty() ? above : placeOf(style));
+            }
+        }
+        if (std::all_of(all.begin(), all.end(), [&](int style) { return style == all[0]; }))
+            all.assign(1, all.empty() ? above : all[0]);
+        known[instancer] = all;
+        return all;
+    };
+
+    for (SdfPath const& path : _ucrRenderIndex->GetRprimIds())
+    {
+        const int id = _ucrRenderIndex->GetRprim(path)->GetPrimId();
+        if (id < 0)
+            continue;
+        const SdfPath own = HdUsdccNprReadFrameBinding(scene, path);
+        const std::vector<int> all = own.IsEmpty() ? ofInstances(path) : std::vector<int>{placeOf(own)};
+        if (all.size() > 1)
+            found.ofInstance[id] = all;
+        else if (all[0] != 0)
+        {
+            if (found.ofPrim.size() <= size_t(id))
+                found.ofPrim.resize(size_t(id) + 1, 0);
+            found.ofPrim[size_t(id)] = all[0];
+        }
+    }
+    return found;
+}
+
 void HdUsdccNprBaseRenderer::_CopyPoolToBuffers(const BufferPool& pool, usdcc_npr::StyleBuffers* out) const
 {
     static std::atomic<uint64_t> nextGeneration{1};
@@ -307,6 +404,8 @@ void HdUsdccNprBaseRenderer::_CopyPoolToBuffers(const BufferPool& pool, usdcc_np
             CopyFloatBuffer(slot.buffer, 1, &out->depth);
         else if (slot.name == HdAovTokens->primId)
             CopyIntBuffer(slot.buffer, &out->primId);
+        else if (slot.name == HdAovTokens->instanceId)
+            CopyIntBuffer(slot.buffer, &out->instanceId);
         else if (slot.name == _tokens->lpeDirectDiffuse)
             CopyFloatBuffer(slot.buffer, 3, &out->directDiffuse);
         else if (slot.name == _tokens->lpeIndirectDiffuse)
@@ -317,7 +416,7 @@ void HdUsdccNprBaseRenderer::_CopyPoolToBuffers(const BufferPool& pool, usdcc_np
 }
 
 bool HdUsdccNprBaseRenderer::Render(HdRenderPassStateSharedPtr const& sourcePassState, TfTokenVector const& renderTags,
-                                    int width, int height, const usdcc_npr::FrameStyleSettings& styleSettings,
+                                    int width, int height, const usdcc_npr::Settings& settings,
                                     bool isViewport, const std::function<bool()>& cancelled,
                                     usdcc_npr::StyleBuffers* outBuffers, const ProgressCallback& onProgress)
 {
@@ -332,7 +431,11 @@ bool HdUsdccNprBaseRenderer::Render(HdRenderPassStateSharedPtr const& sourcePass
     if (!_EnsureInitialized(terminalSceneIndex))
         return false;
 
-    const bool needLpes = usdcc_npr::frameStyleNeedsLpes(styleSettings.mode);
+    const usdcc_npr::FrameStyleSettings& styleSettings = settings.frameStyle;
+    SdfPathVector objectStyles;
+    for (auto const& style : settings.objectStyles)
+        objectStyles.push_back(style.first);
+    const bool needLpes = settings.needsLpes();
     const int samples = std::clamp(styleSettings.baseSamples, 1, 4096);
     const GfMatrix4d view = sourcePassState->GetWorldToViewMatrix();
     const GfMatrix4d projection = sourcePassState->GetProjectionMatrix();
@@ -376,7 +479,7 @@ bool HdUsdccNprBaseRenderer::Render(HdRenderPassStateSharedPtr const& sourcePass
                 binding.clearValue = VtValue(GfVec4f(0.0f));
             else if (slot.name == HdAovTokens->depth)
                 binding.clearValue = VtValue(1.0f);
-            else if (slot.name == HdAovTokens->primId)
+            else if (slot.name == HdAovTokens->primId || slot.name == HdAovTokens->instanceId)
                 binding.clearValue = VtValue(-1);
             else
                 binding.clearValue = VtValue(GfVec3f(0.0f));
@@ -448,6 +551,7 @@ bool HdUsdccNprBaseRenderer::Render(HdRenderPassStateSharedPtr const& sourcePass
 
             usdcc_npr::StyleBuffers previewBuffers;
             previewBuffers.volumeIds = _VolumeIds();
+            previewBuffers.objectStyles = _FindObjectStyles(objectStyles);
             _CopyPoolToBuffers(_previewPool, &previewBuffers);
             onProgress(previewBuffers, 1, false);
         }
@@ -470,6 +574,7 @@ bool HdUsdccNprBaseRenderer::Render(HdRenderPassStateSharedPtr const& sourcePass
     auto passState = makePassState(width, height, false, _fullPool);
     _ucrDelegate->Update();
     outBuffers->volumeIds = _VolumeIds();
+    outBuffers->objectStyles = _FindObjectStyles(objectStyles);
 
     // Progressive sample milestones in viewport mode (e.g., 4 -> 12 -> final).
     static const int kMilestones[] = {4, 12, 32, 64, 128};

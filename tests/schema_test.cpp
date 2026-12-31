@@ -111,10 +111,11 @@ void testGenerated()
             if (!same)
                 check(false, schema + "." + name + ": run tools/generate_schemas.py");
         }
-        // A LineStyle has those of the schemas that are built in.
-        check(schema == "LineStyle" ? !declared.empty() : declared.empty(), schema + " has nothing else");
+        // These have those of the schemas that are built in.
+        const bool hasBuiltIn = schema == "LineStyle" || schema == "FrameStyle" || schema == "LineFrameStyleAPI";
+        check(hasBuiltIn ? !declared.empty() : declared.empty(), schema + " has nothing else");
     }
-    check(schemas == 13, "all of them: " + std::to_string(schemas));
+    check(schemas == 16, "all of them: " + std::to_string(schemas));
 }
 
 // Every name the renderer knows is in a schema, and every name in a schema is one it knows.
@@ -123,7 +124,8 @@ void testNames()
     std::printf("-- the names\n");
     std::set<std::string> known, relationships;
     // What is no attribute of a style: names in Hydra, and the values of tokens.
-    const std::set<TfToken> other = {_style->lineStyle,    _style->npr,          _style->lineBinding, _style->motion,
+    const std::set<TfToken> other = {_style->lineStyle,    _style->frameStyle,   _style->frameStyleBinding,
+                                     _style->npr,          _style->lineBinding, _style->motion,
                                      _style->motionJoints, _style->motionFigure, _style->ink,         _style->pencil,
                                      _style->oil,          _style->watercolor,   _style->pastel,      _style->crayon,
                                      _style->airbrush,     _style->none,         _style->lines,       _style->multiples,
@@ -149,6 +151,13 @@ void testNames()
         relationships.insert("npr:" + kinds.back() + ":style");
     }
     check(names("LineStyleBindingAPI") == relationships, "of the relationships");
+    check(names("FrameStyleBindingAPI") == std::set<std::string>{"npr:" + _style->frameStyleBinding.GetString()},
+          "of the relationship for a frame style");
+    std::set<std::string> ofFrame = names("FrameStyle");
+    check(ofFrame == names("FrameLookAPI") && !ofFrame.empty(), "of a frame style's attributes");
+    for (const TfToken& token : {_settings->styleBaseSamples, _settings->styleBaseDenoise, _settings->styleLineMix})
+        check(ofFrame.insert(token.GetString()).second, token.GetString() + " is for the whole frame only");
+    check(ofFrame == names("LineFrameStyleAPI"), "and the settings have all of them");
     check(names("LineMotionAPI") == std::set<std::string>{"npr:motion", "npr:motion:joints", "npr:motion:length",
                                                           "npr:motion:lead", "npr:motion:smearThreshold"},
           "of a prim's motion");
@@ -345,9 +354,10 @@ void testUnset()
     };
     apply(world, "LineStyleBindingAPI");
     apply(world, "LineMotionAPI");
+    apply(world, "FrameStyleBindingAPI");
     check(viewport.render().color == plain, "applying the schemas for a prim changes nothing");
     for (const char* const api : {"LineLookAPI", "LineHandAPI", "LineDryMediaAPI", "LinePaintAPI", "LineSettingsAPI",
-                                  "LinePaperAPI", "LineMotionSettingsAPI", "LineFrameStyleAPI"})
+                                  "LinePaperAPI", "LineMotionSettingsAPI", "LineFrameStyleAPI", "FrameLookAPI"})
         apply(settings, api);
     for (const char* const kind : {"outline", "border", "hidden", "motion", "reflection"})
         check(settings.ApplyAPI(TfToken("LineTypeAPI"), TfToken(kind)), std::string("LineTypeAPI:") + kind);

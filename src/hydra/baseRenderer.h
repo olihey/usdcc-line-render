@@ -3,11 +3,14 @@
 #pragma once
 
 #include "core/styleFrame.h"
+#include "hydra/lineStyle.h"
 
 #include <pxr/pxr.h>
 #include <pxr/base/gf/matrix4d.h>
 #include <pxr/base/vt/dictionary.h>
+#include <pxr/imaging/hd/dataSourceLocator.h>
 #include <pxr/imaging/hd/pluginRenderDelegateUniqueHandle.h>
+#include <pxr/imaging/hd/primvarsSchema.h>
 #include <pxr/imaging/hd/renderBuffer.h>
 #include <pxr/imaging/hd/renderIndex.h>
 #include <pxr/imaging/hd/renderPass.h>
@@ -38,16 +41,25 @@ public:
     // Must be called when hdUsdccNpr receives its terminal scene index.
     void SetTerminalSceneIndex(HdSceneIndexBaseRefPtr const& terminalSceneIndex);
 
-    // Increments whenever any prim (including lights/materials) changes in the terminal scene index.
+    // Increments whenever any prim (including lights/materials) changes in the terminal scene index. Not for what only
+    // the lines and the styles go by.
     int GetSceneVersion() const { return _sceneVersion.load(); }
+
+    // Increments whenever other prims may ask for other FrameStyles.
+    int GetBindingVersion() const { return _bindingVersion.load(); }
+    // The FrameStyles that prims ask for. Not while another thread asks the same.
+    SdfPathSet const& GetBoundStyles();
+    // Which of `styles` each object has that Render() has drawn, the first one being 1.
+    usdcc_npr::ObjectStyles FindObjectStyles(SdfPathVector const& styles);
 
     // Callback invoked on progressive milestones in viewport mode (buffers may be half-res on the initial preview).
     using ProgressCallback = std::function<void(const usdcc_npr::StyleBuffers& buffers, int samples, bool isFinal)>;
 
     // Renders the shaded base frame + G-buffer + LPEs using hdUcr.
+    // The buffers say which of the settings' `objectStyles` each object has.
     // Returns false if cancelled or if hdUcr is unavailable (logs a warning once).
     bool Render(HdRenderPassStateSharedPtr const& sourcePassState, TfTokenVector const& renderTags, int width,
-                int height, const usdcc_npr::FrameStyleSettings& styleSettings, bool isViewport,
+                int height, const usdcc_npr::Settings& settings, bool isViewport,
                 const std::function<bool()>& cancelled, usdcc_npr::StyleBuffers* outBuffers,
                 const ProgressCallback& onProgress = {});
 
@@ -55,7 +67,10 @@ private:
     class VersionObserver final : public HdSceneIndexObserver
     {
     public:
-        explicit VersionObserver(std::atomic<int>* version) : _version(version) {}
+        VersionObserver(std::atomic<int>* version, std::atomic<int>* bindingVersion)
+            : _version(version), _bindingVersion(bindingVersion)
+        {
+        }
         static bool _IsSceneContent(const HdSceneIndexBase& sender, SdfPath const& path)
         {
             if (path.IsEmpty() || path == SdfPath::AbsoluteRootPath())
@@ -65,10 +80,23 @@ private:
                 return false;
             const TfToken type = sender.GetPrim(path).primType;
             return type != HdPrimTypeTokens->renderSettings && type != HdPrimTypeTokens->camera &&
-                   type != HdPrimTypeTokens->renderBuffer;
+                   type != HdPrimTypeTokens->renderBuffer && type != HdUsdccNprLineTokens->lineStyle &&
+                   type != HdUsdccNprLineTokens->frameStyle;
+        }
+        // Whether nothing has changed but the styles that a prim asks for. The base render has none of them.
+        static bool _IsBinding(HdDataSourceLocatorSet const& locators)
+        {
+            static const HdDataSourceLocator binding(HdUsdccNprLineTokens->lineBinding);
+            static const HdDataSourceLocator primvar =
+                HdPrimvarsSchema::GetDefaultLocator().Append(HdUsdccNprLineTokens->lineBinding);
+            for (HdDataSourceLocator const& locator : locators)
+                if (!locator.HasPrefix(binding) && !locator.HasPrefix(primvar))
+                    return false;
+            return true;
         }
         void PrimsAdded(const HdSceneIndexBase& sender, const AddedPrimEntries& entries) override
         {
+            ++(*_bindingVersion);
             for (const auto& e : entries)
                 if (_IsSceneContent(sender, e.primPath))
                 {
@@ -78,6 +106,7 @@ private:
         }
         void PrimsRemoved(const HdSceneIndexBase&, const RemovedPrimEntries& entries) override
         {
+            ++(*_bindingVersion);
             for (const auto& e : entries)
             {
                 const std::string& s = e.primPath.GetString();
@@ -90,17 +119,29 @@ private:
         }
         void PrimsDirtied(const HdSceneIndexBase& sender, const DirtiedPrimEntries& entries) override
         {
+            static const HdDataSourceLocator binding(HdUsdccNprLineTokens->lineBinding);
             for (const auto& e : entries)
-                if (_IsSceneContent(sender, e.primPath))
+                if (e.dirtyLocators.Intersects(binding))
+                {
+                    ++(*_bindingVersion);
+                    break;
+                }
+            for (const auto& e : entries)
+                if (!_IsBinding(e.dirtyLocators) && _IsSceneContent(sender, e.primPath))
                 {
                     ++(*_version);
                     return;
                 }
         }
-        void PrimsRenamed(const HdSceneIndexBase&, const RenamedPrimEntries&) override { ++(*_version); }
+        void PrimsRenamed(const HdSceneIndexBase&, const RenamedPrimEntries&) override
+        {
+            ++(*_version);
+            ++(*_bindingVersion);
+        }
 
     private:
         std::atomic<int>* _version;
+        std::atomic<int>* _bindingVersion;
     };
 
     struct AovSlot
@@ -143,6 +184,7 @@ private:
     bool _AllocatePool(BufferPool* pool, const char* prefix, int width, int height, bool needLpes);
     // Of the volumes in the render index, sorted.
     std::vector<int32_t> _VolumeIds() const;
+    usdcc_npr::ObjectStyles _FindObjectStyles(SdfPathVector const& styles) const;
     void _CopyPoolToBuffers(const BufferPool& pool, usdcc_npr::StyleBuffers* out) const;
     void _SetUcrSettingIfChanged(TfToken const& key, VtValue const& value);
 
@@ -150,7 +192,11 @@ private:
     std::mutex _sceneIndexMutex;
     HdSceneIndexBaseRefPtr _terminalSceneIndex;
     std::atomic<int> _sceneVersion{1};
-    VersionObserver _observer{&_sceneVersion};
+    std::atomic<int> _bindingVersion{1};
+    VersionObserver _observer{&_sceneVersion, &_bindingVersion};
+    // As of the version beside it.
+    SdfPathSet _boundStyles;
+    int _boundVersion = 0;
 
     // Protects hdUcr render state on the render thread.
     std::mutex _renderMutex;

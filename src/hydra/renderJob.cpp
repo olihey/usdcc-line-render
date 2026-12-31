@@ -1,6 +1,6 @@
 #include "hydra/renderJob.h"
 
-#include "core/styleMetal.h"
+#include "core/styleMix.h"
 #include "hydra/renderBuffer.h"
 #include "hydra/renderSettings.h"
 
@@ -52,6 +52,20 @@ GfVec4f ClearColor(VtValue const& value)
     return GfVec4f(0.0f);
 }
 
+// A style for a smaller picture of the same: what it says in pixels is `scale` times as long.
+usdcc_npr::FrameStyleSettings ScaleStyle(usdcc_npr::FrameStyleSettings const& style, float scale)
+{
+    usdcc_npr::FrameStyleSettings scaled = style;
+    scaled.brushSize = std::max(1.0f, style.brushSize * scale);
+    scaled.paperScale = std::max(0.5f, style.paperScale * scale);
+    scaled.pixel.size = std::max(1, int(std::lround(float(style.pixel.size) * scale)));
+    scaled.hatching.spacing = style.hatching.spacing * scale;
+    scaled.hatching.width = style.hatching.width * scale;
+    scaled.stylitPatchScale = std::clamp(style.stylitPatchScale / scale, 0.25f, 4.0f);
+    scaled.stylitPreview = true;
+    return scaled;
+}
+
 // The file is whole or, when something goes wrong, as it was.
 bool WriteFile(std::string const& path, std::string const& text)
 {
@@ -83,7 +97,20 @@ void HdUsdccNprRenderJob::Run(HdRenderThread* renderThread)
     const auto cancelled = [renderThread] { return renderThread->IsStopRequested(); };
     const auto draw = [&] {
         const usdcc_npr::FrameStyleSettings& fs = _frame.settings.frameStyle;
-        const bool styleActive = (fs.mode != usdcc_npr::FrameStyleMode::kOff && _baseRenderer != nullptr);
+        const bool styleActive = _frame.settings.isStylized() && _baseRenderer != nullptr;
+        // That of the frame, and then those of objects.
+        std::vector<usdcc_npr::FrameStyleSettings> frameStyles = {fs};
+        SdfPathVector objectStyles;
+        for (auto const& [id, style] : _frame.settings.objectStyles)
+        {
+            objectStyles.push_back(id);
+            frameStyles.push_back(style);
+        }
+        // Around objects with a style of their own the sheet of paper may show. It is below them, and not between them
+        // and their lines.
+        const bool hasPaperBelow = styleActive && !objectStyles.empty() && _frame.settings.styles.paper.show;
+        usdcc_npr::Frame linesFrame = _frame;
+        linesFrame.settings.styles.paper.show = _frame.settings.styles.paper.show && !hasPaperBelow;
         const bool needLines = !styleActive || fs.lineMix > 0.0f || !_files.empty() || _frame.inParts;
 
         LinesCacheKey linesKey;
@@ -100,6 +127,7 @@ void HdUsdccNprRenderJob::Run(HdRenderThread* renderThread)
         linesKey.time = _frame.time;
         linesKey.inParts = _frame.inParts;
         linesKey.pickSurfaces = _frame.settings.pickSurfaces;
+        linesKey.hasPaper = linesFrame.settings.styles.paper.show;
 
         const bool linesCacheHit = styleActive && needLines && _hasLinesCache && (linesKey == _cachedLinesKey);
 
@@ -122,7 +150,7 @@ void HdUsdccNprRenderJob::Run(HdRenderThread* renderThread)
             baseKey.baseSamples = fs.baseSamples;
             baseKey.baseDenoise = fs.baseDenoise;
             baseKey.seed = fs.seed;
-            baseKey.needLpes = usdcc_npr::frameStyleNeedsLpes(fs.mode);
+            baseKey.needLpes = _frame.settings.needsLpes();
 
             const bool baseCacheHit =
                 _hasBaseCache && (baseKey == _cachedBaseKey) && _styleBuffers.width == _frame.width &&
@@ -152,7 +180,8 @@ void HdUsdccNprRenderJob::Run(HdRenderThread* renderThread)
             {
                 // Run lines concurrently on a worker thread while hdUcr traces on GPU!
                 linesFuture = std::async(std::launch::async, [&] {
-                    const bool ok = usdcc_npr::render(*_scene, _frame, cancelled, &asyncLinesImage, &asyncLinesStats);
+                    const bool ok =
+                        usdcc_npr::render(*_scene, linesFrame, cancelled, &asyncLinesImage, &asyncLinesStats);
                     if (ok)
                         linesReady.store(true, std::memory_order_release);
                     return ok;
@@ -161,7 +190,7 @@ void HdUsdccNprRenderJob::Run(HdRenderThread* renderThread)
             else
             {
                 // Base is cached, only lines need rendering.
-                if (!usdcc_npr::render(*_scene, _frame, cancelled, &_cachedLinesImage, &_cachedLinesStats))
+                if (!usdcc_npr::render(*_scene, linesFrame, cancelled, &_cachedLinesImage, &_cachedLinesStats))
                     return false;
                 _cachedLinesKey = linesKey;
                 _hasLinesCache = true;
@@ -182,19 +211,12 @@ void HdUsdccNprRenderJob::Run(HdRenderThread* renderThread)
                     onProgress = [&](const usdcc_npr::StyleBuffers& progBuf, int, bool) {
                         if (cancelled())
                             return;
-                        usdcc_npr::FrameStyleSettings progFs = fs;
+                        std::vector<usdcc_npr::FrameStyleSettings> progStyles = frameStyles;
                         const float scale = float(progBuf.width) / float(std::max(_frame.width, 1));
                         if (scale < 0.99f)
-                        {
-                            progFs.brushSize = std::max(1.0f, fs.brushSize * scale);
-                            progFs.paperScale = std::max(0.5f, fs.paperScale * scale);
-                            progFs.pixel.size = std::max(1, int(std::lround(float(fs.pixel.size) * scale)));
-                            progFs.hatching.spacing = fs.hatching.spacing * scale;
-                            progFs.hatching.width = fs.hatching.width * scale;
-                            progFs.stylitPatchScale = std::clamp(fs.stylitPatchScale / scale, 0.25f, 4.0f);
-                            progFs.stylitPreview = true;
-                        }
-                        const usdcc_npr::StylizedResult res = usdcc_npr::stylizeFrameMetal(progBuf, progFs, resDir);
+                            for (usdcc_npr::FrameStyleSettings& style : progStyles)
+                                style = ScaleStyle(style, scale);
+                        const usdcc_npr::MixedResult res = usdcc_npr::stylizeFrame(progBuf, progStyles, resDir);
                         if (!res.ok || cancelled())
                             return;
                         std::vector<float> displayColor;
@@ -213,6 +235,8 @@ void HdUsdccNprRenderJob::Run(HdRenderThread* renderThread)
                         _image.width = _frame.width;
                         _image.height = _frame.height;
                         _image.color = std::move(displayColor);
+                        if (hasPaperBelow)
+                            usdcc_npr::layPaper(*_scene, _frame, &_image);
                         if (_image.depth.size() != size_t(_frame.width) * size_t(_frame.height))
                         {
                             const size_t n = size_t(_frame.width) * size_t(_frame.height);
@@ -225,8 +249,8 @@ void HdUsdccNprRenderJob::Run(HdRenderThread* renderThread)
                     };
                 }
 
-                baseOk = _baseRenderer->Render(_renderPassState, _frame.renderTags, _frame.width, _frame.height, fs,
-                                               _isViewport, cancelled, &_styleBuffers, onProgress);
+                baseOk = _baseRenderer->Render(_renderPassState, _frame.renderTags, _frame.width, _frame.height,
+                                               _frame.settings, _isViewport, cancelled, &_styleBuffers, onProgress);
                 if (baseOk)
                 {
                     _cachedBaseKey = baseKey;
@@ -259,10 +283,21 @@ void HdUsdccNprRenderJob::Run(HdRenderThread* renderThread)
                 _styleBuffers.linesColor = needLines ? _image.color : std::vector<float>();
                 _styleBuffers.linesDepth = needLines ? _image.depth : std::vector<float>();
 
+                // Another prim may have asked for a style since that was drawn.
+                if (baseCacheHit)
+                    _styleBuffers.objectStyles = _baseRenderer->FindObjectStyles(objectStyles);
+                usdcc_npr::MixedResult res = usdcc_npr::stylizeFrame(_styleBuffers, frameStyles, resDir, needLines);
+                if (!res.ok)
+                    TF_WARN("usdcc NPR: stylizer failed: %s", res.error.c_str());
+
+                const auto isDrawn = [&](size_t p) {
+                    return res.pixelStyles.empty() ||
+                           frameStyles[res.pixelStyles[p]].mode != usdcc_npr::FrameStyleMode::kOff;
+                };
                 const size_t pixels = _image.depth.size();
                 for (size_t p = 0; p < pixels; ++p)
                 {
-                    if (_image.primId[p] < 0)
+                    if (_image.primId[p] < 0 && isDrawn(p))
                     {
                         if (p < _styleBuffers.depth.size())
                             _image.depth[p] = _styleBuffers.depth[p];
@@ -271,27 +306,9 @@ void HdUsdccNprRenderJob::Run(HdRenderThread* renderThread)
                     }
                 }
 
-                std::vector<float> finalColor;
-                bool linesAlreadyComposited = false;
-                const usdcc_npr::StylizedResult res =
-                    usdcc_npr::stylizeFrameMetal(_styleBuffers, fs, resDir, needLines);
-                if (res.ok)
-                {
-                    finalColor = res.color;
-                    linesAlreadyComposited = needLines;
-                }
-                else
-                {
-                    TF_WARN("usdcc NPR: stylizer failed: %s", res.error.c_str());
-                    finalColor = _styleBuffers.color;
-                }
-
-                if (!finalColor.empty())
-                {
-                    if (needLines && !linesAlreadyComposited)
-                        usdcc_npr::compositeLinesOver(_styleBuffers.linesColor, fs.lineMix, &finalColor);
-                    _image.color = std::move(finalColor);
-                }
+                _image.color = std::move(res.color);
+                if (hasPaperBelow)
+                    usdcc_npr::layPaper(*_scene, _frame, &_image);
             }
         }
 

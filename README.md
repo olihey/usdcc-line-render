@@ -255,7 +255,10 @@ same with and without it.
 | `LineTypeAPI:<type>` | `RenderSettings` | The look of one type: `outline`, `hidden`, `under` and so on |
 | `LinePaperAPI` | `RenderSettings` | `npr:paper:*` and `npr:grain:*` |
 | `LineMotionSettingsAPI` | `RenderSettings` | `npr:motion` and `npr:motion:*` |
-| `LineFrameStyleAPI` | `RenderSettings` | `npr:style:mode` and `npr:style:*` for [full-frame stylization](#full-frame-styles) |
+| `LineFrameStyleAPI` | `RenderSettings` | `npr:style:mode` and `npr:style:*` for [full-frame stylization](#full-frame-styles). It has `FrameLookAPI` built in |
+| `FrameStyle` | a prim type | A full-frame style [for some objects](#styles-for-objects): the attributes of `FrameLookAPI` |
+| `FrameLookAPI` | `RenderSettings` | `npr:style:*` but for the base render and the lines |
+| `FrameStyleBindingAPI` | any prim | `npr:frame:style` |
 
 - An editor shows the default of an attribute that nobody set. That is what applies if nothing else says otherwise: a style
   without a `npr:width` shows 1.5, and still takes its width from the [styles and settings](#line-styles) further up.
@@ -342,6 +345,53 @@ Lines of `usdcc NPR` are drawn over the blocks and have their own colors. `npr:s
 | `npr:style:hatching:tint` | 0.12 | How much of the color of a surface the paper takes. 0 is ink and paper only |
 | `npr:style:hatching:outline` | 0.5 | How strong the ink is at silhouettes and creases |
 | `npr:style:hatching:inkColor`, `:paperColor` | sepia on cream | Linear red, green and blue |
+
+### Styles for objects
+
+A `FrameStyle` prim is a style for some objects only. A prim asks for it with the relationship `npr:frame:style`, which
+goes for everything below that prim, until another one there says otherwise.
+
+```usda
+def Xform "World"
+{
+    def Sphere "Ball"
+    {
+        rel npr:frame:style = </Styles/Blocks>
+    }
+    def Cube "Box"
+    {
+        rel npr:frame:style = </Styles/Engraving>
+    }
+}
+
+def Scope "Styles"
+{
+    def FrameStyle "Blocks"
+    {
+        token npr:style:mode = "pixel"
+        int npr:style:pixel:size = 12
+    }
+    def FrameStyle "Engraving"
+    {
+        token npr:style:mode = "hatching"
+        float npr:style:hatching:spacing = 8
+    }
+}
+```
+
+- All other objects, and the background, have the style of the render settings. If that is `off`, there is nothing but
+  their lines, on a transparent background or on [paper](#paper).
+- The attributes are those of the tables above. What a `FrameStyle` leaves out comes from the render settings.
+  `npr:style:baseSamples`, `:baseDenoise` and `:lineMix` are for the whole frame and count there only. If the style of the
+  frame is `off`, lines are at full strength everywhere.
+- A `FrameStyle` with the mode `off` leaves its objects out of the style of the frame: they have lines only. A
+  relationship without a target asks for the style of the frame again.
+- A block of `pixel` belongs to the object in its middle, so blocks stay whole at edges. The palette `picture` has the
+  colors of the objects with that style.
+- Each instance has the style of the place where it is. An instance inside another one that says nothing itself has the
+  style of the outer one only if all the outer ones have the same.
+- The scene is traced once, whatever the number of styles, so shadows and reflections of an object look like the
+  surface they are on. Each style in the picture then takes the few milliseconds that it takes for a whole frame.
 
 ### Notes
 

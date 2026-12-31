@@ -1251,25 +1251,13 @@ class "LineTypeAPI" (
     )
 }
 
-class "LineFrameStyleAPI" (
+class "FrameLookAPI" (
     customData = {
-        string userDocBrief = "Full-frame stylization powered by usdcc Render (hdUcr) at runtime."
+        string userDocBrief = "The look of a full-frame style."
     }
-    doc = "Full-frame stylization powered by usdcc Render (hdUcr) at runtime."
+    doc = "The look of a full-frame style. On a RenderSettings prim it is that of the frame, and on a FrameStyle that of the objects that ask for it."
 )
 {
-    bool npr:style:baseDenoise = 1 (
-        customData = {
-            string userDocBrief = "Denoise the base render from hdUcr with Open Image Denoise."
-        }
-        doc = "Denoise the base render from hdUcr with Open Image Denoise."
-    )
-    int npr:style:baseSamples = 32 (
-        customData = {
-            string userDocBrief = "Path-traced samples per pixel requested from hdUcr."
-        }
-        doc = "Path-traced samples per pixel requested from hdUcr."
-    )
     float npr:style:brushSize = 5 (
         customData = {
             string userDocBrief = "Stroke radius in pixels for wash, painterly, gouache and oil modes."
@@ -1382,18 +1370,12 @@ class "LineFrameStyleAPI" (
         }
         doc = "Quantized light or tonal bands across stylized modes (0 for smooth lighting)."
     )
-    float npr:style:lineMix = 0.7 (
-        customData = {
-            string userDocBrief = "How strongly usdcc NPR lines composite on top of the stylized frame."
-        }
-        doc = "How strongly usdcc NPR lines composite on top of the stylized frame."
-    )
     token npr:style:mode = "off" (
         allowedTokens = ["off", "watercolor", "painterly", "comic", "cel", "ligneClaire", "gouache", "oil", "sumie", "hatching", "woodblock", "pastel", "pixel", "stylit"]
         customData = {
             string userDocBrief = "Full-frame stylization mode."
         }
-        doc = "Full-frame stylization mode."
+        doc = "Full-frame stylization mode. On a FrameStyle, off leaves its objects out: only their lines are drawn."
     )
     float npr:style:paperScale = 4 (
         customData = {
@@ -1479,6 +1461,60 @@ class "LineFrameStyleAPI" (
             string userDocBrief = "Wet-in-wet bleed (watercolor, sumi-e), color-plate offset (comic, woodblock), impasto relief (oil), smudge (pastel), or bloom (cel)."
         }
         doc = "Wet-in-wet bleed (watercolor, sumi-e), color-plate offset (comic, woodblock), impasto relief (oil), smudge (pastel), or bloom (cel)."
+    )
+}
+
+class "LineFrameStyleAPI" (
+    apiSchemas = ["FrameLookAPI"]
+    customData = {
+        string userDocBrief = "Full-frame stylization powered by usdcc Render (hdUcr) at runtime."
+    }
+    doc = "Full-frame stylization powered by usdcc Render (hdUcr) at runtime."
+)
+{
+    bool npr:style:baseDenoise = 1 (
+        customData = {
+            string userDocBrief = "Denoise the base render from hdUcr with Open Image Denoise."
+        }
+        doc = "Denoise the base render from hdUcr with Open Image Denoise."
+    )
+    int npr:style:baseSamples = 32 (
+        customData = {
+            string userDocBrief = "Path-traced samples per pixel requested from hdUcr."
+        }
+        doc = "Path-traced samples per pixel requested from hdUcr."
+    )
+    float npr:style:lineMix = 0.7 (
+        customData = {
+            string userDocBrief = "How strongly usdcc NPR lines composite on top of the stylized frame."
+        }
+        doc = "How strongly usdcc NPR lines composite on top of the stylized frame. Without a style for the frame they are at full strength, also over objects that have one."
+    )
+}
+
+class FrameStyle "FrameStyle" (
+    apiSchemas = ["FrameLookAPI"]
+    customData = {
+        string userDocBrief = "A full-frame style for some objects only."
+    }
+    doc = "A full-frame style for some objects only. A prim asks for it with the relationship of FrameStyleBindingAPI. What it leaves out comes from the render settings."
+)
+{
+}
+
+class "FrameStyleBindingAPI" (
+    customData = {
+        string userDocBrief = "The full-frame style a prim asks for, for itself and all below it, until another prim there says otherwise."
+    }
+    doc = "The full-frame style a prim asks for, for itself and all below it, until another prim there says otherwise."
+)
+{
+    rel npr:frame:style (
+        customData = {
+            string userDocBrief = "The FrameStyle of the objects."
+        }
+        displayName = "Frame Style"
+        doc = "The FrameStyle of the objects. No target asks for the style of the frame, whatever the prims above say."
     )
 }
 

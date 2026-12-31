@@ -18,7 +18,8 @@
 
 PXR_NAMESPACE_OPEN_SCOPE
 
-// lineStyle is the Hydra type of a LineStyle prim, whose attributes are in its container `npr`.
+// lineStyle is the Hydra type of a LineStyle prim, whose attributes are in its container `npr`, and frameStyle that of a
+// FrameStyle prim, which is the same (see hydra/frameStyle.h).
 // Any prim may have a container `lineBinding` with the paths of the styles it asks for, each by the
 // name of the relationship without its "npr:". What a prim says about its motion is there too: `motion`,
 // `motion:joints`, and as `motion:figure` the path of the prim that says it. So is how smoke is painted, as `volume:*`.
@@ -31,6 +32,8 @@ PXR_NAMESPACE_OPEN_SCOPE
     ((underStyle, "under:style"))           \
     ((reflectionStyle, "reflection:style")) \
     ((throughStyle, "through:style"))       \
+    (frameStyle)                            \
+    ((frameStyleBinding, "frame:style"))    \
     (show)                                  \
     (width)                                 \
     (referenceHeight)                       \

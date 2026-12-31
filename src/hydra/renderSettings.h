@@ -143,6 +143,10 @@ usdcc_npr::Lens HdUsdccNprReadLens(HdCamera const* camera, HdRenderIndex const& 
 // A setting that the host has changed from its default wins, then the prim's, then the default.
 usdcc_npr::Settings HdUsdccNprReadSettings(HdRenderDelegate const& delegate, VtDictionary const& stageSettings);
 
+// The full-frame style of a FrameStyle prim that says `own`. What it leaves out is as the settings say.
+usdcc_npr::FrameStyleSettings HdUsdccNprReadFrameStyle(HdRenderDelegate const& delegate,
+                                                       VtDictionary const& stageSettings, VtDictionary const& own);
+
 // Of the settings for motion, those that say at which times a mesh is asked where it was: which motion, how
 // long and how many times a frame. The rest is as it is without any setting. For a mesh, which needs no more.
 usdcc_npr::MotionSettings HdUsdccNprReadMotionSampling(HdRenderDelegate const& delegate, HdRenderIndex const& index);

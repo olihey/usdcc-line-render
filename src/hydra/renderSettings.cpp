@@ -37,14 +37,19 @@ HdContainerDataSourceHandle FindActivePrim(HdRenderIndex const& index)
 class SettingFinder
 {
 public:
-    SettingFinder(HdRenderDelegate const& delegate, VtDictionary const& stageSettings)
-        : _delegate(delegate), _stageSettings(stageSettings)
+    // `own` is what a prim says for itself, which wins over all settings.
+    SettingFinder(HdRenderDelegate const& delegate, VtDictionary const& stageSettings,
+                  VtDictionary const* own = nullptr)
+        : _delegate(delegate), _stageSettings(stageSettings), _own(own)
     {
     }
 
     // Empty when nobody has set it, and it has no default.
     VtValue find(TfToken const& key) const
     {
+        if (_own)
+            if (const auto said = _own->find(key.GetString()); said != _own->end())
+                return said->second;
         const VtValue host = _delegate.GetRenderSetting(key);
         if (_isChanged(key, host))
             return host;
@@ -92,6 +97,7 @@ private:
 
     HdRenderDelegate const& _delegate;
     VtDictionary const& _stageSettings;
+    VtDictionary const* _own;
 };
 
 usdcc_npr::StyleEdits ReadStyle(SettingFinder const& settings, std::string const& kind)
@@ -177,6 +183,71 @@ void ReadHatchingStyle(SettingFinder const& finder, usdcc_npr::HatchingStyle* ha
     hatching->layers = std::clamp(finder.find(HdUsdccNprSettingsTokens->styleHatchingLayers, hatching->layers), 1, 4);
     ReadColor(finder, HdUsdccNprSettingsTokens->styleHatchingInkColor, &hatching->inkColor);
     ReadColor(finder, HdUsdccNprSettingsTokens->styleHatchingPaperColor, &hatching->paperColor);
+}
+
+void ReadFrameStyle(SettingFinder const& finder, usdcc_npr::FrameStyleSettings* style)
+{
+    usdcc_npr::FrameStyleSettings& fs = *style;
+    const auto findToken = [&](TfToken const& key, TfToken const& fallback) {
+        const VtValue v = finder.find(key);
+        if (v.IsHolding<TfToken>())
+            return v.UncheckedGet<TfToken>();
+        if (v.IsHolding<std::string>())
+            return TfToken(v.UncheckedGet<std::string>());
+        return fallback;
+    };
+    const TfToken modeToken = findToken(HdUsdccNprSettingsTokens->styleMode, HdUsdccNprSettingsTokens->off);
+    const std::pair<TfToken, usdcc_npr::FrameStyleMode> modes[] = {
+        {HdUsdccNprSettingsTokens->off, usdcc_npr::FrameStyleMode::kOff},
+        {HdUsdccNprSettingsTokens->watercolor, usdcc_npr::FrameStyleMode::kWatercolor},
+        {HdUsdccNprSettingsTokens->painterly, usdcc_npr::FrameStyleMode::kPainterly},
+        {HdUsdccNprSettingsTokens->comic, usdcc_npr::FrameStyleMode::kComic},
+        {HdUsdccNprSettingsTokens->cel, usdcc_npr::FrameStyleMode::kCel},
+        {HdUsdccNprSettingsTokens->ligneClaire, usdcc_npr::FrameStyleMode::kLigneClaire},
+        {HdUsdccNprSettingsTokens->gouache, usdcc_npr::FrameStyleMode::kGouache},
+        {HdUsdccNprSettingsTokens->oil, usdcc_npr::FrameStyleMode::kOil},
+        {HdUsdccNprSettingsTokens->sumie, usdcc_npr::FrameStyleMode::kSumie},
+        {HdUsdccNprSettingsTokens->hatching, usdcc_npr::FrameStyleMode::kHatching},
+        {HdUsdccNprSettingsTokens->woodblock, usdcc_npr::FrameStyleMode::kWoodblock},
+        {HdUsdccNprSettingsTokens->pastel, usdcc_npr::FrameStyleMode::kPastel},
+        {HdUsdccNprSettingsTokens->pixel, usdcc_npr::FrameStyleMode::kPixel},
+        {HdUsdccNprSettingsTokens->stylit, usdcc_npr::FrameStyleMode::kStylit},
+    };
+    const auto modeFound =
+        std::find_if(std::begin(modes), std::end(modes), [&](auto const& m) { return m.first == modeToken; });
+    if (modeFound != std::end(modes))
+        fs.mode = modeFound->second;
+    else
+        TF_WARN("usdcc NPR: unknown npr:style:mode '%s'; using 'off'", modeToken.GetText());
+
+    fs.baseSamples = std::clamp(finder.find(HdUsdccNprSettingsTokens->styleBaseSamples, fs.baseSamples), 1, 4096);
+    fs.baseDenoise = finder.find(HdUsdccNprSettingsTokens->styleBaseDenoise, fs.baseDenoise);
+    fs.lineMix = std::clamp(finder.find(HdUsdccNprSettingsTokens->styleLineMix, fs.lineMix), 0.0f, 1.0f);
+    fs.seed = finder.find(HdUsdccNprSettingsTokens->styleSeed, fs.seed);
+    fs.brushSize = std::clamp(finder.find(HdUsdccNprSettingsTokens->styleBrushSize, fs.brushSize), 1.0f, 32.0f);
+    fs.granulation = std::clamp(finder.find(HdUsdccNprSettingsTokens->styleGranulation, fs.granulation), 0.0f, 1.0f);
+    fs.edgeDarkening = std::clamp(finder.find(HdUsdccNprSettingsTokens->styleEdgeDarkening, fs.edgeDarkening), 0.0f, 1.0f);
+    fs.wetness = std::clamp(finder.find(HdUsdccNprSettingsTokens->styleWetness, fs.wetness), 0.0f, 1.0f);
+    fs.paperScale = std::clamp(finder.find(HdUsdccNprSettingsTokens->stylePaperScale, fs.paperScale), 0.5f, 64.0f);
+    fs.lightSteps = std::clamp(finder.find(HdUsdccNprSettingsTokens->styleLightSteps, fs.lightSteps), 0, 16);
+    fs.shadowCoolness =
+        std::clamp(finder.find(HdUsdccNprSettingsTokens->styleShadowCoolness, fs.shadowCoolness), 0.0f, 1.0f);
+
+    const TfToken presetToken =
+        findToken(HdUsdccNprSettingsTokens->styleExemplarPreset, HdUsdccNprSettingsTokens->oil_impasto);
+    fs.stylitPreset = presetToken.GetString();
+    fs.stylitExemplar = finder.find(HdUsdccNprSettingsTokens->styleExemplar, fs.stylitExemplar);
+    fs.stylitGuide = finder.find(HdUsdccNprSettingsTokens->styleExemplarGuide, fs.stylitGuide);
+    fs.stylitUniformity =
+        std::clamp(finder.find(HdUsdccNprSettingsTokens->styleUniformity, fs.stylitUniformity), 0.0f, 2.0f);
+    fs.stylitStyleWeight =
+        std::clamp(finder.find(HdUsdccNprSettingsTokens->styleStyleWeight, fs.stylitStyleWeight), 0.0f, 2.0f);
+    fs.stylitColorPreserve =
+        std::clamp(finder.find(HdUsdccNprSettingsTokens->styleColorPreserve, fs.stylitColorPreserve), 0.0f, 1.0f);
+    fs.stylitPatchScale =
+        std::clamp(finder.find(HdUsdccNprSettingsTokens->stylePatchScale, fs.stylitPatchScale), 0.25f, 4.0f);
+    ReadPixelStyle(finder, &fs.pixel);
+    ReadHatchingStyle(finder, &fs.hatching);
 }
 
 // What the settings say about motion: all of it, or only what says when a mesh is asked where it was.
@@ -464,68 +535,16 @@ usdcc_npr::Settings HdUsdccNprReadSettings(HdRenderDelegate const& delegate, VtD
         TF_WARN("usdcc NPR: no visibility method '%s'; using 'rounding'", method.GetText());
     settings.motion = ReadMotion(finder, true);
 
-    usdcc_npr::FrameStyleSettings& fs = settings.frameStyle;
-    const auto findToken = [&](TfToken const& key, TfToken const& fallback) {
-        const VtValue v = finder.find(key);
-        if (v.IsHolding<TfToken>())
-            return v.UncheckedGet<TfToken>();
-        if (v.IsHolding<std::string>())
-            return TfToken(v.UncheckedGet<std::string>());
-        return fallback;
-    };
-    const TfToken modeToken = findToken(HdUsdccNprSettingsTokens->styleMode, HdUsdccNprSettingsTokens->off);
-    const std::pair<TfToken, usdcc_npr::FrameStyleMode> modes[] = {
-        {HdUsdccNprSettingsTokens->off, usdcc_npr::FrameStyleMode::kOff},
-        {HdUsdccNprSettingsTokens->watercolor, usdcc_npr::FrameStyleMode::kWatercolor},
-        {HdUsdccNprSettingsTokens->painterly, usdcc_npr::FrameStyleMode::kPainterly},
-        {HdUsdccNprSettingsTokens->comic, usdcc_npr::FrameStyleMode::kComic},
-        {HdUsdccNprSettingsTokens->cel, usdcc_npr::FrameStyleMode::kCel},
-        {HdUsdccNprSettingsTokens->ligneClaire, usdcc_npr::FrameStyleMode::kLigneClaire},
-        {HdUsdccNprSettingsTokens->gouache, usdcc_npr::FrameStyleMode::kGouache},
-        {HdUsdccNprSettingsTokens->oil, usdcc_npr::FrameStyleMode::kOil},
-        {HdUsdccNprSettingsTokens->sumie, usdcc_npr::FrameStyleMode::kSumie},
-        {HdUsdccNprSettingsTokens->hatching, usdcc_npr::FrameStyleMode::kHatching},
-        {HdUsdccNprSettingsTokens->woodblock, usdcc_npr::FrameStyleMode::kWoodblock},
-        {HdUsdccNprSettingsTokens->pastel, usdcc_npr::FrameStyleMode::kPastel},
-        {HdUsdccNprSettingsTokens->pixel, usdcc_npr::FrameStyleMode::kPixel},
-        {HdUsdccNprSettingsTokens->stylit, usdcc_npr::FrameStyleMode::kStylit},
-    };
-    const auto modeFound =
-        std::find_if(std::begin(modes), std::end(modes), [&](auto const& m) { return m.first == modeToken; });
-    if (modeFound != std::end(modes))
-        fs.mode = modeFound->second;
-    else
-        TF_WARN("usdcc NPR: unknown npr:style:mode '%s'; using 'off'", modeToken.GetText());
-
-    fs.baseSamples = std::clamp(finder.find(HdUsdccNprSettingsTokens->styleBaseSamples, fs.baseSamples), 1, 4096);
-    fs.baseDenoise = finder.find(HdUsdccNprSettingsTokens->styleBaseDenoise, fs.baseDenoise);
-    fs.lineMix = std::clamp(finder.find(HdUsdccNprSettingsTokens->styleLineMix, fs.lineMix), 0.0f, 1.0f);
-    fs.seed = finder.find(HdUsdccNprSettingsTokens->styleSeed, fs.seed);
-    fs.brushSize = std::clamp(finder.find(HdUsdccNprSettingsTokens->styleBrushSize, fs.brushSize), 1.0f, 32.0f);
-    fs.granulation = std::clamp(finder.find(HdUsdccNprSettingsTokens->styleGranulation, fs.granulation), 0.0f, 1.0f);
-    fs.edgeDarkening = std::clamp(finder.find(HdUsdccNprSettingsTokens->styleEdgeDarkening, fs.edgeDarkening), 0.0f, 1.0f);
-    fs.wetness = std::clamp(finder.find(HdUsdccNprSettingsTokens->styleWetness, fs.wetness), 0.0f, 1.0f);
-    fs.paperScale = std::clamp(finder.find(HdUsdccNprSettingsTokens->stylePaperScale, fs.paperScale), 0.5f, 64.0f);
-    fs.lightSteps = std::clamp(finder.find(HdUsdccNprSettingsTokens->styleLightSteps, fs.lightSteps), 0, 16);
-    fs.shadowCoolness =
-        std::clamp(finder.find(HdUsdccNprSettingsTokens->styleShadowCoolness, fs.shadowCoolness), 0.0f, 1.0f);
-
-    const TfToken presetToken =
-        findToken(HdUsdccNprSettingsTokens->styleExemplarPreset, HdUsdccNprSettingsTokens->oil_impasto);
-    fs.stylitPreset = presetToken.GetString();
-    fs.stylitExemplar = finder.find(HdUsdccNprSettingsTokens->styleExemplar, fs.stylitExemplar);
-    fs.stylitGuide = finder.find(HdUsdccNprSettingsTokens->styleExemplarGuide, fs.stylitGuide);
-    fs.stylitUniformity =
-        std::clamp(finder.find(HdUsdccNprSettingsTokens->styleUniformity, fs.stylitUniformity), 0.0f, 2.0f);
-    fs.stylitStyleWeight =
-        std::clamp(finder.find(HdUsdccNprSettingsTokens->styleStyleWeight, fs.stylitStyleWeight), 0.0f, 2.0f);
-    fs.stylitColorPreserve =
-        std::clamp(finder.find(HdUsdccNprSettingsTokens->styleColorPreserve, fs.stylitColorPreserve), 0.0f, 1.0f);
-    fs.stylitPatchScale =
-        std::clamp(finder.find(HdUsdccNprSettingsTokens->stylePatchScale, fs.stylitPatchScale), 0.25f, 4.0f);
-    ReadPixelStyle(finder, &fs.pixel);
-    ReadHatchingStyle(finder, &fs.hatching);
+    ReadFrameStyle(finder, &settings.frameStyle);
     return settings;
+}
+
+usdcc_npr::FrameStyleSettings HdUsdccNprReadFrameStyle(HdRenderDelegate const& delegate,
+                                                       VtDictionary const& stageSettings, VtDictionary const& own)
+{
+    usdcc_npr::FrameStyleSettings style;
+    ReadFrameStyle(SettingFinder(delegate, stageSettings, &own), &style);
+    return style;
 }
 
 usdcc_npr::MotionSettings HdUsdccNprReadMotionSampling(HdRenderDelegate const& delegate, HdRenderIndex const& index)

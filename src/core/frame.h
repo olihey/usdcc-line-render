@@ -8,10 +8,13 @@
 #include <pxr/base/gf/matrix4d.h>
 #include <pxr/base/gf/rect2i.h>
 #include <pxr/base/tf/token.h>
+#include <pxr/usd/sdf/path.h>
 
 #include <algorithm>
 #include <cmath>
 #include <optional>
+#include <string>
+#include <utility>
 #include <vector>
 
 namespace usdcc_npr {
@@ -144,6 +147,9 @@ struct Settings
 {
     StyleSettings styles;
     FrameStyleSettings frameStyle;
+    // The styles that objects have in place of that one, by the path of the prim that says them. What a style says of
+    // the base render and of the lines counts in `frameStyle` only.
+    std::vector<std::pair<pxr::SdfPath, FrameStyleSettings>> objectStyles;
     float creaseAngle = 30.0f;  // degrees between two faces' normals
     // Pixels that a curve may be off, where it is drawn by straight pieces: those of the image, whatever its size.
     float curveTolerance = 0.1f;
@@ -161,6 +167,15 @@ struct Settings
     // Whether the ids and the depth are those of the surfaces where there is no line. Then a click between the lines
     // of something finds it, and what a host draws behind it is hidden.
     bool pickSurfaces = false;
+
+    // Whether anything in the picture has a full-frame style.
+    bool isStylized() const { return frameStyle.mode != FrameStyleMode::kOff || !objectStyles.empty(); }
+    bool needsLpes() const
+    {
+        return frameStyleNeedsLpes(frameStyle.mode) ||
+               std::any_of(objectStyles.begin(), objectStyles.end(),
+                           [](auto const& style) { return frameStyleNeedsLpes(style.second.mode); });
+    }
 };
 
 // Of the camera, in the scene's unit.

@@ -1,5 +1,6 @@
 #include "hydra/renderDelegate.h"
 
+#include "hydra/frameStyle.h"
 #include "hydra/instancer.h"
 #include "hydra/lineStyle.h"
 #include "hydra/material.h"
@@ -69,7 +70,8 @@ TfTokenVector const& HdUsdccNprRenderDelegate::GetSupportedRprimTypes() const
 TfTokenVector const& HdUsdccNprRenderDelegate::GetSupportedSprimTypes() const
 {
     static const TfTokenVector types = {HdPrimTypeTokens->camera, HdPrimTypeTokens->extComputation,
-                                        HdPrimTypeTokens->material, HdUsdccNprLineTokens->lineStyle};
+                                        HdPrimTypeTokens->material, HdUsdccNprLineTokens->lineStyle,
+                                        HdUsdccNprLineTokens->frameStyle};
     return types;
 }
 
@@ -244,6 +246,8 @@ HdSprim* HdUsdccNprRenderDelegate::CreateSprim(TfToken const& typeId, SdfPath co
         return new HdUsdccNprMaterial(sprimId);
     if (typeId == HdUsdccNprLineTokens->lineStyle)
         return new HdUsdccNprLineStyle(sprimId);
+    if (typeId == HdUsdccNprLineTokens->frameStyle)
+        return new HdUsdccNprFrameStyle(sprimId);
     TF_CODING_ERROR("Unknown sprim type %s", typeId.GetText());
     return nullptr;
 }
