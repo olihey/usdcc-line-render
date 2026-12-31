@@ -1107,6 +1107,54 @@ int testHydraInstances()
         check(filled.first > 1000 && filled.second > 1000, "both instances are filled");
         check(isSame(plain, instanced), nested ? "nested instances look as prims do" : "instances look as prims do");
     }
+
+    // One after the other gets a style, in pictures that are there already.
+    const UsdStageRefPtr stage = makeStyledBoxes();
+    stage->RemovePrim(SdfPath("/World"));
+    UsdGeomCube::Define(stage, stage->CreateClassPrim(SdfPath("/Asset")).GetPath().AppendChild(TfToken("Box")))
+        .CreateSizeAttr()
+        .Set(3.0);
+    for (const char* const name : {"Left", "Right"})
+    {
+        const UsdGeomXform place = UsdGeomXform::Define(stage, SdfPath("/World").AppendChild(TfToken(name)));
+        place.GetPrim().GetReferences().AddInternalReference(SdfPath("/Asset"));
+        place.GetPrim().SetInstanceable(true);
+        UsdGeomXformCommonAPI(place).SetTranslate(GfVec3d(name[0] == 'L' ? -2.5 : 2.5, 0.0, 0.0));
+    }
+    const auto prepare = [](Viewport& viewport) {
+        viewport.set("npr:style:baseSamples", VtValue(16));
+        viewport.set("npr:style:baseDenoise", VtValue(false));
+        viewport.set("npr:style:mode", VtValue(TfToken("watercolor")));
+    };
+    Viewport viewport(stage, SdfPath("/Camera"));
+    prepare(viewport);
+    std::vector<float> last = viewport.render().color;
+    const std::pair<const char*, const char*> edits[] = {
+        {"Left", "pixel"}, {"Right", "hatching"}, {"Left", "hatching"}, {"Right", "pixel"}, {"Left", ""}, {"Right", ""}};
+    const auto compare = [&](const std::string& what) {
+        const std::vector<float> now = viewport.render().color;
+        Viewport fresh(stage, SdfPath("/Camera"));
+        prepare(fresh);
+        check(isSame(now, fresh.render().color), what + ": as if it had been so from the start");
+        check(!isSame(now, last), "  and it shows");
+        last = now;
+    };
+    for (auto const& [name, style] : edits)
+    {
+        const std::string path = std::string("/World/") + name;
+        bindFrameStyle(stage, path.c_str(),
+                       *style ? SdfPathVector{SdfPath("/Styles").AppendChild(TfToken(style))} : SdfPathVector());
+        compare(path + " has the style '" + style + "'");
+    }
+    // An edit of an instance traces the scene again. Its style coming into being does not, if it needs no more than that
+    // of the frame. So which pixels are that instance is found out later.
+    const SdfPath late("/Styles/late");
+    bindFrameStyle(stage, "/World/Left", {late});
+    check(isSame(viewport.render().color, last), "a style that is not there changes nothing");
+    stage->DefinePrim(late, TfToken("FrameStyle"))
+        .CreateAttribute(TfToken("npr:style:mode"), SdfValueTypeNames->Token)
+        .Set(TfToken("sumie"));
+    compare("the style of one instance comes into being");
     return failures > 0;
 }
 
