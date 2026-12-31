@@ -311,9 +311,9 @@ void testStill()
     std::optional<Image> last;
     for (int i = 0; i <= 24; ++i)
     {
-        Frame near = marksOnly(frameOf(300, 300), dark);
-        near.view = GfMatrix4d().SetScale(std::exp2(double(i) / 12.0)) * near.view;
-        const Image image = draw(&flat.scene, near);
+        Frame closer = marksOnly(frameOf(300, 300), dark);
+        closer.view = GfMatrix4d().SetScale(std::exp2(double(i) / 12.0)) * closer.view;
+        const Image image = draw(&flat.scene, closer);
         inks.push_back(inkOf(image, 0.8));
         last = image;
     }
@@ -441,14 +441,14 @@ void testOdd()
     check(stats.surfaceMarks > 10, "but the ball beside it does");
 
     // Along one of the planes there is no line, whatever rounding says.
-    for (const double far : {0.0, 1e6})
+    for (const double away : {0.0, 1e6})
     {
         MarkEdits along = engraved();
         along.axis = GfVec3f(0, 0, 5);
         Things level;
-        level.add(sheet(1.0f), along, {GfMatrix4d().SetTranslate(GfVec3d(far, 0, 0))});
+        level.add(sheet(1.0f), along, {GfMatrix4d().SetTranslate(GfVec3d(away, 0, 0))});
         Frame there = frame;
-        there.view = GfMatrix4d().SetTranslate(GfVec3d(-far, 0, 0)) * frame.view;
+        there.view = GfMatrix4d().SetTranslate(GfVec3d(-away, 0, 0)) * frame.view;
         draw(&level.scene, there, &stats);
         check(stats.surfaceMarks == 0, "a sheet along the planes has none: " + std::to_string(stats.surfaceMarks));
     }

@@ -140,8 +140,8 @@ private:
 // surfaces, and how smoke is painted.
 bool IsInherited(TfToken const& name)
 {
-    if (name == HdUsdccNprLineTokens->marks ||
-        (name != HdUsdccNprLineTokens->marksStyle && TfStringStartsWith(name.GetString(), "marks:")))
+    if (name == HdUsdccNprMarksTokens->marks ||
+        (name != HdUsdccNprMarksTokens->marksStyle && TfStringStartsWith(name.GetString(), "marks:")))
         return true;
     return name == HdUsdccNprLineTokens->motion || name == HdUsdccNprLineTokens->motionJoints ||
            (name != HdUsdccNprLineTokens->volumeFillStyle && name != HdUsdccNprLineTokens->volumeMarksStyle &&

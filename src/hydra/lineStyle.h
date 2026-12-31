@@ -85,13 +85,6 @@ PXR_NAMESPACE_OPEN_SCOPE
     (motion)                                \
     ((motionJoints, "motion:joints"))       \
     ((motionFigure, "motion:figure"))       \
-    (marks)                                 \
-    ((marksStyle, "marks:style"))           \
-    ((marksPattern, "marks:pattern"))       \
-    ((marksTone, "marks:tone"))             \
-    ((marksSpacing, "marks:spacing"))       \
-    ((marksAxis, "marks:axis"))             \
-    ((marksShades, "marks:shades"))         \
     ((volumeFill, "volume:fill"))           \
     ((volumeFillStyle, "volume:fill:style")) \
     ((volumeColors, "volume:colors"))       \
@@ -152,6 +145,19 @@ PXR_NAMESPACE_OPEN_SCOPE
     (smear)
 
 TF_DECLARE_PUBLIC_TOKENS(HdUsdccNprLineTokens, HDUSDCCNPR_LINE_TOKENS);
+
+// What a prim says about marks on its surfaces, in the same container `lineBinding`. A list of its own, as the one above is
+// about as long as Microsoft's compiler takes.
+#define HDUSDCCNPR_MARKS_TOKENS       \
+    (marks)                           \
+    ((marksStyle, "marks:style"))     \
+    ((marksPattern, "marks:pattern")) \
+    ((marksTone, "marks:tone"))       \
+    ((marksSpacing, "marks:spacing")) \
+    ((marksAxis, "marks:axis"))       \
+    ((marksShades, "marks:shades"))
+
+TF_DECLARE_PUBLIC_TOKENS(HdUsdccNprMarksTokens, HDUSDCCNPR_MARKS_TOKENS);
 
 // Three numbers, or a text of them: a host's UI may have no other way. `what` is for the warning about another text.
 std::optional<GfVec3f> HdUsdccNprReadThree(VtValue const& value, const char* what);
