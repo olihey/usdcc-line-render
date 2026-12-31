@@ -43,6 +43,7 @@ public:
         std::lock_guard<std::mutex> lock(_stateMutex);
         _isDrawing = true;
         _isWhole = false;
+        _isCoarse = false;
         _next.reset();
     }
 
@@ -52,8 +53,9 @@ public:
     // each step of a moving camera or of an animation stopped the frame before, none would ever be whole where
     // one takes longer than a step.
     bool FinishBefore(usdcc_npr::Frame const& next);
-    // The camera is back where it was, in the same scene: the frame that was set is the last one after all.
-    void KeepFrame();
+    // The camera is back where it was, in the same scene: the frame that was set is the last one after all. Returns
+    // false if it has to be set again, as it was taken for outdated and some of it is coarse.
+    bool KeepFrame();
 
     // On the render thread. The buffers keep the last image until this one is whole. The files are
     // written before that, so that a host that waits for the image finds them.
@@ -140,6 +142,7 @@ private:
     std::mutex _stateMutex;
     bool _isDrawing = false;
     bool _isWhole = false;  // the buffers show the frame that was set: it may be stopped and start again before
+    bool _isCoarse = false;  // the frame that was set was outdated when its lines were there (usdcc_npr::render())
     std::optional<usdcc_npr::Frame> _next;  // what the frame that was set is outdated by
     mutable std::mutex _statsMutex;
     usdcc_npr::RenderStats _stats;

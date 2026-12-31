@@ -94,8 +94,15 @@ void HdUsdccNprRenderJob::Run(HdRenderThread* renderThread)
     {
         std::lock_guard<std::mutex> lock(_stateMutex);
         _isDrawing = true;  // also if it was stopped and starts again
+        _isCoarse = false;
     }
     const auto cancelled = [renderThread] { return renderThread->IsStopRequested(); };
+    // From here on KeepFrame() knows about it.
+    const auto isOutdated = [this] {
+        std::lock_guard<std::mutex> lock(_stateMutex);
+        _isCoarse = _next.has_value();
+        return _isCoarse;
+    };
     const auto draw = [&] {
         const usdcc_npr::FrameStyleSettings& fs = _frame.settings.frameStyle;
         const bool styleActive = _frame.settings.isStylized() && _baseRenderer != nullptr;
@@ -135,7 +142,7 @@ void HdUsdccNprRenderJob::Run(HdRenderThread* renderThread)
         usdcc_npr::RenderStats stats;
         if (!styleActive)
         {
-            if (!usdcc_npr::render(*_scene, _frame, cancelled, &_image, &stats))
+            if (!usdcc_npr::render(*_scene, _frame, cancelled, &_image, &stats, isOutdated))
                 return false;
         }
         else
@@ -353,15 +360,18 @@ bool HdUsdccNprRenderJob::FinishBefore(usdcc_npr::Frame const& next)
     return true;
 }
 
-void HdUsdccNprRenderJob::KeepFrame()
+bool HdUsdccNprRenderJob::KeepFrame()
 {
     std::lock_guard<std::mutex> lock(_stateMutex);
+    if (_isCoarse)
+        return false;
     if (!_next)
-        return;
+        return true;
     _next.reset();
     // Not if it was stopped and has not started again yet: the buffers show an older frame then.
     if (_isWhole)
         _SetConverged();
+    return true;
 }
 
 bool HdUsdccNprRenderJob::WriteSvg(std::string const& path)
