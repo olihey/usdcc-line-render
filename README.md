@@ -1551,6 +1551,7 @@ PYTHONPATH=$HOME/deps/usd-26.11/lib/python3.13/site-packages python3.13 -m unitt
   the sticks from `pencil`, the finger from `smudge`, the drops from `spray`, the frayed borders from `feather`, the
   brush from `paint` and the water from `wash`. For a file, `overlap` makes one line of those that lie on each
   other or meet, `curve` makes them smooth and `svg` writes them.
+  `surfaceTone` finds how dark surfaces are, for the [marks](docs/marks-on-surfaces.md) that are to come.
   `volume` is smoke, `toneMap` finds how much of it a pixel sees and how lit that is, `shapes` finds the borders of
   its tones, `volumeForms` tears, rounds or facets those, `volumeMarks` finds the lines and dots that go over them,
   `volumePaint` draws all that and takes out the lines that smoke hides, and `places` remembers where strokes were.
