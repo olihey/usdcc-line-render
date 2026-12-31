@@ -232,6 +232,7 @@ void ReadFrameStyle(SettingFinder const& finder, usdcc_npr::FrameStyleSettings* 
     fs.lightSteps = std::clamp(finder.find(HdUsdccNprSettingsTokens->styleLightSteps, fs.lightSteps), 0, 16);
     fs.shadowCoolness =
         std::clamp(finder.find(HdUsdccNprSettingsTokens->styleShadowCoolness, fs.shadowCoolness), 0.0f, 1.0f);
+    ReadNumber(finder, HdUsdccNprSettingsTokens->styleOverhang, 0.0f, 64.0f, &fs.overhang);
 
     const TfToken presetToken =
         findToken(HdUsdccNprSettingsTokens->styleExemplarPreset, HdUsdccNprSettingsTokens->oil_impasto);
@@ -391,6 +392,7 @@ HdRenderSettingDescriptorList HdUsdccNprSettingDescriptors()
                     VtValue(fs.lightSteps)});
     list.push_back({"Style Shadow Coolness", HdUsdccNprSettingsTokens->styleShadowCoolness,
                     VtValue(fs.shadowCoolness)});
+    list.push_back({"Style Overhang of Objects", HdUsdccNprSettingsTokens->styleOverhang, VtValue(fs.overhang)});
     list.push_back({"StyLit Exemplar Preset (oil_impasto, watercolor_wash, colored_pencil, arcane_gouache, "
                     "charcoal_sketch, gold_lacquer, custom)",
                     HdUsdccNprSettingsTokens->styleExemplarPreset, VtValue(HdUsdccNprSettingsTokens->oil_impasto)});

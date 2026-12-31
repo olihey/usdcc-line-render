@@ -1,6 +1,7 @@
 // Tests for full-frame stylization: classical Metal styles and optional end-to-end Hydra
 // integration with hdUcr (when hdUcr is on PXR_PLUGINPATH_NAME).
 #include "core/pixelPalette.h"
+#include "core/styleEdge.h"
 #include "core/styleFrame.h"
 #include "core/styleMetal.h"
 #include "core/styleMix.h"
@@ -743,6 +744,145 @@ int testObjectStyles()
     return 0;
 }
 
+// All the modes that go on beyond their objects.
+const std::vector<usdcc_npr::FrameStyleMode> kWithOverhang = {
+    usdcc_npr::FrameStyleMode::kWatercolor, usdcc_npr::FrameStyleMode::kSumie,   usdcc_npr::FrameStyleMode::kComic,
+    usdcc_npr::FrameStyleMode::kWoodblock,  usdcc_npr::FrameStyleMode::kPastel,  usdcc_npr::FrameStyleMode::kPainterly,
+    usdcc_npr::FrameStyleMode::kGouache,    usdcc_npr::FrameStyleMode::kOil,     usdcc_npr::FrameStyleMode::kStylit};
+
+// How far a style goes on beyond its objects, and where. Needs no GPU.
+int testObjectEdges()
+{
+    const int w = 90, h = 70, reach = 13;
+    // A disk, a bar at the border of the picture and one pixel alone.
+    std::vector<uint8_t> isInside(size_t(w) * h, 0);
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x)
+            isInside[size_t(y) * w + x] = std::hypot(x - 35, y - 32) < 15 || (x > 80 && y < 20) || (x == 70 && y == 60);
+    const usdcc_npr::StyleArea area = usdcc_npr::findArea(isInside, w, h, reach);
+    for (int y = 0; y < h; ++y)
+        for (int x = 0; x < w; ++x)
+        {
+            int best = reach * reach + 1;
+            for (int v = 0; v < h; ++v)
+                for (int u = 0; u < w; ++u)
+                    if (isInside[size_t(v) * w + u])
+                        best = std::min(best, (u - x) * (u - x) + (v - y) * (v - y));
+            const size_t p = size_t(y) * w + x;
+            const int32_t at = area.nearest[p];
+            if ((at >= 0) != (best <= reach * reach))
+                return fail("a pixel is near and should not be, or the other way round");
+            if (at >= 0 && (!isInside[size_t(at)] ||
+                            std::abs(area.distance(x, y) - std::sqrt(float(best))) > 1e-4f))
+                return fail("another pixel of the area is nearer");
+        }
+
+    const std::vector<uint8_t> nothing(isInside.size(), 0), everything(isInside.size(), 1);
+    for (const usdcc_npr::FrameStyleMode mode : kWithOverhang)
+    {
+        usdcc_npr::FrameStyleSettings style;
+        style.mode = mode;
+        style.overhang = 6.0f;
+        const usdcc_npr::StyleArea around = usdcc_npr::findArea(isInside, w, h, usdcc_npr::styleReach(style));
+        const std::vector<float> cover = usdcc_npr::findCover(around, style, nothing);
+        const std::vector<float> hidden = usdcc_npr::findCover(around, style, everything);
+        style.overhang = 0.0f;
+        const std::vector<float> cut = usdcc_npr::findCover(around, style, nothing);
+        int beyond = 0;
+        for (size_t i = 0; i < cover.size(); ++i)
+        {
+            const size_t p = i / 3;
+            if (!(cover[i] >= 0.0f && cover[i] <= 1.0f))
+                return fail("there is more than all of a style, or less than nothing");
+            if (cut[i] != (isInside[p] ? 1.0f : 0.0f))
+                return fail("without an overhang a style does not end at the edge");
+            if (isInside[p])
+                continue;
+            if (hidden[i] != 0.0f)
+                return fail("a style gets over what is in front");
+            beyond += cover[i] > 0.1f;
+            if (cover[i] > 0.0f && around.distance(int(p) % w, int(p) / w) > 1.5f * 6.0f + 2.0f)
+                return fail("a style gets too far");
+        }
+        std::cout << "mode " << int(mode) << ": " << beyond << " values beyond the edge\n";
+        if (beyond < 100)
+            return fail("a style ends at the edge");
+    }
+    return 0;
+}
+
+// What the styles make of that.
+int testMetalEdges()
+{
+    if (!usdcc_npr::metalStyleAvailable())
+        return kSkipped;
+    using Mode = usdcc_npr::FrameStyleMode;
+    const int w = 128, h = 96;
+    usdcc_npr::StyleBuffers b = makeTwoObjects(w, h);
+    b.objectStyles.ofPrim = {0, 1};
+    // The other object is as far away, or right in front.
+    usdcc_npr::StyleBuffers other = b, inFront = b;
+    for (size_t p = 0; p < b.primId.size(); ++p)
+    {
+        if (b.primId[p] != 2)
+            continue;
+        for (size_t c = 0; c < 3; ++c)
+        {
+            other.color[p * 4 + c] = c == 1 ? 3.0f : 0.0f;
+            other.albedo[p * 3 + c] = c == 1 ? 1.0f : 0.0f;
+        }
+        inFront.depth[p] = 0.0f;
+    }
+    // How many pixels of the other object, and of the background, have paint. One at the edge is softened anyway.
+    const auto count = [&](const std::vector<float>& color) {
+        std::pair<int, int> found;
+        for (int y = 0; y < h; ++y)
+            for (int x = 0; x < w; ++x)
+            {
+                bool isFar = true;
+                for (int v = std::max(y - 1, 0); v <= std::min(y + 1, h - 1); ++v)
+                    for (int u = std::max(x - 1, 0); u <= std::min(x + 1, w - 1); ++u)
+                        isFar = isFar && b.primId[size_t(v) * w + u] != 1;
+                const size_t p = size_t(y) * w + x;
+                if (isFar && color[p * 4 + 3] > 0.02f)
+                    ++(b.primId[p] == 2 ? found.first : found.second);
+            }
+        return found;
+    };
+    std::vector<Mode> modes = kWithOverhang;
+    for (const Mode mode : {Mode::kCel, Mode::kHatching, Mode::kLigneClaire})
+        modes.push_back(mode);
+    for (const Mode mode : modes)
+    {
+        std::vector<usdcc_npr::FrameStyleSettings> styles(2);
+        styles[1].mode = mode;
+        styles[1].overhang = 8.0f;
+        const usdcc_npr::MixedResult drawn = usdcc_npr::stylizeFrame(b, styles);
+        const usdcc_npr::MixedResult beside = usdcc_npr::stylizeFrame(other, styles);
+        const usdcc_npr::MixedResult behind = usdcc_npr::stylizeFrame(inFront, styles);
+        styles[1].overhang = 0.0f;
+        const usdcc_npr::MixedResult cut = usdcc_npr::stylizeFrame(b, styles);
+        if (!drawn.ok || !beside.ok || !behind.ok || !cut.ok)
+            return fail(drawn.error.c_str());
+        const std::pair<int, int> free = count(drawn.color), covered = count(behind.color), none = count(cut.color);
+        std::cout << "mode " << int(mode) << ": " << free.first << " pixels over the other object, " << free.second
+                  << " over nothing; behind it " << covered.first << "\n";
+        if (std::any_of(drawn.color.begin(), drawn.color.end(),
+                        [](float value) { return !std::isfinite(value) || value < -1e-4f; }))
+            return fail("a color that is none");
+        if (drawn.color != beside.color)
+            return fail("the color of another object gets into a style");
+        if (covered.first != 0)
+            return fail("paint gets over what is in front");
+        if (none.first != 0 || none.second != 0)
+            return fail("without an overhang there is paint beyond the edge");
+        const bool goesOn = usdcc_npr::styleEdge(mode) != usdcc_npr::StyleEdge::kCut;
+        if (goesOn != (free.first > 0 && free.second > 0))
+            return fail("a style ends at the edge and should not, or the other way round");
+    }
+    return 0;
+}
+
 int testMetalObjects()
 {
     if (!usdcc_npr::metalStyleAvailable())
@@ -1050,7 +1190,7 @@ int testHydraSwitch()
 int main(int argc, char** argv)
 {
     if (argc < 2)
-        return fail("usage: style_frame_test <metal_watercolor|metal_painterly|metal_all_styles|metal_smoke|palette|metal_pixel|metal_hatching|settle_volumes|object_styles|metal_objects|hydra_unbound|hydra_objects|hydra_instances|hydra_switch|metal_stylit|hydra_watercolor|hydra_painterly|hydra_stylit|hydra_mode <mode>>");
+        return fail("usage: style_frame_test <metal_watercolor|metal_painterly|metal_all_styles|metal_smoke|palette|metal_pixel|metal_hatching|settle_volumes|object_styles|metal_objects|object_edges|metal_edges|hydra_unbound|hydra_objects|hydra_instances|hydra_switch|metal_stylit|hydra_watercolor|hydra_painterly|hydra_stylit|hydra_mode <mode>>");
     const std::string which = argv[1];
     if (which == "metal_watercolor")
         return testMetalWatercolor();
@@ -1074,6 +1214,10 @@ int main(int argc, char** argv)
         return testObjectStyles();
     if (which == "metal_objects")
         return testMetalObjects();
+    if (which == "object_edges")
+        return testObjectEdges();
+    if (which == "metal_edges")
+        return testMetalEdges();
     if (which == "hydra_unbound")
         return testHydraUnbound();
     if (which == "hydra_objects")

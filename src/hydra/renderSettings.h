@@ -57,6 +57,7 @@ PXR_NAMESPACE_OPEN_SCOPE
     ((stylePaperScale, "npr:style:paperScale")) \
     ((styleLightSteps, "npr:style:lightSteps")) \
     ((styleShadowCoolness, "npr:style:shadowCoolness")) \
+    ((styleOverhang, "npr:style:overhang"))  \
     ((styleExemplarPreset, "npr:style:exemplarPreset")) \
     ((styleExemplar, "npr:style:exemplar"))  \
     ((styleExemplarGuide, "npr:style:exemplarGuide")) \

@@ -108,6 +108,8 @@ struct FrameStyleSettings
     float paperScale = 4.0f;
     int lightSteps = 4;
     float shadowCoolness = 0.35f;
+    // How far, in pixels, the style of an object goes on beyond it: about that, and as styleEdge() says.
+    float overhang = 6.0f;
 
     PixelStyle pixel;
     HatchingStyle hatching;

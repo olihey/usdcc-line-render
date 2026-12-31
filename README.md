@@ -311,6 +311,7 @@ and Light Path Expressions (`lpe:C<RD>L`, `lpe:C<RD>.+L`, `lpe:C<RS>.*L`), styli
 | `npr:style:paperScale` | 4 | Scale in pixels for paper/canvas/wood grain, or halftone pitch |
 | `npr:style:lightSteps` | 4 | Quantized light or tonal bands (0 for smooth lighting) |
 | `npr:style:shadowCoolness` | 0.35 | Warm-highlight / cool-shadow color shift (or subtle mineral accent in `sumie`) |
+| `npr:style:overhang` | 6 | How many pixels the style of an object goes on beyond its edge, see [Beyond the edge](#beyond-the-edge) |
 
 ### Pixel
 
@@ -390,8 +391,27 @@ def Scope "Styles"
   colors of the objects with that style.
 - Each instance has the style of the place where it is. An instance inside another one that says nothing itself has the
   style of the outer one only if all the outer ones have the same.
+- A style does not mix the colors of its objects with those of what is around them.
 - The scene is traced once, whatever the number of styles, so shadows and reflections of an object look like the
-  surface they are on. Each style in the picture then takes the few milliseconds that it takes for a whole frame.
+  surface they are on. Each style in the picture then takes 10 to 30 ms at 1920 by 1080 pixels.
+
+#### Beyond the edge
+
+Paint does not stop where an object does. `npr:style:overhang` says about how many pixels it goes on, and some of it gets
+half as far again. 0 cuts it off at the edge.
+
+| Modes | |
+|---|---|
+| `watercolor`, `sumie` | Wet paint runs out, further in some places than in others. It is clear, so what is below shows |
+| `comic`, `woodblock` | Each color is printed a little beside the others, and the paper shows where one is missing |
+| `pastel` | Chalk is smudged, mostly along one diagonal |
+| `painterly`, `gouache`, `oil`, `stylit` | Strokes overshoot |
+| `cel` | What is bright glows |
+| `pixel`, `hatching`, `ligneClaire` | Nothing, as these end at an edge |
+
+Something that is well in front of the object covers this, and so does a block of `pixel` next to it. The style of the
+render settings has no overhang: it goes around the objects that have their own. A `FrameStyle` that says nothing about it
+has the overhang of the render settings.
 
 ### Notes
 

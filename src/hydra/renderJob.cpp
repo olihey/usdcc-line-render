@@ -57,6 +57,7 @@ usdcc_npr::FrameStyleSettings ScaleStyle(usdcc_npr::FrameStyleSettings const& st
 {
     usdcc_npr::FrameStyleSettings scaled = style;
     scaled.brushSize = std::max(1.0f, style.brushSize * scale);
+    scaled.overhang = style.overhang * scale;
     scaled.paperScale = std::max(0.5f, style.paperScale * scale);
     scaled.pixel.size = std::max(1, int(std::lround(float(style.pixel.size) * scale)));
     scaled.hatching.spacing = style.hatching.spacing * scale;
