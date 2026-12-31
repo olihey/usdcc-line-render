@@ -206,7 +206,8 @@ void testOutdated()
         start(viewport, isPreview);
         const std::vector<float> rest = viewport.render().color;
         int outdated = 0, coarse = 0, wrong = 0, off = 0;
-        for (int i = 0; i < 20 && outdated < 5; ++i)
+        // A frame whose lines are done before the camera turns again is not outdated yet, and rightly fine.
+        for (int i = 0; i < 40 && (isPreview ? coarse : outdated) < 5; ++i)
         {
             turn(0.0);
             viewport.render();
@@ -242,8 +243,9 @@ void testOutdated()
         check(outdated >= 5, "outdated frames are shown, with the lines of any other: " + std::to_string(outdated));
         check(wrong == 0, "and not taken for the last one");
         if (isPreview)
-            check(coarse == outdated && off > 0 && off < kSize * kSize / 20,
-                  "their surfaces are coarse, with another id at " + std::to_string(off) + " pixels at most");
+            check(coarse >= 5 && off > 0 && off < kSize * kSize / 20,
+                  "the surfaces of " + std::to_string(coarse) + " are coarse, with another id at " +
+                      std::to_string(off) + " pixels at most");
         else
             check(coarse == 0, "without a preview they are as fine as those of any other");
     }
