@@ -1,5 +1,7 @@
 #include "core/styleMetal.h"
 
+#include "core/pixelPalette.h"
+
 #import <CoreGraphics/CoreGraphics.h>
 #import <Foundation/Foundation.h>
 #import <ImageIO/ImageIO.h>
@@ -38,6 +40,39 @@ struct StyleUniforms
     int32_t _pad0;
     int32_t _pad1;
     int32_t _pad2;
+};
+
+// These have the same layout as in styleKernels.metal.
+struct HatchingUniforms
+{
+    float ink[4];
+    float paper[4];
+    float angle;
+    float flow;
+    float spacing;
+    float width;
+    float tint;
+    float outline;
+    int32_t layers;
+    int32_t _pad0;
+};
+
+struct PixelUniforms
+{
+    int32_t size;
+    int32_t shades;
+    int32_t count;
+    float dither;
+    float outline;
+    int32_t _pad0;
+    int32_t _pad1;
+    int32_t _pad2;
+};
+
+struct PixelColor
+{
+    float lab[4];
+    float linear[4];
 };
 
 struct StylitPrepUniforms
@@ -349,6 +384,65 @@ void ensurePool(MetalStyleContext& ctx, size_t pixels)
 
     ctx.poolPixels = pixels;
     ctx.uploadedGen = 0;
+}
+
+float displayFromLinear(float linear)
+{
+    return std::pow(std::clamp(linear, 0.0f, 1.0f), 1.0f / 2.2f);
+}
+
+HatchingUniforms hatchingUniforms(const HatchingStyle& style)
+{
+    HatchingUniforms u{};
+    for (int c = 0; c < 3; ++c)
+    {
+        u.ink[c] = displayFromLinear(style.inkColor[c]);
+        u.paper[c] = displayFromLinear(style.paperColor[c]);
+    }
+    u.angle = style.angle * float(M_PI / 180.0);
+    u.flow = std::clamp(style.flow, 0.0f, 1.0f);
+    u.spacing = std::max(style.spacing, 1.5f);
+    u.width = std::clamp(style.width, 0.0f, u.spacing);
+    u.tint = std::clamp(style.tint, 0.0f, 1.0f);
+    u.outline = std::clamp(style.outline, 0.0f, 1.0f);
+    u.layers = std::clamp(style.layers, 1, 4);
+    return u;
+}
+
+PixelUniforms pixelUniforms(const PixelStyle& style, const std::vector<pxr::GfVec3f>& palette)
+{
+    PixelUniforms u{};
+    u.size = std::max(style.size, 1);
+    u.shades = evenShades(style.colors);
+    u.count = int32_t(palette.size());
+    u.dither = std::clamp(style.dither, 0.0f, 1.0f) *
+               (palette.empty() ? 1.0f / float(u.shades - 1) : paletteStep(palette));
+    u.outline = std::clamp(style.outline, 0.0f, 1.0f);
+    return u;
+}
+
+// The colors for the kernel, or one that is not used.
+std::vector<PixelColor> paletteColors(const std::vector<pxr::GfVec3f>& palette)
+{
+    std::vector<PixelColor> colors(std::max<size_t>(palette.size(), 1));
+    for (size_t i = 0; i < palette.size(); ++i)
+    {
+        float c[3];
+        for (int k = 0; k < 3; ++k)
+        {
+            c[k] = std::pow(palette[i][k], 2.2f);
+            // As a screen has it, so that a color of a palette is seen as it was written down.
+            colors[i].linear[k] = palette[i][k] <= 0.04045f ? palette[i][k] / 12.92f
+                                                            : std::pow((palette[i][k] + 0.055f) / 1.055f, 2.4f);
+        }
+        const float l = std::cbrt(0.4122214708f * c[0] + 0.5363325363f * c[1] + 0.0514459929f * c[2]);
+        const float m = std::cbrt(0.2119034982f * c[0] + 0.6806995451f * c[1] + 0.1073969566f * c[2]);
+        const float s = std::cbrt(0.0883024619f * c[0] + 0.2817188376f * c[1] + 0.6299787005f * c[2]);
+        colors[i].lab[0] = 0.2104542553f * l + 0.7936177850f * m - 0.0040720468f * s;
+        colors[i].lab[1] = 1.9779984951f * l - 2.4285922050f * m + 0.4505937099f * s;
+        colors[i].lab[2] = 0.0259040371f * l + 0.7827717662f * m - 0.8086757660f * s;
+    }
+    return colors;
 }
 
 template <class T>
@@ -878,6 +972,8 @@ StylizedResult stylizeFrameMetal(const StyleBuffers& buffers, const FrameStyleSe
             [enc setBuffer:ctx.bLines offset:0 atIndex:5];
             [enc setBuffer:ctx.bOut offset:0 atIndex:6];
             [enc setBytes:&uniforms length:sizeof(uniforms) atIndex:7];
+            const HatchingUniforms hatching = hatchingUniforms(settings.hatching);
+            [enc setBytes:&hatching length:sizeof(hatching) atIndex:8];
             dispatch2D(enc, ctx.hatchingShade, uniforms.width, uniforms.height);
             break;
         }
@@ -889,6 +985,16 @@ StylizedResult stylizeFrameMetal(const StyleBuffers& buffers, const FrameStyleSe
             [enc setBuffer:ctx.bLines offset:0 atIndex:3];
             [enc setBuffer:ctx.bOut offset:0 atIndex:4];
             [enc setBytes:&uniforms length:sizeof(uniforms) atIndex:5];
+            const std::vector<pxr::GfVec3f> palette = pixelPalette(settings.pixel, buffers.color);
+            const PixelUniforms pixel = pixelUniforms(settings.pixel, palette);
+            [enc setBytes:&pixel length:sizeof(pixel) atIndex:6];
+            // Never empty: Metal wants something there even if there is no palette.
+            const std::vector<PixelColor> colors = paletteColors(palette);
+            [enc setBuffer:[ctx.device newBufferWithBytes:colors.data()
+                                                   length:colors.size() * sizeof(PixelColor)
+                                                  options:MTLResourceStorageModeShared]
+                    offset:0
+                   atIndex:7];
             dispatch2D(enc, ctx.pixelDither, uniforms.width, uniforms.height);
             break;
         }

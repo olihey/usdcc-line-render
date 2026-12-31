@@ -53,6 +53,43 @@ inline bool frameStyleNeedsLpes(FrameStyleMode mode)
     }
 }
 
+// Where the colors of the style `pixel` come from.
+enum class PixelPalette
+{
+    kEven,         // as many shades of red as of green and of blue
+    kPicture,      // those that stand for the picture best
+    kGrays,        // from black to white
+    kGameBoy,
+    kPico8,
+    kCommodore64,
+    kCustom,
+};
+
+// The look of FrameStyleMode::kPixel.
+struct PixelStyle
+{
+    int size = 5;  // pixels of the picture
+    PixelPalette palette = PixelPalette::kEven;
+    int colors = 343;  // at most; for kEven, kPicture and kGrays
+    std::vector<pxr::GfVec3f> customColors;  // for kCustom, as a screen shows them
+    float dither = 0.5f;
+    float outline = 0.5f;
+};
+
+// The look of FrameStyleMode::kHatching. Lengths are pixels of the picture.
+struct HatchingStyle
+{
+    float angle = 45.0f;  // degrees, from the right and up
+    float flow = 1.0f;  // how much lines follow a surface instead
+    float spacing = 5.8f;
+    float width = 2.2f;
+    int layers = 4;  // directions, 1 to 4
+    float tint = 0.12f;
+    float outline = 0.5f;
+    pxr::GfVec3f inkColor{0.009f, 0.006f, 0.009f};  // linear
+    pxr::GfVec3f paperColor{0.89f, 0.83f, 0.7f};  // linear
+};
+
 struct FrameStyleSettings
 {
     FrameStyleMode mode = FrameStyleMode::kOff;
@@ -68,6 +105,9 @@ struct FrameStyleSettings
     float paperScale = 4.0f;
     int lightSteps = 4;
     float shadowCoolness = 0.35f;
+
+    PixelStyle pixel;
+    HatchingStyle hatching;
 
     // StyLit (example-based illumination-guided stylization).
     std::string stylitPreset = "oil_impasto";

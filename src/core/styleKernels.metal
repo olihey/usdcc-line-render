@@ -1581,6 +1581,28 @@ kernel void sumie_finish(
 // 9. ENGRAVING / CROSS-HATCHING (curvature-aligned multi-tier pen strokes)
 // ============================================================================
 
+struct HatchingUniforms
+{
+    float4 ink;    // as a screen shows it
+    float4 paper;  // as a screen shows it
+    float angle;   // radians
+    float flow;
+    float spacing;
+    float width;
+    float tint;
+    float outline;
+    int layers;
+    int _pad0;
+};
+
+// How much of a pixel one set of parallel lines covers. `at` counts the lines, which are `width` pixels wide.
+inline float hatchLine(float at, float width, float spacing)
+{
+    const float soft = 0.35f / spacing;
+    const float halfWidth = 0.5f * width / spacing;
+    return 1.0f - smoothstep(halfWidth - soft, halfWidth + soft, abs(fract(at) - 0.5f));
+}
+
 kernel void hatching_shade(
     device const half4* inRelit [[buffer(0)]],
     device const half4* inTensor [[buffer(1)]],
@@ -1590,6 +1612,7 @@ kernel void hatching_shade(
     device const float* inLines [[buffer(5)]],
     device float* outLinear [[buffer(6)]],
     constant StyleUniforms& u [[buffer(7)]],
+    constant HatchingUniforms& h [[buffer(8)]],
     uint2 gid [[thread_position_in_grid]])
 {
     if (gid.x >= u.width || gid.y >= u.height)
@@ -1609,21 +1632,23 @@ kernel void hatching_shade(
 
     float lum = luma(relit.rgb);
 
-    // Tangent flow from 3D normal + luminance structure tensor, stabilized to clean 45 deg on flat planes.
+    // Tangent flow from 3D normal + luminance structure tensor, stabilized to the angle asked for on flat planes.
     float4 t = float4(inTensor[cidx]);
     float disc = sqrt(max((t.x - t.z) * (t.x - t.z) + 4.0f * t.y * t.y, 0.0f));
     float lambda1 = 0.5f * (t.x + t.z + disc);
     float lambda2 = 0.5f * (t.x + t.z - disc);
     float aniso = (lambda1 + lambda2 > 1e-4f) ? clamp((lambda1 - lambda2) / (lambda1 + lambda2), 0.0f, 1.0f) : 0.0f;
     float2 tv = float2(lambda1 - t.x, -t.y);
-    float rawPhi = (length(tv) > 1e-6f) ? atan2(tv.y, tv.x) : 0.7854f;
-    // Smoothly blend toward classic 45-degree engraving angle where surface curvature is weak.
-    float flowWeight = smoothstep(0.35f, 0.85f, aniso) * smoothstep(0.002f, 0.025f, lambda1);
-    float phi = mix(0.7854f, rawPhi, flowWeight);
+    float rawPhi = (length(tv) > 1e-6f) ? atan2(tv.y, tv.x) : h.angle;
+    // A line has no front: of its two directions, the one that is nearer to the angle asked for.
+    rawPhi -= M_PI_F * round((rawPhi - h.angle) / M_PI_F);
+    // Smoothly blend toward the angle asked for where surface curvature is weak.
+    float flowWeight = smoothstep(0.35f, 0.85f, aniso) * smoothstep(0.002f, 0.025f, lambda1) * h.flow;
+    float phi = mix(h.angle, rawPhi, flowWeight);
     float cPhi = cos(phi), sPhi = sin(phi);
 
     float2 p = float2(gid);
-    float spacing = max(u.paperScale * 1.45f, 3.2f);
+    float spacing = h.spacing;
     float jitter = (valueNoise(p / (spacing * 4.5f), u.seed + 419) - 0.5f) * 0.08f;
 
     // 4 rotated hatching coordinates aligned to local surface flow.
@@ -1632,11 +1657,10 @@ kernel void hatching_shade(
     float u3 = ((cPhi - sPhi) * p.x + (sPhi + cPhi) * p.y) * (0.7071f / spacing) + jitter;
     float u4 = ((cPhi + sPhi) * p.x + (sPhi - cPhi) * p.y) * (0.7071f / spacing) + jitter;
 
-    float strokeHalfW = clamp(0.11f + u.brushSize * 0.015f, 0.12f, 0.30f);
-    float s1 = 1.0f - smoothstep(strokeHalfW - 0.06f, strokeHalfW + 0.06f, abs(fract(u1) - 0.5f));
-    float s2 = 1.0f - smoothstep(strokeHalfW - 0.06f, strokeHalfW + 0.06f, abs(fract(u2) - 0.5f));
-    float s3 = 1.0f - smoothstep(strokeHalfW - 0.06f, strokeHalfW + 0.06f, abs(fract(u3) - 0.5f));
-    float s4 = 1.0f - smoothstep(strokeHalfW - 0.06f, strokeHalfW + 0.06f, abs(fract(u4) - 0.5f));
+    float s1 = hatchLine(u1, h.width, spacing);
+    float s2 = h.layers > 1 ? hatchLine(u2, h.width, spacing) : 0.0f;
+    float s3 = h.layers > 2 ? hatchLine(u3, h.width, spacing) : 0.0f;
+    float s4 = h.layers > 3 ? hatchLine(u4, h.width, spacing) : 0.0f;
 
     // Progressive tone thresholds (copperplate engraving density).
     float ink = 0.0f;
@@ -1650,12 +1674,11 @@ kernel void hatching_shade(
     float penBreak = 0.72f + 0.28f * valueNoise(p / max(spacing * 1.6f, 2.0f), u.seed + 503);
     ink *= penBreak;
 
-    // Antique cream engraving paper + warm sepia / cool indigo ink.
     float paperG = paperHeight(p, u.paperScale, u.seed + 61);
-    float3 paperCol = float3(0.95f, 0.92f, 0.85f) * mix(1.0f, 0.94f + 0.12f * paperG, u.granulation * 0.7f);
-    // Optional subtle tint of underlying scene color when wetness > 0 (like hand-tinted etching!).
-    paperCol = mix(paperCol, mix(paperCol, relit.rgb, 0.55f), u.wetness * 0.65f);
-    float3 inkCol = mix(float3(0.14f, 0.10f, 0.08f), float3(0.08f, 0.10f, 0.18f), u.shadowCoolness);
+    float3 paperCol = h.paper.rgb * mix(1.0f, 0.94f + 0.12f * paperG, u.granulation * 0.7f);
+    // The color of the surface, as in an etching that is tinted by hand.
+    paperCol = mix(paperCol, relit.rgb, h.tint);
+    float3 inkCol = h.ink.rgb;
 
     float3 col = mix(paperCol, inkCol, clamp(ink, 0.0f, 1.0f));
 
@@ -1664,7 +1687,7 @@ kernel void hatching_shade(
     float nLen = length(cN);
     float edge = gbufferEdge(cx, cy, cidx, inDepth[cidx], nLen > 0.1f ? cN / nLen : float3(0.0f), nLen > 0.1f,
                              inPrimId[cidx], inDepth, inNormal, inPrimId, u.width, u.height);
-    col = mix(col, inkCol, smoothstep(0.32f, 0.72f, edge) * u.edgeDarkening * 0.88f);
+    col = mix(col, inkCol, smoothstep(0.32f, 0.72f, edge) * h.outline);
 
     float4 outLin = float4(displayToLinear(col) * alpha, alpha);
     storeFloat4(outLinear, cidx, compositeLines(outLin, inLines, cidx, u.lineMix, u.hasLines));
@@ -1837,6 +1860,39 @@ kernel void pastel_finish(
 // 12. PIXEL ART / ORDERED BAYER DITHER
 // ============================================================================
 
+struct PixelUniforms
+{
+    int size;
+    int shades;   // of red, green and blue each, where there is no palette
+    int count;    // colors of the palette, or 0
+    float dither; // what it adds to a color, from the least to the most
+    float outline;
+    int _pad0;
+    int _pad1;
+    int _pad2;
+};
+
+// A color of a palette.
+struct PixelColor
+{
+    float4 lab;     // where it is for the eye
+    float4 linear;  // how it is written
+};
+
+// Oklab of a color as a screen shows it: as far apart as two colors look. paletteColors() in styleMetal.mm does the same.
+inline float3 displayToOklab(float3 display)
+{
+    const float3 c = displayToLinear(display);
+    const float3 lms = fast::powr(max(float3(dot(c, float3(0.4122214708f, 0.5363325363f, 0.0514459929f)),
+                                             dot(c, float3(0.2119034982f, 0.6806995451f, 0.1073969566f)),
+                                             dot(c, float3(0.0883024619f, 0.2817188376f, 0.6299787005f))),
+                                      float3(0.0f)),
+                                  float3(1.0f / 3.0f));
+    return float3(dot(lms, float3(0.2104542553f, 0.7936177850f, -0.0040720468f)),
+                  dot(lms, float3(1.9779984951f, -2.4285922050f, 0.4505937099f)),
+                  dot(lms, float3(0.0259040371f, 0.7827717662f, -0.8086757660f)));
+}
+
 kernel void pixel_dither(
     device const float* inColor [[buffer(0)]],
     device const float* inDepth [[buffer(1)]],
@@ -1844,13 +1900,15 @@ kernel void pixel_dither(
     device const float* inLines [[buffer(3)]],
     device float* outLinear [[buffer(4)]],
     constant StyleUniforms& u [[buffer(5)]],
+    constant PixelUniforms& s [[buffer(6)]],
+    device const PixelColor* palette [[buffer(7)]],
     uint2 gid [[thread_position_in_grid]])
 {
     if (gid.x >= u.width || gid.y >= u.height)
         return;
 
     const uint cidx = gid.y * u.width + gid.x;
-    const int cell = clamp(int(round(u.brushSize)), 2, 16);
+    const int cell = s.size;
     const int bx = (int(gid.x) / cell) * cell;
     const int by = (int(gid.y) / cell) * cell;
     const int midX = min(bx + cell / 2, int(u.width) - 1);
@@ -1860,26 +1918,20 @@ kernel void pixel_dither(
     const int centerId = inPrimId[midIdx];
     const float centerDepth = inDepth[midIdx];
 
-    // primId-aware 5-tap cell average so silhouettes stay razor-crisp with zero haloing.
-    const int2 taps[5] = {
-        int2(midX, midY),
-        int2(bx, by),
-        int2(min(bx + cell - 1, int(u.width) - 1), by),
-        int2(bx, min(by + cell - 1, int(u.height) - 1)),
-        int2(min(bx + cell - 1, int(u.width) - 1), min(by + cell - 1, int(u.height) - 1)),
-    };
-    float4 sum = float4(0.0f);
-    float wSum = 0.0f;
-    for (int i = 0; i < 5; ++i)
-    {
-        uint tidx = uint(taps[i].y) * u.width + uint(taps[i].x);
-        if (i > 0 && isApart(inPrimId[tidx], centerId))
-            continue;
-        float w = (i == 0) ? 2.0f : 1.0f;
-        sum += loadFloat4(inColor, tidx) * w;
-        wSum += w;
-    }
-    float4 avg = sum / max(wSum, 1.0f);
+    // The mean of up to 5 x 5 places in the cell that are of the same object, so that silhouettes have no halo.
+    float4 sum = loadFloat4(inColor, midIdx);
+    float wSum = 1.0f;
+    const int step = max((cell + 3) / 4, 1);
+    for (int y = by; y < min(by + cell, int(u.height)); y += step)
+        for (int x = bx; x < min(bx + cell, int(u.width)); x += step)
+        {
+            const uint tidx = uint(y) * u.width + uint(x);
+            if (isApart(inPrimId[tidx], centerId))
+                continue;
+            sum += loadFloat4(inColor, tidx);
+            wSum += 1.0f;
+        }
+    float4 avg = sum / wSum;
     float alpha = clamp(avg.w, 0.0f, 1.0f);
     if (alpha <= 1e-4f)
     {
@@ -1889,23 +1941,9 @@ kernel void pixel_dither(
 
     float3 col = linearToDisplay(avg.rgb / alpha);
 
-    // 4x4 Bayer ordered dithering on the pixel-art grid!
-    const float bayer4[16] = {
-         0.0f / 16.0f,  8.0f / 16.0f,  2.0f / 16.0f, 10.0f / 16.0f,
-        12.0f / 16.0f,  4.0f / 16.0f, 14.0f / 16.0f,  6.0f / 16.0f,
-         3.0f / 16.0f, 11.0f / 16.0f,  1.0f / 16.0f,  9.0f / 16.0f,
-        15.0f / 16.0f,  7.0f / 16.0f, 13.0f / 16.0f,  5.0f / 16.0f,
-    };
-    int gx = (int(gid.x) / cell) & 3;
-    int gy = (int(gid.y) / cell) & 3;
-    float threshold = bayer4[gy * 4 + gx] - 0.5f;
-
-    float levels = float(clamp(u.lightSteps + 2, 3, 16));
-    col = clamp(col + threshold * (0.85f * (0.25f + 0.75f * u.granulation) / levels), 0.0f, 1.0f);
-    col = floor(col * levels + 0.5f) / levels;
-
-    // Crisp 1-cell retro dark pixel outline at object boundaries.
-    if (u.edgeDarkening > 0.01f)
+    // One dark cell at the boundary of an object. It comes before the palette, so it is one of its colors too.
+    float outline = 0.0f;
+    if (s.outline > 0.0f)
     {
         int nIdR = inPrimId[idxOf(midX + cell, midY, u.width, u.height)];
         int nIdL = inPrimId[idxOf(midX - cell, midY, u.width, u.height)];
@@ -1917,9 +1955,45 @@ kernel void pixel_dither(
                     isApart(nIdD, centerId) || (dR > 0.03f && !anySmoke(nIdR, centerId)) ||
                     (dU > 0.03f && !anySmoke(nIdU, centerId));
         if (edge)
-            col = mix(col, col * 0.22f, u.edgeDarkening * 0.85f);
+            outline = s.outline;
+    }
+    col = mix(col, col * 0.22f, outline);
+
+    // 4x4 Bayer ordered dithering on the pixel-art grid. A line would be dotted by it.
+    const float bayer4[16] = {
+         0.0f / 16.0f,  8.0f / 16.0f,  2.0f / 16.0f, 10.0f / 16.0f,
+        12.0f / 16.0f,  4.0f / 16.0f, 14.0f / 16.0f,  6.0f / 16.0f,
+         3.0f / 16.0f, 11.0f / 16.0f,  1.0f / 16.0f,  9.0f / 16.0f,
+        15.0f / 16.0f,  7.0f / 16.0f, 13.0f / 16.0f,  5.0f / 16.0f,
+    };
+    int gx = (int(gid.x) / cell) & 3;
+    int gy = (int(gid.y) / cell) & 3;
+    float threshold = bayer4[gy * 4 + gx] - 0.46875f;
+    col = clamp(col + threshold * s.dither * (1.0f - outline), 0.0f, 1.0f);
+
+    float3 lin;
+    if (s.count > 0)
+    {
+        const float3 lab = displayToOklab(col);
+        int best = 0;
+        float least = INFINITY;
+        for (int i = 0; i < s.count; ++i)
+        {
+            const float3 d = palette[i].lab.xyz - lab;
+            const float distance = dot(d, d);
+            if (distance < least)
+            {
+                least = distance;
+                best = i;
+            }
+        }
+        lin = palette[best].linear.rgb;
+    }
+    else
+    {
+        const float levels = float(s.shades - 1);
+        lin = displayToLinear(floor(col * levels + 0.5f) / levels);
     }
 
-    float4 outLin = float4(displayToLinear(col) * alpha, alpha);
-    storeFloat4(outLinear, cidx, compositeLines(outLin, inLines, cidx, u.lineMix, u.hasLines));
+    storeFloat4(outLinear, cidx, compositeLines(float4(lin * alpha, alpha), inLines, cidx, u.lineMix, u.hasLines));
 }
