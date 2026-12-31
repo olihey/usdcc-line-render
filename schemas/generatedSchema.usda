@@ -793,6 +793,12 @@ class "LineSettingsAPI" (
         }
         doc = "Draws pictures faster, with coarser curves and no depth of field. SVG files stay the same."
     )
+    float npr:preview:curveTolerance = 3 (
+        customData = {
+            string userDocBrief = "Pixels of the picture that a curved surface may be off in a preview, where npr:curveTolerance does not allow more."
+        }
+        doc = "Pixels of the picture that a curved surface may be off in a preview, where npr:curveTolerance does not allow more. Larger is faster, most of all close to a mesh that bends."
+    )
     int npr:reflection:mirrors = 8 (
         customData = {
             string userDocBrief = "The most mirrors that show lines, up to 64: the largest ones of the scene."

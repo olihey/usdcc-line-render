@@ -66,7 +66,7 @@
     },
     {
       "name": "Quality",
-      "keys": ["npr:preview", "npr:depthOfField", "npr:curveTolerance", "npr:roundMeshes"]
+      "keys": ["npr:preview", "npr:preview:curveTolerance", "npr:depthOfField", "npr:curveTolerance", "npr:roundMeshes"]
     },
     {
       "name": "Viewport",
@@ -343,6 +343,11 @@
     "npr:preview": {
       "label": "Preview",
       "help": "Draws faster, with coarser curves and no depth of field. SVG files stay the same."
+    },
+    "npr:preview:curveTolerance": {
+      "label": "Preview Curve Tolerance",
+      "help": "Only with Preview: pixels of the picture that a curved surface may be off, where Curve Tolerance does not allow more. Larger is faster, most of all close to a character that moves. 1 is finer and slower.",
+      "min": 0.001
     },
     "npr:pickSurfaces": {
       "label": "Pick Surfaces",

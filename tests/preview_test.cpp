@@ -69,9 +69,9 @@ void testPicture()
     const Result preview = viewport.render();
     check(2 * preview.segments < full.segments, "it has fewer pieces: " + std::to_string(preview.segments) + " of " +
                                                     std::to_string(full.segments));
-    check(isSame(preview, coarse(1.0f)), "curves may be a pixel off, and nothing is blurred though the stage asks for it");
-    check(!isSame(preview, coarse(1.0f, false)), "lines where surfaces meet are there");
-    check(!isSame(coarse(1.0f), coarse(0.1f)), "the tolerance is to be seen here");
+    check(isSame(preview, coarse(3.0f)), "curves may be 3 pixels off, and nothing is blurred though the stage asks for it");
+    check(!isSame(preview, coarse(3.0f, false)), "lines where surfaces meet are there");
+    check(!isSame(coarse(3.0f), coarse(0.1f)), "the tolerance is to be seen here");
 
     viewport.set("npr:curveTolerance", VtValue(4.0f));
     check(isSame(viewport.render(), coarse(4.0f)), "a tolerance that is larger stays");
@@ -82,6 +82,25 @@ void testPicture()
     check(isSame(viewport.render(), full), "without it the picture is as before");
 }
 
+void testTolerance()
+{
+    UsdStageRefPtr stage = sphereStage();
+    Viewport viewport(stage, kCamera);
+    viewport.activate("/Render/Settings");
+    const Result full = viewport.render();
+    viewport.set("npr:preview:curveTolerance", VtValue(0.3f));
+    check(isSame(viewport.render(), full), "how coarse a preview is changes no other picture");
+    viewport.set("npr:preview", VtValue(true));
+    check(isSame(viewport.render(), coarse(0.3f)), "a preview is as coarse as a host says");
+    check(!isSame(coarse(0.3f), coarse(3.0f)), "which is to be seen here");
+    viewport.set("npr:curveTolerance", VtValue(3.0f));
+    check(isSame(viewport.render(), coarse(3.0f)), "the larger one of the two counts");
+    viewport.set("npr:curveTolerance", VtValue(0.1f));
+    viewport.set("npr:preview:curveTolerance", VtValue(3.0f));
+    settingOf(stage, "npr:preview:curveTolerance", SdfValueTypeNames->Float).Set(0.3f);
+    check(isSame(viewport.render(), coarse(0.3f)), "a stage can say it too");
+}
+
 void testStage()
 {
     UsdStageRefPtr stage = sphereStage();
@@ -90,11 +109,11 @@ void testStage()
     const Result full = viewport.render();
     const UsdAttribute isOn = settingOf(stage, "npr:preview", SdfValueTypeNames->Bool);
     isOn.Set(true);
-    check(isSame(viewport.render(), coarse(1.0f)), "a stage can ask for it");
+    check(isSame(viewport.render(), coarse(3.0f)), "a stage can ask for it");
     isOn.Set(false);
     check(isSame(viewport.render(), full), "and take it back");
     viewport.set("npr:preview", VtValue(true));
-    check(isSame(viewport.render(), coarse(1.0f)), "a host turns it on whatever the stage says");
+    check(isSame(viewport.render(), coarse(3.0f)), "a host turns it on whatever the stage says");
 }
 
 std::string svgOf(Viewport& viewport)
@@ -137,7 +156,7 @@ int main(int argc, char** argv)
     if (argc > 2)
         method = argv[2];
     const std::map<std::string, std::function<void()>> cases = {
-        {"picture", testPicture}, {"stage", testStage}, {"files", testFiles}};
+        {"picture", testPicture}, {"tolerance", testTolerance}, {"stage", testStage}, {"files", testFiles}};
     const auto found = cases.find(name);
     if (found == cases.end())
     {

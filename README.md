@@ -114,6 +114,7 @@ a host has changed from the default wins over the prim. Styles of objects win ov
 | `npr:visibility` | `rounding` | `rounding`, or `clip`: slower, and the same at any resolution |
 | `npr:depthOfField` | false | Blurs lines as the camera's lens does. See [Depth of field](#depth-of-field) |
 | `npr:preview` | false | Draws faster, with coarser curves and no depth of field. See [Preview](#preview) |
+| `npr:preview:curveTolerance` | 3 | Pixels that a curved surface may be off in a preview, if `npr:curveTolerance` does not allow more |
 | `npr:pickSurfaces` | true | In a viewport, the depth and the ids are those of the surfaces where there is no line. See [Picking](#picking) |
 | `npr:motion` | `none` | What shows that something moves: `none`, `lines` or `multiples`, and on a prim also `smear`. See [Motion](#motion) |
 | `npr:motion:length`, `:subframes`, `:threshold` and others | | See [Motion](#motion) |
@@ -203,14 +204,19 @@ Some things still differ with the size:
 `npr:preview` draws pictures faster, for playing an animation or turning the camera in a viewport. It is one setting
 for the whole renderer, and nothing changes on prims or line styles.
 
-- Curves may be a pixel off, or more if `npr:curveTolerance` says so. Now and then a line that lies close behind
+- Curves may be `npr:preview:curveTolerance` pixels off, 3 unless a setting says otherwise, or more if
+  `npr:curveTolerance` says so. Without a preview the setting changes nothing. Now and then a line that lies close behind
   a curved surface shows through it.
 - No line is blurred, even if the stage asks for `npr:depthOfField`.
 - All types of lines are drawn, with their own styles, and anti-aliased: that costs next to nothing.
 - [SVG files](#svg-files) are the same as without it.
 
 At 1920 by 1080 on an Apple M5 Pro, a kitchen took about 30 ms a frame instead of 66, and a dancer on a stage with
-depth of field about 80 ms instead of 330.
+depth of field about 80 ms instead of 330. Both previews had a `npr:preview:curveTolerance` of 1.
+
+A larger tolerance helps most close to a mesh that bends, as its surface is made anew for each frame, and finer the
+closer the camera is. Half a meter from the dancer a preview took about 570 ms a frame with a tolerance of 1, and 270
+with 3. From 20 meters away there was hardly a difference.
 
 It is meant for a host to set. A stage's `RenderSettings` prim can turn it on too, but then a host can't turn it off:
 to the renderer, a setting at its default is one that the host leaves alone.
