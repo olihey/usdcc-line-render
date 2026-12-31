@@ -49,8 +49,9 @@ public:
     int GetBindingVersion() const { return _bindingVersion.load(); }
     // The FrameStyles that prims ask for. Not while another thread asks the same.
     SdfPathSet const& GetBoundStyles();
-    // Which of `styles` each object has that Render() has drawn, the first one being 1.
-    usdcc_npr::ObjectStyles FindObjectStyles(SdfPathVector const& styles);
+    // Finds again which of `styles` each object has in buffers that Render() has filled. False if they need another
+    // Render() for that.
+    bool UpdateObjectStyles(SdfPathVector const& styles, usdcc_npr::StyleBuffers* buffers);
 
     // Callback invoked on progressive milestones in viewport mode (buffers may be half-res on the initial preview).
     using ProgressCallback = std::function<void(const usdcc_npr::StyleBuffers& buffers, int samples, bool isFinal)>;
@@ -212,6 +213,8 @@ private:
     BufferPool _previewPool;
     RenderKey _lastKey;
     bool _hasCompletedRender = false;
+    // The baseGeneration of the buffers that show what _fullPool has, or 0.
+    uint64_t _fullGeneration = 0;
     VtDictionary _cachedUcrSettings;
 };
 

@@ -1487,6 +1487,20 @@ macOS the tests run without a graphics device, and picking is not tested. The ma
 `macos-26`, or on the runner the repository variable `MACOS_RUNNER` names, such as a self-hosted Mac,
 except for pull requests from forks.
 
+### Speed
+
+`tools/compare_speed.py` compares how long builds of the renderer take to draw, and whether their pictures are the same.
+Build the other version in a folder of its own, and close what else is running:
+
+```bash
+python3 tools/compare_speed.py before=../before/build/plugin/usd now=build/plugin/usd
+```
+
+It draws scenes with many meshes, one dense mesh, many prims, many instances and smoke, of 1000 by 1000 pixels: the first
+picture, then the camera moves, then an object, then a setting changes. The first build runs twice, and a difference no
+larger than that between these two is noise. Full-frame styles need usdcc Render, which `--also` leads to. Without it
+they are left out. CI only sees that the benchmark runs, as its machines are not steady enough to time anything.
+
 ## Release
 
 usdcc offers the delegate as an optional pack, pinned to a commit in its
@@ -1560,6 +1574,7 @@ PYTHONPATH=$HOME/deps/usd-26.11/lib/python3.13/site-packages python3.13 -m unitt
 - `usdcc/line_styles`: the Line Styles panel for usdcc, in Python. `styles` is what it does to a stage,
   with OpenUSD alone, and `panel` is the window. `tests/usdcc` tests the first.
 - `tests`: renders small scenes through `UsdImagingGLEngine`, as a host does.
+- `tests/render_benchmark.cpp`, `tools/compare_speed.py`: how long pictures take, see [Speed](#speed).
 - `tools/ci`: what the release workflow runs.
 - `tests/corpus`: CAD and LEGO scenes that are hard to hide lines in, checked against an exact answer.
 

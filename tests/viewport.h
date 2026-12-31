@@ -29,7 +29,11 @@
 PXR_NAMESPACE_USING_DIRECTIVE
 
 
-inline constexpr int kSize = 200;
+#ifndef USDCC_NPR_TEST_SIZE
+#define USDCC_NPR_TEST_SIZE 200
+#endif
+// The width and the height of the pictures.
+inline constexpr int kSize = USDCC_NPR_TEST_SIZE;
 // What CMake counts as skipped, not as passed.
 inline constexpr int kSkipped = 77;
 
