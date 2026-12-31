@@ -169,6 +169,9 @@ void HdUsdccNprRenderJob::Run(HdRenderThread* renderThread)
 
             // Overlap CPU line rendering with GPU hdUcr path tracing whenever both are needed.
             std::atomic<bool> linesReady{false};
+            // A frame that ends early, as another one is wanted already, does not wait for its lines.
+            std::atomic<bool> leavesLines{false};
+            const auto linesCancelled = [&] { return leavesLines.load(std::memory_order_acquire) || cancelled(); };
             usdcc_npr::Image asyncLinesImage;
             usdcc_npr::RenderStats asyncLinesStats;
             std::future<bool> linesFuture;
@@ -191,7 +194,7 @@ void HdUsdccNprRenderJob::Run(HdRenderThread* renderThread)
                 // Run lines concurrently on a worker thread while hdUcr traces on GPU!
                 linesFuture = std::async(std::launch::async, [&] {
                     const bool ok =
-                        usdcc_npr::render(*_scene, linesFrame, cancelled, &asyncLinesImage, &asyncLinesStats);
+                        usdcc_npr::render(*_scene, linesFrame, linesCancelled, &asyncLinesImage, &asyncLinesStats);
                     if (ok)
                         linesReady.store(true, std::memory_order_release);
                     return ok;
@@ -212,9 +215,12 @@ void HdUsdccNprRenderJob::Run(HdRenderThread* renderThread)
 
             const std::string resDir = ResourceDirectory();
 
-            bool baseOk = baseCacheHit;
+            using Base = HdUsdccNprBaseRenderer::Result;
+            Base base = baseCacheHit ? Base::kWhole : Base::kFailed;
             if (!baseCacheHit)
             {
+                // The buffers get what there is of this frame, also if it is stopped.
+                _hasBaseCache = false;
                 HdUsdccNprBaseRenderer::ProgressCallback onProgress;
                 if (_isViewport)
                 {
@@ -259,28 +265,41 @@ void HdUsdccNprRenderJob::Run(HdRenderThread* renderThread)
                     };
                 }
 
-                baseOk = _baseRenderer->Render(_renderPassState, _frame.renderTags, _frame.width, _frame.height,
-                                               _frame.settings, _isViewport, cancelled, &_styleBuffers, onProgress);
-                if (baseOk)
+                base = _baseRenderer->Render(_renderPassState, _frame.renderTags, _frame.width, _frame.height,
+                                             _frame.settings, _isViewport, cancelled, &_styleBuffers, onProgress,
+                                             _isViewport ? isOutdated : std::function<bool()>());
+                if (base == Base::kWhole)
                 {
                     _cachedBaseKey = baseKey;
                     _hasBaseCache = true;
                 }
             }
+            // The frame ends here with what there is, and the next one begins.
+            const bool isCut = base == Base::kPartial || base == Base::kPreview;
+            // A preview is in the image already, with the lines that were there.
+            const bool keepsImage = base == Base::kPreview;
 
+            bool hasLines = needLines;
             if (linesFuture.valid())
             {
-                const bool linesOk = linesFuture.get();
-                if (!linesOk)
+                if (isCut && !linesReady.load(std::memory_order_acquire))
+                    leavesLines.store(true, std::memory_order_release);
+                if (linesFuture.get())
+                {
+                    _cachedLinesImage = std::move(asyncLinesImage);
+                    _cachedLinesStats = std::move(asyncLinesStats);
+                    _cachedLinesKey = linesKey;
+                    _hasLinesCache = true;
+                    stats = _cachedLinesStats;
+                    if (!keepsImage)
+                        _image = _cachedLinesImage;
+                }
+                else if (!isCut || cancelled())
                     return false;
-                _cachedLinesImage = std::move(asyncLinesImage);
-                _cachedLinesStats = std::move(asyncLinesStats);
-                _cachedLinesKey = linesKey;
-                _hasLinesCache = true;
-                _image = _cachedLinesImage;
-                stats = _cachedLinesStats;
+                else
+                    hasLines = false;
             }
-            else if (linesCacheHit && !baseCacheHit)
+            else if (linesCacheHit && !baseCacheHit && !keepsImage)
             {
                 // The previews on the way here were drawn into the image, over the lines.
                 _image = _cachedLinesImage;
@@ -288,12 +307,14 @@ void HdUsdccNprRenderJob::Run(HdRenderThread* renderThread)
             if (cancelled())
                 return false;
 
-            if (baseOk)
+            if (base == Base::kWhole || base == Base::kPartial)
             {
-                _styleBuffers.linesColor = needLines ? _image.color : std::vector<float>();
-                _styleBuffers.linesDepth = needLines ? _image.depth : std::vector<float>();
+                if (!hasLines)
+                    _image.reset(_frame.width, _frame.height);
+                _styleBuffers.linesColor = hasLines ? _image.color : std::vector<float>();
+                _styleBuffers.linesDepth = hasLines ? _image.depth : std::vector<float>();
 
-                usdcc_npr::MixedResult res = usdcc_npr::stylizeFrame(_styleBuffers, frameStyles, resDir, needLines);
+                usdcc_npr::MixedResult res = usdcc_npr::stylizeFrame(_styleBuffers, frameStyles, resDir, hasLines);
                 if (!res.ok)
                     TF_WARN("usdcc NPR: stylizer failed: %s", res.error.c_str());
 

@@ -314,7 +314,7 @@ and Light Path Expressions (`lpe:C<RD>L`, `lpe:C<RD>.+L`, `lpe:C<RS>.*L`), styli
 | Setting | Default | |
 |---|---|---|
 | `npr:style:mode` | `off` | Any mode from the table above |
-| `npr:style:baseSamples` | 32 | Path-traced samples per pixel requested from `hdUcr` |
+| `npr:style:baseSamples` | 32 | Path-traced samples per pixel requested from `hdUcr`, whatever the stage says for `ucr:maxSamples`. 1 or 2 play an animation fastest |
 | `npr:style:baseDenoise` | true | Denoise the final beauty buffer with Open Image Denoise (LPEs are pre-filtered on GPU) |
 | `npr:style:lineMix` | 0.7 | Opacity of `usdcc NPR`'s lines composited over the stylized frame (0 skips line rendering) |
 | `npr:style:seed` | 0 | Deterministic seed for grain, brushwork and halftone/hatch patterns |
@@ -432,6 +432,14 @@ has the overhang of the render settings.
 - **Interactive viewport:** Renders a fast half-resolution 1-spp stylized preview first, then refines progressively to
   `npr:style:baseSamples`. Base buffers and lines are cached independently so adjusting look sliders re-runs only the
   Metal pass in a few milliseconds.
+- **While something moves:** A viewport that plays an animation or turns the camera asks for the next frame before
+  the last one is whole. That one then ends with what it has: the preview, or the samples so far, and its lines only
+  if they are there already. So every frame that is begun is shown, and the whole picture comes when the viewport
+  rests. Fewer `npr:style:baseSamples` and no `npr:style:baseDenoise` make each of these frames shorter, and
+  `npr:style:lineMix` 0 leaves the lines out altogether, which is faster than hiding every type of line.
+- **The stage's settings for `usdcc Render`:** The base render follows the `ucr:` settings of the stage's
+  `RenderSettings` (bounces, clamping and so on), but for the samples, the noise threshold, the denoiser and the
+  seed, which the settings above say. The render stats have the samples of the last base render as `baseSamples`.
 - **Smoke and fire:** Volumes get no ink of their own from a style: they fade into what is around and behind them. Only
   an object clearly in front of smoke keeps its edge against it. Lines on a volume are those of `usdcc NPR`.
 - **Requirements:** `hdUcr` (`usdcc Render`) must be discoverable on `PXR_PLUGINPATH_NAME` (no fallback if missing).

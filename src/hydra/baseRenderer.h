@@ -53,16 +53,28 @@ public:
     // Render() for that.
     bool UpdateObjectStyles(SdfPathVector const& styles, usdcc_npr::StyleBuffers* buffers);
 
+    // How many samples a pixel of the last picture from Render() has, whether whole or not. 0 before the first one.
+    int GetSamples() const { return _samples.load(); }
+
     // Callback invoked on progressive milestones in viewport mode (buffers may be half-res on the initial preview).
     using ProgressCallback = std::function<void(const usdcc_npr::StyleBuffers& buffers, int samples, bool isFinal)>;
 
+    enum class Result
+    {
+        kFailed,   // cancelled, or hdUcr is unavailable (logs a warning once)
+        kWhole,    // the buffers have the picture that was asked for
+        kPartial,  // the buffers have it with fewer samples, as another frame is wanted already
+        kPreview,  // the same, and all there is of it went to `onProgress`: the buffers are as they were
+    };
+
     // Renders the shaded base frame + G-buffer + LPEs using hdUcr.
     // The buffers say which of the settings' `objectStyles` each object has.
-    // Returns false if cancelled or if hdUcr is unavailable (logs a warning once).
-    bool Render(HdRenderPassStateSharedPtr const& sourcePassState, TfTokenVector const& renderTags, int width,
-                int height, const usdcc_npr::Settings& settings, bool isViewport,
-                const std::function<bool()>& cancelled, usdcc_npr::StyleBuffers* outBuffers,
-                const ProgressCallback& onProgress = {});
+    // `isOutdated` says whether another frame is wanted already. Then this one ends as soon as there is a picture of
+    // it, however coarse: a viewport that moves on before a frame is whole would otherwise never show one.
+    Result Render(HdRenderPassStateSharedPtr const& sourcePassState, TfTokenVector const& renderTags, int width,
+                  int height, const usdcc_npr::Settings& settings, bool isViewport,
+                  const std::function<bool()>& cancelled, usdcc_npr::StyleBuffers* outBuffers,
+                  const ProgressCallback& onProgress = {}, const std::function<bool()>& isOutdated = {});
 
 private:
     class VersionObserver final : public HdSceneIndexObserver
@@ -191,6 +203,7 @@ private:
 
     // Protects _terminalSceneIndex ONLY (never held during rendering, so UI thread never blocks).
     std::mutex _sceneIndexMutex;
+    std::atomic<int> _samples{0};
     HdSceneIndexBaseRefPtr _terminalSceneIndex;
     std::atomic<int> _sceneVersion{1};
     std::atomic<int> _bindingVersion{1};
