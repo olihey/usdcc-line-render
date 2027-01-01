@@ -1308,12 +1308,43 @@ int testHydraMoving()
     return failures > 0;
 }
 
+// A host's option to leave the map of a dome light out of the picture goes for the base render too.
+int testHydraDome()
+{
+    if (!HdRendererPluginRegistry::GetInstance().GetOrCreateRendererPlugin(TfToken("HdUcrRendererPlugin")))
+        return kSkipped;
+    UsdStageRefPtr stage = makeLitBox();
+    Viewport viewport(stage, SdfPath("/Camera"));
+    viewport.set("npr:style:mode", VtValue(TfToken("comic")));
+    viewport.set("npr:style:baseSamples", VtValue(8));
+    viewport.set("npr:style:baseDenoise", VtValue(false));
+    viewport.set("npr:style:lineMix", VtValue(0.0f));
+
+    // Beside the box, and on it.
+    const size_t corner = at(5, 5) * 4, middle = at(kSize / 2, kSize / 2) * 4;
+    const auto draw = [&](bool shown) {
+        viewport.set("domeLightCameraVisibility", VtValue(shown));
+        return viewport.render().color;
+    };
+    const std::vector<float> with = draw(true);
+    std::cout << "the dome shown: " << with[corner] << " " << with[corner + 1] << " " << with[corner + 2] << " "
+              << with[corner + 3] << "\n";
+    check(with[corner + 3] > 0.5f && with[corner] > 0.05f, "the dome is behind the box");
+    const std::vector<float> without = draw(false);
+    std::cout << "the dome hidden: " << without[corner] << " " << without[corner + 1] << " " << without[corner + 2]
+              << " " << without[corner + 3] << "\n";
+    check(without[corner + 3] < 0.01f, "nothing is behind the box once the dome is hidden");
+    check(without[middle + 3] > 0.5f && without[middle] > 0.05f, "the dome lights the box all the same");
+    check(draw(true)[corner + 3] > 0.5f, "and it is there again once it is shown");
+    return failures > 0;
+}
+
 }  // namespace
 
 int main(int argc, char** argv)
 {
     if (argc < 2)
-        return fail("usage: style_frame_test <metal_watercolor|metal_painterly|metal_all_styles|metal_smoke|palette|metal_pixel|metal_hatching|settle_volumes|object_styles|metal_objects|object_edges|metal_edges|hydra_unbound|hydra_objects|hydra_instances|hydra_switch|hydra_stage_samples|hydra_moving|metal_stylit|hydra_watercolor|hydra_painterly|hydra_stylit|hydra_mode <mode>>");
+        return fail("usage: style_frame_test <metal_watercolor|metal_painterly|metal_all_styles|metal_smoke|palette|metal_pixel|metal_hatching|settle_volumes|object_styles|metal_objects|object_edges|metal_edges|hydra_unbound|hydra_objects|hydra_instances|hydra_switch|hydra_stage_samples|hydra_moving|hydra_dome|metal_stylit|hydra_watercolor|hydra_painterly|hydra_stylit|hydra_mode <mode>>");
     const std::string which = argv[1];
     if (which == "metal_watercolor")
         return testMetalWatercolor();
@@ -1353,6 +1384,8 @@ int main(int argc, char** argv)
         return testHydraStageSamples();
     if (which == "hydra_moving")
         return testHydraMoving();
+    if (which == "hydra_dome")
+        return testHydraDome();
     if (which == "hydra_watercolor")
         return testHydraUcr("watercolor");
     if (which == "hydra_painterly")

@@ -99,6 +99,8 @@ struct FrameStyleSettings
     FrameStyleMode mode = FrameStyleMode::kOff;
     int baseSamples = 32;
     bool baseDenoise = true;
+    // Whether the base render shows the map of a dome light behind the scene. It lights the scene either way.
+    bool baseShowsDome = true;
     float lineMix = 0.7f;
     int seed = 0;
 

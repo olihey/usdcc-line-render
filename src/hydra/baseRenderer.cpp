@@ -575,6 +575,7 @@ HdUsdccNprBaseRenderer::Result HdUsdccNprBaseRenderer::Render(
     key.samples = samples;
     key.seed = styleSettings.seed;
     key.denoise = styleSettings.baseDenoise;
+    key.showsDome = styleSettings.baseShowsDome;
     key.needLpes = needLpes;
     key.view = view;
     key.projection = projection;
@@ -646,6 +647,9 @@ HdUsdccNprBaseRenderer::Result HdUsdccNprBaseRenderer::Render(
         ps->SetAovBindings(makeBindings(pool));
         return ps;
     };
+
+    // For the preview and the picture alike.
+    _SetUcrSettingIfChanged(HdRenderSettingsTokens->domeLightCameraVisibility, VtValue(styleSettings.baseShowsDome));
 
     // Viewport fast 1-spp half-resolution preview for instant camera-orbit feedback.
     const bool doPreview = isViewport && onProgress && !canReuseConverged && samples > 2 && width >= 512 &&
