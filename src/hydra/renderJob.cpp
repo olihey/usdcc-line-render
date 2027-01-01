@@ -108,15 +108,12 @@ void HdUsdccNprRenderJob::Run(HdRenderThread* renderThread)
         const bool styleActive = _frame.settings.isStylized() && _baseRenderer != nullptr;
         // That of the frame, and then those of objects.
         std::vector<usdcc_npr::FrameStyleSettings> frameStyles = {fs};
-        SdfPathVector objectStyles;
-        for (auto const& [id, style] : _frame.settings.objectStyles)
-        {
-            objectStyles.push_back(id);
-            frameStyles.push_back(style);
-        }
+        for (auto const& style : _frame.settings.objectStyles)
+            frameStyles.push_back(style.second);
         // Around objects with a style of their own the sheet of paper may show. It is below them, and not between them
         // and their lines.
-        const bool hasPaperBelow = styleActive && !objectStyles.empty() && _frame.settings.styles.paper.show;
+        const bool hasPaperBelow =
+            styleActive && !_frame.settings.objectStyles.empty() && _frame.settings.styles.paper.show;
         usdcc_npr::Frame linesFrame = _frame;
         linesFrame.settings.styles.paper.show = _frame.settings.styles.paper.show && !hasPaperBelow;
         const bool needLines = !styleActive || fs.lineMix > 0.0f || !_files.empty() || _frame.inParts;
@@ -166,7 +163,7 @@ void HdUsdccNprRenderJob::Run(HdRenderThread* renderThread)
                 _hasBaseCache && (baseKey == _cachedBaseKey) && _styleBuffers.width == _frame.width &&
                 _styleBuffers.height == _frame.height &&
                 _styleBuffers.color.size() == size_t(_frame.width) * size_t(_frame.height) * 4 &&
-                _baseRenderer->UpdateObjectStyles(objectStyles, &_styleBuffers);
+                _baseRenderer->UpdateObjectStyles(&_styleBuffers);
 
             // Overlap CPU line rendering with GPU hdUcr path tracing whenever both are needed.
             std::atomic<bool> linesReady{false};
@@ -266,9 +263,8 @@ void HdUsdccNprRenderJob::Run(HdRenderThread* renderThread)
                     };
                 }
 
-                base = _baseRenderer->Render(_renderPassState, _frame.renderTags, _frame.width, _frame.height,
-                                             _frame.settings, _isViewport, cancelled, &_styleBuffers, onProgress,
-                                             _isViewport ? isOutdated : std::function<bool()>());
+                base = _baseRenderer->Render(_frame.renderTags, _frame.settings, _isViewport, cancelled, &_styleBuffers,
+                                             onProgress, _isViewport ? isOutdated : std::function<bool()>());
                 if (base == Base::kWhole)
                 {
                     _cachedBaseKey = baseKey;

@@ -8,7 +8,6 @@
 
 #include <pxr/pxr.h>
 #include <pxr/imaging/hd/aov.h>
-#include <pxr/imaging/hd/renderPassState.h>
 #include <pxr/imaging/hd/renderThread.h>
 
 #include <mutex>
@@ -28,13 +27,12 @@ public:
 
     // Only while the render thread is stopped. The frame shows the scene with all edits so far.
     void Set(usdcc_npr::Frame const& frame, HdRenderPassAovBindingVector const& aovBindings,
-             std::vector<HdUsdccNprSvgFile> const& files, HdRenderPassStateSharedPtr const& renderPassState,
-             bool isViewport, int sceneVersion = 0, int baseSceneVersion = 0, int lineSettingsVersion = 0)
+             std::vector<HdUsdccNprSvgFile> const& files, bool isViewport, int sceneVersion = 0,
+             int baseSceneVersion = 0, int lineSettingsVersion = 0)
     {
         _frame = frame;
         _aovBindings = aovBindings;
         _files = files;
-        _renderPassState = renderPassState;
         _isViewport = isViewport;
         _sceneVersion = sceneVersion;
         _baseSceneVersion = baseSceneVersion;
@@ -127,7 +125,6 @@ private:
     usdcc_npr::Frame _frame;
     HdRenderPassAovBindingVector _aovBindings;
     std::vector<HdUsdccNprSvgFile> _files;
-    HdRenderPassStateSharedPtr _renderPassState;
     bool _isViewport = true;
     int _sceneVersion = 0;
     int _baseSceneVersion = 0;
