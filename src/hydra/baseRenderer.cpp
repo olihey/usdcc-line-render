@@ -43,6 +43,7 @@ TF_DEFINE_PRIVATE_TOKENS(_tokens,
     ((ucrInteractivePixelSize, "ucr:interactivePixelSize"))
     ((ucrFrameBudgetMs, "ucr:frameBudgetMs"))
     ((ucrSeed, "ucr:seed"))
+    ((ucrReadScene, "ucr:readScene"))
     ((albedo, "albedo"))
     ((Neye, "Neye"))
     ((lpeDirectDiffuse, "lpe:C<RD>L"))
@@ -234,6 +235,19 @@ HdSceneIndexBaseRefPtr AppendUcrSceneIndices(HdSceneIndexBaseRefPtr scene)
     return scene;
 }
 
+// The view and the camera of a pass, whatever becomes of the one they are from.
+class SnapshotPassState final : public HdRenderPassState
+{
+public:
+    SnapshotPassState(GfMatrix4d const& v, GfMatrix4d const& p) : _view(v), _projection(p) {}
+    GfMatrix4d GetWorldToViewMatrix() const override { return _view; }
+    GfMatrix4d GetProjectionMatrix() const override { return _projection; }
+
+private:
+    GfMatrix4d _view;
+    GfMatrix4d _projection;
+};
+
 }  // namespace
 
 HdUsdccNprBaseRenderer::HdUsdccNprBaseRenderer() = default;
@@ -251,8 +265,6 @@ HdUsdccNprBaseRenderer::~HdUsdccNprBaseRenderer()
 
 void HdUsdccNprBaseRenderer::SetTerminalSceneIndex(HdSceneIndexBaseRefPtr const& terminalSceneIndex)
 {
-    // Lock ONLY the tiny _sceneIndexMutex so the main UI thread never blocks on _renderMutex!
-    std::lock_guard<std::mutex> lock(_sceneIndexMutex);
     if (_terminalSceneIndex == terminalSceneIndex)
         return;
     if (_terminalSceneIndex)
@@ -403,23 +415,18 @@ std::vector<int32_t> HdUsdccNprBaseRenderer::_VolumeIds() const
 
 SdfPathSet const& HdUsdccNprBaseRenderer::GetBoundStyles()
 {
-    HdSceneIndexBaseRefPtr scene;
-    {
-        std::lock_guard<std::mutex> lock(_sceneIndexMutex);
-        scene = _terminalSceneIndex;
-    }
     if (const int version = _bindingVersion.load(); version != _boundVersion)
     {
-        _boundStyles = scene ? HdUsdccNprFindFrameBindings(*scene) : SdfPathSet();
+        _boundStyles = _terminalSceneIndex ? HdUsdccNprFindFrameBindings(*_terminalSceneIndex) : SdfPathSet();
         _boundVersion = version;
     }
     return _boundStyles;
 }
 
-bool HdUsdccNprBaseRenderer::UpdateObjectStyles(SdfPathVector const& styles, usdcc_npr::StyleBuffers* buffers)
+bool HdUsdccNprBaseRenderer::UpdateObjectStyles(usdcc_npr::StyleBuffers* buffers)
 {
     std::lock_guard<std::mutex> lock(_renderMutex);
-    buffers->objectStyles = _FindObjectStyles(styles);
+    buffers->objectStyles = _prepared.objectStyles;
     if (buffers->objectStyles.ofInstance.empty() || !buffers->instanceId.empty())
         return true;
     // Instances had no styles of their own when the buffers were filled.
@@ -543,110 +550,128 @@ void HdUsdccNprBaseRenderer::_CopyPoolToBuffers(const BufferPool& pool, usdcc_np
     }
 }
 
-HdUsdccNprBaseRenderer::Result HdUsdccNprBaseRenderer::Render(
-    HdRenderPassStateSharedPtr const& sourcePassState, TfTokenVector const& renderTags, int width, int height,
-    const usdcc_npr::Settings& settings, bool isViewport, const std::function<bool()>& cancelled,
-    usdcc_npr::StyleBuffers* outBuffers, const ProgressCallback& onProgress, const std::function<bool()>& isOutdated)
+HdRenderPassStateSharedPtr HdUsdccNprBaseRenderer::_MakePassState(const BufferPool& pool) const
 {
-    HdSceneIndexBaseRefPtr terminalSceneIndex;
+    HdRenderPassAovBindingVector bindings;
+    bindings.reserve(pool.slots.size());
+    for (AovSlot const& slot : pool.slots)
     {
-        std::lock_guard<std::mutex> lock(_sceneIndexMutex);
-        terminalSceneIndex = _terminalSceneIndex;
+        HdRenderPassAovBinding binding;
+        binding.aovName = slot.name;
+        binding.renderBufferId = slot.buffer->GetId();
+        binding.renderBuffer = slot.buffer;
+        if (slot.name == HdAovTokens->color)
+            binding.clearValue = VtValue(GfVec4f(0.0f));
+        else if (slot.name == HdAovTokens->depth)
+            binding.clearValue = VtValue(1.0f);
+        else if (slot.name == HdAovTokens->primId || slot.name == HdAovTokens->instanceId)
+            binding.clearValue = VtValue(-1);
+        else
+            binding.clearValue = VtValue(GfVec3f(0.0f));
+        bindings.push_back(binding);
     }
+
+    auto state = std::make_shared<SnapshotPassState>(_prepared.view, _prepared.projection);
+    state->SetCamera(_prepared.camera ? &*_prepared.camera : nullptr);
+    state->SetOverrideWindowPolicy(_prepared.windowPolicy);
+    if (_prepared.framing.IsValid())
+    {
+        CameraUtilFraming f = _prepared.framing;
+        if (pool.width != _prepared.width || pool.height != _prepared.height)
+        {
+            const float sx = float(pool.width) / float(_prepared.width);
+            const float sy = float(pool.height) / float(_prepared.height);
+            f.displayWindow =
+                GfRange2f(GfVec2f(f.displayWindow.GetMin()[0] * sx, f.displayWindow.GetMin()[1] * sy),
+                          GfVec2f(f.displayWindow.GetMax()[0] * sx, f.displayWindow.GetMax()[1] * sy));
+            f.dataWindow = GfRect2i(GfVec2i(int(std::floor(f.dataWindow.GetMinX() * sx)),
+                                            int(std::floor(f.dataWindow.GetMinY() * sy))),
+                                    std::max(1, int(std::round(f.dataWindow.GetWidth() * sx))),
+                                    std::max(1, int(std::round(f.dataWindow.GetHeight() * sy))));
+        }
+        state->SetFraming(f);
+    }
+    else
+    {
+        state->SetViewport(GfVec4d(0.0, 0.0, double(pool.width), double(pool.height)));
+    }
+    state->SetAovBindings(bindings);
+    return state;
+}
+
+void HdUsdccNprBaseRenderer::Prepare(HdRenderPassState const& passState, TfTokenVector const& renderTags, int width,
+                                     int height, const usdcc_npr::Settings& settings)
+{
     std::lock_guard<std::mutex> lock(_renderMutex);
-    if (!outBuffers || width <= 0 || height <= 0 || !sourcePassState)
-        return Result::kFailed;
-    if (!_EnsureInitialized(terminalSceneIndex))
+    _prepared.isReady = false;
+    if (width <= 0 || height <= 0 || !_EnsureInitialized(_terminalSceneIndex) ||
+        !_AllocatePool(&_fullPool, "/HdUsdccNprBaseAov/buf_", width, height, settings.needsLpes()))
+        return;
+
+    _prepared.width = width;
+    _prepared.height = height;
+    _prepared.view = passState.GetWorldToViewMatrix();
+    _prepared.projection = passState.GetProjectionMatrix();
+    _prepared.camera.reset();
+    if (HdCamera const* const camera = passState.GetCamera())
+        _prepared.camera.emplace(*camera);
+    _prepared.windowPolicy = passState.GetOverrideWindowPolicy();
+    _prepared.framing = passState.GetFraming();
+
+    _ucrDelegate->Update();
+    if (_ucrDelegate->InvokeCommand(_tokens->ucrReadScene))
+        _ucrRenderPass->Execute(_MakePassState(_fullPool), renderTags);
+    else if (!_hasWarnedOfReading)
+    {
+        _hasWarnedOfReading = true;
+        TF_WARN("usdcc NPR: this 'usdcc Render' (hdUcr) is too old to read the scene ahead of a frame. With full-frame "
+                "styles a scene that changes or plays can crash the application; a newer one does not.");
+    }
+
+    SdfPathVector styles;
+    for (auto const& style : settings.objectStyles)
+        styles.push_back(style.first);
+    const int sceneVersion = _sceneVersion.load(), bindingVersion = _bindingVersion.load();
+    if (sceneVersion != _prepared.sceneVersion || bindingVersion != _prepared.bindingVersion ||
+        styles != _prepared.styles)
+    {
+        _prepared.volumeIds = _VolumeIds();
+        _prepared.objectStyles = _FindObjectStyles(styles);
+        _prepared.styles = std::move(styles);
+        _prepared.sceneVersion = sceneVersion;
+        _prepared.bindingVersion = bindingVersion;
+    }
+    _prepared.isReady = true;
+}
+
+HdUsdccNprBaseRenderer::Result HdUsdccNprBaseRenderer::Render(
+    TfTokenVector const& renderTags, const usdcc_npr::Settings& settings, bool isViewport,
+    const std::function<bool()>& cancelled, usdcc_npr::StyleBuffers* outBuffers, const ProgressCallback& onProgress,
+    const std::function<bool()>& isOutdated)
+{
+    std::lock_guard<std::mutex> lock(_renderMutex);
+    if (!outBuffers || !_prepared.isReady)
         return Result::kFailed;
 
     const usdcc_npr::FrameStyleSettings& styleSettings = settings.frameStyle;
-    SdfPathVector objectStyles;
-    for (auto const& style : settings.objectStyles)
-        objectStyles.push_back(style.first);
+    const int width = _prepared.width, height = _prepared.height;
     const bool needLpes = settings.needsLpes();
     const int samples = std::clamp(styleSettings.baseSamples, 1, 4096);
-    const GfMatrix4d view = sourcePassState->GetWorldToViewMatrix();
-    const GfMatrix4d projection = sourcePassState->GetProjectionMatrix();
 
     RenderKey key;
     key.width = width;
     key.height = height;
-    key.sceneVersion = _sceneVersion.load();
+    key.sceneVersion = _prepared.sceneVersion;
     key.samples = samples;
     key.seed = styleSettings.seed;
     key.denoise = styleSettings.baseDenoise;
     key.showsDome = styleSettings.baseShowsDome;
     key.needLpes = needLpes;
-    key.view = view;
-    key.projection = projection;
+    key.view = _prepared.view;
+    key.projection = _prepared.projection;
 
     _fullGeneration = 0;
     const bool canReuseConverged = _hasCompletedRender && (key == _lastKey) && _ucrRenderPass->IsConverged();
-
-    // Snapshot pass state: delegates view/projection/camera/framing cleanly even for free cameras.
-    class SnapshotPassState final : public HdRenderPassState
-    {
-    public:
-        SnapshotPassState(GfMatrix4d const& v, GfMatrix4d const& p) : _view(v), _projection(p) {}
-        GfMatrix4d GetWorldToViewMatrix() const override { return _view; }
-        GfMatrix4d GetProjectionMatrix() const override { return _projection; }
-
-    private:
-        GfMatrix4d _view;
-        GfMatrix4d _projection;
-    };
-
-    const auto makeBindings = [](const BufferPool& pool) {
-        HdRenderPassAovBindingVector bindings;
-        bindings.reserve(pool.slots.size());
-        for (AovSlot const& slot : pool.slots)
-        {
-            HdRenderPassAovBinding binding;
-            binding.aovName = slot.name;
-            binding.renderBufferId = slot.buffer->GetId();
-            binding.renderBuffer = slot.buffer;
-            if (slot.name == HdAovTokens->color)
-                binding.clearValue = VtValue(GfVec4f(0.0f));
-            else if (slot.name == HdAovTokens->depth)
-                binding.clearValue = VtValue(1.0f);
-            else if (slot.name == HdAovTokens->primId || slot.name == HdAovTokens->instanceId)
-                binding.clearValue = VtValue(-1);
-            else
-                binding.clearValue = VtValue(GfVec3f(0.0f));
-            bindings.push_back(binding);
-        }
-        return bindings;
-    };
-
-    const auto makePassState = [&](int w, int h, bool halfScale, const BufferPool& pool) {
-        auto ps = std::make_shared<SnapshotPassState>(view, projection);
-        ps->SetCamera(sourcePassState->GetCamera());
-        ps->SetOverrideWindowPolicy(sourcePassState->GetOverrideWindowPolicy());
-        if (sourcePassState->GetFraming().IsValid())
-        {
-            CameraUtilFraming f = sourcePassState->GetFraming();
-            if (halfScale)
-            {
-                const float sx = float(w) / float(width);
-                const float sy = float(h) / float(height);
-                f.displayWindow = GfRange2f(
-                    GfVec2f(f.displayWindow.GetMin()[0] * sx, f.displayWindow.GetMin()[1] * sy),
-                    GfVec2f(f.displayWindow.GetMax()[0] * sx, f.displayWindow.GetMax()[1] * sy));
-                f.dataWindow = GfRect2i(
-                    GfVec2i(int(std::floor(f.dataWindow.GetMinX() * sx)),
-                            int(std::floor(f.dataWindow.GetMinY() * sy))),
-                    std::max(1, int(std::round(f.dataWindow.GetWidth() * sx))),
-                    std::max(1, int(std::round(f.dataWindow.GetHeight() * sy))));
-            }
-            ps->SetFraming(f);
-        }
-        else
-        {
-            ps->SetViewport(GfVec4d(0.0, 0.0, double(w), double(h)));
-        }
-        ps->SetAovBindings(makeBindings(pool));
-        return ps;
-    };
 
     // For the preview and the picture alike.
     _SetUcrSettingIfChanged(HdRenderSettingsTokens->domeLightCameraVisibility, VtValue(styleSettings.baseShowsDome));
@@ -668,8 +693,7 @@ HdUsdccNprBaseRenderer::Result HdUsdccNprBaseRenderer::Render(
             _SetUcrSettingIfChanged(_tokens->ucrDenoise, VtValue(std::string("off")));
             _SetUcrSettingIfChanged(_tokens->ucrFrameBudgetMs, VtValue(33));
 
-            auto previewPassState = makePassState(pw, ph, true, _previewPool);
-            _ucrDelegate->Update();
+            const HdRenderPassStateSharedPtr previewPassState = _MakePassState(_previewPool);
             _hasCompletedRender = false;
             for (int iter = 0; iter < 64; ++iter)
             {
@@ -683,8 +707,8 @@ HdUsdccNprBaseRenderer::Result HdUsdccNprBaseRenderer::Render(
                 return Result::kFailed;
 
             usdcc_npr::StyleBuffers previewBuffers;
-            previewBuffers.volumeIds = _VolumeIds();
-            previewBuffers.objectStyles = _FindObjectStyles(objectStyles);
+            previewBuffers.volumeIds = _prepared.volumeIds;
+            previewBuffers.objectStyles = _prepared.objectStyles;
             _CopyPoolToBuffers(_previewPool, &previewBuffers);
             onProgress(previewBuffers, 1, false);
             if (isOutdated && isOutdated())
@@ -694,9 +718,6 @@ HdUsdccNprBaseRenderer::Result HdUsdccNprBaseRenderer::Render(
             }
         }
     }
-
-    if (!_AllocatePool(&_fullPool, "/HdUsdccNprBaseAov/buf_", width, height, needLpes))
-        return Result::kFailed;
 
     _SetUcrSettingIfChanged(_tokens->ucrMaxSamples, VtValue(samples));
     _SetUcrSettingIfChanged(_tokens->ucrMinSamples, VtValue(std::min(samples, 16)));
@@ -709,10 +730,9 @@ HdUsdccNprBaseRenderer::Result HdUsdccNprBaseRenderer::Render(
         VtValue(std::string(styleSettings.baseDenoise ? "color" : "off")));
     _SetUcrSettingIfChanged(_tokens->ucrFrameBudgetMs, VtValue(isViewport ? 33 : 250));
 
-    auto passState = makePassState(width, height, false, _fullPool);
-    _ucrDelegate->Update();
-    outBuffers->volumeIds = _VolumeIds();
-    outBuffers->objectStyles = _FindObjectStyles(objectStyles);
+    const HdRenderPassStateSharedPtr passState = _MakePassState(_fullPool);
+    outBuffers->volumeIds = _prepared.volumeIds;
+    outBuffers->objectStyles = _prepared.objectStyles;
 
     // Progressive sample milestones in viewport mode (e.g., 4 -> 12 -> final).
     static const int kMilestones[] = {4, 12, 32, 64, 128};

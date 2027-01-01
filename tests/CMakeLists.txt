@@ -424,6 +424,15 @@ foreach(case metal_watercolor metal_painterly metal_all_styles metal_stylit meta
     set_tests_properties(style_frame.${case} PROPERTIES SKIP_RETURN_CODE 77)
 endforeach()
 
+# A stage that plays while the base render reads it. Looks for a crash, and needs hdUcr.
+add_executable(scene_race_test scene_race_test.cpp)
+target_link_libraries(scene_race_test PRIVATE usdImagingGL cameraUtil usdGeom usdLux usdShade usd hd)
+set_target_properties(scene_race_test PROPERTIES BUILD_RPATH "${USDCC_NPR_PXR_ROOT}/lib")
+add_dependencies(scene_race_test hdUsdccNpr usdccSmear)
+add_test(NAME scene_race COMMAND scene_race_test)
+usdcc_npr_test_env(scene_race)
+set_tests_properties(scene_race PROPERTIES SKIP_RETURN_CODE 77)
+
 # How long pictures take, for tools/compare_speed.py. The test only sees that it runs.
 add_executable(render_benchmark render_benchmark.cpp)
 target_link_libraries(render_benchmark PRIVATE usdImagingGL cameraUtil usdGeom usdLux usd hd)

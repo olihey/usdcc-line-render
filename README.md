@@ -446,6 +446,9 @@ has the overhang of the render settings.
 - **Smoke and fire:** Volumes get no ink of their own from a style: they fade into what is around and behind them. Only
   an object clearly in front of smoke keeps its edge against it. Lines on a volume are those of `usdcc NPR`.
 - **Requirements:** `hdUcr` (`usdcc Render`) must be discoverable on `PXR_PLUGINPATH_NAME` (no fallback if missing).
+  It has to be one that knows the command `ucr:readScene`, with which the scene is read on the application's thread
+  before each frame. An older one reads it while it renders: that works, with a warning, but a scene that changes or
+  plays meanwhile can crash the application.
   The GPU stylization kernels currently target **macOS Metal**; on Linux and Windows the delegate builds cleanly and
   warns if a full-frame style mode is enabled.
 
