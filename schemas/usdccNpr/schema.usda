@@ -358,20 +358,20 @@ class "LineStrandsAPI" (
 {
     token npr:strands = "auto" (
         displayName = "Strands"
-        allowedTokens = ["auto", "all", "chosen", "none"]
-        doc = "Which curves are drawn: every one, a choice with more of them where their surface turns away from the camera and where it is dark, or none. Auto draws every one of a prim that has 2000 or fewer, and a choice of one that has more."
+        allowedTokens = ["auto", "all", "chosen", "flow", "none"]
+        doc = "Which curves are drawn: every one, a choice with more of them where their surface turns away from the camera and where it is dark, none, or the flow of long hair: its border, the edges of its locks, and lines along them where it is dark. Auto draws every one of a prim that has 2000 or fewer, and a choice of one that has more."
     )
     float npr:strands:spacing = 6 (
         displayName = "Strands Spacing"
-        doc = "From one chosen strand to the next where all of them are wanted, in pixels of a picture as high as the reference height. Smaller is more strands."
+        doc = "From one chosen strand to the next where all of them are wanted, in pixels of a picture as high as the reference height. Smaller is more strands. Lines along the flow of long hair are about twice as far apart."
     )
     float npr:strands:shadow = 0.8 (
         displayName = "Strands In Shadow"
-        doc = "How many strands are chosen where it is dark, against those at the rim. With 0 there are only those at the rim."
+        doc = "How many strands are chosen where it is dark, against those at the rim. With 0 there are only those at the rim, and of long hair the border and the edges of its locks."
     )
     float npr:strands:coat = 0.25 (
         displayName = "Strands Coat"
-        doc = "All strands together hide those that start on the far side, also where none is drawn. How far behind the nearest strand the end of such a one still shows, as a part of its own length. With 0 only surfaces hide strands."
+        doc = "All strands together hide those that start on the far side, also where none is drawn. How far behind the nearest strand the end of such a one still shows, as a part of its own length. With 0 only surfaces hide strands. It does not count for the flow of long hair, which always hides what is behind it."
     )
 }
 

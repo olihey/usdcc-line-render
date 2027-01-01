@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <cmath>
+#include <limits>
 #include <unordered_map>
 
 using namespace pxr;
@@ -91,8 +92,64 @@ std::vector<float> areasOf(const std::vector<GfVec3f>& roots, const GfRange3d& b
 
 }  // namespace
 
-Strands::Strands(const StrandsInput& input, std::shared_ptr<const std::vector<float>> areas)
+StrandsInput joinPieces(const StrandsInput& input, std::vector<int>* curves)
 {
+    curves->clear();
+    const size_t count = input.counts.size();
+    if (count <= kMostWires || input.wrap == CurveWrap::kClosed)
+        return {};
+    std::vector<size_t> firsts(count + 1, 0);
+    for (size_t i = 0; i < count; ++i)
+        firsts[i + 1] = firsts[i] + size_t(std::max(input.counts[i], 0));
+    if (firsts[count] > input.points.size())
+        return {};
+    // Of each curve the points before the one where the next curve starts, or all if that starts elsewhere.
+    std::vector<int> used(input.counts.begin(), input.counts.end());
+    std::vector<char> goesOn(count, 0);
+    bool isEndToEnd = true;
+    size_t joined = 0;
+    for (size_t i = 0; i + 1 < count; ++i)
+        for (int k = 1; k < input.counts[i] && input.counts[i + 1] > 1 && !goesOn[i]; ++k)
+            if (input.points[firsts[i] + size_t(k)] == input.points[firsts[i + 1]])
+            {
+                used[i] = k;
+                goesOn[i] = 1;
+                isEndToEnd = isEndToEnd && k + 1 == input.counts[i];
+                ++joined;
+            }
+    if (2 * joined < count)
+        return {};
+    StrandsInput strands;
+    // Of curves that lie over each other the points themselves are close to the strand, and a smooth one goes through them.
+    strands.kind = input.kind == CurveKind::kLinear || (input.kind == CurveKind::kBezier && isEndToEnd) ? input.kind
+                                                                                                        : CurveKind::kCatmullRom;
+    strands.wrap = strands.kind == CurveKind::kCatmullRom ? CurveWrap::kPinned : input.wrap;
+    const bool hasWidths = input.widths.size() == input.points.size();
+    bool isNew = true;
+    for (size_t i = 0; i < count; ++i)
+    {
+        if (isNew)
+        {
+            curves->push_back(int(i));
+            strands.counts.push_back(0);
+        }
+        const auto add = [&](const auto& from, auto* to) {
+            to->insert(to->end(), from.begin() + std::ptrdiff_t(firsts[i]),
+                       from.begin() + std::ptrdiff_t(firsts[i]) + std::max(used[i], 0));
+        };
+        add(input.points, &strands.points);
+        if (hasWidths)
+            add(input.widths, &strands.widths);
+        strands.counts.back() += std::max(used[i], 0);
+        isNew = !goesOn[i];
+    }
+    return strands;
+}
+
+Strands::Strands(const StrandsInput& read, std::shared_ptr<const std::vector<float>> areas)
+{
+    const StrandsInput made = joinPieces(read, &_curves);
+    const StrandsInput& input = _curves.empty() ? read : made;
     const bool hasWidths = !input.widths.empty() && input.widths.size() == input.points.size();
     const bool isSmooth = input.kind != CurveKind::kLinear;
     _isClosed = input.wrap == CurveWrap::kClosed;
@@ -197,6 +254,99 @@ Strands::Strands(const StrandsInput& input, std::shared_ptr<const std::vector<fl
             around.UnionWith(GfVec3d(root));
         _areas = std::make_shared<const std::vector<float>>(areasOf(roots, around));
     }
+}
+
+double spreadStrand(const Strands& strands, size_t strand, const GfMatrix4d& place, int count, GfVec3d* points)
+{
+    const size_t first = strands.firsts()[strand], end = strands.firsts()[strand + 1];
+    thread_local std::vector<GfVec3d> own;
+    thread_local std::vector<double> sums;
+    own.clear();
+    sums.clear();
+    for (size_t i = first; i < end; ++i)
+    {
+        own.push_back(place.Transform(GfVec3d(strands.points()[i])));
+        sums.push_back(sums.empty() ? 0.0 : sums.back() + (own.back() - own[own.size() - 2]).GetLength());
+    }
+    size_t piece = 0;
+    for (int k = 0; k < count; ++k)
+    {
+        const double wanted = sums.back() * k / (count - 1);
+        while (piece + 2 < sums.size() && sums[piece + 1] < wanted)
+            ++piece;
+        const double size = sums[piece + 1] - sums[piece];
+        const double t = size > 0.0 ? std::clamp((wanted - sums[piece]) / size, 0.0, 1.0) : 0.0;
+        points[k] = own[piece] + (own[piece + 1] - own[piece]) * t;
+    }
+    return sums.back();
+}
+
+std::shared_ptr<const HairGuides> findHairGuides(const Strands& atRest)
+{
+    // More guides than this would be closer together than lines are, and no more strands than this are asked.
+    constexpr size_t kMostGuides = 2000, kMostAsked = 20000;
+    // How many places of two strands are compared, and how far up or down another strand the nearest place may be.
+    constexpr int kCompared = 6, kAlong = 2;
+    const auto guides = std::make_shared<HairGuides>();
+    const size_t every = std::max<size_t>(1, (atRest.count() + kMostAsked - 1) / kMostAsked);
+    const size_t count = (atRest.count() + every - 1) / every;
+    if (count == 0)
+        return guides;
+    std::vector<GfVec3f> places(count * kHairPoints);
+    WorkParallelForN(count, [&](size_t begin, size_t end) {
+        for (size_t s = begin; s < end; ++s)
+        {
+            GfVec3d points[kHairPoints];
+            spreadStrand(atRest, s * every, GfMatrix4d(1.0), kHairPoints, points);
+            for (int k = 0; k < kHairPoints; ++k)
+                places[s * kHairPoints + size_t(k)] = GfVec3f(points[k]);
+        }
+    });
+    // Always the strand that is the farthest from all that are taken.
+    std::vector<float> nearest(count, std::numeric_limits<float>::infinity());
+    std::vector<size_t> taken;
+    for (size_t next = 0; taken.size() < std::min(count, kMostGuides);)
+    {
+        taken.push_back(next);
+        WorkParallelForN(count, [&](size_t begin, size_t end) {
+            for (size_t s = begin; s < end; ++s)
+            {
+                float sum = 0.0f;
+                for (int i = 0; i < kCompared; ++i)
+                {
+                    const size_t k = size_t(i * (kHairPoints - 1) / (kCompared - 1));
+                    sum += (places[s * kHairPoints + k] - places[next * kHairPoints + k]).GetLengthSq();
+                }
+                nearest[s] = std::min(nearest[s], sum);
+            }
+        });
+        next = size_t(std::max_element(nearest.begin(), nearest.end()) - nearest.begin());
+        // The rest lie where others do.
+        if (!(nearest[next] > 0.0f))
+            break;
+    }
+    guides->strands.reserve(taken.size());
+    for (const size_t s : taken)
+        guides->strands.push_back(uint32_t(s * every));
+    // The first one has as much room as there is.
+    const float whole = float(atRest.bounds().GetSize().GetLength());
+    guides->room.assign(taken.size() * kHairPoints, whole);
+    WorkParallelForN(
+        taken.size(),
+        [&](size_t begin, size_t end) {
+            for (size_t g = std::max<size_t>(begin, 1); g < end; ++g)
+                for (int k = 0; k < kHairPoints; ++k)
+                {
+                    const GfVec3f& place = places[taken[g] * kHairPoints + size_t(k)];
+                    float least = whole * whole;
+                    for (size_t other = 0; other < g; ++other)
+                        for (int j = std::max(0, k - kAlong); j <= std::min(kHairPoints - 1, k + kAlong); ++j)
+                            least = std::min(least, (places[taken[other] * kHairPoints + size_t(j)] - place).GetLengthSq());
+                    guides->room[g * kHairPoints + size_t(k)] = std::sqrt(least);
+                }
+        },
+        16);
+    return guides;
 }
 
 }  // namespace usdcc_npr

@@ -389,6 +389,7 @@ usdcc_npr::StrandLook HdUsdccNprReadStrandLook(HdRenderIndex const& index, SdfPa
                                {{HdUsdccNprLineTokens->automatic, Draw::kAuto},
                                 {tokens.all, Draw::kAll},
                                 {tokens.chosen, Draw::kChosen},
+                                {tokens.flow, Draw::kFlow},
                                 {HdUsdccNprLineTokens->none, Draw::kNone}})
                     .value_or(look.draw);
     // Numbers that are none would go on into every strand.
