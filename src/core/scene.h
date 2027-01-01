@@ -228,6 +228,8 @@ struct StrandsInstance
     std::optional<pxr::GfVec3f> lineColorAt(size_t strand, double along) const;
 };
 
+struct LockForms;
+
 class Scene
 {
 public:
@@ -282,6 +284,8 @@ public:
     PlaceBook& places() { return _places; }
     // Of the lines that follow the form of its meshes. Only for the thread that draws the scene.
     CurvatureCache& curvatures() const { return _curvatures; }
+    // The same of the locks of long hair, for hairFlow.cpp, which makes them. Null at first.
+    std::shared_ptr<LockForms>& lockForms() const { return _lockForms; }
     // Around all the instances of meshes, as of the same. Empty without any.
     pxr::GfRange3d bounds() const;
     // How many meshes the last commit() had to build.
@@ -316,6 +320,8 @@ public:
     Sight sight(const pxr::GfVec3d& from, const pxr::GfVec3d& to, const Faces& faces) const;
     // Which part of the way from one place to another is free of surfaces that are not clear. 1 is all of it.
     double firstHit(const pxr::GfVec3d& from, const pxr::GfVec3d& to) const;
+    // Whether that is less than `until`, which is faster to say than what it is.
+    bool isHit(const pxr::GfVec3d& from, const pxr::GfVec3d& to, double until = 1.0) const;
     // The surface that is seen first on the way from one place to another. What shows through a clear one is what
     // one sees there: the clear one itself only where nothing is behind it. Where a texture cuts a surface out, it is
     // not there.
@@ -394,6 +400,7 @@ private:
     std::vector<StrandsInstance> _strandInstances;
     PlaceBook _places;
     mutable CurvatureCache _curvatures;
+    mutable std::shared_ptr<LockForms> _lockForms;
     std::map<pxr::SdfPath, Entry> _meshes;
     std::vector<Entry*> _sorted;  // the same ones
     std::vector<Entry> _extras;

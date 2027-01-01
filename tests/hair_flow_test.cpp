@@ -680,6 +680,122 @@ void testLockLines()
     check(isFine, "odd hair does no harm");
 }
 
+// The forms of locks stay from one picture to the next, which must not show: each picture is that of a new scene.
+void testKept()
+{
+    const StrandsInput input = bundles();
+    StrandsInput bent = input;
+    for (GfVec3f& p : bent.points)
+        p[0] += 0.1f * (1.2f - p[1]) * (1.2f - p[1]);
+    const auto locks = findHairLocks(Strands(input), 0.05), others = findHairLocks(Strands(input), 0.02);
+    GfMatrix4d aside(1.0);
+    aside.SetTranslate(GfVec3d(0.3, 0.1, 0.0));
+    Frame turned = pictureOf(kDark);
+    turned.view = GfMatrix4d().SetRotate(GfRotation(GfVec3d(0, 1, 0), 25.0)) * turned.view;
+    Scene scene;
+    const auto isAsNew = [&](const StrandsInput& hair, const std::shared_ptr<const HairLocks>& of,
+                             const std::vector<GfMatrix4d>& instances, const Frame& frame) {
+        Scene fresh;
+        setLocks(&fresh, hair, of, instances);
+        const Drawn kept = draw(&scene, frame), made = draw(&fresh, frame);
+        return kept.isDone && !kept.strokes.strokes.empty() && isSame(kept.strokes, made.strokes);
+    };
+    const std::vector<GfMatrix4d> one{GfMatrix4d(1.0)};
+    setLocks(&scene, input, locks);
+    check(isAsNew(input, locks, one, pictureOf(kDark)), "the first picture");
+    const std::shared_ptr<LockForms> forms = scene.lockForms();
+    check(isAsNew(input, locks, one, turned) && forms && scene.lockForms() == forms, "another camera");
+    setLocks(&scene, bent, locks);
+    check(isAsNew(bent, locks, one, turned), "hair that moved");
+    setLocks(&scene, bent, others);
+    check(isAsNew(bent, others, one, turned), "more locks");
+    setLocks(&scene, bent, locks);
+    check(isAsNew(bent, locks, one, turned), "fewer locks");
+    setLocks(&scene, bent, locks, {aside});
+    check(isAsNew(bent, locks, {aside}, turned), "hair in another place");
+    setLocks(&scene, bent, locks, {GfMatrix4d(1.0), aside});
+    check(isAsNew(bent, locks, {GfMatrix4d(1.0), aside}, turned), "one more instance");
+
+    // Stopped on the way.
+    setLocks(&scene, input, others);
+    for (int stop = 1; stop < 12; ++stop)
+    {
+        int asked = 0;
+        draw(&scene, turned, {}, [&] { return ++asked >= stop; });
+    }
+    check(isAsNew(input, others, one, turned), "after some that were stopped");
+    scene.removeStrands(SdfPath("/Hair"));
+    check(draw(&scene, turned).strokes.strokes.empty(), "nothing of hair that is gone");
+    setLocks(&scene, input, locks);
+    check(isAsNew(input, locks, one, turned), "and all of it once it is back");
+}
+
+// The nearest strand is at each pixel, in whatever order they come and wherever the picture is cut into parts.
+void testOrder()
+{
+    const StrandsInput input = curtain();
+    StrandsInput reversed;
+    for (size_t i = input.counts.size(); i-- > 0;)
+    {
+        reversed.points.insert(reversed.points.end(), &input.points[5 * i], &input.points[5 * i] + 5);
+        reversed.counts.push_back(5);
+    }
+    MeshInput body;
+    body.points = {GfVec3f(-0.5f, -0.5f, 1), GfVec3f(0.2f, -0.5f, 1), GfVec3f(0.2f, 0.3f, 1), GfVec3f(-0.5f, 0.3f, 1)};
+    body.triangles = {GfVec3i(0, 1, 2), GfVec3i(0, 2, 3)};
+    body.triangleFaces = {0, 0};
+    Scene one, other;
+    for (Scene* const scene : {&one, &other})
+        addMesh(scene, "/Body", body);
+    setHair(&one, input);
+    setHair(&other, reversed);
+    const Drawn a = draw(&one, pictureOf(kDark)), b = draw(&other, pictureOf(kDark));
+    size_t differ = 0, hair = 0;
+    for (size_t i = 0; i < a.pixels.all.size(); ++i)
+    {
+        const HairPixels::Pixel &p = a.pixels.all[i], &q = b.pixels.all[i];
+        hair += p.primId >= 0;
+        // At the same distance it is the first one.
+        differ += p.primId != q.primId || p.depth != q.depth;
+    }
+    check(hair > 20000 && differ == 0, std::to_string(differ) + " of " + std::to_string(hair) + " pixels depend on the order");
+
+    // The short question and the long one have the same answer.
+    size_t wrong = 0, hits = 0;
+    for (const bool isClear : {false, true})
+    {
+        if (isClear)
+        {
+            Placement placement;
+            placement.instances = {GfMatrix4d(1.0)};
+            placement.styles = {{}};
+            placement.instanceStyles = {0};
+            placement.transmission = 0.5f;
+            auto pane = std::make_shared<Mesh>();
+            MeshInput glass = body;
+            for (GfVec3f& p : glass.points)
+                p += GfVec3f(0.3f, 0.3f, 0.5f);
+            pane->build(glass);
+            one.setMesh(SdfPath("/Pane"), pane, placement);
+        }
+        Frame frame = pictureOf(kDark);
+        frame.settings.styles.through.show = true;
+        draw(&one, frame);
+        for (uint32_t i = 0; i < 20000; ++i)
+        {
+            const auto any = [&](uint32_t n) { return 1.5 * (2.0 * unitOf(i, n, 9u) - 1.0); };
+            const GfVec3d from(any(1), any(2), 3.0), to(any(3), any(4), any(5));
+            for (const double until : {1.0, 1.0 - 1e-3, 0.7})
+            {
+                const bool isHit = one.isHit(from, to, until);
+                wrong += isHit != (one.firstHit(from, to) < until);
+                hits += isHit;
+            }
+        }
+    }
+    check(wrong == 0 && hits > 5000 && hits < 100000, std::to_string(wrong) + " wrong, " + std::to_string(hits) + " hits");
+}
+
 // What is no hair at all, or odd, does no harm.
 void testOdd()
 {
@@ -726,7 +842,8 @@ int main(int argc, char** argv)
         {"border", testBorder}, {"flow", testFlow},           {"edges", testEdges}, {"hides", testHides},
         {"steady", testSteady}, {"instances", testInstances}, {"odd", testOdd},
         {"holes", testHoles},   {"close", testClose},         {"pieces", testPieces},
-        {"colors", testColors}, {"locks", testLocks},         {"locklines", testLockLines}};
+        {"colors", testColors}, {"locks", testLocks},         {"locklines", testLockLines},
+        {"kept", testKept},     {"order", testOrder}};
     for (const auto& [name, run] : cases)
         if (name == which)
         {

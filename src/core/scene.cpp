@@ -1270,6 +1270,30 @@ double Scene::firstHit(const GfVec3d& from, const GfVec3d& to) const
     return ray.hit.geomID == RTC_INVALID_GEOMETRY_ID ? 1.0 : double(ray.ray.tfar);
 }
 
+bool Scene::isHit(const GfVec3d& from, const GfVec3d& to, double until) const
+{
+    if (!_top)
+        return false;
+    RTCRay ray = rayBetween(from, to);
+    // What lies at `until` itself does not count.
+    ray.tfar = float(until);
+    if (double(ray.tfar) >= until)
+        ray.tfar = std::nextafter(ray.tfar, 0.0f);
+    OcclusionContext context;
+    rtcInitRayQueryContext(&context.base);
+    context.instances = &_instances;
+    RTCOccludedArguments args;
+    rtcInitOccludedArguments(&args);
+    args.context = &context.base;
+    if (_hasClear)
+    {
+        args.flags = RTC_RAY_QUERY_FLAG_INVOKE_ARGUMENT_FILTER;
+        args.filter = ignoreClear;
+    }
+    rtcOccluded1(_top, &ray, &args);
+    return ray.tfar < 0.0f;  // Embree's sign for a hit
+}
+
 Seen Scene::firstSeen(const GfVec3d& from, const GfVec3d& to) const
 {
     Seen seen;
