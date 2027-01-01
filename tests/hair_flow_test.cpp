@@ -562,7 +562,8 @@ void testLocks()
         mixed.counts.push_back(2);
     }
     bool isApart = true;
-    for (const std::vector<uint32_t>& lock : findHairLocks(Strands(mixed), 0.03)->strands)
+    const std::shared_ptr<const HairLocks> ofMixed = findHairLocks(Strands(mixed), 0.03);
+    for (const std::vector<uint32_t>& lock : ofMixed->strands)
         isApart = isApart && (lock.front() >= 1000) == (lock.back() >= 1000);
     check(isApart, "a short bundle is no part of a long one");
 
