@@ -11,6 +11,7 @@
       "keys": [
         "npr:outline:show",
         "npr:outline:width",
+        "npr:outline:minLength",
         "npr:crease:show",
         "npr:crease:width",
         "npr:creaseAngle",
@@ -173,6 +174,11 @@
     "npr:outline:width": {
       "label": "Outline Width",
       "help": "Pixels at the reference height. 0 is the width of the line.",
+      "min": 0
+    },
+    "npr:outline:minLength": {
+      "label": "Shortest Outline",
+      "help": "Pixels at the reference height. An outline that stands alone and is shorter than this from end to end is not drawn: 4 removes the specks where a curved surface, such as the tip of a nose, just starts to turn away. A short piece of a longer outline stays, also where something hides the rest. 0 draws all outlines.",
       "min": 0
     },
     "npr:crease:show": {

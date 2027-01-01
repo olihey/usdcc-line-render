@@ -1,6 +1,6 @@
-// Repairs the outlines of curved surfaces. Such an outline runs from edge to edge of the triangles that
-// stand for the surface, not quite where the surface has it. Where the surface is saddle-shaped, the
-// triangles fold over it, and hide small pieces of an outline that the surface shows from end to end.
+// Finds outlines that are only specks, and repairs those of curved surfaces. Such an outline runs from edge to edge
+// of the triangles that stand for the surface, not quite where the surface has it. Where the surface is saddle-shaped,
+// the triangles fold over it, and hide small pieces of an outline that the surface shows from end to end.
 #pragma once
 
 #include "core/stroke.h"
@@ -50,5 +50,20 @@ struct Cover
 // `most` pixels away. The pieces are as closeGaps() has left them, and all have a segment.
 void coverOutlines(const std::vector<OutlinePiece>& pieces, std::vector<Cover>* covers, double most,
                    std::vector<Segment>* segments);
+
+// An edge that is an outline, whether something hides it or not.
+struct OutlineEdge
+{
+    int edge;
+    int point[2];  // of the mesh
+    double length;  // pixels
+    // Whether the outline goes on beyond what is known of it, as it does at the border of the picture.
+    bool isOpen;
+};
+
+// The edges, in order, of outlines that are shorter than `least` pixels and stand alone. The length is that of all
+// edges that hang together, so a short piece of a longer outline is none of them, whatever hides the rest. Nor is
+// one that ends at one of the points `others`, where a line of another type goes on.
+std::vector<int> findSpecks(const std::vector<OutlineEdge>& edges, std::vector<int> others, double least);
 
 }  // namespace usdcc_npr

@@ -636,6 +636,34 @@ void testGaps()
     }
 }
 
+// Outlines that are too short to draw.
+void testSpecks()
+{
+    std::printf("-- outlines that are only specks\n");
+    // A ring of three, and a row of three with a gap in the numbers of its points.
+    const std::vector<OutlineEdge> ring = {{4, {0, 1}, 1.0, false}, {2, {2, 1}, 1.0, false}, {9, {0, 2}, 1.0, false}};
+    const std::vector<OutlineEdge> row = {
+        {5, {20, 21}, 1.0, false}, {7, {22, 21}, 1.0, false}, {6, {22, 30}, 1.0, false}};
+    check(findSpecks(ring, {}, 3.1) == std::vector<int>({2, 4, 9}), "a short ring is one, all the way round");
+    check(findSpecks(ring, {}, 2.9).empty(), "a longer one is not, though each of its edges is short");
+    check(findSpecks(row, {}, 3.1) == std::vector<int>({5, 6, 7}), "so is a short line by itself");
+
+    std::vector<OutlineEdge> both = ring;
+    both.insert(both.end(), row.begin(), row.end());
+    both[4].length = 10.0;
+    check(findSpecks(both, {}, 3.1) == std::vector<int>({2, 4, 9}), "a long one beside it stays");
+    both.push_back({8, {1, 20}, 0.1, false});
+    check(findSpecks(both, {}, 3.1).empty(), "and a short one that hangs on it does too");
+
+    std::vector<OutlineEdge> open = row;
+    open[1].isOpen = true;
+    check(findSpecks(open, {}, 3.1).empty(), "one that goes on beyond the picture stays");
+    check(findSpecks(row, {30, 3}, 3.1).empty(), "as does one that ends at another line");
+    check(findSpecks(row, {21}, 3.1).size() == 3, "but not one that only touches a line on its way");
+    check(findSpecks(ring, {0, 1, 2}, 3.1).size() == 3, "nor a ring, which has no ends");
+    check(findSpecks({}, {1}, 3.1).empty(), "no outlines, no specks");
+}
+
 void testCovers()
 {
     std::printf("-- outlines under another surface\n");
@@ -679,6 +707,7 @@ int main()
     testEndsOfMany();
     testStyles();
     testGaps();
+    testSpecks();
     testCovers();
     std::printf("%d failed\n", failures);
     return failures == 0 ? 0 : 1;

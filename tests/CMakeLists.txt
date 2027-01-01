@@ -14,7 +14,7 @@ add_executable(line_test line_test.cpp)
 target_link_libraries(line_test PRIVATE usdImagingGL cameraUtil usdGeom usd hd)
 set_target_properties(line_test PROPERTIES BUILD_RPATH "${USDCC_NPR_PXR_ROOT}/lib")
 add_dependencies(line_test hdUsdccNpr)
-foreach(case cube geometry authored_edges occlusion near_plane instances picking surfaces
+foreach(case cube geometry authored_edges short_outlines occlusion near_plane instances picking surfaces
         nested_instances edits_while_rendering turning playing focusing)
     foreach(method rounding clip)
         add_test(NAME ${case}.${method}

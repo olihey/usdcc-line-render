@@ -1,6 +1,7 @@
 #include "core/outline.h"
 
 #include <algorithm>
+#include <numeric>
 #include <tuple>
 #include <utility>
 
@@ -206,6 +207,59 @@ void coverOutlines(const std::vector<OutlinePiece>& pieces, std::vector<Cover>* 
         if (end < 1.0)
             put(end, 1.0, whole.style);
     }
+}
+
+std::vector<int> findSpecks(const std::vector<OutlineEdge>& edges, std::vector<int> others, double least)
+{
+    std::sort(others.begin(), others.end());
+    struct End
+    {
+        int point;
+        size_t edge;
+    };
+    std::vector<End> ends;
+    ends.reserve(2 * edges.size());
+    for (size_t i = 0; i < edges.size(); ++i)
+        for (const int point : edges[i].point)
+            ends.push_back({point, i});
+    std::sort(ends.begin(), ends.end(),
+              [](const End& x, const End& y) { return std::tie(x.point, x.edge) < std::tie(y.point, y.edge); });
+
+    // Each edge leads to another one of its outline, and the first one of all to itself.
+    std::vector<size_t> leads(edges.size());
+    std::iota(leads.begin(), leads.end(), size_t(0));
+    const auto firstOf = [&](size_t i) {
+        while (leads[i] != i)
+            i = leads[i] = leads[leads[i]];
+        return i;
+    };
+    std::vector<char> stays(edges.size(), 0);
+    for (size_t begin = 0, end; begin < ends.size(); begin = end)
+    {
+        for (end = begin + 1; end < ends.size() && ends[end].point == ends[begin].point; ++end)
+        {
+            const size_t a = firstOf(ends[begin].edge), b = firstOf(ends[end].edge);
+            leads[std::max(a, b)] = std::min(a, b);
+        }
+        if (end == begin + 1 && std::binary_search(others.begin(), others.end(), ends[begin].point))
+            stays[ends[begin].edge] = 1;
+    }
+
+    std::vector<double> lengths(edges.size(), 0.0);
+    std::vector<char> isKept(edges.size(), 0);
+    for (size_t i = 0; i < edges.size(); ++i)
+    {
+        const size_t first = firstOf(i);
+        lengths[first] += edges[i].length;
+        if (stays[i] || edges[i].isOpen)
+            isKept[first] = 1;
+    }
+    std::vector<int> found;
+    for (size_t i = 0; i < edges.size(); ++i)
+        if (const size_t first = firstOf(i); !isKept[first] && lengths[first] < least)
+            found.push_back(edges[i].edge);
+    std::sort(found.begin(), found.end());
+    return found;
 }
 
 }  // namespace usdcc_npr
