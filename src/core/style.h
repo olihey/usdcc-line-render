@@ -226,10 +226,22 @@ enum class SurfaceMarks
     kEngraving,  // parallel lines that are wider where it is darker
     kHatching,   // the same in strokes, and more of them where it is darker
     kDots,       // more and larger ones where it is darker
+    kPaint,      // strokes of a brush all over it, in the color of its material
+};
+
+// What lines, strokes and paint on a surface follow.
+enum class MarksAlong
+{
+    kPlanes,     // planes that cut through the object
+    kCurvature,  // the way that it is bent the most, as rings around a limb
+    kAcross,     // at a right angle to that, and so along the limb
 };
 
 // How much a dark material counts for marks if nobody says it.
 inline constexpr float kUsualMarkMaterial = 0.5f;
+
+// How much the smaller brushes do in paint, if nobody says it.
+inline constexpr float kUsualMarkDetail = 0.5f;
 
 // The widest gap between two things that are filled, as the time that takes goes with its square.
 inline constexpr float kMostMarkGap = 50.0f;
@@ -244,14 +256,20 @@ struct MarkEdits
     std::optional<float> spacing;   // pixels from one to the next, as lengths of a style are
     // Across the planes that cut the lines out of the surface, in the object's own axes.
     std::optional<pxr::GfVec3f> axis;
-    std::optional<bool> isCurved;  // whether lines and strokes go the way that a surface is bent, and not along those planes
+    std::optional<MarksAlong> along;
     std::optional<bool> shades;  // whether it throws shadows, for whatever has marks
     std::optional<float> material;  // how much a dark material makes the tone darker, from 0 to 1
     std::optional<float> fill;  // how much of all tones is filled, from 0 to 1: with 0.4 the darkest four tenths
+    std::optional<float> detail;  // how much the smaller brushes do, from 0 for nothing to 1 for all that they can
     std::optional<float> gap;  // pixels of paper between what is filled and its outline, where it covers something filled
 
     MarkEdits over(const MarkEdits& above) const;
     bool operator<(const MarkEdits& other) const;
+    // How much of its material counts. Paint has all of its color if nobody says it.
+    float materialPart() const
+    {
+        return material.value_or(marks.value_or(SurfaceMarks::kNone) == SurfaceMarks::kPaint ? 1.0f : kUsualMarkMaterial);
+    }
 };
 
 // The styles a prim asks for, by path. An empty path leaves the choice to the prims above, and the

@@ -1,6 +1,6 @@
 # Paint on surfaces
 
-A plan, after a trial. The first of its [steps](#in-steps) is built, and nobody can ask for paint yet.
+A plan, after a trial. The first two of its [steps](#in-steps) are built, and the [README](../README.md#paint) says how to use them.
 
 Strokes of a brush that fill a surface, in the color of its material and in the light: a picture that is painted and not drawn. Smoke
 [has such strokes](../README.md#strokes-of-smoke), and [marks](marks-on-surfaces.md) have all that they need on a surface: a tone, places
@@ -36,7 +36,8 @@ done for the time yet.
 - **Textures in full.** A texture counts with its mean color, so a face has one color.
 - **Strokes come and go at once.** They have to grow as dots do, and keep their tone until it has clearly changed.
 - **The border of an object** is torn when the brush is wide. Small strokes along it would hold it, more or less of them as one likes.
-- **Time.** The tone is found for all pixels, where the strokes need it only below them, and the paint is most of the rest.
+- **Time.** The nine shapes take 0.33 s now, and the large scene 0.93 s. The tone is found on every second pixel and guessed between them.
+- **The grain of the paper** begins at the corner of each picture, for all media. So a tile of a picture has other paint than the whole.
 
 ## How to ask for it
 
@@ -44,10 +45,11 @@ done for the time yet.
 |---|---|---|
 | `npr:marks` | | `paint` |
 | `npr:marks:spacing` | 9 | How wide the smallest brush is, in pixels at the reference height |
-| `npr:marks:style` | | The paint: its medium with the numbers of that. Its color mixes into that of the material |
+| `npr:marks:style` | | The paint: its medium with the numbers of that. A color that it says takes the place of that of the material |
 | `npr:marks:along` | `planes` | As for lines. `across` is new, for strokes along a limb |
 | `npr:marks:detail` | 0.5 | How much the small brushes do: from 0, where there is only the wide one, to 1 |
-| `npr:marks:colors` | | Colors from shadow to light in place of those of the material, as smoke has them |
+| `npr:marks:material` | 1 | How much of the material's color there is. For other marks the default is 0.5 |
+| `npr:marks:colors` | | Later: colors from shadow to light in place of those of the material, as smoke has them |
 
 ## In steps
 
@@ -55,10 +57,12 @@ Each is a pull request that can be used by itself.
 
 1. **Colors**, done. Materials say their color and not only how bright they are, and a stroke can have a color of its own. In the trial each
    color was a style, 3,000 of them in the large scene.
-2. **Strokes.** `npr:marks = "paint"` with the three brushes, the ground below, and oil without and with relief.
+2. **Strokes**, done. `npr:marks = "paint"` with the three brushes, the ground below, and oil without and with relief. Light strokes go over dark
+   ones, tones are continuous, and a pixel has the id of the surface that is seen there, not of the stroke that gets over its border.
 3. **Calm in motion.** Strokes that grow and hold their tone, meshes that change their shape, and a light that stays.
 4. **Textures in full**, looked up where each stroke begins.
 5. **Borders and time.** Small strokes along the border, the tone only where it is needed, and a preview.
-6. **Looks.** Oil, gouache and a palette of few colors in a file of styles, the rows in the panel, and pictures for the README.
+6. **Looks.** Oil, gouache and a palette of few colors in a file of styles, and pictures for the README.
 
-Watercolor is left out at first: where its strokes lie over each other they get darker, so it needs washes for each tone as smoke has them.
+Watercolor has the flat tones alone: where its strokes lie over each other they would get darker, so it needs washes for each tone as smoke has
+them.

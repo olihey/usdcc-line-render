@@ -204,6 +204,12 @@ void testEdits()
     changes(prim, "npr:marks:spacing", SdfValueTypeNames->Float, 9.0f);
     changes(prim, "npr:marks", SdfValueTypeNames->Token, TfToken("hatching"));
     changes(prim, "npr:marks:pattern", SdfValueTypeNames->Token, TfToken("plain"));
+    changes(prim, "npr:marks", SdfValueTypeNames->Token, TfToken("paint"));
+    changes(prim, "npr:marks:detail", SdfValueTypeNames->Float, 0.0f);
+    changes(prim, "npr:marks:detail", SdfValueTypeNames->Float, 1.0f);
+    changes(prim, "npr:marks:along", SdfValueTypeNames->Token, TfToken("across"));
+    changes(prim, "npr:marks:along", SdfValueTypeNames->Token, TfToken("planes"));
+    changes(prim, "npr:marks", SdfValueTypeNames->Token, TfToken("hatching"));
     changes(prim, "npr:marks:pattern", SdfValueTypeNames->Token, TfToken("crossed"));
     changes(prim, "npr:marks", SdfValueTypeNames->Token, TfToken("engraving"));
     changes(ball.GetPrim(), "npr:marks:shades", SdfValueTypeNames->Bool, false);

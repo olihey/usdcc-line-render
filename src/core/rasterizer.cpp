@@ -49,7 +49,7 @@ struct Piece
     // Of its stroke, for paint: the distance of its first point, its length, and what tells its brush from others.
     float from = 0.0f, length = 0.0f;
     uint32_t key = 0;
-    const GfVec3f* color = nullptr;  // of its stroke, if it has its own
+    const Stroke* stroke = nullptr;
 };
 
 // How much of a pixel is on the near side of a square end.
@@ -256,7 +256,8 @@ void drawPart(const Piece& piece, const StyleLayer& look, Part part, Coverage* l
             covered = std::max(covered, coverage);
             const size_t pixel = size_t(y) * size_t(image->width) + size_t(x);
             const float depth = piece.a->depth + (piece.b->depth - piece.a->depth) * t;
-            if (distance <= std::max(halfWidth, 0.5f) && inside >= 0.5f && depth < image->depth[pixel])
+            if (!piece.stroke->isFilling && distance <= std::max(halfWidth, 0.5f) && inside >= 0.5f &&
+                depth < image->depth[pixel])
             {
                 image->depth[pixel] = depth;
                 const bool isReflection = piece.a->mirror[0] >= 0;
@@ -312,12 +313,13 @@ struct Target
 // How high a crayon's wax stands where it is thickest, in pixels of the reference.
 constexpr float kWaxHeight = 0.8f;
 
-// Lays what was drawn in `own` color over the target, and makes the coverage empty again. Watercolor goes to the wash, as the
+// Lays what was drawn of a stroke, or of several of one color, over the target, and makes the coverage empty again. Watercolor goes to the wash, as the
 // pigment `slot` of its coat: it is not in the picture before it has dried.
-void blend(const StyleLayer& layer, const GfVec3f& own, const Ground& ground, Coverage* coverage, const Image& image,
+void blend(const StyleLayer& layer, const Stroke& stroke, const Ground& ground, Coverage* coverage, const Image& image,
            const Target& target, Relief* relief, Wash* wash, size_t slot)
 {
     const Bounds touched = coverage->touched;
+    const GfVec3f own = stroke.color.value_or(layer.color), mixColor = stroke.mixColor.value_or(layer.oil.mixColor);
     // What is said in pixels of the reference is this many times as large here.
     const double scale = double(ground.paper->scale);
     for (int y = touched.minY; y <= touched.maxY; ++y)
@@ -405,7 +407,7 @@ void blend(const StyleLayer& layer, const GfVec3f& own, const Ground& ground, Co
                 place.key = piece.key;
                 const Dab dab = oilAt(layer.oil, place, ground.at(x, y, mark), double(covered));
                 alpha = float(dab.cover) * layer.opacity;
-                paint = oilColor(layer.oil, own, dab);
+                paint = oilColor(mixColor, own, dab);
                 // A coat lies on the one below, which it presses down where it covers it.
                 const float thick = float(dab.thick) * layer.opacity;
                 relief->height[pixel] = relief->height[pixel] * (1.0f - 0.5f * alpha) +
@@ -686,15 +688,16 @@ bool rasterize(const Strokes& strokes, const StyleTable& styles, const GfRect2i&
         if (!isWanted[layer])
             continue;
         size_t line = 0;
-        std::optional<GfVec3f> color;
+        std::optional<GfVec3f> color, mixColor;
         for (const uint32_t index : strokesOf[layer])
         {
             const Stroke& stroke = strokes.strokes[index];
             const StrokePoint &first = strokes.points[stroke.begin], &last = strokes.points[stroke.end - 1];
-            if ((layers[layer].buildup && stroke.line != line) || stroke.color != color)
+            if ((layers[layer].buildup && stroke.line != line) || stroke.color != color || stroke.mixColor != mixColor)
                 endLayer(int(layer));
             line = stroke.line;
             color = stroke.color;
+            mixColor = stroke.mixColor;
             const LineStyle& style = styles.styles()[size_t(stroke.style)];
             uint32_t key = 0;
             if ((hasMarks(layers[layer]) && layers[layer].medium != Medium::kPencil) || bleeds(layers[layer]))
@@ -731,7 +734,7 @@ bool rasterize(const Strokes& strokes, const StyleTable& styles, const GfRect2i&
                 piece.from = first.distance;
                 piece.length = last.distance - first.distance;
                 piece.key = key;
-                piece.color = stroke.color ? &*stroke.color : nullptr;
+                piece.stroke = &stroke;
                 piece.start = startOf(i);
                 piece.end = endOf(i);
                 // A closed stroke goes on where it begins.
@@ -775,10 +778,10 @@ bool rasterize(const Strokes& strokes, const StyleTable& styles, const GfRect2i&
                     const StyleLayer& look = layers[size_t(layer)];
                     if (hasMarks(look) && coverage.marks.empty())
                         coverage.marks.resize(coverage.values.size());
-                    const GfVec3f& color = band.pieces[i].color ? *band.pieces[i].color : look.color;
+                    const Stroke& stroke = *band.pieces[i].stroke;
                     for (; i < last; ++i)
                         drawPiece(band.pieces[i], look, &coverage, image);
-                    blend(look, color, ground, &coverage, *image, target, &relief, wash, slots[size_t(layer)]);
+                    blend(look, stroke, ground, &coverage, *image, target, &relief, wash, slots[size_t(layer)]);
                 }
             }
         },

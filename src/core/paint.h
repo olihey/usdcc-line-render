@@ -38,11 +38,11 @@ struct Dab
 // The paint in a pixel of which the stroke covers the part `coverage`, on ground of that height.
 Dab oilAt(const Oil& oil, const BrushPlace& place, const Height& ground, double coverage);
 
-// Its color, for paint of `color`.
-pxr::GfVec3f oilColor(const Oil& oil, const pxr::GfVec3f& color, const Dab& dab);
+// Its color, for paint of `color` with `mixColor` as the second one.
+pxr::GfVec3f oilColor(const pxr::GfVec3f& mixColor, const pxr::GfVec3f& color, const Dab& dab);
 
 // The color of a whole line, for a file that can't have streaks.
-pxr::GfVec3f oilTone(const Oil& oil, const pxr::GfVec3f& color);
+pxr::GfVec3f oilTone(const Oil& oil, const pxr::GfVec3f& mixColor, const pxr::GfVec3f& color);
 
 // How high paint of a thickness stands, in pixels, from a brush as wide as `usual`: a wide one leaves more.
 double reliefOf(const Oil& oil, double thick, double usual);

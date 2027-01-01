@@ -445,7 +445,7 @@ void testStyles()
     const auto file = [&](const StyleSettings& look) { return toSvg(strokes, table(look), kWindow, 0.1); };
     StyleSettings ink = mixed;
     ink.line.medium = Medium::kInk;
-    const GfVec3f tone = oilTone(mixed.line.oil, mixed.line.color);
+    const GfVec3f tone = oilTone(mixed.line.oil, mixed.line.oil.mixColor, mixed.line.color);
     check(isNear(tone[0], 0.4, 0.01) && isNear(tone[2], 0.6, 0.01), "a line has the mean of its two colors");
     ink.line.color = tone;
     const std::string painted = file(mixed), inked = file(ink);

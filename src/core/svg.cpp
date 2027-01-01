@@ -422,10 +422,10 @@ std::string toSvg(const Strokes& strokes, const StyleTable& styles, const GfRect
         }
 
         // A file has no grain and no hairs, so the line of a stick has its mean tone, and paint its mean color.
-        const auto hexOf = [&layer](const GfVec3f& color) {
-            return toHex(layer.medium == Medium::kOil ? oilTone(layer.oil, color) : color);
+        const auto hexOf = [&layer](const GfVec3f& color, const GfVec3f& mixColor) {
+            return toHex(layer.medium == Medium::kOil ? oilTone(layer.oil, mixColor, color) : color);
         };
-        const std::string color = hexOf(layer.color);
+        const std::string color = hexOf(layer.color, layer.oil.mixColor);
         const double tone =
             double(layer.opacity) * (stickOf(layer)                       ? pencilTone(*stickOf(layer))
                                      : layer.medium == Medium::kAirbrush ? sprayTone(layer.spray)
@@ -446,9 +446,12 @@ std::string toSvg(const Strokes& strokes, const StyleTable& styles, const GfRect
                         line.add(strokes, stroke);
                         std::string& part = parts[i / kLinesPerTask];
                         const bool isPair = !line.flat().empty() && !line.round().empty();
-                        const std::string tint = stroke.color ? hexOf(*stroke.color) : color;
+                        const bool isOwn = stroke.color || stroke.mixColor;
+                        const std::string tint = isOwn ? hexOf(stroke.color.value_or(layer.color),
+                                                               stroke.mixColor.value_or(layer.oil.mixColor))
+                                                       : color;
                         const std::string look = (layer.buildup ? opacity : std::string()) +
-                                                 (stroke.color ? " stroke=\"" + tint + "\"" : std::string());
+                                                 (isOwn ? " stroke=\"" + tint + "\"" : std::string());
                         const std::string own = isPair ? std::string() : look;
                         const bool isGroup = isPair && !look.empty();
                         if (isGroup)

@@ -78,7 +78,8 @@ SURFACE_TITLES = {styles.SURFACE_MARKS: "Marks", styles.SURFACE_MARKS_PATTERN: "
                   styles.SURFACE_MARKS_TONE: "Widest in", styles.SURFACE_MARKS_SPACING: "Spacing",
                   styles.SURFACE_MARKS_FILL: "Fill", styles.SURFACE_MARKS_GAP: "Gap",
                   styles.SURFACE_MARKS_ALONG: "Along", styles.SURFACE_MARKS_AXIS: "Axis",
-                  styles.SURFACE_MARKS_MATERIAL: "Material", styles.SURFACE_MARKS_SHADES: "Shadows"}
+                  styles.SURFACE_MARKS_MATERIAL: "Material", styles.SURFACE_MARKS_DETAIL: "Detail",
+                  styles.SURFACE_MARKS_SHADES: "Shadows"}
 # Of a number: from, to, a step and digits after the point.
 VALUE_NUMBERS = {
     styles.STRENGTH: (0, 1e9, None, 5), styles.HOTTEST: (0, 1e9, None, 5),
@@ -88,6 +89,7 @@ VALUE_NUMBERS = {
     styles.EDGE_SIZE: (2, 400, 5, 1), styles.EDGE_AMOUNT: (0, 1, 0.1, 2), styles.LOST: (0, 1, 0.1, 2),
     styles.SURFACE_MARKS_SPACING: (2, 400, 1, 2), styles.SURFACE_MARKS_MATERIAL: (0, 1, 0.1, 2),
     styles.SURFACE_MARKS_FILL: (0, 1, 0.05, 2), styles.SURFACE_MARKS_GAP: (0, 50, 0.5, 2),
+    styles.SURFACE_MARKS_DETAIL: (0, 1, 0.1, 2),
 }
 # What a value starts with when it is turned on, if the renderer has none, or one that does nothing.
 VALUE_STARTS = {styles.CALM: 9.0, styles.SHADOW: 6.0, styles.LOST: 0.5, styles.MARKS: "engraving", styles.EDGE: "scalloped",
@@ -123,17 +125,21 @@ VALUE_TIPS = {
     styles.EDGE_AMOUNT: "How far they get out of the smoke.",
     styles.LOST: "How much of the outline is left out, from the side of the light on.",
     styles.SURFACE_MARKS: "What a pen draws on the selected meshes, and on those below the selection, for light and form. "
-                          "None is for one that is to have no marks when the prims above ask for them.",
+                          "Paint fills them with strokes of a brush in the color of the material. None is for one that is to "
+                          "have no marks when the prims above ask for them.",
     styles.SURFACE_MARKS_PATTERN: "Crossed has a second set of engraved lines or strokes where it is dark.",
     styles.SURFACE_MARKS_TONE: "Where marks are widest. The light is for a pale pen on a dark ground.",
-    styles.SURFACE_MARKS_SPACING: "Pixels from one line to the next. Strokes and dots are closer where it is darkest.",
+    styles.SURFACE_MARKS_SPACING: "Pixels from one line to the next. Strokes and dots are closer where it is darkest. Of paint it is "
+                                  "the width of the smallest brush.",
     styles.SURFACE_MARKS_FILL: "How much of all tones is filled with ink, from the darkest on. Lines get wider towards it.",
     styles.SURFACE_MARKS_GAP: "Pixels of paper around something filled where it covers something else that is filled.",
-    styles.SURFACE_MARKS_ALONG: "Which way engraved lines and strokes go: where planes cut through the object, or around its form as "
-                                "rings around an arm.",
+    styles.SURFACE_MARKS_ALONG: "Which way engraved lines, strokes and paint go: where planes cut through the object, around its "
+                                "form as rings around an arm, or along that arm.",
     styles.SURFACE_MARKS_AXIS: "The direction across the lines, in the space of the object: each is where a plane cuts "
                                "through it.",
-    styles.SURFACE_MARKS_MATERIAL: "How much a dark material makes the tone darker. With 0 all looks like plaster.",
+    styles.SURFACE_MARKS_MATERIAL: "How much a dark material makes the tone darker, or how much of its color paint has. With 0 all "
+                                   "looks like plaster.",
+    styles.SURFACE_MARKS_DETAIL: "Of paint: how much the smaller brushes do. With 0 there is only the widest one.",
     styles.SURFACE_MARKS_SHADES: "Whether it throws shadows on what has marks. Turn it off for the dome of a sky.",
 }
 HOLD_TIP = ("Takes the strength and the heat that the renderer found for the picture in the viewport, and gives them "

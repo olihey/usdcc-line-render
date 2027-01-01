@@ -771,7 +771,7 @@ void Scene::_findColors(const std::vector<Entry*>& shown)
 {
     const auto goesByIt = [](const StyleBinding& binding) {
         return binding.marks.marks.value_or(SurfaceMarks::kNone) != SurfaceMarks::kNone &&
-               binding.marks.material.value_or(kUsualMarkMaterial) > 0.0f;
+               binding.marks.materialPart() > 0.0f;
     };
     std::vector<std::pair<Entry*, std::vector<const ColorMaterial*>>> asked;  // with the material of each part, or null
     std::map<std::string, const ColorMaterial*> wanted;

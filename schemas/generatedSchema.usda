@@ -435,20 +435,20 @@ class "LineMarksAPI" (
 )
 {
     token npr:marks = "none" (
-        allowedTokens = ["none", "engraving", "hatching", "dots"]
+        allowedTokens = ["none", "engraving", "hatching", "dots", "paint"]
         customData = {
             string userDocBrief = "What the pen draws: nothing, parallel lines that get wider in the shadow, strokes along such lines, or dots."
         }
         displayName = "Marks"
-        doc = "What the pen draws: nothing, parallel lines that get wider in the shadow, strokes along such lines, or dots. Of strokes and dots there are more in the shadow."
+        doc = "What the pen draws: nothing, parallel lines that get wider in the shadow, strokes along such lines, or dots. Of strokes and dots there are more in the shadow. Paint fills the surface with strokes of a brush, in the color of its material."
     )
     token npr:marks:along = "planes" (
-        allowedTokens = ["planes", "curvature"]
+        allowedTokens = ["planes", "curvature", "across"]
         customData = {
-            string userDocBrief = "What engraved lines and strokes follow: planes that cut through the object, or the way that its surface is bent the most, as rings around a limb."
+            string userDocBrief = "What engraved lines, strokes and paint follow: planes that cut through the object, the way that its surface is bent the most, as rings around a limb, or across that, along the limb."
         }
         displayName = "Marks Along"
-        doc = "What engraved lines and strokes follow: planes that cut through the object, or the way that its surface is bent the most, as rings around a limb. Where nothing is bent they are the lines of the planes. Dots always go by the planes."
+        doc = "What engraved lines, strokes and paint follow: planes that cut through the object, the way that its surface is bent the most, as rings around a limb, or across that, along the limb. Where nothing is bent they are the lines of the planes. Dots always go by the planes."
     )
     vector3f npr:marks:axis = (0.28, 0.9, 0.33) (
         customData = {
@@ -456,6 +456,13 @@ class "LineMarksAPI" (
         }
         displayName = "Marks Axis"
         doc = "The direction across the planes that cut the lines out of a surface, in the space of the object."
+    )
+    float npr:marks:detail = 0.5 (
+        customData = {
+            string userDocBrief = "How much the smaller brushes of paint do, from 0, where there is only the widest, to 1, where the smallest goes over all."
+        }
+        displayName = "Marks Detail"
+        doc = "How much the smaller brushes of paint do, from 0, where there is only the widest, to 1, where the smallest goes over all. Between them they work where the light changes, beside edges, and here and there."
     )
     float npr:marks:fill = 0 (
         customData = {
@@ -476,7 +483,7 @@ class "LineMarksAPI" (
             string userDocBrief = "How much a dark material makes the tone darker, from 0 for not at all to 1 for all of it."
         }
         displayName = "Marks Material"
-        doc = "How much a dark material makes the tone darker, from 0 for not at all to 1 for all of it. With 0 all objects look like plaster."
+        doc = "How much a dark material makes the tone darker, from 0 for not at all to 1 for all of it. With 0 all objects look like plaster. For paint it is how much of the material's color there is, which is all if nothing is said."
     )
     token npr:marks:pattern = "plain" (
         allowedTokens = ["plain", "crossed"]
@@ -498,14 +505,14 @@ class "LineMarksAPI" (
             string userDocBrief = "From one line to the next, in pixels of a picture as high as the reference height."
         }
         displayName = "Marks Spacing"
-        doc = "From one line to the next, in pixels of a picture as high as the reference height. Dots are half as far apart."
+        doc = "From one line to the next, in pixels of a picture as high as the reference height. Dots are half as far apart. For paint it is the width of the smallest brush, and the others are twice and four times as wide."
     )
     rel npr:marks:style (
         customData = {
             string userDocBrief = "The LineStyle of the marks."
         }
         displayName = "Marks Style"
-        doc = "The LineStyle of the marks. Its width is that of the widest ones. Without one they are dark ink, as wide as suits the spacing."
+        doc = "The LineStyle of the marks. Its width is that of the widest ones. Without one they are dark ink, as wide as suits the spacing. For paint it says the medium, which is oil without one, and a color in place of that of the material, but not the width. In watercolor there are only flat tones."
     )
     token npr:marks:tone = "shadow" (
         allowedTokens = ["shadow", "light"]

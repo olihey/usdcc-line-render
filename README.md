@@ -48,7 +48,7 @@ and seven have [marks on surfaces](#marks-on-surfaces).
   `comic`, `cel`, `ligneClaire`, `gouache`, `oil`, `sumie`, `hatching`, `woodblock`, `pastel`, `pixel`) driven at
   runtime by `usdcc Render` (`hdUcr`) G-buffers and Light Path Expressions, composited under usdcc NPR's lines.
 - [Volumes](#volumes) from OpenVDB files: smoke as outlines, or painted in a few flat tones or with strokes that go with it.
-- [Marks on surfaces](#marks-on-surfaces): engraved lines, hatching and dots that show light and form, and stay on the object when the camera moves.
+- [Marks on surfaces](#marks-on-surfaces): engraved lines, hatching, dots, and strokes of [paint](#paint), that show light and form, and stay on the object when the camera moves.
 - [Paper](#paper) of five kinds, canvas among them, that pencil and paint feel, and that can be drawn too.
 - Hidden line removal with Embree, and anti-aliased lines from a deterministic CPU rasterizer.
 - [Depth of field](#depth-of-field): lines as blurred as the camera's lens makes what they are on.
@@ -878,7 +878,7 @@ A style of your own:
 
 `npr:marks = "engraving"` on a prim draws parallel lines on it that get wider in the shadow, as on a copper plate. With `"hatching"`
 there are short strokes, and more of them in the shadow, as in a drawing with a pen. With `"dots"` there are dots, and more and larger
-ones in the shadow, as in a stippled drawing. It goes for all meshes below the prim, unless one says otherwise:
+ones in the shadow, as in a stippled drawing. With `"paint"` strokes of a brush [fill the surface](#paint). It goes for all meshes below the prim, unless one says otherwise:
 
 ```usda
 def Xform "Statue"
@@ -930,16 +930,17 @@ def Xform "Statue" (
 
 | Attribute | Default | |
 |---|---|---|
-| `npr:marks` | `none` | `none`, `engraving`, `hatching` or `dots` |
+| `npr:marks` | `none` | `none`, `engraving`, `hatching`, `dots` or `paint` |
 | `npr:marks:style` | | A relationship to the `LineStyle` of the pen, in any medium. Its width is that of a mark at its widest. Without a style it is dark ink, as wide as suits the spacing |
 | `npr:marks:pattern` | `plain` | `crossed` adds a second layer of lines or strokes in the shadow |
 | `npr:marks:tone` | `shadow` | With `light` marks are widest in the light: for a pale pen on a dark ground |
 | `npr:marks:spacing` | 9 | Pixels at the [reference height](#picture-size) from one line to the next. Where it is darkest strokes are 0.62 times as far apart, and dots half as far |
 | `npr:marks:axis` | (0.28, 0.9, 0.33) | The direction across the lines, in the space of the object: each is where a plane cuts through it |
-| `npr:marks:along` | `planes` | With `curvature` engraved lines and strokes go the way that a surface is bent the most, as rings around a limb. Dots always go by the planes |
-| `npr:marks:material` | 0.5 | How much a dark material makes the tone darker: from 0, where all objects look like plaster, to 1 |
+| `npr:marks:along` | `planes` | With `curvature` engraved lines and strokes go the way that a surface is bent the most, as rings around a limb. With `across` they go at a right angle to that, along the limb. Dots always go by the planes |
+| `npr:marks:material` | 0.5 | How much a dark material makes the tone darker: from 0, where all objects look like plaster, to 1. For paint it is how much of its color there is, and all if nobody says it |
 | `npr:marks:fill` | 0 | How much of all tones is filled, from 0 for none to 1 for all. With 0.4 what is darker than 0.6 is solid ink, or what is as light as that if `npr:marks:tone` is `light` |
 | `npr:marks:gap` | 0 | Where something filled covers something else that is filled: pixels at the reference height that stay paper beside its outline, 50 at most |
+| `npr:marks:detail` | 0.5 | For [paint](#paint): how much the smaller brushes do, from 0 to 1 |
 | `npr:marks:shades` | true | Whether the prim throws shadows on what has marks. Turn it off for the dome of a sky |
 
 - Marks are fixed to the object, so they stay where they are when the camera moves. When it gets closer, others come in between.
@@ -975,6 +976,39 @@ def Xform "Statue" (
 - The render stats have their number as `surfaceMarks`.
 
 [The plan](docs/marks-on-surfaces.md) says how they are found and what is to come.
+
+### Paint
+
+`npr:marks = "paint"` fills a surface with strokes of a brush, in the color of its material and in the light. Shadows are cool and light is
+warm, and each stroke is mixed a bit differently:
+
+```usda
+def Xform "Still life"
+{
+    token npr:marks = "paint"
+    token npr:marks:along = "curvature"
+    float npr:marks:spacing = 7
+}
+```
+
+![A ring, a bent tube, a twisted band, a vase, a cloth, an egg and a cube painted: in oil, with the widest brush alone, in chalk, and in flat paint with ink lines](docs/paint.jpg)
+
+There are three brushes. The smallest is as wide as `npr:marks:spacing`, and the others are twice and four times as wide. The widest covers
+all. The others work where the light changes, beside edges, and here and there: `npr:marks:detail` says how much.
+
+- Without a style it is oil. `npr:marks:style` takes any other medium, with its numbers: `npr:oil:relief = 0` looks like gouache. Chalk
+  and crayon leave some of the paper between strokes. In watercolor there are only flat tones, as strokes would get darker where they overlap.
+- A color that the style says is used in place of that of the material. Its width is not used.
+- `npr:marks:pattern`, `tone`, `fill` and `gap` do nothing to paint. All else goes for it as for other marks: strokes are fixed to the
+  object, bend with it, and go by the same light.
+- A texture counts with its mean color, so a pattern on it does not show yet.
+- While the camera moves strokes still come and go at once.
+- Lines lie over it. Objects that are painted without them need a style with `npr:show = false`.
+- The grain of the paper, which paint feels, begins at the corner of a picture. For one that is drawn in tiles use `npr:grain:anchor = "line"`.
+- It takes more time than other marks. The first picture above is drawn in 0.33 s at 1100 by 1100, and a scene of 283 meshes in 0.93 s at
+  1600 by 588. A [preview](#preview) takes a bit less.
+
+[The plan for it](docs/paint-on-surfaces.md) says what is to come.
 
 ## Volumes
 
