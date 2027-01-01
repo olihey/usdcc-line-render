@@ -592,6 +592,10 @@ class "LineSettingsAPI" (
         displayName = "Outline Width"
         doc = "Pixels at the reference height, of the lines where a surface turns away from the camera. 0 is the width of all lines."
     )
+    float npr:outline:minLength = 0 (
+        displayName = "Shortest Outline"
+        doc = "Pixels at the reference height. An outline that stands alone and is shorter than this from end to end, with what is hidden of it, is not drawn. That removes the specks where a curved surface just starts to turn away from the camera. A short piece of a longer outline stays. 0 draws all outlines."
+    )
     bool npr:authored:show = true (
         displayName = "Show Authored Lines"
         doc = "Whether to draw the lines on an edge of primvars:npr:forcedEdges."

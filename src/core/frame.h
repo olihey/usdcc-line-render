@@ -156,6 +156,9 @@ struct Settings
     // the base render and of the lines counts in `frameStyle` only.
     std::vector<std::pair<pxr::SdfPath, FrameStyleSettings>> objectStyles;
     float creaseAngle = 30.0f;  // degrees between two faces' normals
+    // An outline that stands alone and is shorter than this is no line, in pixels as the widths of styles are. 0 draws
+    // all of them.
+    float outlineMinLength = 0.0f;
     // Pixels that a curve may be off, where it is drawn by straight pieces: those of the image, whatever its size.
     float curveTolerance = 0.1f;
     RoundMeshes roundMeshes = RoundMeshes::kSvg;

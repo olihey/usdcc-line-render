@@ -99,6 +99,7 @@ a host has changed from the default wins over the prim. Styles of objects win ov
 | `npr:through:width` | 0 | Pixels. 0 is as wide as the visible line |
 | `npr:through:fade` | 1 | How much paler a line is behind a clear surface. 1: by what the surface holds back. 0: not at all |
 | `npr:through:color`, `:opacity`, `:dashes`, `:medium` and others | | As the visible line's |
+| `npr:outline:minLength` | 0 | Pixels at the [reference height](#picture-size). An outline that stands alone and is shorter is not drawn. See [Specks](#specks) |
 | `npr:creaseAngle` | 30 | Degrees between two faces' normals |
 | `npr:medium`, `npr:touch`, `npr:darkness` | | See [Pencil](#pencil). For one type or for hidden lines too |
 | `npr:smudge`, `npr:smudgeLength` | | See [Pastel](#pastel-and-smudging). For one type or for hidden lines too |
@@ -531,6 +532,25 @@ def Scope "Styles"
 - Edges that meet are joined into strokes, and dashes run on around their corners.
 
 [tests/scenes/styles.usda](tests/scenes/styles.usda) uses all of this.
+
+### Specks
+
+Where a curved surface is almost edge-on, such as at the tip of a nose, a few of its triangles may turn away from the
+camera and back. That is an outline too, but all there is to see of it is a dot, which comes and goes from frame to frame.
+`npr:outline:minLength` leaves out outlines that are shorter than it. 4 is enough for most dots, and 0 draws them all:
+
+```usda
+def RenderSettings "Render"
+{
+    float npr:outline:minLength = 4
+}
+```
+
+- It counts pixels at the [reference height](#picture-size), all the way round for an outline that is a ring.
+- It measures all of an outline, with what is hidden of it. So a short piece of a longer one stays, whatever is before the
+  rest. So does an outline that ends at a line of another type, or leaves the picture: without it there would be a gap.
+- Small things have short outlines. A ball 1 pixel wide goes too with 4.
+- It is for the whole picture, and only for lines of the type `outline`.
 
 ### Which line is on top
 

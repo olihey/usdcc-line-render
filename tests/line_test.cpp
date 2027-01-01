@@ -6,6 +6,7 @@
 #include <pxr/usd/usdGeom/cube.h>
 #include <pxr/usd/usdGeom/imageable.h>
 #include <pxr/usd/usdGeom/pointInstancer.h>
+#include <pxr/usd/usdGeom/sphere.h>
 
 #include <filesystem>
 #include <functional>
@@ -113,6 +114,61 @@ void testAuthoredEdges()
     front.set("npr:creaseAngle", VtValue(100.0f));
     setPairs(mesh, "npr:conditionalEdges", {});
     check(front.render().primId[at(100, 100)] < 0, "nor below the crease angle");
+}
+
+// A ball around a place, `radius` units large: 20 pixels each.
+UsdGeomSphere addBall(const UsdStageRefPtr& stage, const char* path, double radius, const GfVec3d& place)
+{
+    UsdGeomSphere ball = UsdGeomSphere::Define(stage, SdfPath(path));
+    ball.GetRadiusAttr().Set(radius);
+    UsdGeomXformCommonAPI(ball).SetTranslate(place);
+    return ball;
+}
+
+void testShortOutlines()
+{
+    std::printf("-- outlines that are too short\n");
+    UsdStageRefPtr stage = newStage();
+    addBall(stage, "/Large", 2.0, GfVec3d(0, 0, 0));
+    addBall(stage, "/Small", 0.1, GfVec3d(-4, 0, 0));
+    const auto inkOf = [](const Result& result, int left, int right) {
+        float ink = 0.0f;
+        for (int y = 0; y < kSize; ++y)
+            for (int x = left; x < right; ++x)
+                ink += result.color[at(x, y) * 4 + 3];
+        return ink;
+    };
+    // The small one is 4 pixels wide and 12.6 around, left of x = 40. The large one starts at x = 60.
+    Viewport viewport(stage, SdfPath("/Camera"));
+    const Result all = viewport.render();
+    check(inkOf(all, 0, 40) > 5.0f, "a small ball has an outline");
+    viewport.set("npr:outline:minLength", VtValue(5.0f));
+    check(viewport.render().color == all.color, "which stays if it is long enough");
+    viewport.set("npr:outline:minLength", VtValue(20.0f));
+    const Result some = viewport.render();
+    check(inkOf(some, 0, 40) == 0.0f, "it is not drawn below the shortest length");
+    check(inkOf(some, 40, kSize) == inkOf(all, 40, kSize), "and the large one is as before");
+
+    // It counts at the reference height, as widths do.
+    viewport.set("npr:referenceHeight", VtValue(2.0f * kSize));
+    check(inkOf(viewport.render(), 0, 40) > 0.0f, "20 pixels are 10 in a picture of half the height");
+    viewport.set("npr:referenceHeight", VtValue(0.0f));
+
+    viewport.set("npr:hideOccluded", VtValue(false));
+    check(inkOf(viewport.render(), 0, 40) == 0.0f, "nor is it drawn without hidden line removal");
+    viewport.set("npr:hideOccluded", VtValue(true));
+
+    // All of the large ball but 0.1 units at its left is behind a panel.
+    UsdGeomMesh cover = addPanel(stage, "/Cover", 3.0f, 3.0f);
+    UsdGeomXformCommonAPI(cover).SetTranslate(GfVec3d(1.1, 0, 0));
+    setPairs(cover, "npr:suppressedEdges", {0, 1, 1, 2, 3, 4, 4, 5, 0, 3, 2, 5});
+    const Result covered = viewport.render();
+    const float left = inkOf(covered, 0, kSize);
+    check(left > 5.0f && left < 40.0f, "a piece of it is seen beside something: " + std::to_string(left));
+    viewport.set("npr:outline:minLength", VtValue(100.0f));
+    check(viewport.render().color == covered.color, "and stays however short, as the rest is only hidden");
+    viewport.set("npr:outline:minLength", VtValue(400.0f));
+    check(inkOf(viewport.render(), 0, kSize) == 0.0f, "until all of the outline is too short");
 }
 
 void testOcclusion()
@@ -629,6 +685,7 @@ int main(int argc, char** argv)
         {"cube", [&] { testCube(scenes); }},
         {"geometry", testGeometry},
         {"authored_edges", testAuthoredEdges},
+        {"short_outlines", testShortOutlines},
         {"occlusion", testOcclusion},
         {"near_plane", testNearPlane},
         {"instances", [&] { testInstances(scenes); }},
