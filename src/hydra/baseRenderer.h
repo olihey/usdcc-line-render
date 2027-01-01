@@ -180,6 +180,7 @@ private:
         int samples = 0;
         int seed = 0;
         bool denoise = false;
+        bool showsDome = true;
         bool needLpes = false;
         GfMatrix4d view{0.0};
         GfMatrix4d projection{0.0};
@@ -187,8 +188,8 @@ private:
         bool operator==(const RenderKey& o) const
         {
             return width == o.width && height == o.height && sceneVersion == o.sceneVersion && samples == o.samples &&
-                   seed == o.seed && denoise == o.denoise && needLpes == o.needLpes && view == o.view &&
-                   projection == o.projection;
+                   seed == o.seed && denoise == o.denoise && showsDome == o.showsDome && needLpes == o.needLpes &&
+                   view == o.view && projection == o.projection;
         }
     };
 

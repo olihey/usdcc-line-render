@@ -441,6 +441,8 @@ has the overhang of the render settings.
 - **The stage's settings for `usdcc Render`:** The base render follows the `ucr:` settings of the stage's
   `RenderSettings` (bounces, clamping and so on), but for the samples, the noise threshold, the denoiser and the
   seed, which the settings above say. The render stats have the samples of the last base render as `baseSamples`.
+- **The map of a dome light:** A host that hides it behind the scene (Hydra's `domeLightCameraVisibility`, usdcc's
+  option to show the dome light) hides it in the base render too. The dome lights the scene either way.
 - **Smoke and fire:** Volumes get no ink of their own from a style: they fade into what is around and behind them. Only
   an object clearly in front of smoke keeps its edge against it. Lines on a volume are those of `usdcc NPR`.
 - **Requirements:** `hdUcr` (`usdcc Render`) must be discoverable on `PXR_PLUGINPATH_NAME` (no fallback if missing).

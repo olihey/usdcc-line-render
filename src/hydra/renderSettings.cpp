@@ -6,6 +6,7 @@
 #include <pxr/base/tf/diagnostic.h>
 #include <pxr/base/tf/stringUtils.h>
 #include <pxr/imaging/hd/sceneIndex.h>
+#include <pxr/imaging/hd/tokens.h>
 #include <pxr/imaging/hd/utils.h>
 
 #include <algorithm>
@@ -548,6 +549,9 @@ usdcc_npr::Settings HdUsdccNprReadSettings(HdRenderDelegate const& delegate, VtD
     settings.motion = ReadMotion(finder, true);
 
     ReadFrameStyle(finder, &settings.frameStyle);
+    // A host's display option, which it sets on every renderer: the base render has to be told it as well.
+    settings.frameStyle.baseShowsDome =
+        delegate.GetRenderSetting(HdRenderSettingsTokens->domeLightCameraVisibility).GetWithDefault<bool>(true);
     return settings;
 }
 

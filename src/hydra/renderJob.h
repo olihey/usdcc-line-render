@@ -109,6 +109,7 @@ private:
         pxr::TfTokenVector renderTags;
         int baseSamples = 0;
         bool baseDenoise = false;
+        bool baseShowsDome = true;
         int seed = 0;
         bool needLpes = false;
 
@@ -117,7 +118,7 @@ private:
             return baseSceneVersion == o.baseSceneVersion && width == o.width && height == o.height &&
                    window == o.window && view == o.view && projection == o.projection &&
                    renderTags == o.renderTags && baseSamples == o.baseSamples && baseDenoise == o.baseDenoise &&
-                   seed == o.seed && needLpes == o.needLpes;
+                   baseShowsDome == o.baseShowsDome && seed == o.seed && needLpes == o.needLpes;
         }
     };
 

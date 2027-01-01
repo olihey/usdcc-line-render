@@ -157,6 +157,7 @@ void HdUsdccNprRenderJob::Run(HdRenderThread* renderThread)
             baseKey.renderTags = _frame.renderTags;
             baseKey.baseSamples = fs.baseSamples;
             baseKey.baseDenoise = fs.baseDenoise;
+            baseKey.baseShowsDome = fs.baseShowsDome;
             baseKey.seed = fs.seed;
             baseKey.needLpes = _frame.settings.needsLpes();
 
