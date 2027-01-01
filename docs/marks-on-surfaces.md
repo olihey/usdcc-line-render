@@ -56,6 +56,7 @@ In the schema `LineMarksAPI`, for any prim:
 | `npr:marks:axis` | (0.28, 0.9, 0.33) | The direction across the planes that cut the lines, in the space of the object |
 | `npr:marks:material` | 0.5 | How much a dark material makes the tone darker, from 0 for not at all to 1 |
 | `npr:marks:fill` | 0 | How much of all tones is [filled](#large-areas-of-black) with ink, from the darkest on |
+| `npr:marks:gap` | 0 | Pixels of [paper](#a-line-of-paper-between-dark-forms) around what is filled where it covers something else that is |
 | `npr:marks:shades` | true | Whether the object throws shadows on what has marks |
 
 One on `RenderSettings`, in `LineSettingsAPI`:
@@ -212,6 +213,22 @@ the same: 0.08 s in place of 0.06 for the small scene, and 0.6 in place of 0.4 f
 In usdcc's viewport a turn of the camera in the large scene takes 0.22 s for each frame with lines alone, 0.38 s with engraved lines and 0.66 s with
 filled areas as well, with 1172 by 1386 pixels.
 
+### A line of paper between dark forms
+
+Dark objects that lie before each other grow into one shape. With `npr:marks:gap` the one in front keeps a line of paper around it, as woodcuts
+have it:
+
+1. Its last pixels are those where the surface does not go on to the next pixel and is in front of what is there, both of them filled.
+2. Where two objects touch, as a ball and the ground, neither is in front. Then it is the one that is seen less from the side: that is the
+   thing, and the other is what it stands on. A round one is judged 12 pixels inside of its end, as all that is round is steep at its end.
+3. From what lies behind, all is taken away that is nearer to such a pixel than half of the outline and the gap. The gap so begins where the outline ends.
+   The ink goes on under an outline as far as that wobbles, or a hair of paper would show between them.
+4. Crumbs that this leaves are paper, too, and so are lines beside an area that are less than twice as long as they are wide.
+
+The large scene takes 0.70 s in place of 0.64 with it, measured one after the other.
+
+The one in front decides, so a figure can have a gap and the trees behind it none. A body has no gap in itself unless a part of it covers another one.
+
 ### What changes its shape
 
 A mesh that bends moves through the planes, and lines would swim over a figure that walks. The numbers therefore come from its
@@ -298,8 +315,8 @@ The code of the trial does not go in. It takes its settings from an environment 
   They follow a form better than planes do, on a face or a hand above all. It is a research step: directions have to be smoothed over the
   mesh, and lines kept evenly apart along them. A trial comes first. If the pictures are not clearly
   better it is not worth its price.
-- **Large areas of black.** Built, see [above](#large-areas-of-black). A thin line of paper where a dark form lies before another one
-  would keep both readable, as woodcuts have it.
+- **Large areas of black.** Built, see [above](#large-areas-of-black), with a [line of paper](#a-line-of-paper-between-dark-forms) where a dark form
+  lies before another one.
 - **Strokes of paint** that fill a surface, spread as the dots are.
 - **Dots that stay even** on a ground seen from low down. They would have to go by the camera, and then they move.
 - Marks in mirrors and behind clear surfaces, lights of the stage, and textures in full.

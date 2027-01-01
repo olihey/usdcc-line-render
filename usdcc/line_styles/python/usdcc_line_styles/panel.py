@@ -76,7 +76,7 @@ EDGE_TITLES = {styles.EDGE: "Edge", styles.EDGE_SIZE: "Size", styles.EDGE_AMOUNT
 ALL_VOLUME_TITLES = {**VOLUME_TITLES, **MARK_TITLES, **EDGE_TITLES}
 SURFACE_TITLES = {styles.SURFACE_MARKS: "Marks", styles.SURFACE_MARKS_PATTERN: "Pattern",
                   styles.SURFACE_MARKS_TONE: "Widest in", styles.SURFACE_MARKS_SPACING: "Spacing",
-                  styles.SURFACE_MARKS_FILL: "Fill",
+                  styles.SURFACE_MARKS_FILL: "Fill", styles.SURFACE_MARKS_GAP: "Gap",
                   styles.SURFACE_MARKS_AXIS: "Axis", styles.SURFACE_MARKS_MATERIAL: "Material",
                   styles.SURFACE_MARKS_SHADES: "Shadows"}
 # Of a number: from, to, a step and digits after the point.
@@ -87,12 +87,13 @@ VALUE_NUMBERS = {
     styles.MARKS_SPACING: (2, 400, 1, 2), styles.MARKS_ANGLE: (-360, 360, 5, 1), styles.MARKS_BEND: (-4, 4, 0.05, 2),
     styles.EDGE_SIZE: (2, 400, 5, 1), styles.EDGE_AMOUNT: (0, 1, 0.1, 2), styles.LOST: (0, 1, 0.1, 2),
     styles.SURFACE_MARKS_SPACING: (2, 400, 1, 2), styles.SURFACE_MARKS_MATERIAL: (0, 1, 0.1, 2),
-    styles.SURFACE_MARKS_FILL: (0, 1, 0.05, 2),
+    styles.SURFACE_MARKS_FILL: (0, 1, 0.05, 2), styles.SURFACE_MARKS_GAP: (0, 50, 0.5, 2),
 }
 # What a value starts with when it is turned on, if the renderer has none, or one that does nothing.
 VALUE_STARTS = {styles.CALM: 9.0, styles.SHADOW: 6.0, styles.LOST: 0.5, styles.MARKS: "engraving", styles.EDGE: "scalloped",
                  styles.MARKS_LIGHT_COLOR: Gf.Vec3f(0.93, 0.92, 0.88), styles.SURFACE_MARKS: "engraving",
-                styles.SURFACE_MARKS_SHADES: False, styles.SURFACE_MARKS_FILL: 0.4}
+                styles.SURFACE_MARKS_SHADES: False, styles.SURFACE_MARKS_FILL: 0.4,
+                styles.SURFACE_MARKS_GAP: 3.0}
 VALUE_TIPS = {
     styles.COLORS_FROM: "Whether smoke and fire have the colors of the volume's material. Those below are for what it "
                         "does not say, and win over it unless this says The material. Off: they win.",
@@ -127,6 +128,7 @@ VALUE_TIPS = {
     styles.SURFACE_MARKS_TONE: "Where marks are widest. The light is for a pale pen on a dark ground.",
     styles.SURFACE_MARKS_SPACING: "Pixels from one line to the next. Strokes and dots are closer where it is darkest.",
     styles.SURFACE_MARKS_FILL: "How much of all tones is filled with ink, from the darkest on. Lines get wider towards it.",
+    styles.SURFACE_MARKS_GAP: "Pixels of paper around something filled where it covers something else that is filled.",
     styles.SURFACE_MARKS_AXIS: "The direction across the lines, in the space of the object: each is where a plane cuts "
                                "through it.",
     styles.SURFACE_MARKS_MATERIAL: "How much a dark material makes the tone darker. With 0 all looks like plaster.",

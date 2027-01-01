@@ -59,6 +59,7 @@ def "Woodcut" (
     token npr:marks = "engraving"
     float npr:marks:spacing = 15
     float npr:marks:fill = 0.35
+    float npr:marks:gap = 3
     rel npr:marks:style = <LineStyles/Gouge>
     rel npr:style = <LineStyles/Line>
     rel npr:outline:style = <LineStyles/Outline>
@@ -97,6 +98,7 @@ def "Inked" (
     token npr:marks = "hatching"
     float npr:marks:spacing = 11
     float npr:marks:fill = 0.45
+    float npr:marks:gap = 3
     rel npr:marks:style = <LineStyles/Feather>
     rel npr:style = <LineStyles/Line>
     rel npr:outline:style = <LineStyles/Outline>

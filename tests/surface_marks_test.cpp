@@ -967,6 +967,196 @@ void testFill()
     check(draw(&round.scene, whole).color == all.color, "stopped anywhere, it starts again");
 }
 
+void testGap()
+{
+    const auto dark = [](float gap) {
+        MarkEdits marks = marked();
+        marks.fill = 0.6f;
+        marks.gap = gap;
+        return marks;
+    };
+    const auto card = [](float half, float z) { return quad({-half, -half, z}, {half, -half, z}, {half, half, z}, {-half, half, z}); };
+    const Frame frame = marksOnly(frameOf(300, 300), lightFor(GfVec3d(0, 0, 1), 0.6));
+    // How much paper a row through the middle has from there to the right.
+    const auto paperOf = [](const Image& image, int y = 150, int from = 150) {
+        double paper = 0.0;
+        for (int x = from; x < 300; ++x)
+            paper += 1.0 - double(inkAt(image, x, y));
+        return paper;
+    };
+    // How many pixels have ink of an object.
+    const auto sizeOf = [](const Image& image, int id) { return double(std::count(image.primId.begin(), image.primId.end(), id)); };
+    for (const float gap : {0.0f, 2.0f, 4.0f, 9.5f})
+    {
+        Things cards;
+        cards.add(sheet(30.0f), dark(gap));
+        cards.add(card(1.0f, 0.5f), dark(gap));
+        const Image image = draw(&cards.scene, frame);
+        const double paper = paperOf(image);
+        check(isNear(paper, double(gap), 0.7), "a gap of " + text(double(gap)) + " is as wide: " + text(paper));
+        // The one in front has all of its size. Without a gap a piece of a stroke has the ids of where it begins.
+        if (gap > 0.0f)
+            check(isNear(sizeOf(image, 1), 22500.0, 100.0), "what is in front stays whole: " + text(sizeOf(image, 1)));
+        // An outline lies over the end, and the gap begins beside it. Ink goes on under one that wobbles.
+        for (const float wobble : {0.0f, 0.4f})
+        {
+            Frame lined = frame;
+            lined.settings.styles.line.show = true;
+            lined.settings.styles.line.width = 6.0f;
+            lined.settings.styles.line.wobble = wobble;
+            lined.settings.styles.line.pressure = wobble;
+            lined.settings.styles.line.wobbleLength = 6.0f;
+            const Image drawn = draw(&cards.scene, lined);
+            const double beside = paperOf(drawn);
+            size_t hairs = 0;
+            for (int y = 100; y < 200; ++y)
+            {
+                int runs = 0;
+                for (int x = 151; x < 300; ++x)
+                    runs += inkAt(drawn, x, y) < 0.97f && inkAt(drawn, x - 1, y) >= 0.97f;
+                hairs += runs > 1;
+            }
+            check(hairs == 0, "there is no other paper beside it: " + std::to_string(hairs));
+            check(isNear(beside, double(gap), wobble > 0.0f ? 2.2 : 0.6), "beside an outline, too: " + text(beside));
+        }
+    }
+
+    // One that is not filled, or does not ask, or has nothing filled behind it, leaves all as it is.
+    const auto pictureOf = [&](const MarkEdits& behind, const MarkEdits& before) {
+        Things cards;
+        cards.add(sheet(30.0f), behind);
+        cards.add(card(1.0f, 0.5f), before);
+        return draw(&cards.scene, frame);
+    };
+    const auto differ = [](const Image& a, const Image& b) {
+        size_t count = 0;
+        for (size_t i = 3; i < a.color.size(); i += 4)
+            count += std::abs(a.color[i] - b.color[i]) > 0.1f;
+        return count;
+    };
+    const MarkEdits lines = marked();
+    const size_t before = differ(pictureOf(lines, dark(4.0f)), pictureOf(lines, dark(0.0f)));
+    const size_t around = differ(pictureOf(dark(4.0f), lines), pictureOf(dark(0.0f), lines));
+    const size_t behind = differ(pictureOf(dark(4.0f), dark(0.0f)), pictureOf(dark(0.0f), dark(0.0f)));
+    check(before < 20, "no gap before what is not filled: " + std::to_string(before));
+    check(around < 20, "none around what is not filled: " + std::to_string(around));
+    check(behind < 20, "the one in front decides: " + std::to_string(behind));
+    check(isNear(paperOf(pictureOf(dark(0.0f), dark(4.0f))), 4.0, 0.4), "and nobody else");
+
+    // With another pen it is the same.
+    MarkEdits other = dark(4.0f);
+    other.spacing = 12.0f;
+    check(isNear(paperOf(pictureOf(dark(4.0f), other)), 4.0, 0.4), "another spacing has it, too");
+
+    // One body has none in itself, neither over an edge nor where it is round.
+    Things body;
+    MeshInput walls;
+    walls.points = {{-1.5f, -1.5f, -1.5f}, {0, -1.5f, 0}, {1.5f, -1.5f, -1.5f}, {-1.5f, 1.5f, -1.5f}, {0, 1.5f, 0}, {1.5f, 1.5f, -1.5f}};
+    walls.triangles = {{0, 1, 4}, {0, 4, 3}, {1, 2, 5}, {1, 5, 4}};
+    walls.triangleFaces = {0, 0, 1, 1};
+    MarkEdits all = dark(4.0f);
+    all.fill = 1.0f;
+    body.add(walls, all);
+    body.add(ball(96, 0.9), all, {GfMatrix4d().SetTranslate(GfVec3d(0, 0, 4))});
+    const Image inOne = draw(&body.scene, frame);
+    size_t open = 0;
+    for (int y = 120; y < 180; ++y)
+        for (int x = 120; x < 180; ++x)
+            open += inkAt(inOne, x, y) < 0.98f;
+    check(open == 0, "a body has no gap in itself: " + std::to_string(open));
+
+    // A ball on the ground is before it all around, also where they touch, and so is a wall that stands on it.
+    for (const bool isParallel : {true, false})
+    {
+        Frame down = marksOnly(frameOf(300, 300, isParallel));
+        down.view = GfMatrix4d().SetRotate(GfRotation(GfVec3d(1, 0, 0), 20.0)) * down.view;
+        const auto ground = quad({-20, -1, 20}, {20, -1, 20}, {20, -1, -20}, {-20, -1, -20});
+        Things scene;
+        scene.add(ground, all);
+        scene.add(ball(96, 1.0), all);
+        const Image image = draw(&scene.scene, down);
+        size_t ends = 0, touching = 0;
+        for (int y = 1; y < 299; ++y)
+            for (int x = 1; x < 299; ++x)
+            {
+                const size_t i = size_t(y) * 300 + size_t(x);
+                if (image.primId[i] != 1)
+                    continue;
+                for (const auto& [dx, dy] : {std::pair(1, 0), {-1, 0}, {0, 1}, {0, -1}})
+                    if (image.primId[size_t(y + dy) * 300 + size_t(x + dx)] != 1)
+                        ++ends, touching += inkAt(image, x + 2 * dx, y + 2 * dy) > 0.6f;
+            }
+        check(ends > 200 && touching < ends / 50, "a ball on the ground has it all around: " + std::to_string(touching) + " of " +
+                                                      std::to_string(ends));
+        const double part = sizeOf(image, 1) / (3.14159 * 75.0 * 75.0);
+        check(isNear(part, 1.0, 0.02), "and is whole: " + text(part));
+        Things house;
+        house.add(ground, all);
+        house.add(quad({-1, -1, 0}, {1, -1, 0}, {1, 1, 0}, {-1, 1, 0}), all);
+        const Image wall = draw(&house.scene, down);
+        double least = 1e9;
+        for (int x = 130; x < 170; ++x)
+        {
+            double paper = 0.0;
+            for (int y = 0; y < 300; ++y)
+                paper += 1.0 - double(inkAt(wall, x, y));
+            least = std::min(least, paper);
+        }
+        Things alone;
+        alone.add(quad({50, 50, 0}, {51, 50, 0}, {51, 51, 0}, {50, 51, 0}), all);
+        alone.add(quad({-1, -1, 0}, {1, -1, 0}, {1, 1, 0}, {-1, 1, 0}), all);
+        const double size = sizeOf(draw(&alone.scene, down), 1);
+        check(least > 7.0 && isNear(sizeOf(wall, 1) / size, 1.0, 0.01), "a wall that stands on it, too: " + text(least) + ", " +
+                                                                            text(sizeOf(wall, 1)) + " of " + text(size));
+    }
+
+    // What a gap leaves of a narrow strip is not worth a stroke.
+    Things strip;
+    strip.add(quad({-1.5f, -1.5f, 0}, {1.12f, -1.5f, 0}, {1.12f, 0.16f, 0}, {-1.5f, 0.16f, 0}), dark(4.0f));
+    strip.add(quad({-2.0f, -0.2f, 0.5f}, {1.0f, -0.2f, 0.5f}, {1.0f, 2.0f, 0.5f}, {-2.0f, 2.0f, 0.5f}), dark(4.0f));
+    strip.add(quad({0.5f, -2.0f, 0.5f}, {2.0f, -2.0f, 0.5f}, {2.0f, 0.0f, 0.5f}, {0.5f, 0.0f, 0.5f}), dark(4.0f));
+    const Image crumbs = draw(&strip.scene, frame);
+    size_t specks = 0;
+    for (size_t i = 0; i < crumbs.primId.size(); ++i)
+        specks += i % 300 > 215 && crumbs.primId[i] == 0 && crumbs.color[4 * i + 3] > 0.5f;
+    check(specks < 5, "no crumbs: " + std::to_string(specks));
+
+    // A tile has what the whole has there, also of an object that is beyond it, and a file has it as well.
+    Things scene;
+    scene.add(sheet(30.0f), dark(9.0f));
+    MarkEdits wide = all;
+    wide.gap = kMostMarkGap;
+    scene.add(ball(96, 0.8), wide, {GfMatrix4d().SetTranslate(GfVec3d(0, 0, 2))});
+    const Image entire = draw(&scene.scene, frame);
+    Frame tile = frame;
+    tile.width = 100;
+    tile.height = 60;
+    for (const auto& [x0, y0] : {std::pair(101, 131), {20, 60}, {160, 33}, {195, 120}, {100, 236}})
+    {
+        tile.window = GfRect2i(GfVec2i(-x0, -y0), 300, 300);
+        const Image part = draw(&scene.scene, tile);
+        size_t off = 0;
+        for (int y = 0; y < 60; ++y)
+            for (int x = 0; x < 100; ++x)
+                off += std::abs(inkAt(part, x, y) - inkAt(entire, x + x0, y + y0)) > 0.1f;
+        check(off < 20, "a tile has what the whole has there: " + std::to_string(off));
+    }
+    Things none;
+    none.add(sheet(30.0f), dark(0.0f));
+    none.add(ball(96, 1.0), dark(0.0f), {GfMatrix4d().SetTranslate(GfVec3d(0, 0, 2))});
+    check(fileOf(&scene.scene, frame) != fileOf(&none.scene, frame), "a file has it, too");
+
+    for (int last = 1; last < 20000; last = last * 2 + 1)
+    {
+        std::atomic<int> calls{0};
+        Image image;
+        RenderStats stats;
+        if (render(scene.scene, frame, [&] { return ++calls > last; }, &image, &stats))
+            break;
+    }
+    check(draw(&scene.scene, frame).color == entire.color, "stopped anywhere, it starts again");
+}
+
 size_t countOf(const std::string& svg, const std::string& what)
 {
     size_t count = 0;
@@ -1201,7 +1391,7 @@ int main(int argc, char** argv)
                                                      {"odd", testOdd},     {"ends", testEnds},     {"fold", testFold},
                                                      {"preview", testPreview}, {"dots", testDots},
                                                      {"pattern", testPattern}, {"bend", testBend},
-                                                     {"strokes", testStrokes}, {"fill", testFill}};
+                                                     {"strokes", testStrokes}, {"fill", testFill}, {"gap", testGap}};
     const auto found = argc > 1 ? cases.find(argv[1]) : cases.end();
     if (found == cases.end())
     {

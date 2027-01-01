@@ -10,6 +10,7 @@
 
 #include <cstddef>
 #include <functional>
+#include <vector>
 
 namespace usdcc_npr {
 
@@ -24,8 +25,9 @@ inline const pxr::GfVec3f kUsualMarkAxis(0.28f, 0.9f, 0.33f);
 // stay as they are. They are areas, so they lie under all lines, and under all that fills smoke.
 //
 // They are found on a picture that has `fineness` times as many pixels along each side as the frame.
-// `count` is the number of them. False when `cancelled` stopped it, which is asked from more than one thread.
-bool addSurfaceMarks(const Scene& scene, const Frame& frame, double fineness, const std::function<bool()>& cancelled,
-                     StyleTable* styles, Strokes* strokes, size_t* count);
+// `styleBases` is the first style of each of the instances, for how wide their outlines are. `count` is the number of
+// them. False when `cancelled` stopped it, which is asked from more than one thread.
+bool addSurfaceMarks(const Scene& scene, const Frame& frame, double fineness, const std::vector<int>& styleBases,
+                     const std::function<bool()>& cancelled, StyleTable* styles, Strokes* strokes, size_t* count);
 
 }  // namespace usdcc_npr

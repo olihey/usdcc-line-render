@@ -89,6 +89,12 @@ constexpr float kFillOverlap = 0.1f, kSoftOverlap = 0.35f;
 constexpr double kFillSoft = 6.0;
 // How far from there a tone is for the pixels beside it to be on the same side.
 constexpr float kFillSure = 0.1f;
+// How often as long as it is wide a line beside a filled area has to be.
+constexpr double kBlot = 2.0;
+// Pixels from its end to where the slope of something tells how it lies.
+constexpr float kInside = 12.0f;
+// Farther from any gap than one is wide.
+constexpr float kNoGap = 1e6f;
 // Between two points of its border, and how much of the tone below it has lines that get wider towards it.
 constexpr float kFillSpacing = 1.5f, kFeather = 0.3f, kStrokeFeather = 0.25f;
 
@@ -109,6 +115,10 @@ struct Look
     double least = 0.0;  // of the distance between places that rounding does not make
     float filledFrom = 2.0f;  // the tone from which on all is ink. Above 1 for none
     bool isFilled() const { return filledFrom <= 1.0f; }
+    // How far something filled behind it stays away from its end: half of its outline, and the paper beside that.
+    float gap = 0.0f;
+    // How far what is filled goes on under its outline, or one that wobbles would leave a hair of paper between them.
+    float under = 0.0f;
 };
 
 // What a pixel sees, as far as neighbours are compared: how far away it is, and how much more that gets from there to
@@ -245,8 +255,8 @@ std::vector<int> partnersOf(const Crossings& crossings)
 class Marker
 {
 public:
-    Marker(const Scene& scene, const Frame& frame, double fineness, StyleTable* styles)
-        : _scene(scene), _frame(frame), _styles(*styles)
+    Marker(const Scene& scene, const Frame& frame, double fineness, const std::vector<int>& styleBases, StyleTable* styles)
+        : _scene(scene), _frame(frame), _styleBases(styleBases), _styles(*styles)
     {
         const double pixels = double(frame.window.GetWidth()) * double(frame.window.GetHeight());
         if (fineness != 1.0 && pixels > 0.0)
@@ -273,7 +283,7 @@ public:
             return true;
         // Marks go on beyond the picture, so that they do not end beside its border. A stroke is as dark as the mean of
         // what is seen of it, and with half of one more that is nearly the same in a part of the picture.
-        _margin = int(std::ceil(_widest + 2.0 * kSoft * _scale + _beyond)) + 2;
+        _margin = int(std::ceil(_widest + 2.0 * kSoft * _scale + _beyond + double(_widestGap))) + 2;
         _fine.width += 2 * _margin;
         _fine.height += 2 * _margin;
         _fine.window.Translate(GfVec2i(_margin));
@@ -434,6 +444,14 @@ private:
             look.isCrossed = isCrossed;
             if (const float fill = says.fill.value_or(0.0f); fill > 0.0f)
                 look.filledFrom = 1.0f - fill;
+            if (const float gap = says.gap.value_or(0.0f); gap > 0.0f && look.isFilled())
+            {
+                const LineStyle& outline = _styles.styles()[size_t(_styleBases[i] + StyleTable::index(kLineOutline, false))];
+                look.gap = float(double(gap) * _scale + (outline.show ? 0.5 * double(outline.width) * _finer[1] : 0.0));
+                if (outline.show)
+                    look.under = float(double(outline.width) * _finer[1] * std::min(double(outline.wobble), 0.4));
+                _widestGap = std::max(_widestGap, look.gap);
+            }
             look.layers = isOfDots ? 0 : 1 + int(isCrossed) + int(isOfStrokes);
             GfVec3d axis(says.axis.value_or(kUsualMarkAxis));
             if (!(axis.GetLength() > 0.0) || !std::isfinite(axis.GetLength()))
@@ -1299,11 +1317,20 @@ private:
                 float& spacing = spacings.emplace(look.style, look.spacing).first->second;
                 spacing = std::max(spacing, look.spacing);
             }
+        constexpr float kNowhere = -2.0f;
+        struct Area
+        {
+            int pen;
+            float spacing;
+            double least;
+            Field inked, shape;
+        };
+        std::vector<Area> areas;
+        Field all(_tone.width, _tone.height, kNowhere);  // what is filled by any pen
         for (const auto& one : spacings)
         {
             const int pen = one.first;
-            const float spacing = one.second;
-            constexpr float kNowhere = -2.0f;
+            const double side = kFillLeast * double(one.second);
             Field inked(_tone.width, _tone.height, kNowhere);
             if (!_forRows(_tone.height, cancelled, [&](int y) {
                     for (int x = 0; x < _tone.width; ++x)
@@ -1314,9 +1341,23 @@ private:
                         }
                 }))
                 return false;
-            const double least = kFillLeast * double(spacing) * kFillLeast * double(spacing);
-            const Field shape = withoutSpecks(inked, least);
-            // How far it is to where something is left open. An object that ends leaves nothing open.
+            Field shape = withoutSpecks(inked, side * side);
+            for (size_t i = 0; i < all.values.size(); ++i)
+                if (inked.values[i] != kNowhere)
+                    all.values[i] = shape.values[i];
+            areas.push_back({pen, one.second, side * side, std::move(inked), std::move(shape)});
+        }
+        Field free;
+        if (_widestGap > 0.0f && !_findGaps(all, cancelled, &free))
+            return false;
+        for (Area& area : areas)
+        {
+            const int pen = area.pen;
+            const float spacing = area.spacing;
+            const double least = area.least;
+            const Field& inked = area.inked;
+            Field& shape = area.shape;
+            // How far it is to where something is left open. Lines do not grow into the end of an object or into a gap.
             Field closed = shape;
             for (size_t i = 0; i < closed.values.size(); ++i)
                 if (inked.values[i] == kNowhere)
@@ -1325,6 +1366,26 @@ private:
             for (size_t i = 0; i < _filled.size(); ++i)
                 if (inked.values[i] != kNowhere)
                     _filled[i] = depth.values[i];
+            if (!free.values.empty())
+                for (size_t i = 0; i < _filled.size(); ++i)
+                    if (shape.values[i] >= 0.0f && free.values[i] < kNoGap)
+                    {
+                        // As flat as a tone is, or the border between the two would not be where the gap ends.
+                        shape.values[i] = std::min(shape.values[i], 0.05f * free.values[i]);
+                        if (free.values[i] < 0.0f)
+                            _filled[i] = kNoGap;
+                    }
+            // A gap can leave crumbs of what was large enough, which are paper, too. A small gap is not a speck to be filled.
+            if (!free.values.empty())
+            {
+                const Field large = withoutSpecks(shape, least);
+                for (size_t i = 0; i < shape.values.size(); ++i)
+                    if (shape.values[i] >= 0.0f && large.values[i] < 0.0f)
+                    {
+                        shape.values[i] = large.values[i];
+                        _filled[i] = kNoGap;
+                    }
+            }
 
             LineStyle paint = steady(_styles.styles()[size_t(pen)]);
             const float edge = std::max(kFillEdge * float(_scale), 1.0f), brush = std::max(kFillBrush * spacing, 4.0f);
@@ -1345,6 +1406,109 @@ private:
             }
         }
         return true;
+    }
+
+    // The slope of what a pixel sees, a little further in a direction, or as far as the same object goes there.
+    Slope _slopeInside(size_t pixel, const GfVec2i& way) const
+    {
+        const int x = int(pixel % size_t(_tone.width)), y = int(pixel / size_t(_tone.width));
+        const float length = std::hypot(float(way[0]), float(way[1]));
+        for (float in = kInside * float(_scale); in >= 1.0f; in *= 0.5f)
+        {
+            const int toX = x + int(std::lround(float(way[0]) / length * in));
+            const int toY = y + int(std::lround(float(way[1]) / length * in));
+            if (toX >= 0 && toY >= 0 && toX < _tone.width && toY < _tone.height &&
+                _tone.places[_indexOf(toX, toY)].instance == _tone.places[pixel].instance)
+                return _slopes[_indexOf(toX, toY)];
+        }
+        return _slopes[pixel];
+    }
+
+    // Whether what one pixel sees is in front of what another one near it sees, which is not the same surface. Where they
+    // touch it is the one that is seen less from the side: that is a thing, and the other is the ground that it stands on.
+    bool _isBefore(size_t one, size_t other, const GfVec2i& off) const
+    {
+        // At its end something round is as steep as can be, which says nothing. A little further in it does.
+        Slope a = _slopeInside(one, -off), b = _slopeInside(other, off);
+        a.z = _slopes[one].z;
+        b.z = _slopes[other].z;
+        const float dx = float(off[0]), dy = float(off[1]);
+        const float size = float(_pixel) * (_isParallel ? 1.0f : std::max(std::abs(a.z), std::abs(b.z)));
+        const float slack = 2.0f * size + std::abs(a.x * dx + a.y * dy) + std::abs(b.x * dx + b.y * dy);
+        if (std::abs(a.z - b.z) > slack)
+            return a.z > b.z;
+        const float ofOne = std::hypot(a.x, a.y), ofOther = std::hypot(b.x, b.y);
+        return ofOne != ofOther ? ofOne < ofOther : _tone.places[one].instance > _tone.places[other].instance;
+    }
+
+    // For each pixel of something filled that lies behind something else that is: how much farther it is from the end of
+    // that than the gap is wide. Below 0 in a gap, and kNoGap away from all.
+    bool _findGaps(const Field& all, const std::function<bool()>& cancelled, Field* free) const
+    {
+        const auto isFilled = [&](int x, int y) { return all.at(x, y) >= 0.0f; };
+        // The last pixels of what is in front.
+        Field apart(_tone.width, _tone.height, 1.0f);
+        if (!_forRows(_tone.height, cancelled, [&](int y) {
+                for (int x = 0; x < _tone.width; ++x)
+                {
+                    const Look* const look = _lookOf(x, y);
+                    if (!look || look->gap <= 0.0f || !isFilled(x, y))
+                        continue;
+                    for (const auto [dx, dy] : {std::pair(1, 0), std::pair(-1, 0), std::pair(0, 1), std::pair(0, -1)})
+                    {
+                        const int toX = x + dx, toY = y + dy;
+                        if (toX >= 0 && toY >= 0 && toX < _tone.width && toY < _tone.height && _lookOf(toX, toY) &&
+                            !_goesOn(x, y, toX, toY) && _isBefore(_indexOf(x, y), _indexOf(toX, toY), GfVec2i(dx, dy)))
+                            apart.set(x, y) = -1.0f;
+                    }
+                }
+            }))
+            return false;
+        const Field away = depthInside(apart, 0.0f);
+        *free = Field(_tone.width, _tone.height, kNoGap);
+        const int reach = int(std::ceil(_widestGap)) + 2;
+        // All pixels around one that can count, the nearest first.
+        struct Step
+        {
+            float length;
+            int x, y;
+        };
+        std::vector<Step> steps;
+        for (int dy = -reach; dy <= reach; ++dy)
+            for (int dx = -reach; dx <= reach; ++dx)
+                if (const float length = std::hypot(float(dx), float(dy)); length <= float(reach) + 0.5f)
+                    steps.push_back({length, dx, dy});
+        std::stable_sort(steps.begin(), steps.end(), [](const Step& a, const Step& b) { return a.length < b.length; });
+        return _forRows(_tone.height, cancelled, [&](int y) {
+            for (int x = 0; x < _tone.width; ++x)
+            {
+                if (!isFilled(x, y) || away.at(x, y) > float(reach))
+                    continue;
+                float& here = free->set(x, y);
+                float under = 0.0f;
+                for (const Step& step : steps)
+                {
+                    // From the middle of a pixel, whose end is half a pixel further.
+                    const float length = step.length - 0.5f;
+                    if (length - _widestGap >= std::min(here, 2.0f))
+                        break;
+                    const int atX = x + step.x, atY = y + step.y;
+                    if (atX < 0 || atY < 0 || atX >= _tone.width || atY >= _tone.height || apart.at(atX, atY) > 0.0f)
+                        continue;
+                    const Look& look = *_lookOf(atX, atY);
+                    if (length - look.gap >= std::min(here, 2.0f))
+                        continue;
+                    const GfVec2f end(float(atX) + 0.5f, float(atY) + 0.5f), p(float(x) + 0.5f, float(y) + 0.5f);
+                    if (!_isOnWith(end, p) && _isBefore(_indexOf(atX, atY), _indexOf(x, y), GfVec2i(-step.x, -step.y)))
+                    {
+                        here = length - look.gap;
+                        under = look.under - length;
+                    }
+                }
+                if (under > 0.0f)
+                    here = under;
+            }
+        });
     }
 
     // A stroke of an area. It can go over several objects, and has the ids and the depth of each.
@@ -1493,6 +1657,15 @@ private:
         double length = 0.0;
         for (size_t i = 1; i < all.size(); ++i)
             length += double((all[i].p - all[i - 1].p).GetLength());
+        // What a filled area leaves of a line beside it can be shorter than it is wide, which is a blot.
+        if (!_filled.empty() && !isRing)
+        {
+            float widest = 0.0f;
+            for (const Point& point : all)
+                widest = std::max(widest, point.width);
+            if (length < kBlot * double(widest))
+                return;
+        }
         const bool isLoose = !startsAtEdge && !endsAtEdge && !isRing;
         if (length < std::max(kShortest * _scale, isLoose ? kShortestLoose * look.spacing : 0.0))
             return;
@@ -1644,18 +1817,21 @@ private:
 
     const Scene& _scene;
     const Frame& _frame;
+    const std::vector<int>& _styleBases;
     StyleTable& _styles;
     Frame _fine;  // the one that is looked at, with a margin
     GfVec2d _finer{1.0, 1.0}, _origin{0.0, 0.0};
     double _scale = 1.0;  // pixels of it for each one of the settings
     double _widest = 0.0;
+    float _widestGap = 0.0f;
     double _beyond = 0.0;  // half the length of a stroke, if there are any
     int _margin = 0, _layers = 0;
     std::map<int, Look> _looks;  // by the instance
     std::vector<const Look*> _lookOfInstance;
     SurfaceTone _tone;
     std::vector<Slope> _slopes;
-    std::vector<float> _filled;  // how far it is from a pixel that is filled to one that is not. Empty if nothing is
+    std::vector<float> _filled;  // how far it is from a pixel that is filled to one that is not. Empty if
+                                // nothing is, and kNoGap in a gap, where no mark is to be
     std::vector<Rest> _rests;  // empty if nothing has one
     bool _isParallel = false;
     double _pixel = 0.0;
@@ -1664,11 +1840,11 @@ private:
 
 }  // namespace
 
-bool addSurfaceMarks(const Scene& scene, const Frame& frame, double fineness, const std::function<bool()>& cancelled,
-                     StyleTable* styles, Strokes* strokes, size_t* count)
+bool addSurfaceMarks(const Scene& scene, const Frame& frame, double fineness, const std::vector<int>& styleBases,
+                     const std::function<bool()>& cancelled, StyleTable* styles, Strokes* strokes, size_t* count)
 {
     *count = 0;
-    return Marker(scene, frame, fineness, styles).run(cancelled, strokes, count);
+    return Marker(scene, frame, fineness, styleBases, styles).run(cancelled, strokes, count);
 }
 
 }  // namespace usdcc_npr
