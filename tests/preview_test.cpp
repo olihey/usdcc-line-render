@@ -289,17 +289,23 @@ void testRough()
     for (int i = 0; i < 40 && seen < 5; ++i)
     {
         turn(0.0);
-        const std::vector<float> rest = viewport.render().color;
+        const Result rest = viewport.render();
         turn(20.0);
         viewport.step();
         turn(50.0);
         viewport.step();
         const auto since = std::chrono::steady_clock::now();
-        while (viewport.color() == rest && std::chrono::steady_clock::now() - since < std::chrono::seconds(30))
+        const auto isLate = [&] { return std::chrono::steady_clock::now() - since > std::chrono::seconds(30); };
+        while (viewport.color() == rest.color && !isLate())
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
-        // The ids are written after the color.
-        std::this_thread::sleep_for(std::chrono::milliseconds(20));
-        const Result shown = viewport.shown();
+        // The ids are written after the color, and on a busy machine much later.
+        Result shown = viewport.shown(), before = rest;
+        while ((shown.primId == rest.primId || !isSame(shown, before)) && !isLate())
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            before = std::move(shown);
+            shown = viewport.shown();
+        }
         if (shown.color != at20.color)
         {
             ++seen;
