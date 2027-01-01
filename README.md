@@ -50,6 +50,7 @@ and seven have [marks on surfaces](#marks-on-surfaces).
 - [Volumes](#volumes) from OpenVDB files: smoke as outlines, or painted in a few flat tones or with strokes that go with it.
 - [Marks on surfaces](#marks-on-surfaces): engraved lines, hatching and dots that show light and form, and stay on the object when the camera moves.
 - [Strands](#strands): curves as lines. Each wire is drawn, and of the many strands of hair or fur a few that stand for all.
+- [Fur without a groom](#fur-without-a-groom): tufts that are made up on a mesh, at its rim and in its shadow.
 - [Paper](#paper) of five kinds, canvas among them, that pencil and paint feel, and that can be drawn too.
 - Hidden line removal with Embree, and anti-aliased lines from a deterministic CPU rasterizer.
 - [Depth of field](#depth-of-field): lines as blurred as the camera's lens makes what they are on.
@@ -267,6 +268,7 @@ same with and without it.
 | `LineVolumeAPI` | any prim | `npr:volume:*` for the [volumes](#volumes) in it |
 | `LineMarksAPI` | any prim | `npr:marks` and `npr:marks:*` for [marks on surfaces](#marks-on-surfaces) |
 | `LineStrandsAPI` | any prim | `npr:strands` and `npr:strands:*` for the [curves](#strands) in it |
+| `LineFurAPI` | any prim | `npr:fur` and `npr:fur:*` for [fur](#fur-without-a-groom) on the surfaces in it |
 | `LineSettingsAPI` | `RenderSettings` | Which lines there are, how wide each type is, and how they are found |
 | `LineLookAPI`, `LineHandAPI`, `LineDryMediaAPI`, `LinePaintAPI` | `RenderSettings` | The look of all lines. A `LineStyle` has these built in |
 | `LineTypeAPI:<type>` | `RenderSettings` | The look of one type: `outline`, `hidden`, `under` and so on |
@@ -1033,7 +1035,69 @@ What a prim says goes for all curves below it, unless one says otherwise.
   one of 300,000. Of that the choice and the coat are 0.06 s for 300,000 strands, and 0.19 s for a million.
 - The render stats have `strands`, `strandsDrawn` for those that were chosen, and `strandStrokes` for what is seen of them.
 
-[The spike](spikes/fur/README.md) compares this with tufts that grow on the skin, which need no groom.
+A mesh that has no groom can have [tufts](#fur-without-a-groom) instead. [The spike](spikes/fur/README.md) compares the two.
+
+## Fur without a groom
+
+`npr:fur = "tufts"` on a prim draws fur on the meshes below it that have no strands of their own. Short strokes are made up on the
+skin: many where it turns away from the camera and where it is dark, and hardly any in the light.
+
+![An animal without hair as plain lines, then with tufts at its rim, then with tufts at its rim and in its shadow](docs/tufts.jpg)
+
+The same meshes three times: with no fur, with `npr:fur:shadow = 0`, and as it is by itself.
+
+```usda
+def Xform "Bear"
+{
+    token npr:fur = "tufts"
+    rel npr:fur:style = </Styles/Pen>
+    float npr:fur:length = 0.08
+
+    def Mesh "Body"
+    {
+        vector3f[] primvars:npr:fur:direction = [...] (interpolation = "vertex")
+        float[] primvars:npr:fur:length = [...] (interpolation = "vertex")
+    }
+    def Mesh "Nose"
+    {
+        token npr:fur = "none"
+    }
+}
+```
+
+What a prim says goes for all below it, unless one says otherwise.
+
+| Attribute | Default | |
+|---|---|---|
+| `npr:fur` | `none` | `tufts` draws them |
+| `npr:fur:style` | | A relationship to the [style](#line-styles) of the tufts. Its width is that where a tuft starts. Without it they are authored lines in the style of their mesh |
+| `npr:fur:length` | 0 | How long the fur is, in the units of the mesh. A tuft is never shorter than 9 pixels of a picture as high as the [reference height](#picture-size), so with 0 all are that short |
+| `npr:fur:direction` | (0, -1, 0) | The way the fur is combed, in the space of the mesh. It is laid along the surface at each place |
+| `npr:fur:lift` | 0.35 | How much a tuft stands off the skin where it starts: 0 lies flat, and 1 stands straight up |
+| `npr:fur:spacing` | 6 | Pixels from one tuft to the next where all of them are wanted, at the reference height. Smaller is more tufts |
+| `npr:fur:shadow` | 0.8 | How many tufts there are where it is dark, against those at the rim. With 0 there are only those at the rim |
+| `npr:fur:skin` | `false` | Whether a mesh with fur keeps its outline and its other lines |
+
+- A mesh can say the length, the direction and the lift for each of its points, as primvars with the same names. They go before the
+  attributes. Where the length of the primvar is 0 the skin is bare. Values for each face or each corner become their mean at
+  each point.
+- A tuft bends towards the direction as it was given, and that need not lie along the surface. Nothing says which way is down on a
+  stage, so fur does not hang by itself: a little of "down" in the direction makes it.
+- How many tufts there are goes by how large the fur is in the picture, and not by how fine the mesh is. The animal above has 1,417
+  strokes at its rim, and 2,997 with those in the shadow.
+- Places are fixed to the object at rest, and not to its triangles. So they stay when the camera turns, when a curved surface gets
+  finer triangles, and when a mesh bends. Closer up more come between them. On a ball in the tests 98 % are the same
+  after a turn of 2 degrees, and all stay when the camera comes closer.
+- Where the points of a mesh are at rest is found as for [marks](#marks-on-surfaces): from its primvar `Pref` or `rest`, its skeleton or
+  its blend shapes, or else from where they are first in the file.
+- The light is that of marks, `npr:marks:light`, and what has `npr:marks:shades = false` throws no shadow on fur.
+- It works on polygon meshes, on subdivision surfaces, whose primvars are refined with them, and on the round shapes of USD, such as
+  `Sphere`. Those have no points of their own, so the attributes alone count for them.
+- It works in point instancers and native instances. A click [picks](#picking) the mesh, and `elementId` is the face that a tuft is on.
+- An [SVG file](#svg-files) has tufts with its other lines.
+- A picture of the animal at 1200 by 1200 takes 0.014 s on a Mac with 18 cores. One of a ball with 10,700 strokes takes 0.012 s if the
+  ball has 10,000 triangles, and 0.10 s if it has two million.
+- The render stats have `tufts` for those that were chosen, and `tuftStrokes` for what is seen of them.
 
 ## Volumes
 
@@ -1641,6 +1705,9 @@ resolution or a small tolerance.
 - [Strands](#strands) have no motion lines and are not smeared. There are none in mirrors. Behind a clear surface they are as
   strong as before it. They have the color of their style and not of the fur. A strand that enters or leaves the choice does so
   at once, and a thin part with long hair, such as a tail, gets few strokes for its size.
+- [Tufts](#fur-without-a-groom) come and go at once too, and are in no mirrors. They do not stand in wisps, and have the color of
+  their style and not of the coat. A mesh with fur has no motion lines unless its skin keeps its own lines, and tufts are not
+  smeared. A tail gets few tufts for its size: a smaller `npr:fur:spacing` on it helps.
 - Surfaces that only touch get no line for it: a box on a floor has its own edges there, but a ball has
   none. Two that lie nearly in one plane, by more than rounding, may cross many times, with a line for
   each.
@@ -1764,6 +1831,7 @@ PYTHONPATH=$HOME/deps/usd-26.11/lib/python3.13/site-packages python3.13 -m unitt
   its tones, `volumeForms` tears, rounds or facets those, `volumeMarks` finds the lines and dots that go over them,
   `volumePaint` draws all that and takes out the lines that smoke hides, and `places` remembers where strokes were.
   `strands` is curves, and `strandLines` chooses which of them are [drawn](#strands) and finds what is seen of those.
+  `tufts` makes up [fur](#fur-without-a-groom) on a mesh, and `hair` is what both share: how many are wanted at a place, and how one is drawn.
 - `src/hydra`: the render delegate around it, with `rendererHints.json` for [usdcc](#in-usdcc). `vdb` reads OpenVDB
   files, and nothing else knows that library.
 - `schemas`: the codeless [schemas](#schemas), and `tools/generate_schemas.py` for them.
