@@ -233,7 +233,7 @@ double areaOf(const Skin& skin)
 
 // One for each strand, where it starts. Which way the skin faces there comes from the scene: a ray back along the
 // start of the strand meets it. A groom says nothing about its skin.
-std::vector<Place> placesOf(const Strands& strands, const std::vector<Skin>& skins, const Scene& scene, size_t* lost)
+std::vector<Place> placesOf(const GroomStrands& strands, const std::vector<Skin>& skins, const Scene& scene, size_t* lost)
 {
     *lost = 0;
     double area = 0.0;
@@ -317,7 +317,7 @@ std::vector<Place> placesOf(const std::vector<Skin>& skins, int count)
 
 // How far away the fur is at each pixel: all strands, each as wide as `radius` pixels. Those that are drawn are few,
 // and one sees between them. What is behind the coat must not show there.
-std::vector<float> coatOf(const Strands& strands, const View& view, int radius)
+std::vector<float> coatOf(const GroomStrands& strands, const View& view, int radius)
 {
     const int width = view.frame.width, height = view.frame.height;
     std::vector<float> coat(size_t(width) * size_t(height), 1e30f);
@@ -438,7 +438,7 @@ size_t addStrand(const std::vector<GfVec3d>& points, const std::vector<float>& w
 }
 
 // The first way: strands of the groom as they are.
-size_t addStrands(const Strands& strands, const std::vector<char>* chosen, Cover sight, double pen, int style, Strokes* strokes)
+size_t addStrands(const GroomStrands& strands, const std::vector<char>* chosen, Cover sight, double pen, int style, Strokes* strokes)
 {
     size_t made = 0, first = 0;
     std::vector<GfVec3d> points;
@@ -646,7 +646,7 @@ int main(int argc, char** argv)
     const Wish wish{spacing}, rimOnly{spacing, 1.0, 0.0, 0.0};
 
     // 1. Strands of the groom.
-    const Strands& strands = groom.strands;
+    const GroomStrands& strands = groom.strands;
     Drawn all, few, coated;
     if (!strands.counts.empty())
     {

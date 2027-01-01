@@ -1,6 +1,7 @@
 #include "hydra/curves.h"
 
 #include "hydra/instancer.h"
+#include "hydra/points.h"
 #include "hydra/renderParam.h"
 
 #include <pxr/imaging/hd/basisCurvesTopology.h>
@@ -142,7 +143,7 @@ void HdUsdccNprCurves::_Read(HdSceneDelegate* sceneDelegate, bool sameTopology)
 {
     SdfPath const& id = GetId();
     const HdBasisCurvesTopology topology = GetBasisCurvesTopology(sceneDelegate);
-    const VtVec3fArray points = sceneDelegate->Get(id, HdTokens->points).GetWithDefault<VtVec3fArray>();
+    const VtVec3fArray points = HdUsdccNprReadPoints(sceneDelegate, id);
     VtIntArray const& counts = topology.GetCurveVertexCounts();
     VtIntArray const& indices = topology.GetCurveIndices();
 

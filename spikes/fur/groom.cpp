@@ -163,7 +163,7 @@ GfVec3f mixed(const GfVec3f& a, const GfVec3f& b, const GfVec3f& c, const GfVec3
 
 // Strands that grow from places all over the skins with fur, each as its skin is combed there, and that hang a little.
 // Then they stick together: every tenth is the middle of a wisp, and those near it lean towards it.
-Strands grow(const std::vector<Skin>& skins, int count, int seed)
+GroomStrands grow(const std::vector<Skin>& skins, int count, int seed)
 {
     constexpr int kPieces = 7;
     struct Part
@@ -227,7 +227,7 @@ Strands grow(const std::vector<Skin>& skins, int count, int seed)
     for (size_t s = 0; s < strands; s += 10)
         middles[cellOf(raw[s * each])].push_back(s);
 
-    Strands grown;
+    GroomStrands grown;
     for (size_t s = 0; s < strands; ++s)
     {
         const GfVec3f& root = raw[s * each];

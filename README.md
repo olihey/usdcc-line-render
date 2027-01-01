@@ -62,7 +62,7 @@ seven have [marks on surfaces](#marks-on-surfaces), and four [paint](#paint) the
 - Point instancers, nested ones included.
 - Meshes that are the same, point for point, are worked out once, also where a stage has each as a prim of its own
   and not as an instance.
-- Meshes that a skeleton or blend shapes pose (UsdSkel), native instances of them included. Their points
+- Meshes and [curves](#strands) that a skeleton or blend shapes pose (UsdSkel), native instances of them included. Their points
   are worked out on the CPU, again for every frame.
 - The AOVs `color` (premultiplied), `depth`, `primId`, `instanceId` and `elementId`. In a viewport a click
   [picks](#picking) a line, or between the lines the surface that is seen there. The depth of a line is that of 4
@@ -1115,6 +1115,7 @@ What a prim says goes for all curves below it, unless one says otherwise.
   the next picture has the same ones, and when the animal turns by 2 degrees, nine of ten stay. The others come and go at once.
 - Nothing says which surface a strand grows on. How much of it is a strand's own is found from how close together the strands
   start, and which way it faces from the surface that the strand starts on, or from the strand itself if there is none.
+- A strand that starts beside the picture or behind the camera is chosen in the same way, for where it comes into the picture.
 - The light is that of [marks](#marks-on-surfaces), `npr:marks:light`, and what has `npr:marks:shades = false` throws no shadow on fur.
 - The coat is how far away the nearest strand is at each pixel, from all strands and not only the chosen ones. It hides the strands
   that start on the far side, which would show where the skin is thin or where there is none, as on a tail. A strand of the near
