@@ -104,7 +104,10 @@ void testWires()
     check(elements == std::set<int>{0, 1, 2} && plain.elementId[at(pixelOf(1.0), pixelOf(0.0))] == 1,
           "each with the number of its curve");
     int instance = -1;
-    check(viewport.pick(pixelOf(1.0), pixelOf(0.0), &instance) == SdfPath("/World/Wires"), "a wire is picked");
+    // Hydra picks with a graphics device only.
+    check(!engineParameters().gpuEnabled ||
+              viewport.pick(pixelOf(1.0), pixelOf(0.0), &instance) == SdfPath("/World/Wires"),
+          "a wire is picked");
 
     // The style of the prim is theirs.
     const UsdPrim pen = stage->DefinePrim(SdfPath("/Pen"), TfToken("LineStyle"));
