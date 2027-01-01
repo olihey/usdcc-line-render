@@ -2,6 +2,7 @@
 
 #include <pxr/base/gf/half.h>
 #include <pxr/base/gf/vec2f.h>
+#include <pxr/base/gf/vec3d.h>
 #include <pxr/base/gf/vec3f.h>
 #include <pxr/base/gf/vec4f.h>
 #include <pxr/base/tf/diagnostic.h>
@@ -435,6 +436,16 @@ struct Picture
     std::vector<float> values;
 };
 
+// An image as it is in its file, from below.
+struct Pixels
+{
+    int width = 0, height = 0;
+    size_t channels = 0;
+    HioType type = HioTypeUnsignedByte;
+    bool isSrgb = false;
+    std::vector<unsigned char> data;
+};
+
 // Whatever type an image has, as a number, and one of its colors by a table if there are few different ones.
 template <class T, class Convert>
 void Weigh(std::vector<unsigned char> const& pixels, size_t channels, Sum const& sum, bool isSrgb,
@@ -467,16 +478,15 @@ void Weigh(std::vector<unsigned char> const& pixels, size_t channels, Sum const&
 
 // `without` says in a warning what comes of it if an image can't be read. With `most` some of
 // its pixels are left out, evenly, if it has more than that along a side. Where they were is lost then.
-std::optional<Picture> ReadPicture(HdUsdccNprChannel const& channel, const char* without, int most = 0)
+std::optional<Pixels> ReadPixels(HdUsdccNprTexture const& texture, const char* without, int most = 0)
 {
-    HdUsdccNprTexture const& texture = channel.texture;
     const bool isSaidSrgb = texture.colorSpace == "sRGB" || texture.colorSpace == "srgb_texture" ||
                             texture.colorSpace == "srgb_rec709_scene";
     const bool isUnsaid = texture.colorSpace.empty() || texture.colorSpace == "auto";
     HioImageSharedPtr const image =
         HioImage::OpenForReading(texture.path, 0, 0,
                                  isSaidSrgb ? HioImage::SRGB : isUnsaid ? HioImage::Auto : HioImage::Raw, true);
-    const auto fail = [&]() -> std::optional<Picture> {
+    const auto fail = [&]() -> std::optional<Pixels> {
         TF_WARN("usdcc NPR: cannot read the texture @%s@. %s", texture.path.c_str(), without);
         return std::nullopt;
     };
@@ -485,13 +495,16 @@ std::optional<Picture> ReadPicture(HdUsdccNprChannel const& channel, const char*
     const HioFormat format = image->GetFormat();
     const HioType type = HioGetHioType(format);
     const int channels = HioGetComponentCount(format);
-    if (channels < 1 || channels > 4 || HioIsCompressed(format))
+    const bool isKnown = type == HioTypeUnsignedByte || type == HioTypeUnsignedByteSRGB ||
+                         type == HioTypeUnsignedShort || type == HioTypeHalfFloat || type == HioTypeFloat;
+    if (channels < 1 || channels > 4 || HioIsCompressed(format) || !isKnown)
         return fail();
-    Picture picture;
+    Pixels picture;
     picture.width = image->GetWidth();
     picture.height = image->GetHeight();
     const size_t count = size_t(picture.width) * size_t(picture.height);
-    std::vector<unsigned char> pixels(count * size_t(image->GetBytesPerPixel()));
+    std::vector<unsigned char>& pixels = picture.data;
+    pixels.resize(count * size_t(image->GetBytesPerPixel()));
     HioImage::StorageSpec storage;
     storage.width = picture.width;
     storage.height = picture.height;
@@ -512,12 +525,20 @@ std::optional<Picture> ReadPicture(HdUsdccNprChannel const& channel, const char*
         picture.width = int(kept);
         picture.height = 1;
     }
-    picture.values.resize(size_t(picture.width) * size_t(picture.height));
-    const bool isSrgb = texture.isColor && image->IsColorSpaceSRGB();
+    picture.channels = size_t(channels);
+    picture.type = type;
+    picture.isSrgb = texture.isColor && image->IsColorSpaceSRGB();
+    return picture;
+}
+
+// One sum for each of its pixels.
+Picture PictureOf(Pixels const& pixels, Sum const& sum)
+{
+    Picture picture{pixels.width, pixels.height, std::vector<float>(size_t(pixels.width) * size_t(pixels.height))};
     const auto weigh = [&](auto sample, auto const& convert) {
-        Weigh<decltype(sample)>(pixels, size_t(channels), channel.sum, isSrgb, convert, &picture.values);
+        Weigh<decltype(sample)>(pixels.data, pixels.channels, sum, pixels.isSrgb, convert, &picture.values);
     };
-    switch (type)
+    switch (pixels.type)
     {
     case HioTypeUnsignedByte:
     case HioTypeUnsignedByteSRGB:
@@ -529,13 +550,17 @@ std::optional<Picture> ReadPicture(HdUsdccNprChannel const& channel, const char*
     case HioTypeHalfFloat:
         weigh(GfHalf(), [](GfHalf v) { return float(v); });
         break;
-    case HioTypeFloat:
+    default:
         weigh(float(), [](float v) { return v; });
         break;
-    default:
-        return fail();
     }
     return picture;
+}
+
+std::optional<Picture> ReadPicture(HdUsdccNprChannel const& channel, const char* without, int most = 0)
+{
+    std::optional<Pixels> const pixels = ReadPixels(channel.texture, without, most);
+    return pixels ? std::optional<Picture>(PictureOf(*pixels, channel.sum)) : std::nullopt;
 }
 
 // A picture with another size, between its pixels where it needs to be.
@@ -663,62 +688,95 @@ bool HdUsdccNprMeanTexture::hasTexture() const
     return std::any_of(terms.begin(), terms.end(), [](Term const& term) { return !term.factors.empty(); });
 }
 
-float HdUsdccNprMeanTexture::Number() const
+GfVec3f HdUsdccNprMeanTexture::Color() const
 {
-    float sum = 0.0f;
+    GfVec3f sum(0.0f);
     for (Term const& term : terms)
         sum += term.weight;
-    return std::clamp(sum, 0.0f, 1.0f);
+    return GfVec3f(std::clamp(sum[0], 0.0f, 1.0f), std::clamp(sum[1], 0.0f, 1.0f), std::clamp(sum[2], 0.0f, 1.0f));
 }
+
+namespace {
+
+std::string KeyOf(HdUsdccNprMeanTexture::Factor const& factor)
+{
+    std::string key;
+    for (HdUsdccNprValue::Sum const& sum : factor.sums)
+        key += KeyOf(HdUsdccNprChannel{factor.texture, sum});
+    return key + (factor.presence ? "of " + KeyOf(*factor.presence) : std::string());
+}
+
+// The mean color of what is there, or nothing if an image can't be read.
+std::optional<GfVec3d> MeanOf(HdUsdccNprMeanTexture::Factor const& factor)
+{
+    // More pixels say no more of a mean.
+    constexpr int kMostPixels = 512;
+    const char* const without = "It counts as white for marks on surfaces";
+    std::optional<Pixels> const pixels = ReadPixels(factor.texture, without, kMostPixels);
+    std::optional<Picture> const there =
+        pixels && factor.presence ? ReadPicture(*factor.presence, without, kMostPixels) : std::nullopt;
+    if (!pixels || (factor.presence && !there))
+        return std::nullopt;
+    GfVec3d mean;
+    for (int c = 0; c < 3; ++c)
+    {
+        if (c > 0 && factor.sums[size_t(c)] == factor.sums[size_t(c - 1)])
+        {
+            mean[c] = mean[c - 1];
+            continue;
+        }
+        Picture const colors = PictureOf(*pixels, factor.sums[size_t(c)]);
+        double all = 0.0, seen = 0.0, plain = 0.0;
+        for (size_t i = 0; i < colors.values.size(); ++i)
+        {
+            const double part = there ? double(there->values[i]) : 1.0;
+            all += part;
+            seen += part * double(colors.values[i]);
+            plain += double(colors.values[i]);
+        }
+        mean[c] = all > 0.0 ? seen / all : plain / double(colors.values.size());
+    }
+    return mean;
+}
+
+}  // namespace
 
 std::string HdUsdccNprMeanTexture::Key() const
 {
     std::string key;
     for (Term const& term : terms)
     {
-        key += TfStringPrintf("+ %.9g", double(term.weight));
+        key += TfStringPrintf("+ %.9g %.9g %.9g", double(term.weight[0]), double(term.weight[1]), double(term.weight[2]));
         for (Factor const& factor : term.factors)
-            key += "* " + KeyOf(factor.channel) + (factor.presence ? "of " + KeyOf(*factor.presence) : std::string());
+            key += "* " + KeyOf(factor);
     }
     return key;
 }
 
-std::optional<float> HdUsdccNprMeanTexture::Load() const
+std::optional<GfVec3f> HdUsdccNprMeanTexture::Load() const
 {
-    // More pixels say no more of a mean.
-    constexpr int kMostPixels = 512;
-    const char* const without = "It counts as white for marks on surfaces";
-    std::map<std::string, double> means;
-    double sum = 0.0;
+    std::map<std::string, GfVec3d> means;
+    GfVec3d sum(0.0);
     for (Term const& term : terms)
     {
-        double product = double(term.weight);
+        GfVec3d product(term.weight);
         for (Factor const& factor : term.factors)
         {
-            std::string const key = KeyOf(factor.channel) + (factor.presence ? KeyOf(*factor.presence) : std::string());
+            std::string const key = KeyOf(factor);
             auto known = means.find(key);
             if (known == means.end())
             {
-                std::optional<Picture> const colors = ReadPicture(factor.channel, without, kMostPixels);
-                std::optional<Picture> const there =
-                    factor.presence ? ReadPicture(*factor.presence, without, kMostPixels) : std::nullopt;
-                if (!colors || (factor.presence && !there))
+                std::optional<GfVec3d> const mean = MeanOf(factor);
+                if (!mean)
                     return std::nullopt;
-                double all = 0.0, seen = 0.0, plain = 0.0;
-                for (size_t i = 0; i < colors->values.size(); ++i)
-                {
-                    const double part = there ? double(there->values[i]) : 1.0;
-                    all += part;
-                    seen += part * double(colors->values[i]);
-                    plain += double(colors->values[i]);
-                }
-                known = means.emplace(key, all > 0.0 ? seen / all : plain / double(colors->values.size())).first;
+                known = means.emplace(key, *mean).first;
             }
-            product *= known->second;
+            product = GfCompMult(product, known->second);
         }
         sum += product;
     }
-    return float(std::clamp(sum, 0.0, 1.0));
+    return GfVec3f(float(std::clamp(sum[0], 0.0, 1.0)), float(std::clamp(sum[1], 0.0, 1.0)),
+                   float(std::clamp(sum[2], 0.0, 1.0)));
 }
 
 PXR_NAMESPACE_CLOSE_SCOPE

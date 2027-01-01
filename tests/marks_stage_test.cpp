@@ -619,6 +619,12 @@ void testTextures()
     swatch.check("Half", 0.125f, "a texture counts with the mean of its light");
     half.CreateInput(TfToken("scale"), SdfValueTypeNames->Float4).Set(GfVec4f(2, 2, 2, 1));
     swatch.check("Half", 0.25f, "times what the material says");
+    // Half of the light in red, and a quarter in green. What is green is more than twice as bright.
+    writeImage("colors.png", HioFormatUNorm8Vec3srgb, [](int, int) { return std::vector<int>{188, 137, 0}; });
+    UsdShadeShader colors = addTextured("Colors", "colors.png");
+    swatch.check("Colors", 0.5f * 0.2126f + 0.25f * 0.7152f, "each of its colors counts as bright as it looks");
+    colors.CreateInput(TfToken("scale"), SdfValueTypeNames->Float4).Set(GfVec4f(0, 2, 1, 1));
+    swatch.check("Colors", 0.5f * 0.7152f, "each times its own number");
     addTextured("Strip", "strip.png");
     swatch.check("Strip", 0.125f, "a long one");
     addTextured("Large", "large.png");

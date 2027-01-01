@@ -1,0 +1,64 @@
+# Paint on surfaces
+
+A plan, after a trial. The first of its [steps](#in-steps) is built, and nobody can ask for paint yet.
+
+Strokes of a brush that fill a surface, in the color of its material and in the light: a picture that is painted and not drawn. Smoke
+[has such strokes](../README.md#strokes-of-smoke), and [marks](marks-on-surfaces.md) have all that they need on a surface: a tone, places
+that are fixed to the object, and the way that lines go around a form.
+
+## What the trial showed
+
+1. **Places.** Each stroke belongs to a dot of the [pattern](../src/core/dotPattern.h) that stippling uses. So it stays on its object, and where
+   the camera gets closer others come in between.
+2. **Three brushes**, each half as wide as the one before it. The widest covers all. The others are only where the tone changes below the brush or
+   something ends, and a few more at random. That is how a painter works, and it leaves calm areas calm.
+3. **The way of a stroke** is that of `npr:marks:along`: around the form, or where planes cut. Strokes along a limb are smoother, and look more
+   like polished things.
+4. **The color** is the one of the material in the light, with cool shadows and warm light, in 12 tones. Each stroke is a bit off in its tone and its hue.
+5. **A flat ground** of four tones lies below, so nothing is open between strokes.
+6. Oil paint with its hairs and its relief works as it is. Without relief it looks like gouache. Lines go over it as over any area.
+
+When the camera turned by one degree with a fixed light, this many strokes stayed, and this many of those changed their tone by one of 12 steps:
+
+| Brush | Strokes | Stayed | Changed |
+|---|---|---|---|
+| Wide | 1,256 | 97.6 % | 1.7 % |
+| Middle | 3,839 | 95.8 % | 2.3 % |
+| Small | 9,588 | 94.5 % | 4.4 % |
+
+Fewer than one in 200 changed by more than one step. At an angle of 24 degrees all shapes still looked the same.
+
+It took 1.5 to 3.3 s for nine shapes at 1100 by 1100, and 2.6 to 9.2 s for a scene of 283 meshes at 1600 by 588, on a busy computer. Nothing was
+done for the time yet.
+
+## What is missing
+
+- **Textures in full.** A texture counts with its mean color, so a face has one color.
+- **Strokes come and go at once.** They have to grow as dots do, and keep their tone until it has clearly changed.
+- **The border of an object** is torn when the brush is wide. Small strokes along it would hold it, more or less of them as one likes.
+- **Time.** The tone is found for all pixels, where the strokes need it only below them, and the paint is most of the rest.
+
+## How to ask for it
+
+| Attribute | Default | |
+|---|---|---|
+| `npr:marks` | | `paint` |
+| `npr:marks:spacing` | 9 | How wide the smallest brush is, in pixels at the reference height |
+| `npr:marks:style` | | The paint: its medium with the numbers of that. Its color mixes into that of the material |
+| `npr:marks:along` | `planes` | As for lines. `across` is new, for strokes along a limb |
+| `npr:marks:detail` | 0.5 | How much the small brushes do: from 0, where there is only the wide one, to 1 |
+| `npr:marks:colors` | | Colors from shadow to light in place of those of the material, as smoke has them |
+
+## In steps
+
+Each is a pull request that can be used by itself.
+
+1. **Colors**, done. Materials say their color and not only how bright they are, and a stroke can have a color of its own. In the trial each
+   color was a style, 3,000 of them in the large scene.
+2. **Strokes.** `npr:marks = "paint"` with the three brushes, the ground below, and oil without and with relief.
+3. **Calm in motion.** Strokes that grow and hold their tone, meshes that change their shape, and a light that stays.
+4. **Textures in full**, looked up where each stroke begins.
+5. **Borders and time.** Small strokes along the border, the tone only where it is needed, and a preview.
+6. **Looks.** Oil, gouache and a palette of few colors in a file of styles, the rows in the panel, and pictures for the README.
+
+Watercolor is left out at first: where its strokes lie over each other they get darker, so it needs washes for each tone as smoke has them.

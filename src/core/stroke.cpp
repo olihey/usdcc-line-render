@@ -282,6 +282,7 @@ void cutStroke(const Strokes& in, const Stroke& stroke, const std::vector<double
         dash.begin = out->points.size();
         dash.style = stroke.style;
         dash.line = stroke.line;
+        dash.color = stroke.color;
         dash.closed = false;
         const bool isDot = found.begin == found.end;
         dash.flatStart = found.flatStart || (stroke.flatStart && !isDot && found.begin <= first);

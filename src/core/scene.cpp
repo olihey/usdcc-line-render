@@ -486,7 +486,7 @@ void Scene::applyEdits()
     if (!_colorEdits.empty())
     {
         for (auto& [id, material] : _colorEdits)
-            if (material.load || material.brightness != 1.0f)
+            if (material.load || material.color != GfVec3f(1.0f))
                 _colorMaterials[id] = std::move(material);
             else
                 _colorMaterials.erase(id);
@@ -494,8 +494,8 @@ void Scene::applyEdits()
         std::set<std::string> said;
         for (const auto& [id, material] : _colorMaterials)
             said.insert(material.key);
-        for (auto one = _brightness.begin(); one != _brightness.end();)
-            one = said.count(one->first) ? std::next(one) : _brightness.erase(one);
+        for (auto one = _colors.begin(); one != _colors.end();)
+            one = said.count(one->first) ? std::next(one) : _colors.erase(one);
     }
     if (_clearEdits.empty())
         return;
@@ -767,7 +767,7 @@ void Scene::_findClear(const std::vector<Entry*>& shown, const Frame& frame)
     }
 }
 
-void Scene::_findBrightness(const std::vector<Entry*>& shown)
+void Scene::_findColors(const std::vector<Entry*>& shown)
 {
     const auto goesByIt = [](const StyleBinding& binding) {
         return binding.marks.marks.value_or(SurfaceMarks::kNone) != SurfaceMarks::kNone &&
@@ -777,7 +777,7 @@ void Scene::_findBrightness(const std::vector<Entry*>& shown)
     std::map<std::string, const ColorMaterial*> wanted;
     for (Entry* const entry : shown)
     {
-        entry->brightness.clear();
+        entry->colors.clear();
         const Placement& placement = entry->mesh->placement;
         if (_colorMaterials.empty() || std::none_of(placement.styles.begin(), placement.styles.end(), goesByIt))
             continue;
@@ -785,7 +785,7 @@ void Scene::_findBrightness(const std::vector<Entry*>& shown)
         const auto add = [&](const SdfPath& id) {
             const auto found = _colorMaterials.find(id);
             parts.push_back(found != _colorMaterials.end() ? &found->second : nullptr);
-            if (parts.back() && parts.back()->load && !_brightness.count(parts.back()->key))
+            if (parts.back() && parts.back()->load && !_colors.count(parts.back()->key))
                 wanted[parts.back()->key] = parts.back();
         };
         add(placement.mirror.material);
@@ -795,22 +795,26 @@ void Scene::_findBrightness(const std::vector<Entry*>& shown)
             asked.push_back({entry, std::move(parts)});
     }
     // One that can't say it is white.
-    const auto numberOf = [](float brightness) { return brightness >= 0.0f ? std::min(brightness, 1.0f) : 1.0f; };
-    std::vector<std::pair<const ColorMaterial*, float>> loaded;
+    const auto valid = [](const GfVec3f& color) {
+        const bool isColor = color[0] >= 0.0f && color[1] >= 0.0f && color[2] >= 0.0f;
+        return isColor ? GfVec3f(std::min(color[0], 1.0f), std::min(color[1], 1.0f), std::min(color[2], 1.0f))
+                       : GfVec3f(1.0f);
+    };
+    std::vector<std::pair<const ColorMaterial*, GfVec3f>> loaded;
     for (const auto& [key, material] : wanted)
-        loaded.push_back({material, 1.0f});
+        loaded.push_back({material, GfVec3f(1.0f)});
     WorkParallelForN(
         loaded.size(),
         [&](size_t begin, size_t end) {
             for (size_t i = begin; i < end; ++i)
-                loaded[i].second = numberOf(loaded[i].first->load().value_or(1.0f));
+                loaded[i].second = valid(loaded[i].first->load().value_or(GfVec3f(1.0f)));
         },
         1);
-    for (const auto& [material, brightness] : loaded)
-        _brightness[material->key] = brightness;
+    for (const auto& [material, color] : loaded)
+        _colors[material->key] = color;
     for (const auto& [entry, parts] : asked)
         for (const ColorMaterial* const one : parts)
-            entry->brightness.push_back(!one ? 1.0f : one->load ? _brightness[one->key] : numberOf(one->brightness));
+            entry->colors.push_back(!one ? GfVec3f(1.0f) : one->load ? _colors[one->key] : valid(one->color));
 }
 
 void Scene::_findCutLines(const std::vector<Entry*>& shown)
@@ -988,7 +992,7 @@ bool Scene::commit(const Frame& frame, const std::function<bool()>& cancelled)
         take(entry, builder->bvh);
     }
     _findClear(shown, frame);
-    _findBrightness(shown);
+    _findColors(shown);
 
     if (_top)
         rtcReleaseScene(_top);
@@ -1010,8 +1014,8 @@ bool Scene::commit(const Frame& frame, const std::function<bool()>& cancelled)
                                   entry->clear.empty() ? nullptr : &entry->clear,
                                   entry->glass.empty() ? nullptr : &entry->glass,
                                   placement.styles[size_t(placement.instanceStyles[i])].marks.shades.value_or(true)});
-            if (!entry->brightness.empty())
-                _instances.back().brightness = &entry->brightness;
+            if (!entry->colors.empty())
+                _instances.back().colors = &entry->colors;
             if (hasMap)
                 _instances.back().pixels = std::log2(pixelsFor(mesh.bounds(), &instance, 1, frame, _mirrors));
             if (!entry->bvh)

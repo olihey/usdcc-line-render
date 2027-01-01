@@ -43,12 +43,12 @@ struct ClearPart
     int least = 0;  // the first level of the map that has not too many values on the mesh
 };
 
-// How bright a material is, for marks: its luminance where white is 1. A texture counts with its mean.
+// The color of a material, linear, for marks and paint. A texture counts with its mean.
 struct ColorMaterial
 {
-    float brightness = 1.0f;
-    // Null if that number is all. Else it says the number, or nothing if it can't. It is only called when a frame needs it.
-    std::function<std::optional<float>()> load;
+    pxr::GfVec3f color = pxr::GfVec3f(1.0f);
+    // Null if that color is all. Else it says the color, or nothing if it can't. It is only called when a frame needs it.
+    std::function<std::optional<pxr::GfVec3f>()> load;
     std::string key;  // the same for those that say the same
 };
 
@@ -66,8 +66,8 @@ struct Instance
     // The same for light, which goes through what is clear also where no lines behind it are asked for.
     const std::vector<ClearPart>* glass = nullptr;
     bool shades = true;  // whether it throws a shadow, for what goes by the light: see Scene::shaded()
-    // How bright the parts of its mesh are, in the order of `clear`. Null if all of it is white, or nothing asks.
-    const std::vector<float>* brightness = nullptr;
+    // The colors of the parts of its mesh, in the order of `clear`. Null if all of it is white, or nothing asks.
+    const std::vector<pxr::GfVec3f>* colors = nullptr;
     // 2 to the power of it are the pixels along a unit of the mesh's space where it is closest. Only if one of its
     // parts has a map.
     double pixels = 0.0;
@@ -106,11 +106,17 @@ inline const ClearPart* clearPartOf(const Instance& instance, int triangle)
     return clearPartOf(instance, triangle, instance.clear);
 }
 
-// How bright a triangle is, where white is 1.
-inline float brightnessOf(const Instance& instance, int triangle)
+// How bright a linear color is, where white is 1.
+inline float luminanceOf(const pxr::GfVec3f& color)
 {
-    const size_t part = instance.brightness ? partOf(instance, triangle) : 0;
-    return instance.brightness && part < instance.brightness->size() ? (*instance.brightness)[part] : 1.0f;
+    return 0.2126f * color[0] + 0.7152f * color[1] + 0.0722f * color[2];
+}
+
+// The color of a triangle's material, linear.
+inline pxr::GfVec3f colorOf(const Instance& instance, int triangle)
+{
+    const size_t part = instance.colors ? partOf(instance, triangle) : 0;
+    return instance.colors && part < instance.colors->size() ? (*instance.colors)[part] : pxr::GfVec3f(1.0f);
 }
 
 // The level of its map that an instance is seen with.
@@ -283,7 +289,7 @@ private:
         std::vector<char> flatParts;
         std::vector<Flat> flats;
         std::vector<ClearPart> clear, glass;  // see Instance
-        std::vector<float> brightness;        // the same
+        std::vector<pxr::GfVec3f> colors;     // the same
         // The finenesses of its maps, and of which geometry they are.
         uint64_t finenessOf = 0;
         std::vector<std::pair<std::shared_ptr<const ClearMap>, ClearPart>> finenesses;
@@ -319,7 +325,7 @@ private:
     // goes through. They must be built.
     void _findClear(const std::vector<Entry*>& shown, const Frame& frame);
     // Says how bright the parts of those of these meshes are whose marks go by it.
-    void _findBrightness(const std::vector<Entry*>& shown);
+    void _findColors(const std::vector<Entry*>& shown);
     // Finds the borders of what is cut out of these meshes, whose instances must be there.
     void _findCutLines(const std::vector<Entry*>& shown);
     // Makes the maps of these materials, unless they are there.
@@ -343,7 +349,7 @@ private:
     std::map<pxr::SdfPath, ClearMaterial> _clearEdits, _clearMaterials;
     std::map<std::string, std::shared_ptr<const ClearMap>> _maps;  // by their keys. Null where nothing shows through
     std::map<pxr::SdfPath, ColorMaterial> _colorEdits, _colorMaterials;
-    std::map<std::string, float> _brightness;  // by the keys of those that have to be loaded
+    std::map<std::string, pxr::GfVec3f> _colors;  // by the keys of those that have to be loaded
     bool _hasClear = false;
     std::vector<Mirror> _mirrors;
     std::string _leftOutMirrors;

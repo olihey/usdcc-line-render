@@ -132,8 +132,15 @@ void testDashes()
     // On 0-8, 12-20: the second one starts after the corner at 10.
     StyleTable styles = table({4, 2}, 2.0f);
     Strokes s = join(corner, styles);
+    const Strokes before = s;
     cutDashes(styles, &s);
     check(s.strokes.size() == 2, "a 20 pixel line has two dashes of 8 and gaps of 4");
+    Strokes own = before;
+    own.strokes[0].color = GfVec3f(0.7f, 0.1f, 0.2f);
+    cutDashes(styles, &own);
+    check(own.strokes.size() == 2 && own.strokes[0].color == GfVec3f(0.7f, 0.1f, 0.2f) &&
+              own.strokes[1].color == own.strokes[0].color && !s.strokes[0].color,
+          "each has the color of its stroke, if that has one");
     if (s.strokes.size() == 2)
     {
         const Stroke first = s.strokes[0], second = s.strokes[1];

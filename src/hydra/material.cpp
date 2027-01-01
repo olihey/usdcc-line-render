@@ -425,42 +425,50 @@ std::optional<Look> lookOf(HdMaterialNetworkSchema const& network)
     return look;
 }
 
-// How bright a surface is, as a sum of products of its textures.
-using Brightness = std::vector<HdUsdccNprMeanTexture::Term>;
+// The color of a surface, as a sum of products of its textures.
+using ColorSum = std::vector<HdUsdccNprMeanTexture::Term>;
+
+GfVec3f atLeastNothing(GfVec3f const& color)
+{
+    return GfVec3f(std::max(color[0], 0.0f), std::max(color[1], 0.0f), std::max(color[2], 0.0f));
+}
 
 // So much of one: a number, or a texture that says it.
-std::optional<Brightness> partOf(Brightness brightness, float number, HdUsdccNprMeanTexture::Factor const* factor)
+ColorSum partOf(ColorSum color, float number, HdUsdccNprMeanTexture::Factor const* factor)
 {
-    for (HdUsdccNprMeanTexture::Term& term : brightness)
+    for (HdUsdccNprMeanTexture::Term& term : color)
     {
         term.weight *= number;
         if (factor)
             term.factors.push_back(*factor);
     }
-    return brightness;
+    return color;
 }
 
-// The one of an input, by its color or as a number. Nothing if it can't be told, and `problem` says why.
+// The one of an input. A number is a grey. Nothing if it can't be told, and `problem` says why.
 std::optional<HdUsdccNprMeanTexture::Term> termOf(HdMaterialNetworkSchema const& network,
                                                   HdMaterialNodeSchema const& node, Inputs const& in, const char* name,
                                                   float fallback, std::string* problem)
 {
     if (!in.isConnected(name))
     {
-        Part number = brightnessOf(in.get<GfVec3f>(name, GfVec3f(fallback)));
-        if (!number)
-            number = in.get<float>(name, fallback);
-        if (!number || !std::isfinite(*number))
+        std::optional<GfVec3f> color = in.get<GfVec3f>(name, GfVec3f(fallback));
+        if (std::optional<float> const number = color ? std::nullopt : in.get<float>(name, fallback))
+            color = GfVec3f(*number);
+        if (!color || !std::isfinite((*color)[0]) || !std::isfinite((*color)[1]) || !std::isfinite((*color)[2]))
             return std::nullopt;
-        return HdUsdccNprMeanTexture::Term{std::max(*number, 0.0f), {}};
+        return HdUsdccNprMeanTexture::Term{atLeastNothing(*color), {}};
     }
     std::optional<HdUsdccNprValue> const value = HdUsdccNprFollow(network, node, TfToken(name), problem);
     if (!value || value->parts.empty())
         return std::nullopt;
-    HdUsdccNprChannel const channel = channelOf(*value);
+    HdUsdccNprMeanTexture::Factor factor;
+    for (size_t i = 0; i < 3; ++i)
+        factor.sums[i] = value->parts[value->parts.size() < 3 ? 0 : i];
     if (!value->texture)
-        return HdUsdccNprMeanTexture::Term{std::max(channel.sum[4], 0.0f), {}};
-    HdUsdccNprMeanTexture::Factor factor{channel, std::nullopt};
+        return HdUsdccNprMeanTexture::Term{
+            atLeastNothing(GfVec3f(factor.sums[0][4], factor.sums[1][4], factor.sums[2][4])), {}};
+    factor.texture = *value->texture;
     // The holes of a leaf are not seen. Most often they are in the same picture.
     for (const char* const opacity : {"opacity", "geometry_opacity"})
     {
@@ -472,12 +480,12 @@ std::optional<HdUsdccNprMeanTexture::Term> termOf(HdMaterialNetworkSchema const&
             there->texture->liesAs(*value->texture))
             factor.presence = channelOf(*there);
     }
-    return HdUsdccNprMeanTexture::Term{1.0f, {std::move(factor)}};
+    return HdUsdccNprMeanTexture::Term{GfVec3f(1.0f), {std::move(factor)}};
 }
 
-// How bright a surface shader is, or several that are mixed. Nothing if it can't be told.
-std::optional<Brightness> brightnessOf(HdMaterialNetworkSchema const& network, HdMaterialNodeSchema const& node,
-                                       int depth, std::string* problem)
+// The color of a surface shader, or of several that are mixed. Nothing if it can't be told.
+std::optional<ColorSum> colorOf(HdMaterialNetworkSchema const& network, HdMaterialNodeSchema const& node, int depth,
+                                std::string* problem)
 {
     HdTokenDataSourceHandle const identifier = node ? node.GetNodeIdentifier() : nullptr;
     const std::string shader = identifier ? identifier->GetTypedValue(0.0f).GetString() : std::string();
@@ -492,42 +500,42 @@ std::optional<Brightness> brightnessOf(HdMaterialNetworkSchema const& network, H
         std::optional<HdUsdccNprMeanTexture::Term> const amount = term("mix", 0.0f);
         if (!amount)
             return std::nullopt;
-        const float number = std::min(amount->weight, 1.0f);
+        const float number = std::min(amount->weight[0], 1.0f);
         const bool hasTexture = !amount->factors.empty();
         const auto surface = [&](const char* name) {
-            return brightnessOf(network, aboveOf(network, node, name), depth + 1, problem);
+            return colorOf(network, aboveOf(network, node, name), depth + 1, problem);
         };
         // All of one: the other one need not be known.
         if (!hasTexture && (number <= 0.0f || number >= 1.0f))
             return surface(number <= 0.0f ? "bg" : "fg");
-        std::optional<Brightness> first = surface("bg"), second = surface("fg");
+        std::optional<ColorSum> const first = surface("bg"), second = surface("fg");
         if (!first || !second)
             return std::nullopt;
         HdUsdccNprMeanTexture::Factor const* const factor = hasTexture ? &amount->factors[0] : nullptr;
         // All of the first one without so much of it, and as much of the second one.
-        Brightness result = *first;
-        for (std::optional<Brightness> const& part : {partOf(*first, -number, factor), partOf(*second, number, factor)})
-            result.insert(result.end(), part->begin(), part->end());
+        ColorSum result = *first;
+        for (ColorSum const& part : {partOf(*first, -number, factor), partOf(*second, number, factor)})
+            result.insert(result.end(), part.begin(), part.end());
         constexpr size_t kMostTerms = 64;
-        return result.size() <= kMostTerms ? std::optional<Brightness>(std::move(result)) : std::nullopt;
+        return result.size() <= kMostTerms ? std::optional<ColorSum>(std::move(result)) : std::nullopt;
     }
-    const auto product = [&](const char* amount, const char* color, float fallback) -> std::optional<Brightness> {
+    const auto product = [&](const char* amount, const char* color, float fallback) -> std::optional<ColorSum> {
         std::optional<HdUsdccNprMeanTexture::Term> const a = term(amount, 1.0f), b = term(color, fallback);
         // Nothing of something unknown is nothing.
-        if ((a && a->weight == 0.0f) || (b && b->weight == 0.0f))
-            return Brightness{{0.0f, {}}};
+        if ((a && a->weight == GfVec3f(0.0f)) || (b && b->weight == GfVec3f(0.0f)))
+            return ColorSum{{GfVec3f(0.0f), {}}};
         if (!a || !b)
             return std::nullopt;
-        HdUsdccNprMeanTexture::Term both{a->weight * b->weight, a->factors};
+        HdUsdccNprMeanTexture::Term both{GfCompMult(a->weight, b->weight), a->factors};
         both.factors.insert(both.factors.end(), b->factors.begin(), b->factors.end());
-        return Brightness{std::move(both)};
+        return ColorSum{std::move(both)};
     };
     if (shader == "UsdPreviewSurface" || startsWith(shader, "ND_UsdPreviewSurface_surfaceshader"))
     {
         std::optional<HdUsdccNprMeanTexture::Term> const diffuse = term("diffuseColor", 0.18f);
         if (!diffuse)
             return std::nullopt;
-        Brightness result = {*diffuse};
+        ColorSum result = {*diffuse};
         // There a metal has no other color.
         if (in.get<int>("useSpecularWorkflow", 0).value_or(0) == 1)
             if (std::optional<HdUsdccNprMeanTexture::Term> const specular = term("specularColor", 0.0f))
@@ -546,14 +554,14 @@ std::optional<Brightness> brightnessOf(HdMaterialNetworkSchema const& network, H
     return std::nullopt;
 }
 
-// What a material says of its brightness. One without a surface is white.
+// What a material says of its color. One without a surface is white.
 usdcc_npr::ColorMaterial readColor(HdMaterialNetworkSchema const& network, HdMaterialNodeSchema const& node,
                                    SdfPath const& id)
 {
     usdcc_npr::ColorMaterial color;
     std::string problem;
-    std::optional<Brightness> const brightness = brightnessOf(network, node, 0, &problem);
-    if (!brightness)
+    std::optional<ColorSum> const sum = colorOf(network, node, 0, &problem);
+    if (!sum)
     {
         const std::string used = problem.empty() ? "a color that is no number" : problem;
         const std::string warning = "usdcc NPR: <" + id.GetString() +
@@ -561,16 +569,16 @@ usdcc_npr::ColorMaterial readColor(HdMaterialNetworkSchema const& network, HdMat
                                     ", which is not supported";
         color.key = warning;
         // It is only told when a picture needs it, and once.
-        color.load = [warning]() -> std::optional<float> {
+        color.load = [warning]() -> std::optional<GfVec3f> {
             TF_WARN("%s", warning.c_str());
             return std::nullopt;
         };
         return color;
     }
-    const HdUsdccNprMeanTexture mean{*brightness};
+    const HdUsdccNprMeanTexture mean{*sum};
     if (!mean.hasTexture())
     {
-        color.brightness = mean.Number();
+        color.color = mean.Color();
         return color;
     }
     color.key = mean.Key();

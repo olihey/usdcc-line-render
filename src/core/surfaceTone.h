@@ -48,7 +48,7 @@ struct SurfaceTone
 bool findSurfaces(const Scene& scene, const Frame& frame, const std::vector<char>& wanted,
                   const std::function<bool()>& cancelled, SurfaceTone* tone);
 
-// How light a material looks, from 0 to 1, for its brightness as Instance has it. White paint is as light as paper.
+// How light a material looks, from 0 to 1, for the luminance of its color. White paint is as light as paper.
 double lightnessOf(double brightness);
 
 // Rays around a place that say how open it is. With fewer the tone has more grain.

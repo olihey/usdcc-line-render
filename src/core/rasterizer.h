@@ -12,7 +12,8 @@ namespace usdcc_npr {
 // first, then one type after the other, each over what is there. Among lines that follow each other
 // in that order and have one color and opacity, a pixel's coverage is the largest of the lines over
 // it, not their sum: where they meet or lie on each other they look like one. If their style asks for
-// buildup, that only goes for one line with itself. Depth and ids are those of the nearest line.
+// buildup, that only goes for one line with itself. A stroke with a color of its own lies over those of
+// another color that its layer has before it. Depth and ids are those of the nearest line.
 // Paint has a body: light from the upper left falls on it once all of it lies there.
 //
 // Watercolor lies under everything else. It is laid coat by coat, each of which flows and dries before the next,
