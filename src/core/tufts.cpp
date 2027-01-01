@@ -149,7 +149,7 @@ private:
             const double own = 1.0 / (side * side);
             if (!(_most > own / 3.0))
                 return;
-            _forSquares(side, [&](int64_t x, int64_t y) { _try(level, side, x, y); });
+            _forSquares(side, [&](int64_t x, int64_t y) { _lookAtLine(level, side, x, y); });
         }
         if (level > kFinest)
             return;
@@ -210,7 +210,7 @@ private:
     }
 
     // The one line of a square of a grid, which is somewhere in it.
-    void _try(int level, double side, int64_t x, int64_t y)
+    void _lookAtLine(int level, double side, int64_t x, int64_t y)
     {
         const uint32_t sheet = scramble(uint32_t(level + 1024) * 8u + uint32_t(_axis) * 2u + uint32_t(_isUp)) ^ _skin.key;
         const auto number = [&](uint32_t of) { return unitOf(uint32_t(x), uint32_t(y), sheet + of); };
@@ -246,7 +246,7 @@ private:
         const Even nearer{-_away.base, -_away.u, -_away.v};
         if (!(_mostAt(std::max(-nearer.most(middle, half), _nearest)) > 1.0 / (side * side) / 3.0))
             return;
-        _try(level, side, x, y);
+        _lookAtLine(level, side, x, y);
         if (level < kFinest)
             for (int64_t i = 0; i < 4; ++i)
                 _visit(level + 1, 2 * x + i % 2, 2 * y + i / 2);
