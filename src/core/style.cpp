@@ -195,6 +195,7 @@ MarkEdits MarkEdits::over(const MarkEdits& above) const
     complete(&result.axis, above.axis);
     complete(&result.shades, above.shades);
     complete(&result.material, above.material);
+    complete(&result.fill, above.fill);
     if (style.IsEmpty())
         result.style = above.style;
     return result;
@@ -206,7 +207,7 @@ bool MarkEdits::operator<(const MarkEdits& other) const
         std::optional<std::array<float, 3>> axis;
         if (m.axis)
             axis = {(*m.axis)[0], (*m.axis)[1], (*m.axis)[2]};
-        return std::make_tuple(m.marks, m.isCrossed, m.isOfLight, m.spacing, axis, m.shades, m.material);
+        return std::make_tuple(m.marks, m.isCrossed, m.isOfLight, m.spacing, axis, m.shades, m.material, m.fill);
     };
     if (style != other.style)
         return SdfPath::FastLessThan()(style, other.style);
@@ -370,6 +371,25 @@ int StyleTable::addNone()
         _styles.resize(_styles.size() + size_t(kPerBinding), none);
     }
     return _none;
+}
+
+LineStyle steady(LineStyle look)
+{
+    const LineStyle plain;
+    look.dashes.clear();
+    look.taper = plain.taper;
+    look.tip = plain.tip;
+    look.gap = plain.gap;
+    look.extend = plain.extend;
+    look.breakAngle = plain.breakAngle;
+    look.pressure = plain.pressure;
+    look.wobble = plain.wobble;
+    look.nibContrast = plain.nibContrast;
+    look.distanceWeight = plain.distanceWeight;
+    look.shapeWeight = plain.shapeWeight;
+    look.copies = plain.copies;
+    look.flatEnds = plain.flatEnds;
+    return look;
 }
 
 int StyleTable::addArea(const LineStyle& look, int order)

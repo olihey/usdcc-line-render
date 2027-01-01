@@ -995,22 +995,7 @@ public:
         paint = styles.edited(paint, look.style);
         if (!paint.show || !(paint.width > 0.0f))
             return std::nullopt;
-        // Strokes that fill an area leave nothing open between them, so no hand may move them.
-        const LineStyle plain;
-        paint.dashes.clear();
-        paint.taper = plain.taper;
-        paint.tip = plain.tip;
-        paint.gap = plain.gap;
-        paint.extend = plain.extend;
-        paint.breakAngle = plain.breakAngle;
-        paint.pressure = plain.pressure;
-        paint.wobble = plain.wobble;
-        paint.nibContrast = plain.nibContrast;
-        paint.distanceWeight = plain.distanceWeight;
-        paint.shapeWeight = plain.shapeWeight;
-        paint.copies = plain.copies;
-        paint.flatEnds = plain.flatEnds;
-        return paint;
+        return steady(paint);
     }
 
     // Whether a volume has strokes of its own. Watercolor has none: where washes lie over each other they get darker.
@@ -1112,30 +1097,7 @@ private:
             }
             return found->second;
         };
-        for (const Border& border : findBorders(shape, 0.0f, _leastArea(), _spacing()))
-            _add(_inside(border, 0.5f * edge), true, styleOf(edge), kEndPoint, out);
-        const Field depth = blur(depthInside(shape, 0.0f), 0.7);
-        const float deepest = depth.values.empty() ? 0.0f : *std::max_element(depth.values.begin(), depth.values.end());
-        // The middle of a stroke is well within what the one before it covers, so wherever something is left open
-        // there is a place for the next one. The blur has taken up to a pixel from where the shape is deepest.
-        struct Layer
-        {
-            float middle, width;
-            std::vector<Border> borders;
-        };
-        std::vector<Layer> layers;
-        for (float covered = edge; covered < deepest + 1.0f;)
-        {
-            const float middle = covered - std::min(overlap, 0.4f * covered), width = std::min(brush, 2.0f * middle);
-            layers.push_back({middle, width, {}});
-            covered = middle + 0.5f * width;
-        }
-        WorkParallelForN(layers.size(), [&](size_t begin, size_t end) {
-            for (size_t i = begin; i < end; ++i)
-                layers[i].borders =
-                    findBorders(depth, layers[i].middle, 0.0, std::max(_spacing(), 0.2f * layers[i].width));
-        });
-        for (const Layer& layer : layers)
+        for (const FillLayer& layer : fillShape(shape, edge, brush, overlap, _leastArea(), _spacing()))
             for (const Border& border : layer.borders)
                 _add(border, true, styleOf(layer.width), kEndPoint, out);
     }
@@ -1150,18 +1112,6 @@ private:
 
     // Whether a surface in the smoke, or before it, takes the smoke away at a pixel.
     bool _isCut(size_t i) const { return _soft.whole.values[i] > kGoesOn && _soft.alpha.values[i] <= float(kHides); }
-
-    // A border moved into its shape, which is to the left of it.
-    static Border _inside(const Border& border, float way)
-    {
-        Border out(border.size());
-        for (size_t i = 0; i < border.size(); ++i)
-        {
-            const GfVec2f along = border[(i + 1) % border.size()] - border[(i + border.size() - 1) % border.size()];
-            out[i] = border[i] + GfVec2f(-along[1], along[0]).GetNormalized() * way;
-        }
-        return out;
-    }
 
     // Shapes have no specks any more, so this only keeps out what rounding makes of one that was just large enough.
     double _leastArea() const { return 0.5 * kLeastArea * _scale * _scale; }

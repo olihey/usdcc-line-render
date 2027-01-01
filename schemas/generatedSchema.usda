@@ -449,6 +449,13 @@ class "LineMarksAPI" (
         displayName = "Marks Axis"
         doc = "The direction across the planes that cut the lines out of a surface, in the space of the object."
     )
+    float npr:marks:fill = 0 (
+        customData = {
+            string userDocBrief = "How much of all tones is filled with the ink of the marks, from 0 for none to 1 for all."
+        }
+        displayName = "Marks Fill"
+        doc = "How much of all tones is filled with the ink of the marks, from 0 for none to 1 for all. With 0.4 what is darker than 0.6 is black, or what is as light as that if marks are of the light. Lines and strokes get wider towards it."
+    )
     float npr:marks:material = 0.5 (
         customData = {
             string userDocBrief = "How much a dark material makes the tone darker, from 0 for not at all to 1 for all of it."

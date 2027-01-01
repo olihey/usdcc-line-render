@@ -58,6 +58,24 @@ Field withoutSpecks(Field field, double leastArea);
 // The area inside a border, in pixels. Negative for a hole.
 double areaOf(const Border& border);
 
+// A border moved into its shape, which is to the left of it.
+Border inside(const Border& border, float way);
+
+// Strokes of one width that go around in a shape, without an end.
+struct FillLayer
+{
+    float width = 0.0f;
+    std::vector<Border> borders;
+};
+
+// Strokes laid side by side that fill where a field is at 0 or above, as a painter fills a shape: thin ones of the width
+// `edge` inside its border, then wider ones further in, up to `brush`, each along the one before it. Two of them overlap
+// by `overlap` pixels. Only where the shape is thinner than the first do they get beyond it. The rest is as for
+// findBorders(). The last of them covers what is `beyond` pixels deeper than the shape, which has to be more for strokes that
+// are thin at their sides.
+std::vector<FillLayer> fillShape(const Field& shape, float edge, float brush, float overlap, double leastArea,
+                                 float spacing, float beyond = 1.0f);
+
 // For each pixel where the field is at the level or above it: how far it is to where it is not, in pixels. 0 for
 // the others, and beyond the picture it is not.
 Field depthInside(const Field& field, float level);

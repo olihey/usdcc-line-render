@@ -53,11 +53,12 @@ def "Engraved" (
 }
 
 def "Woodcut" (
-    doc = "Few, bold lines and a heavy outline, as cut with a gouge."
+    doc = "Few, bold lines that run into black shadows, and a heavy outline, as cut with a gouge."
 )
 {
     token npr:marks = "engraving"
     float npr:marks:spacing = 15
+    float npr:marks:fill = 0.35
     rel npr:marks:style = <LineStyles/Gouge>
     rel npr:style = <LineStyles/Line>
     rel npr:outline:style = <LineStyles/Outline>
@@ -84,6 +85,49 @@ def "Woodcut" (
         )
         {
             float npr:width = 7
+            float npr:referenceHeight = 1080
+        }
+    }
+}
+
+def "Inked" (
+    doc = "Black shadows with a feathered border, and lines of a brush around them, as in a comic."
+)
+{
+    token npr:marks = "hatching"
+    float npr:marks:spacing = 11
+    float npr:marks:fill = 0.45
+    rel npr:marks:style = <LineStyles/Feather>
+    rel npr:style = <LineStyles/Line>
+    rel npr:outline:style = <LineStyles/Outline>
+
+    def Scope "LineStyles"
+    {
+        def LineStyle "Feather"
+        {
+            token npr:medium = "ink"
+            color3f npr:color = (0.008, 0.008, 0.01)
+            float npr:width = 5
+            float npr:referenceHeight = 1080
+        }
+        def LineStyle "Line"
+        {
+            token npr:medium = "ink"
+            color3f npr:color = (0.008, 0.008, 0.01)
+            float npr:width = 2.6
+            float npr:referenceHeight = 1080
+            float npr:taper = 30
+            float npr:tip = 0.2
+            float npr:breakAngle = 50
+            float npr:pressure = 0.4
+            float npr:wobble = 0.3
+            float npr:wobbleLength = 80
+        }
+        def LineStyle "Outline" (
+            inherits = <../Line>
+        )
+        {
+            float npr:width = 5
             float npr:referenceHeight = 1080
         }
     }

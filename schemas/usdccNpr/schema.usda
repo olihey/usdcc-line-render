@@ -325,6 +325,10 @@ class "LineMarksAPI" (
         displayName = "Marks Material"
         doc = "How much a dark material makes the tone darker, from 0 for not at all to 1 for all of it. With 0 all objects look like plaster."
     )
+    float npr:marks:fill = 0 (
+        displayName = "Marks Fill"
+        doc = "How much of all tones is filled with the ink of the marks, from 0 for none to 1 for all. With 0.4 what is darker than 0.6 is black, or what is as light as that if marks are of the light. Lines and strokes get wider towards it."
+    )
 }
 
 class "LineVolumeAPI" (

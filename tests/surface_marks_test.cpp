@@ -782,6 +782,191 @@ void testParts()
     }
 }
 
+// What is dark enough is all ink, whatever draws the rest.
+void testFill()
+{
+    const auto filled = [](float fill, float spacing = 9.0f) {
+        MarkEdits marks = marked(spacing);
+        marks.fill = fill;
+        return marks;
+    };
+    const GfVec3d ahead(0, 0, 1);
+    // A sheet is filled from the tone on that the setting says, and far below it nothing changes.
+    for (const float fill : {0.2f, 0.4f, 0.6f})
+        for (const double off : {-0.03, 0.03})
+        {
+            const double tone = 1.0 - double(fill) + off;
+            if (tone > 0.66)
+                continue;
+            Things things;
+            things.add(sheet(30.0f), filled(fill));
+            const double ink = inkOf(draw(&things.scene, marksOnly(frameOf(300, 300), lightFor(ahead, tone))), 0.8);
+            check(off > 0.0 ? ink > 0.9999 : ink < 0.99, "fill " + text(fill) + " tone " + text(tone) + ": " + text(ink));
+        }
+    Things plain, some, none;
+    plain.add(sheet(30.0f), marked());
+    some.add(sheet(30.0f), filled(0.4f));
+    none.add(sheet(30.0f), filled(0.0f));
+    const Frame pale = marksOnly(frameOf(300, 300), lightFor(ahead, 0.25));
+    const Image usual = draw(&plain.scene, pale);
+    check(usual.color == draw(&some.scene, pale).color, "where it is light all is as without it");
+    const Frame darker = marksOnly(frameOf(300, 300), lightFor(ahead, 0.55));
+    check(draw(&plain.scene, darker).color == draw(&none.scene, darker).color, "with 0 nothing is filled");
+
+    // On a ball the area is that of the tone, and has no holes, whatever the size of the picture.
+    Things round;
+    round.add(ball(96, 1.6), filled(0.5f));
+    for (const int size : {150, 400})
+    {
+        const Frame frame = marksOnly(frameOf(size, size));
+        const Image image = draw(&round.scene, frame);
+        SurfaceTone tone;
+        check(findTone(round.scene, frame, {1}, kAslant, kGoOn, &tone), "its tone is found");
+        size_t dark = 0, open = 0, light = 0, closed = 0, ids = 0;
+        for (size_t i = 0; i < tone.places.size(); ++i)
+        {
+            const float ink = image.color[4 * i + 3];
+            // Not where the picture has a part of a pixel.
+            const size_t row = size_t(size);
+            if (i < row || i + row >= tone.places.size() || tone.places[i].instance < 0 || tone.places[i - 1].instance < 0 ||
+                tone.places[i + 1].instance < 0 || tone.places[i - row].instance < 0 || tone.places[i + row].instance < 0)
+                continue;
+            if (tone.dark.values[i] > 0.6f)
+                ++dark, open += ink < 0.98f, ids += image.primId[i] != 0;
+            if (tone.dark.values[i] < 0.15f)
+                ++light, closed += ink > 0.98f;
+        }
+        check(dark > tone.places.size() / 20 && open < dark / 100, "the dark side is filled: " + std::to_string(open) + " of " +
+                                                                       std::to_string(dark) + " are open");
+        check(light > 100 && closed < light / 50, "and the light one is not: " + std::to_string(closed));
+        check(ids == 0, "a click on it picks the ball: " + std::to_string(ids));
+    }
+
+    // Two objects side by side are one area, but each has its own ids. One that does not ask for it has none.
+    Things two;
+    two.add(quad({-1.5f, -1.0f, 0}, {0, -1.0f, 0}, {0, 1.0f, 0}, {-1.5f, 1.0f, 0}), filled(0.5f));
+    two.add(quad({0, -1.0f, 0}, {1.5f, -1.0f, 0}, {1.5f, 1.0f, 0}, {0, 1.0f, 0}), filled(0.5f));
+    const Frame dim = marksOnly(frameOf(300, 300), lightFor(ahead, 0.6));
+    const Image both = draw(&two.scene, dim);
+    size_t open = 0, wrong = 0;
+    for (int y = 100; y < 200; ++y)
+        for (int x = 80; x < 220; ++x)
+        {
+            const size_t i = size_t(y) * 300 + size_t(x);
+            open += inkAt(both, x, y) < 0.9999f;
+            // A piece of a stroke has the ids of where it begins.
+            if (x < 144 || x > 155)
+                wrong += both.primId[i] != (x < 150 ? 0 : 1);
+        }
+    check(open == 0 && wrong == 0, "no seam between two objects: " + std::to_string(open) + ", " + std::to_string(wrong));
+    Things other;
+    other.add(quad({-1.5f, -1.0f, 0}, {0, -1.0f, 0}, {0, 1.0f, 0}, {-1.5f, 1.0f, 0}), filled(0.5f));
+    other.add(quad({0, -1.0f, 0}, {1.5f, -1.0f, 0}, {1.5f, 1.0f, 0}, {0, 1.0f, 0}), marked());
+    const Image one = draw(&other.scene, dim);
+    double left = 0.0, right = 0.0;
+    for (int y = 110; y < 190; ++y)
+        for (int x = 0; x < 60; ++x)
+            left += double(inkAt(one, 80 + x, y)) / 4800.0, right += double(inkAt(one, 160 + x, y)) / 4800.0;
+    check(left > 0.9999 && right < 0.95, "only what asks for it is filled: " + text(left) + ", " + text(right));
+
+    // An area ends where its object does, to a part of a pixel.
+    Things alone;
+    alone.add(quad({-1.52f, -1.04f, 0}, {1.52f, -1.04f, 0}, {1.52f, 1.04f, 0}, {-1.52f, 1.04f, 0}), filled(0.5f));
+    const Frame close = marksOnly(frameOf(300, 300), lightFor(ahead, 0.6));
+    const GfMatrix4d toClip = close.view * close.projection;
+    const double pixels = 150.0 * 150.0 * (toClip.Transform(GfVec3d(1.52, 0, 0))[0] - toClip.Transform(GfVec3d(-1.52, 0, 0))[0]) *
+                          (toClip.Transform(GfVec3d(0, 1.04, 0))[1] - toClip.Transform(GfVec3d(0, -1.04, 0))[1]);
+    const double inked = inkOf(draw(&alone.scene, close)) * 90000.0;
+    check(isNear(inked / pixels, 1.0, 0.003), "it is as large as what it fills: " + text(inked) + " of " + text(pixels));
+
+    // It goes right up to the edge between a dark wall and a light one.
+    MeshInput walls;
+    walls.points = {{-1.5f, -1.5f, -1.5f}, {0, -1.5f, 0}, {1.5f, -1.5f, -1.5f}, {-1.5f, 1.5f, -1.5f}, {0, 1.5f, 0}, {1.5f, 1.5f, -1.5f}};
+    walls.triangles = {{0, 1, 4}, {0, 4, 3}, {1, 2, 5}, {1, 5, 4}};
+    walls.triangleFaces = {0, 0, 1, 1};
+    Things corner;
+    corner.add(walls, filled(0.4f));
+    const Image house = draw(&corner.scene, marksOnly(frameOf(300, 300), GfVec3d(-1, 0, 0.9)));
+    size_t beside = 0;
+    for (int y = 100; y < 200; ++y)
+        for (int x = 152; x < 160; ++x)
+            beside += inkAt(house, x, y) < 0.98f;
+    check(beside == 0, "a dark wall is filled up to its edge: " + std::to_string(beside));
+    double onLight = 0.0;
+    for (int y = 100; y < 200; ++y)
+        for (int x = 138; x < 148; ++x)
+            onLight += double(inkAt(house, x, y)) / 1000.0;
+    check(onLight < 0.5, "and the light one is not: " + text(onLight));
+
+    // Lines and strokes run into it.
+    if (kind != SurfaceMarks::kDots)
+    {
+        Things usually;
+        usually.add(ball(96, 1.6), marked());
+        const Frame frame = marksOnly(frameOf(400, 400));
+        const Image with = draw(&round.scene, frame), without = draw(&usually.scene, frame);
+        SurfaceTone tone;
+        check(findTone(round.scene, frame, {1}, kAslant, kGoOn, &tone), "its tone is found");
+        double more = 0.0, away = 0.0, count = 0.0, awayCount = 0.0;
+        for (size_t i = 0; i < tone.places.size(); ++i)
+        {
+            const double off = double(with.color[4 * i + 3]) - double(without.color[4 * i + 3]);
+            const float dark = tone.dark.values[i];
+            if (dark > 0.38f && dark < 0.47f)
+                more += off, count += 1.0;
+            if (dark > 0.05f && dark < 0.18f)
+                away += off, awayCount += 1.0;
+        }
+        check(more / count > 0.35 && std::abs(away / awayCount) < 0.02,
+              "marks get wider towards it: " + text(more / count) + ", and not far from it: " + text(away / awayCount));
+    }
+
+    // Of the light, a place without any stays as it is.
+    MarkEdits ofLight = filled(0.3f);
+    ofLight.isOfLight = true;
+    Things lit;
+    lit.add(sheet(30.0f), ofLight);
+    check(inkOf(draw(&lit.scene, marksOnly(frameOf(200, 200), ahead)), 0.8) > 0.9999, "a pale pen fills the light");
+    check(inkOf(draw(&lit.scene, marksOnly(frameOf(200, 200), GfVec3d(1, 0, -1))), 0.8) < 0.5, "and not the shadow");
+
+    // A part of a picture has what the whole has there, and a file is filled as well.
+    const Frame whole = marksOnly(frameOf(300, 300, false));
+    const Image all = draw(&round.scene, whole);
+    Frame tile = whole;
+    tile.width = 120;
+    tile.height = 90;
+    for (const auto& [x0, y0] : {std::pair(101, 131), {20, 60}, {160, 33}})
+    {
+        tile.window = GfRect2i(GfVec2i(-x0, -y0), 300, 300);
+        const Image part = draw(&round.scene, tile);
+        size_t off = 0;
+        for (int y = 0; y < 90; ++y)
+            for (int x = 0; x < 120; ++x)
+                off += std::abs(inkAt(part, x, y) - inkAt(all, x + x0, y + y0)) > 0.1f;
+        check(off < 20, "a tile has what the whole has there: " + std::to_string(off));
+    }
+    Things bare;
+    bare.add(ball(96, 1.6), marked());
+    check(fileOf(&round.scene, whole) != fileOf(&bare.scene, whole), "a file has it, too");
+
+    // A turn of a degree moves its border, and no more.
+    double most = 0.0;
+    for (int i = 0; i < 3; ++i)
+        most = std::max(most, changedOf(&round, turned(whole, i * 1.0), turned(whole, i * 1.0 + 1.0)));
+    check(most < 0.1, "a turn of a degree changes little: " + text(most));
+
+    // It can be stopped anywhere, too.
+    for (int last = 1; last < 20000; last = last * 2 + 1)
+    {
+        std::atomic<int> calls{0};
+        Image image;
+        RenderStats stats;
+        if (render(round.scene, whole, [&] { return ++calls > last; }, &image, &stats))
+            break;
+    }
+    check(draw(&round.scene, whole).color == all.color, "stopped anywhere, it starts again");
+}
+
 size_t countOf(const std::string& svg, const std::string& what)
 {
     size_t count = 0;
@@ -1016,7 +1201,7 @@ int main(int argc, char** argv)
                                                      {"odd", testOdd},     {"ends", testEnds},     {"fold", testFold},
                                                      {"preview", testPreview}, {"dots", testDots},
                                                      {"pattern", testPattern}, {"bend", testBend},
-                                                     {"strokes", testStrokes}};
+                                                     {"strokes", testStrokes}, {"fill", testFill}};
     const auto found = argc > 1 ? cases.find(argv[1]) : cases.end();
     if (found == cases.end())
     {

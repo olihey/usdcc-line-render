@@ -193,6 +193,8 @@ void testEdits()
     changes(prim, "npr:marks:spacing", SdfValueTypeNames->Float, 6.0f);
     changes(prim, "npr:marks:pattern", SdfValueTypeNames->Token, TfToken("crossed"));
     changes(prim, "npr:marks:axis", SdfValueTypeNames->Vector3f, GfVec3f(1, 0.2f, 0));
+    changes(prim, "npr:marks:fill", SdfValueTypeNames->Float, 0.5f);
+    say(prim, "npr:marks:fill", SdfValueTypeNames->Float, 0.0f);
     changes(prim, "npr:marks:tone", SdfValueTypeNames->Token, TfToken("light"));
     changes(prim, "npr:marks", SdfValueTypeNames->Token, TfToken("dots"));
     changes(prim, "npr:marks:spacing", SdfValueTypeNames->Float, 9.0f);
@@ -227,6 +229,8 @@ void testEdits()
     isIgnored(prim, "npr:marks:tone", SdfValueTypeNames->Token, TfToken("loud"), true);
     isIgnored(prim, "npr:marks:axis", SdfValueTypeNames->Vector3f, GfVec3f(0.0f), true);
     isIgnored(prim, "npr:marks:spacing", SdfValueTypeNames->Float, std::numeric_limits<float>::quiet_NaN(), false);
+    isIgnored(prim, "npr:marks:fill", SdfValueTypeNames->Float, std::numeric_limits<float>::quiet_NaN(), false);
+    isIgnored(prim, "npr:marks:fill", SdfValueTypeNames->Float, -1.0f, false);
     // One on the ball hides what is said above it, as any value does.
     sayMarks(ball.GetPrim(), "none");
     const Result bare = viewport.render();
@@ -261,7 +265,7 @@ void testLooks()
             check(changedIn(result, picture) > 200, "  it is not " + other);
         seen.emplace_back(name, result);
     }
-    check(seen.size() == 6, std::to_string(seen.size()) + " of them");
+    check(seen.size() == 7, std::to_string(seen.size()) + " of them");
     const std::string text = said.take();
     check(text.empty(), "nothing was said: " + text);
 }

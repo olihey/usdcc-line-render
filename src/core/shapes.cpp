@@ -397,4 +397,41 @@ Field withoutSpecks(Field field, double leastArea)
     return field;
 }
 
+Border inside(const Border& border, float way)
+{
+    Border out(border.size());
+    for (size_t i = 0; i < border.size(); ++i)
+    {
+        const GfVec2f along = border[(i + 1) % border.size()] - border[(i + border.size() - 1) % border.size()];
+        out[i] = border[i] + GfVec2f(-along[1], along[0]).GetNormalized() * way;
+    }
+    return out;
+}
+
+std::vector<FillLayer> fillShape(const Field& shape, float edge, float brush, float overlap, double leastArea,
+                                 float spacing, float beyond)
+{
+    std::vector<FillLayer> layers(1);
+    layers[0].width = edge;
+    for (const Border& border : findBorders(shape, 0.0f, leastArea, spacing))
+        layers[0].borders.push_back(inside(border, 0.5f * edge));
+    const Field depth = blur(depthInside(shape, 0.0f), 0.7);
+    const float deepest = depth.values.empty() ? 0.0f : *std::max_element(depth.values.begin(), depth.values.end());
+    // The middle of a stroke is well within what the one before it covers, so wherever something is left open
+    // there is a place for the next one. The blur has taken up to a pixel from where the shape is deepest.
+    std::vector<float> middles{0.0f};
+    for (float covered = edge; covered < deepest + beyond;)
+    {
+        const float middle = covered - std::min(overlap, 0.4f * covered), width = std::min(brush, 2.0f * middle);
+        middles.push_back(middle);
+        layers.push_back({width, {}});
+        covered = middle + 0.5f * width;
+    }
+    WorkParallelForN(layers.size() - 1, [&](size_t begin, size_t end) {
+        for (size_t i = begin + 1; i < end + 1; ++i)
+            layers[i].borders = findBorders(depth, middles[i], 0.0, std::max(spacing, 0.2f * layers[i].width));
+    });
+    return layers;
+}
+
 }  // namespace usdcc_npr

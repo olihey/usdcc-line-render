@@ -17,7 +17,7 @@ These come with the renderer, in [styles](styles), and an object asks for one by
 [Wax crayon](#wax-crayon), [Paint](#paint), [Watercolor](#watercolor), [Line and wash](#line-and-wash) and
 [Airbrush](#airbrush) for the others, with the [paper](#paper) that suits them. The picture shows
 [tests/scenes/ink.usda](tests/scenes/ink.usda) with `npr:paper:show`. Seventeen more are for smoke, see [Volumes](#volumes),
-and six have [marks on surfaces](#marks-on-surfaces).
+and seven have [marks on surfaces](#marks-on-surfaces).
 
 ## What works
 
@@ -892,8 +892,9 @@ def Xform "Statue"
 }
 ```
 
-Six looks come with the renderer, in [styles/marks.usda](styles/marks.usda), with lines that go with the marks: `Engraved`,
-`Woodcut`, `PenHatched`, `CharcoalHatched`, `Stippled` and `Scratchboard`. Reference one, or pick it [in usdcc](#styles-in-usdcc):
+Seven looks come with the renderer, in [styles/marks.usda](styles/marks.usda), with lines that go with the marks: `Engraved`,
+`Woodcut`, `Inked`, `PenHatched`, `CharcoalHatched`, `Stippled` and `Scratchboard`. Reference one, or pick it
+[in usdcc](#styles-in-usdcc):
 
 ```usda
 def Xform "Statue" (
@@ -901,9 +902,13 @@ def Xform "Statue" (
 )
 ```
 
-![A small scene in the six looks: fine crossed lines, few bold ones, strokes of a pen, strokes of charcoal, dots, and pale lines on black](docs/looks.jpg)
+![A small scene in the seven looks: fine crossed lines, bold ones with black, a brush with black, strokes of a pen, strokes of charcoal, dots, and pale lines on black](docs/looks.jpg)
 
 `Scratchboard` needs a dark ground: that of a host, or `npr:paper:show` with `npr:paper:color = (0.01, 0.011, 0.014)`.
+
+`npr:marks:fill` fills the darkest places with the ink of the marks, as the large areas of black in a comic or a woodcut:
+
+![The same scene with black shadows: engraved lines, a brush, dots, and charcoal](docs/black.jpg)
 
 ![A small scene with engraved lines, crossed ones, wide ones in charcoal, and pale ones on a dark ground](docs/marks.jpg)
 
@@ -924,11 +929,14 @@ def Xform "Statue" (
 | `npr:marks:spacing` | 9 | Pixels at the [reference height](#picture-size) from one line to the next. Where it is darkest strokes are 0.62 times as far apart, and dots half as far |
 | `npr:marks:axis` | (0.28, 0.9, 0.33) | The direction across the lines, in the space of the object: each is where a plane cuts through it |
 | `npr:marks:material` | 0.5 | How much a dark material makes the tone darker: from 0, where all objects look like plaster, to 1 |
+| `npr:marks:fill` | 0 | How much of all tones is filled, from 0 for none to 1 for all. With 0.4 what is darker than 0.6 is solid ink, or what is as light as that if `npr:marks:tone` is `light` |
 | `npr:marks:shades` | true | Whether the prim throws shadows on what has marks. Turn it off for the dome of a sky |
 
 - Marks are fixed to the object, so they stay where they are when the camera moves. When it gets closer, others come in between.
 - Dots are spread evenly over the object. On a ground that is seen from low down the picture squeezes that, so they stand in short
   chains there. Where something round turns from one axis of the object to another, two may touch.
+- Lines and strokes get wider towards what is filled and run into it. Objects with the same pen are filled as one, so where two
+  dark ones meet only a line of another color shows between them. Fill less if a form gets lost.
 - Dots suit ink. The grain of a soft medium such as charcoal is as large as they are, and needs a larger `npr:marks:spacing`.
 - There is one light, from the upper left of the picture. For a moving camera give it a direction in the world with
   `npr:marks:light` on the `RenderSettings`, or shadows move over the objects. The lights of the stage do nothing.
