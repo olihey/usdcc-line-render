@@ -189,7 +189,7 @@ public:
         hair.style = job.style;
         hair.primId = job.primId;
         hair.instanceId = job.instanceId;
-        hair.elementId = int(strand);
+        hair.elementId = strands.curveOf(strand);
         hair.key = uint32_t(strand) ^ job.key;
         // The coat hides the far end of a strand that starts on the far side. Under the tips of the others it goes on
         // to where it starts, and a strand of the near side is not asked at all: fur that stands up is many strands
@@ -228,10 +228,13 @@ bool addStrands(const Scene& scene, const Frame& frame, const std::function<bool
     {
         const StrandPlacement& placement = *instance.placement;
         const StrandLook& look = placement.look;
+        // Long hair is found in another way: see hairFlow.h.
+        if (look.draw == StrandLook::Draw::kNone || look.draw == StrandLook::Draw::kFlow)
+            continue;
         const size_t count = instance.strands->count();
         const size_t binding = size_t(placement.instanceStyles[size_t(instance.index)]);
         const int style = styles->add(placement.styles[binding]) + StyleTable::index(kLineAuthored, false);
-        if (look.draw == StrandLook::Draw::kNone || !styles->draws(style))
+        if (!styles->draws(style))
             continue;
         Job job;
         job.strands = instance.strands;

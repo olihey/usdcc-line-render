@@ -53,6 +53,8 @@ add_library(usdcc_npr_core STATIC
     core/surfaceTone.cpp
     core/toneMap.cpp
     core/hair.cpp
+    core/hairFlow.cpp
+    core/hiding.cpp
     core/strandLines.cpp
     core/strands.cpp
     core/tufts.cpp

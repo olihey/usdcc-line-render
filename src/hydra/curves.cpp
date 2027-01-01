@@ -109,7 +109,15 @@ void HdUsdccNprCurves::Sync(HdSceneDelegate* sceneDelegate, HdRenderParam* rende
     const bool isTopologyDirty = HdChangeTracker::IsTopologyDirty(*dirtyBits, id);
     if (!_strands || isTopologyDirty || HdChangeTracker::IsPrimvarDirty(*dirtyBits, id, HdTokens->points) ||
         HdChangeTracker::IsPrimvarDirty(*dirtyBits, id, HdTokens->widths))
+    {
         _Read(sceneDelegate, _strands && !isTopologyDirty);
+        if (isTopologyDirty)
+            _placement.guides = nullptr;
+    }
+    if (_placement.look.draw != usdcc_npr::StrandLook::Draw::kFlow)
+        _placement.guides = nullptr;
+    else if (!_placement.guides || HdChangeTracker::IsAnyPrimvarDirty(*dirtyBits, id))
+        _FindGuides(sceneDelegate);
 
     const GfMatrix4d transform = sceneDelegate->GetTransform(id);
     _placement.instances.clear();
@@ -139,11 +147,10 @@ void HdUsdccNprCurves::Sync(HdSceneDelegate* sceneDelegate, HdRenderParam* rende
     *dirtyBits &= HdChangeTracker::Varying;
 }
 
-void HdUsdccNprCurves::_Read(HdSceneDelegate* sceneDelegate, bool sameTopology)
+usdcc_npr::StrandsInput HdUsdccNprCurves::_Input(HdSceneDelegate* sceneDelegate, VtVec3fArray const& points)
 {
     SdfPath const& id = GetId();
     const HdBasisCurvesTopology topology = GetBasisCurvesTopology(sceneDelegate);
-    const VtVec3fArray points = HdUsdccNprReadPoints(sceneDelegate, id);
     VtIntArray const& counts = topology.GetCurveVertexCounts();
     VtIntArray const& indices = topology.GetCurveIndices();
 
@@ -193,7 +200,30 @@ void HdUsdccNprCurves::_Read(HdSceneDelegate* sceneDelegate, bool sameTopology)
         if (const VtFloatArray widths = sceneDelegate->Get(id, HdTokens->widths).GetWithDefault<VtFloatArray>();
             !widths.empty())
             input.widths.assign(input.points.size(), widths[0]);
-    _strands = std::make_shared<const usdcc_npr::Strands>(input, sameTopology && _strands ? _strands->areas() : nullptr);
+    return input;
+}
+
+void HdUsdccNprCurves::_Read(HdSceneDelegate* sceneDelegate, bool sameTopology)
+{
+    _points = HdUsdccNprReadPoints(sceneDelegate, GetId());
+    _strands = std::make_shared<const usdcc_npr::Strands>(_Input(sceneDelegate, _points),
+                                                          sameTopology && _strands ? _strands->areas() : nullptr);
+}
+
+void HdUsdccNprCurves::_FindGuides(HdSceneDelegate* sceneDelegate)
+{
+    bool isMissed = false;
+    VtVec3fArray rest = HdUsdccNprReadRest(sceneDelegate->GetRenderIndex(), GetId(), _points, &isMissed);
+    if (rest.empty())
+        rest = _points;
+    if (_placement.guides && rest == _rest)
+        return;
+    if (isMissed)
+        TF_WARN("usdcc NPR: the lines of the hair <%s> do not stay on their strands while it moves: its curves change, and "
+                "it has no primvar Pref or rest with its points at rest", GetId().GetText());
+    _placement.guides =
+        usdcc_npr::findHairGuides(usdcc_npr::Strands(_Input(sceneDelegate, rest), _strands->areas()));
+    _rest = std::move(rest);
 }
 
 void HdUsdccNprCurves::_Place(HdRenderParam* renderParam)

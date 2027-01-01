@@ -10,6 +10,7 @@
 #include <pxr/base/tf/token.h>
 
 #include <cstddef>
+#include <cstdint>
 #include <memory>
 #include <vector>
 
@@ -48,6 +49,11 @@ struct StrandsInput
 inline constexpr double kStrandTurn = 12.0;
 inline constexpr int kMostStrandPieces = 16;
 
+// Some grooms are written as short pieces of strands, one curve each. Of these a strand is made again where a curve starts
+// at one of the points of the curve before it, as most of them do there. `curves` gets the first curve of each strand.
+// Nothing changes, and `curves` stays empty, for other curves and for few.
+StrandsInput joinPieces(const StrandsInput& input, std::vector<int>* curves);
+
 // The curves as straight pieces. It stays as it is made.
 class Strands
 {
@@ -56,6 +62,8 @@ public:
     // many strands there are and where they start, and a groom that moves keeps that.
     explicit Strands(const StrandsInput& input, std::shared_ptr<const std::vector<float>> areas = nullptr);
 
+    // The number of the curve that a strand is, or that it starts with if it is made from several.
+    int curveOf(size_t strand) const { return _curves.empty() ? int(strand) : _curves[strand]; }
     size_t count() const { return _firsts.empty() ? 0 : _firsts.size() - 1; }
     // The first point of each strand, and one more at the end: a strand has at least two.
     const std::vector<size_t>& firsts() const { return _firsts; }
@@ -73,10 +81,30 @@ private:
     std::vector<size_t> _firsts;
     std::vector<pxr::GfVec3f> _points;
     std::vector<float> _widths;
+    std::vector<int> _curves;
     bool _isClosed = false;
     std::shared_ptr<const std::vector<float>> _areas;
     pxr::GfRange3d _bounds;
 };
+
+// Long hair is looked at at this many places along each strand, the same part of its length apart.
+inline constexpr int kHairPoints = 32;
+
+// The strands of long hair that lines along its flow may be drawn on. They are found once, where the hair is at rest, so
+// that a line that is there in one frame is there in the next.
+struct HairGuides
+{
+    // In such an order that each is as unlike those before it as can be: the first few stand for all.
+    std::vector<uint32_t> strands;
+    // For each of them at kHairPoints places: how far the nearest of those before it is there.
+    std::vector<float> room;
+};
+
+// `atRest`: the same strands as will be drawn, where they are at rest.
+std::shared_ptr<const HairGuides> findHairGuides(const Strands& atRest);
+
+// `count` points of one strand that are the same part of its length apart, each moved by `place`. Returns how long it is.
+double spreadStrand(const Strands& strands, size_t strand, const pxr::GfMatrix4d& place, int count, pxr::GfVec3d* points);
 
 // Which strands are drawn, and how many of them.
 struct StrandLook
@@ -86,11 +114,12 @@ struct StrandLook
         kAuto,    // all of them if they are few, and a choice if they are many
         kAll,     // every one, as a wire
         kChosen,  // more where the surface turns away from the camera and in the shadow, and hardly any in the light
+        kFlow,    // long hair: its border, the edges of its locks and lines along them. See hairFlow.h
         kNone,
     };
     Draw draw = Draw::kAuto;
     float spacing = 6.0f;  // pixels from one to the next where all of them are wanted, as lengths of a style are
-    float shadow = 0.8f;   // how much of that is wanted where it is dark. 0 leaves the rim
+    float shadow = 0.8f;   // how much of that is wanted where it is dark. 0 leaves the rim, and of long hair the edges
     // All strands together hide those of the far side, also where none is drawn: the end of such a strand still shows
     // this far behind the nearest strand, as a part of its own length. 0 lets everything show.
     float coat = 0.25f;
@@ -108,6 +137,7 @@ struct StrandPlacement
     int primId = -1;
     pxr::TfToken renderTag;
     StrandLook look;
+    std::shared_ptr<const HairGuides> guides;  // for kFlow. Without them it has its border only
 };
 
 }  // namespace usdcc_npr

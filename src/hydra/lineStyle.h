@@ -177,7 +177,8 @@ TF_DECLARE_PUBLIC_TOKENS(HdUsdccNprMarksTokens, HDUSDCCNPR_MARKS_TOKENS);
     ((strandsShadow, "strands:shadow"))   \
     ((strandsCoat, "strands:coat"))       \
     (all)                                 \
-    (chosen)
+    (chosen)                              \
+    (flow)
 
 TF_DECLARE_PUBLIC_TOKENS(HdUsdccNprStrandsTokens, HDUSDCCNPR_STRANDS_TOKENS);
 

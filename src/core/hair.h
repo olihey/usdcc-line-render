@@ -37,6 +37,9 @@ public:
     pxr::GfVec3d toEye(const pxr::GfVec3d& world) const { return _hasPerspective ? (_eye - world).GetNormalized() : _back; }
     // Where the way from the camera to a place starts.
     pxr::GfVec3d start(const Seen& seen) const { return _fromClip.Transform(pxr::GfVec3d(seen.clip[0], seen.clip[1], -1.0)); }
+    // The distance of a depth as Seen has it, and the place of a pixel that far away.
+    double distanceOf(double depth) const;
+    pxr::GfVec3d worldAt(const pxr::GfVec2f& p, double distance) const;
     // How many pixels a length of 1 is that far away.
     double pixelsAt(double distance) const { return 1.0 / (_pixel * (_hasPerspective ? distance : 1.0)); }
     // What the numbers of a place on an object are divided by: see StrokePoint::place.
@@ -44,7 +47,7 @@ public:
 
 private:
     pxr::GfRect2i _window;
-    pxr::GfMatrix4d _view, _toClip, _fromClip;
+    pxr::GfMatrix4d _view, _projection, _toClip, _fromClip;
     bool _hasPerspective;
     double _pixel;
     pxr::GfVec3d _eye, _back;
@@ -86,6 +89,8 @@ public:
 
     const HairCamera& camera() const { return _camera; }
     double scale() const { return _scale; }
+    // Towards the light, one long.
+    const pxr::GfVec3d& light() const { return _light; }
 
     // How many hairs there would be on a piece of skin at that distance if all were wanted: `spacing` pixels from one to
     // the next, as lengths of a style are. The area is that in the world.
