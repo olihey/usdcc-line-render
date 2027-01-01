@@ -122,6 +122,7 @@ SURFACE_MARKS_SPACING, SURFACE_MARKS_AXIS = "npr:marks:spacing", "npr:marks:axis
 SURFACE_MARKS_MATERIAL, SURFACE_MARKS_SHADES = "npr:marks:material", "npr:marks:shades"
 SURFACE_MARKS_FILL, SURFACE_MARKS_GAP = "npr:marks:fill", "npr:marks:gap"
 SURFACE_MARKS_ALONG, SURFACE_MARKS_DETAIL = "npr:marks:along", "npr:marks:detail"
+SURFACE_MARKS_COLORS = "npr:marks:colors"
 SURFACE_WORDS = {
     SURFACE_MARKS: (("none", "None"), ("engraving", "Engraved lines"), ("hatching", "Hatching"), ("dots", "Dots"),
                     ("paint", "Paint")),
@@ -140,6 +141,7 @@ SURFACE_FIELDS = {
     SURFACE_MARKS_AXIS: (Sdf.ValueTypeNames.Vector3f, (0.28, 0.9, 0.33)),
     SURFACE_MARKS_MATERIAL: (Sdf.ValueTypeNames.Float, 0.5),
     SURFACE_MARKS_DETAIL: (Sdf.ValueTypeNames.Float, 0.5),
+    SURFACE_MARKS_COLORS: (Sdf.ValueTypeNames.Color3fArray, []),
     SURFACE_MARKS_SHADES: (Sdf.ValueTypeNames.Bool, True),
 }
 # What is of the object and not of the look, so a preset leaves it.
@@ -151,7 +153,7 @@ _INHERITED = {**VOLUME_FIELDS, **SURFACE_FIELDS}
 _TYPES = {**FIELDS, **MOTION_FIELDS, MOTION: Sdf.ValueTypeNames.Token,
           **{name: kind for name, (kind, _) in _INHERITED.items()}}
 
-_GROUPS = {"drymedia": "Dry media", "linewash": "Line and wash", "marks": "Marks on surfaces", "spray": "Airbrush", "volumes": "Smoke and fire"}
+_GROUPS = {"drymedia": "Dry media", "linewash": "Line and wash", "marks": "Marks on surfaces", "painting": "Painted surfaces", "spray": "Airbrush", "volumes": "Smoke and fire"}
 
 
 @dataclass(frozen=True)

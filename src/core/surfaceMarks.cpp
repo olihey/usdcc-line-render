@@ -83,7 +83,8 @@ constexpr int kOrder = -1;
 // Paint is under them: a flat ground of a few tones, and then brushes, each half as wide as the one before. The spacing is
 // the width of the smallest.
 constexpr int kGroundTones = 4, kBrushes = 3;
-constexpr int kBrushOrder = kOrder - kBrushes, kGroundOrder = kBrushOrder - kGroundTones;
+constexpr int kBrushOrder = kOrder - kBrushes, kGroundOrder = kBrushOrder - int(kMostMarkColors);
+static_assert(kGroundTones <= int(kMostMarkColors));
 constexpr float kBrushSizes[kBrushes] = {4.0f, 2.0f, 1.0f};
 // The distance of two strokes as a part of the width of their brush, as for dots. How often as long as it is wide a stroke
 // is, and how much of that, of its width, of its way in radians and of its tone are by chance.
@@ -100,6 +101,11 @@ constexpr float kStrokeColor = 0.16f;
 // How wide the part of a texture is that a brush mixes its color from, as a part of its own width, and how wide the place
 // is that the ground has one color of, as a part of the spacing. Below strokes little of it is seen.
 constexpr float kColorWidth = 0.5f, kGroundColor = 0.8f, kGroundBelow = 3.0f;
+// How much more of a surface than from the front that counts from, below strokes. All of it would be a thin rim of a mixed color.
+constexpr double kGroundTurned = 4.0;
+// Of paint with its own colors from shadow to light: how much lighter or darker a stroke may be than its color, and how much
+// of the next one is in it.
+constexpr float kPaletteVariety = 0.12f, kPaletteMix = 0.3f;
 // Strokes do not come and go at once. One grows while there gets to be this much more room than it needs, and while what calls
 // for its brush gets from this much less to as much more than it takes.
 constexpr float kStrokeGrows = 1.3f, kCallGrows = 0.6f;
@@ -173,6 +179,7 @@ struct Look
     int brushes[kBrushes] = {-1, -1, -1};
     bool hasStrokes = false, hasGround = false, hasMixColor = false;
     std::optional<GfVec3f> pigment;
+    int palette = -1;  // the colors from shadow to light that it has in place of any other, by their number
     float detail = 0.0f, material = 1.0f;
     // Whether the tone is wanted for all of it, and not only beside lines.
     bool needsTone() const { return isFilled() || isOfPaint; }
@@ -632,6 +639,12 @@ private:
         look->width = look->spacing;
         look->material = says.materialPart();
         look->detail = says.detail.value_or(kUsualMarkDetail);
+        if (says.colors && !says.colors->empty())
+        {
+            look->palette = int(std::find(_palettes.begin(), _palettes.end(), *says.colors) - _palettes.begin());
+            if (size_t(look->palette) == _palettes.size())
+                _palettes.push_back(*says.colors);
+        }
         look->hasMixColor = _styles.says(says.style, &StyleEdits::mixColor);
         if (_styles.says(says.style, &StyleEdits::color))
             look->pigment = pen.color;
@@ -1483,7 +1496,7 @@ private:
     {
         const SurfaceTone::Place& place = _tone.places[pixel];
         const Look& look = *_lookOfInstance[size_t(place.instance)];
-        if (look.pigment || look.material <= 0.0f)
+        if (look.palette >= 0 || look.pigment || look.material <= 0.0f)
             return nullptr;
         const ColorPart* const part = colorPartOf(_scene.instances()[size_t(place.instance)], place.triangle);
         return part && part->map ? part : nullptr;
@@ -1495,6 +1508,8 @@ private:
     {
         const SurfaceTone::Place& place = _tone.places[pixel];
         const Look& look = *_lookOfInstance[size_t(place.instance)];
+        if (look.palette >= 0)
+            return GfVec3f(1.0f);  // It goes by the light alone.
         if (look.pigment)
             return *look.pigment;
         const ColorPart* const texture = _textureAt(pixel);
@@ -1510,9 +1525,10 @@ private:
         return GfVec3f(1.0f) + (color - GfVec3f(1.0f)) * look.material;
     }
 
-    // What `read` says of the place on a texture that a pixel sees, and of how many of its values so many pixels are wide.
+    // What `read` says of the place on a texture that a pixel sees, and of how many of its values so many pixels are wide. From
+    // the side a pixel sees more of a surface than from the front, and here at most so many times as much.
     template <class Read>
-    GfVec3f _onTexture(size_t pixel, const ColorPart& texture, float width, Read&& read) const
+    GfVec3f _onTexture(size_t pixel, const ColorPart& texture, float width, Read&& read, double mostTurned = 1e9) const
     {
         const SurfaceTone::Place& place = _tone.places[pixel];
         const Instance& instance = _scene.instances()[size_t(place.instance)];
@@ -1530,7 +1546,8 @@ private:
         GfVec3d right, up;
         _stepsAt(int(pixel % size_t(_tone.width)), int(pixel / size_t(_tone.width)), world, &right, &up);
         const double onMap = std::abs(alongU[0] * alongV[1] - alongU[1] * alongV[0]) * texture.map->density();
-        const double values = onMap / std::sqrt(area2) * GfCross(right, up).GetLength();
+        const double front = _pixel * (_isParallel ? 1.0 : std::abs(double(_slopes[pixel].z)));
+        const double values = onMap / std::sqrt(area2) * std::min(GfCross(right, up).GetLength(), mostTurned * front * front);
         return read(first + alongU * second + alongV * third, std::sqrt(values) * double(width));
     }
 
@@ -1544,7 +1561,7 @@ private:
         const float width = (look.hasStrokes ? kGroundBelow : kGroundColor) * look.spacing;
         const GfVec3f color = _onTexture(pixel, *texture, width, [&](const GfVec2d& place, double values) {
             return texture->map->mostAt(place, values);
-        });
+        }, look.hasStrokes ? kGroundTurned : 1e9);
         return _shared(color, look);
     }
 
@@ -1637,6 +1654,7 @@ private:
             GfVec3f color;
             std::vector<size_t> pixels;
             GfVec2i low{std::numeric_limits<int>::max()}, high{-1};
+            int palette = -1;
             int step = 1;  // the pixels along a side that its shapes have one number for
         };
         std::vector<GfVec3f> ground(_tone.places.size());
@@ -1646,7 +1664,7 @@ private:
                         ground[_indexOf(x, y)] = _groundColorAt(_indexOf(x, y));
             }))
             return false;
-        std::map<std::tuple<float, float, float, bool>, Color> colors;
+        std::map<std::tuple<float, float, float, bool, int>, Color> colors;
         Color* last = nullptr;
         for (int y = 0; y < _tone.height; ++y)
             for (int x = 0; x < _tone.width; ++x)
@@ -1656,11 +1674,12 @@ private:
                     continue;
                 const GfVec3f& color = ground[_indexOf(x, y)];
                 const int step = look->hasStrokes && _finer[1] >= 1.0 ? kGroundStep : 1;
-                if (!last || last->color != color || last->step != step)
+                if (!last || last->color != color || last->step != step || last->palette != look->palette)
                 {
-                    last = &colors[{color[0], color[1], color[2], look->hasStrokes}];
+                    last = &colors[{color[0], color[1], color[2], look->hasStrokes, look->palette}];
                     last->color = color;
                     last->step = step;
+                    last->palette = look->palette;
                 }
                 last->pixels.push_back(_indexOf(x, y));
                 last->low = GfVec2i(std::min(last->low[0], x), std::min(last->low[1], y));
@@ -1670,16 +1689,18 @@ private:
         struct Area
         {
             const Color* color;
-            int tone;
+            size_t light;  // the number of its color
+            int tone, tones;
             std::vector<FillLayer> layers;
         };
         std::vector<Area> areas;
         std::vector<const Color*> each;
         for (const auto& one : colors)
         {
+            const int palette = one.second.palette, tones = palette < 0 ? kGroundTones : int(_palettes[size_t(palette)].size());
+            for (int k = 0; k < tones; ++k)
+                areas.push_back({&one.second, each.size(), k, tones, {}});
             each.push_back(&one.second);
-            for (int k = 0; k < kGroundTones; ++k)
-                areas.push_back({&one.second, k, {}});
         }
         const auto boxOf = [&](const Color& color) {
             const GfVec2i low = color.low - GfVec2i(kRoom);
@@ -1712,11 +1733,11 @@ private:
             return false;
         if (!_forRows(int(areas.size()), cancelled, [&](int i) {
                 Area& area = areas[size_t(i)];
-                const Field& light = lights[size_t(i) / kGroundTones];
+                const Field& light = lights[area.light];
                 const GfVec2i start = boxOf(*area.color).first;
                 const auto isInTone = [&](size_t pixel) {
                     const GfVec2i at = placeIn(pixel, start);
-                    return area.tone == 0 || light.at(at[0], at[1]) >= float(area.tone) / kGroundTones;
+                    return area.tone == 0 || light.at(at[0], at[1]) >= float(area.tone) / float(area.tones);
                 };
                 GfVec2i low(std::numeric_limits<int>::max()), high(-1);
                 for (const size_t pixel : area.color->pixels)
@@ -1772,7 +1793,10 @@ private:
                     _addArea(border, style->second, width, (*line)++, strokes);
                 for (size_t i = first; i < strokes->strokes.size(); ++i)
                 {
-                    strokes->strokes[i].color = _lit(area.color->color, (float(area.tone) + 0.5f) / kGroundTones);
+                    const int palette = area.color->palette;
+                    strokes->strokes[i].color = palette < 0
+                                                    ? _lit(area.color->color, (float(area.tone) + 0.5f) / float(area.tones))
+                                                    : _palettes[size_t(palette)][size_t(area.tone)];
                     strokes->strokes[i].isFilling = true;
                 }
             }
@@ -2029,10 +2053,15 @@ private:
                                      GfVec3f(1.08f, 1.06f, 1.02f)};
         const GfVec3f hue = hues[std::min(int(unitOf(spot.id, 7u, 81u) * kHues), kHues - 1)];
         const GfVec3f& color = dragged.color;
-        const GfVec3f lit = GfCompMult(_lit(color, dragged.light), hue);
+        const std::vector<GfVec3f>* const palette = look.palette < 0 ? nullptr : &_palettes[size_t(look.palette)];
+        const size_t tone = palette ? std::min(size_t(dragged.light * float(palette->size())), palette->size() - 1) : 0;
+        // Few colors stay as they are, but for how much of them is on the brush.
+        const GfVec3f lit = palette ? (*palette)[tone] * (1.0f + kPaletteVariety * (float(unitOf(spot.id, 7u, 81u)) - 0.5f))
+                                    : GfCompMult(_lit(color, dragged.light), hue);
         stroke.color = GfVec3f(std::min(lit[0], 1.0f), std::min(lit[1], 1.0f), std::min(lit[2], 1.0f));
         if (!look.hasMixColor)
-            stroke.mixColor = _lit(color, std::min(dragged.light + 0.17f, 1.0f));
+            stroke.mixColor = palette ? GfLerp(kPaletteMix, (*palette)[tone], (*palette)[std::min(tone + 1, palette->size() - 1)])
+                                      : _lit(color, std::min(dragged.light + 0.17f, 1.0f));
         float distance = 0.0f;
         for (size_t i = 0; i < dragged.points.size(); ++i)
         {
@@ -2728,6 +2757,7 @@ private:
     double _beyond = 0.0;  // half the length of a stroke, if there are any
     int _margin = 0, _layers = 0;
     std::map<int, Look> _looks;  // by the instance
+    std::vector<std::vector<GfVec3f>> _palettes;  // each once
     std::map<std::pair<SdfPath, float>, std::array<int, kBrushes>> _brushStyles;  // by the style and the spacing
     std::vector<const Look*> _lookOfInstance;
     SurfaceTone _tone;

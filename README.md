@@ -17,7 +17,7 @@ These come with the renderer, in [styles](styles), and an object asks for one by
 [Wax crayon](#wax-crayon), [Paint](#paint), [Watercolor](#watercolor), [Line and wash](#line-and-wash) and
 [Airbrush](#airbrush) for the others, with the [paper](#paper) that suits them. The picture shows
 [tests/scenes/ink.usda](tests/scenes/ink.usda) with `npr:paper:show`. Seventeen more are for smoke, see [Volumes](#volumes),
-and seven have [marks on surfaces](#marks-on-surfaces).
+seven have [marks on surfaces](#marks-on-surfaces), and four [paint](#paint) them.
 
 ## What works
 
@@ -571,7 +571,7 @@ in the layer that is edited.
   what the prims above ask for, and sets a style of the stage, a new one, or no style.
 - **Marks on Surfaces** has the [marks](#marks-on-surfaces) of the selection and what is below it. A value that is off is left to the
   prims above, and shows what they say. Where there are no marks, only whether something throws shadows is left to set. The presets
-  under Marks on surfaces replace the marks that are there, but for their axis and shadows, which are of the object. One for lines
+  under Marks on surfaces and Painted surfaces replace the marks that are there, but for their axis and shadows, which are of the object. One for lines
   alone leaves all marks. The direction of the light is an attribute of the `RenderSettings`, for the Attribute Editor.
 - **Motion** says what shows that the selection moves: [lines, multiples](#motion) or a [smear](#smear-frames), none,
   or what the prims above say. Joints, and the length, lead and threshold of a smear, are there on the prim that
@@ -941,6 +941,7 @@ def Xform "Statue" (
 | `npr:marks:fill` | 0 | How much of all tones is filled, from 0 for none to 1 for all. With 0.4 what is darker than 0.6 is solid ink, or what is as light as that if `npr:marks:tone` is `light` |
 | `npr:marks:gap` | 0 | Where something filled covers something else that is filled: pixels at the reference height that stay paper beside its outline, 50 at most |
 | `npr:marks:detail` | 0.5 | For [paint](#paint): how much the smaller brushes do, from 0 to 1 |
+| `npr:marks:colors` | | For [paint](#paint): its colors from shadow to light in place of that of the material, 8 at most. With an empty list it is the material's again |
 | `npr:marks:shades` | true | Whether the prim throws shadows on what has marks. Turn it off for the dome of a sky |
 
 - Marks are fixed to the object, so they stay where they are when the camera moves. When it gets closer, others come in between.
@@ -992,6 +993,26 @@ def Xform "Still life"
 ```
 
 ![A ring, a bent tube, a twisted band, a vase, a cloth, an egg and a cube painted: in oil, with the widest brush alone, in chalk, and in flat paint with ink lines](docs/paint.jpg)
+
+Four looks come with the renderer, in [styles/painting.usda](styles/painting.usda): `OilPainting`, `GouachePainting`, `PosterPaint` and
+`TintedDrawing`. Reference one, or pick it [in usdcc](#styles-in-usdcc):
+
+```usda
+def Xform "Still life" (
+    prepend references = @painting.usda@</PosterPaint>
+)
+```
+
+![A small scene in the four looks: thick oil paint, broad flat strokes, four colors with a dark outline, and flat tones below the lines of a pen](docs/painting.jpg)
+
+`PosterPaint` says four `npr:marks:colors` from shadow to light, which take the place of those of all materials:
+
+```usda
+color3f[] npr:marks:colors = [(0.022, 0.035, 0.1), (0.42, 0.075, 0.07), (0.88, 0.4, 0.09), (0.94, 0.83, 0.58)]
+```
+
+Each has as much of the light as the others, and strokes are only a bit lighter or darker than it. The side away from the light still gets a
+third of it, so the darkest color is where things are close to each other. A prim below can have other colors, so that objects stay apart.
 
 There are three brushes. The smallest is as wide as `npr:marks:spacing`, and the others are twice and four times as wide. The widest covers
 all. The others work where the light changes, beside edges, and here and there: `npr:marks:detail` says how much. The smallest goes along

@@ -161,6 +161,7 @@ TF_DECLARE_PUBLIC_TOKENS(HdUsdccNprLineTokens, HDUSDCCNPR_LINE_TOKENS);
     ((marksGap, "marks:gap"))         \
     ((marksAlong, "marks:along"))     \
     ((marksDetail, "marks:detail"))   \
+    ((marksColors, "marks:colors"))   \
     (planes)                          \
     (curvature)                       \
     (across)                          \

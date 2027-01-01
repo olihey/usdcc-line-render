@@ -1792,6 +1792,66 @@ void testTexture()
     check(turning < 0.05 && nearing < 0.05, "little changes as the camera turns or gets closer: " + text(turning) + ", " + text(nearing));
 }
 
+// Paint can have a few colors from shadow to light in place of those of the materials.
+void testColors()
+{
+    const SdfPath style("/Style");
+    const std::vector<GfVec3f> colors = {{0.0f, 0.0f, 0.6f}, {0.6f, 0.0f, 0.0f}, {0.0f, 0.6f, 0.0f}};
+    StyleEdits edits;
+    edits.medium = Medium::kOil;
+    edits.color = GfVec3f(1.0f);
+    edits.relief = edits.bristles = edits.mix = edits.runOut = 0.0f;
+    const auto drawn = [&](const MarkEdits& marks, const GfVec3d& light) {
+        Things things;
+        things.scene.setStyle(style, edits);
+        things.add(sheet(30.0f), marks);
+        return draw(&things.scene, marksOnly(frameOf(300, 300), light));
+    };
+    // How much of a picture each color has, if no other one is in it. Strokes are a bit lighter or darker than it.
+    const auto sharesOf = [](const Image& image, const std::vector<GfVec3f>& wanted) {
+        std::vector<double> shares(wanted.size() + 1, 0.0);
+        for (size_t i = 0; i < image.color.size(); i += 4)
+        {
+            const GfVec3f color(&image.color[i]);
+            size_t is = wanted.size();
+            for (size_t k = 0; k < wanted.size(); ++k)
+                if ((color - wanted[k]).GetLength() < 0.08f * wanted[k].GetLength())
+                    is = k;
+            shares[is] += 4.0 / double(image.color.size());
+        }
+        return shares;
+    };
+    MarkEdits marks = marked();
+    marks.style = style;
+    marks.colors = colors;
+    const std::vector<double> lit = sharesOf(drawn(marks, GfVec3d(0, 0, 1)), colors), dark = sharesOf(drawn(marks, GfVec3d(1, 0, -1)), colors);
+    check(lit[2] > 0.98, "the last one is that of the light, whatever the style says: " + text(lit[2]));
+    check(dark[0] > 0.2 && dark[0] + dark[1] > 0.9 && dark[2] == 0.0, "the shadow has the others: " + text(dark[0]) + ", " + text(dark[1]));
+
+    // In watercolor there are as many flat tones as colors.
+    edits.medium = Medium::kWatercolor;
+    Things round;
+    round.scene.setStyle(style, edits);
+    round.add(ball(60, 1.0), marks);
+    round.add(sheet(30.0f, -1.0f), marks);
+    const std::vector<double> flat = sharesOf(draw(&round.scene, marksOnly(frameOf(300, 300), GfVec3d(-1, 1, 0.4))), colors);
+    check(flat[0] > 0.01 && flat[1] > 0.05 && flat[2] > 0.05 && flat[3] < 0.05,
+          "a ball before a wall has each of them: " + text(flat[0]) + ", " + text(flat[1]) + ", " + text(flat[2]) + " and " + text(flat[3]) + " else");
+
+    // Eight are the most, and none is the material again, also below a prim with some.
+    MarkEdits many = marks;
+    many.colors->resize(kMostMarkColors, GfVec3f(0.5f, 0.5f, 0.0f));
+    check(inkOf(drawn(many, GfVec3d(0, 0, 1))) > 0.999, "as many as there can be");
+    MarkEdits none;
+    none.colors.emplace();
+    const MarkEdits own = none.over(marks), passed = MarkEdits().over(marks);
+    check(own.colors && own.colors->empty() && passed.colors == marks.colors, "a prim has those of the ones above, or none");
+    check(own < marks && !(marks < own) && !(marks < passed) && !(passed < marks), "other colors are other marks");
+    MarkEdits plain = marks;
+    plain.colors.reset();
+    check(drawn(own, GfVec3d(0, 0, 1)).color == drawn(plain, GfVec3d(0, 0, 1)).color, "none of them is the color there was");
+}
+
 // Small strokes go along the border of an object, whatever the way of its surface is.
 void testBorders()
 {
@@ -1895,7 +1955,8 @@ int main(int argc, char** argv)
                                                      {"pattern", testPattern}, {"bend", testBend},
                                                      {"strokes", testStrokes}, {"fill", testFill}, {"gap", testGap},
                                                      {"paint", testPaint}, {"brushes", testBrushes}, {"calm", testCalm},
-                                                     {"texture", testTexture},        {"borders", testBorders}};
+                                                     {"texture", testTexture},        {"borders", testBorders},
+                                                     {"colors", testColors}};
     const auto found = argc > 1 ? cases.find(argv[1]) : cases.end();
     if (found == cases.end())
     {
@@ -1907,7 +1968,7 @@ int main(int argc, char** argv)
         kind = SurfaceMarks::kDots;
     if (of == "strokes")
         kind = SurfaceMarks::kHatching;
-    if (of == "paint" || of == "brushes" || of == "calm" || of == "texture" || of == "borders")
+    if (of == "paint" || of == "brushes" || of == "calm" || of == "texture" || of == "borders" || of == "colors")
         kind = SurfaceMarks::kPaint;
     found->second();
     return failures == 0 ? 0 : 1;

@@ -179,6 +179,17 @@ usdcc_npr::MarkEdits ReadMarks(SdfPath const& id, std::function<VtValue(TfToken 
         marks.detail = std::clamp(*detail, 0.0f, 1.0f);
     if (const std::optional<float> gap = Read<float>(get(HdUsdccNprMarksTokens->marksGap)); gap && std::isfinite(*gap))
         marks.gap = std::clamp(*gap, 0.0f, usdcc_npr::kMostMarkGap);
+    if (const std::optional<VtVec3fArray> colors = Read<VtVec3fArray>(get(HdUsdccNprMarksTokens->marksColors)))
+    {
+        if (colors->size() > usdcc_npr::kMostMarkColors)
+            TF_WARN("usdcc NPR: <%s> has %zu npr:marks:colors, and the first %zu are used", id.GetText(), colors->size(),
+                    usdcc_npr::kMostMarkColors);
+        const auto last = colors->cbegin() + std::min(colors->size(), usdcc_npr::kMostMarkColors);
+        if (std::all_of(colors->cbegin(), last, [](GfVec3f const& c) { return std::isfinite(c.GetLengthSq()); }))
+            marks.colors.emplace(colors->cbegin(), last);
+        else
+            TF_WARN("usdcc NPR: npr:marks:colors of <%s> has something that is no color", id.GetText());
+    }
     return marks;
 }
 

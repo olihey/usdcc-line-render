@@ -1,6 +1,6 @@
 # Paint on surfaces
 
-A plan, after a trial. The first five of its [steps](#in-steps) are built, and the [README](../README.md#paint) says how to use them.
+A plan, after a trial. All of its [steps](#in-steps) are built, and the [README](../README.md#paint) says how to use them.
 
 Strokes of a brush that fill a surface, in the color of its material and in the light: a picture that is painted and not drawn. Smoke
 [has such strokes](../README.md#strokes-of-smoke), and [marks](marks-on-surfaces.md) have all that they need on a surface: a tone, places
@@ -45,7 +45,7 @@ done for the time yet.
 | `npr:marks:along` | `planes` | As for lines. `across` is new, for strokes along a limb |
 | `npr:marks:detail` | 0.5 | How much the small brushes do: from 0, where there is only the wide one, to 1 |
 | `npr:marks:material` | 1 | How much of the material's color there is. For other marks the default is 0.5 |
-| `npr:marks:colors` | | Later: colors from shadow to light in place of those of the material, as smoke has them |
+| `npr:marks:colors` | | Colors from shadow to light in place of those of the material, as smoke has them |
 
 ## In steps
 
@@ -65,7 +65,8 @@ Each is a pull request that can be used by itself.
    line moved with the outline and not with the object, which changed a third more as the camera turned. The tone is found on every fourth
    pixel, and on every second one where it is not even. The ground below strokes is found on every second pixel. That takes a quarter less work for
    a few plain textures, and 40 % less for noisy ones. A preview looks for paint on every second pixel and takes a third less again.
-6. **Looks.** Oil, gouache and a palette of few colors in a file of styles, and pictures for the README.
+6. **Looks**, done. [styles/painting.usda](../styles/painting.usda) has oil, gouache, a poster of four colors, and flat tones below a pen. The
+   poster has its colors from `npr:marks:colors`.
 
 Watercolor has the flat tones alone: where its strokes lie over each other they would get darker, so it needs washes for each tone as smoke has
 them.

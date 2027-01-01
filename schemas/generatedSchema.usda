@@ -457,6 +457,13 @@ class "LineMarksAPI" (
         displayName = "Marks Axis"
         doc = "The direction across the planes that cut the lines out of a surface, in the space of the object."
     )
+    color3f[] npr:marks:colors = [] (
+        customData = {
+            string userDocBrief = "Of paint: its colors from shadow to light, in place of that of the material, at most 8."
+        }
+        displayName = "Marks Colors"
+        doc = "Of paint: its colors from shadow to light, in place of that of the material, at most 8. Each has as much of the light as the others. With none of them it is the material's."
+    )
     float npr:marks:detail = 0.5 (
         customData = {
             string userDocBrief = "How much the smaller brushes of paint do, from 0, where there is only the widest, to 1, where the smallest goes over all."

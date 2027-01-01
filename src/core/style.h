@@ -243,6 +243,9 @@ inline constexpr float kUsualMarkMaterial = 0.5f;
 // How much the smaller brushes do in paint, if nobody says it.
 inline constexpr float kUsualMarkDetail = 0.5f;
 
+// The most colors that paint can have from shadow to light.
+inline constexpr size_t kMostMarkColors = 8;
+
 // The widest gap between two things that are filled, as the time that takes goes with its square.
 inline constexpr float kMostMarkGap = 50.0f;
 
@@ -261,6 +264,8 @@ struct MarkEdits
     std::optional<float> material;  // how much a dark material makes the tone darker, from 0 to 1
     std::optional<float> fill;  // how much of all tones is filled, from 0 to 1: with 0.4 the darkest four tenths
     std::optional<float> detail;  // how much the smaller brushes do, from 0 for nothing to 1 for all that they can
+    // Of paint, from shadow to light, in place of those of the material. None in it is that of the material again.
+    std::optional<std::vector<pxr::GfVec3f>> colors;
     std::optional<float> gap;  // pixels of paper between what is filled and its outline, where it covers something filled
 
     MarkEdits over(const MarkEdits& above) const;

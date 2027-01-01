@@ -79,6 +79,7 @@ SURFACE_TITLES = {styles.SURFACE_MARKS: "Marks", styles.SURFACE_MARKS_PATTERN: "
                   styles.SURFACE_MARKS_FILL: "Fill", styles.SURFACE_MARKS_GAP: "Gap",
                   styles.SURFACE_MARKS_ALONG: "Along", styles.SURFACE_MARKS_AXIS: "Axis",
                   styles.SURFACE_MARKS_MATERIAL: "Material", styles.SURFACE_MARKS_DETAIL: "Detail",
+                  styles.SURFACE_MARKS_COLORS: "Colors",
                   styles.SURFACE_MARKS_SHADES: "Shadows"}
 # Of a number: from, to, a step and digits after the point.
 VALUE_NUMBERS = {
@@ -95,7 +96,8 @@ VALUE_NUMBERS = {
 VALUE_STARTS = {styles.CALM: 9.0, styles.SHADOW: 6.0, styles.LOST: 0.5, styles.MARKS: "engraving", styles.EDGE: "scalloped",
                  styles.MARKS_LIGHT_COLOR: Gf.Vec3f(0.93, 0.92, 0.88), styles.SURFACE_MARKS: "engraving",
                 styles.SURFACE_MARKS_SHADES: False, styles.SURFACE_MARKS_FILL: 0.4,
-                styles.SURFACE_MARKS_GAP: 3.0, styles.SURFACE_MARKS_ALONG: "curvature"}
+                styles.SURFACE_MARKS_GAP: 3.0, styles.SURFACE_MARKS_ALONG: "curvature",
+                styles.SURFACE_MARKS_COLORS: [(0.03, 0.05, 0.13), (0.45, 0.11, 0.08), (0.85, 0.48, 0.14), (0.95, 0.86, 0.62)]}
 VALUE_TIPS = {
     styles.COLORS_FROM: "Whether smoke and fire have the colors of the volume's material. Those below are for what it "
                         "does not say, and win over it unless this says The material. Off: they win.",
@@ -140,6 +142,8 @@ VALUE_TIPS = {
     styles.SURFACE_MARKS_MATERIAL: "How much a dark material makes the tone darker, or how much of its color paint has. With 0 all "
                                    "looks like plaster.",
     styles.SURFACE_MARKS_DETAIL: "Of paint: how much the smaller brushes do. With 0 there is only the widest one.",
+    styles.SURFACE_MARKS_COLORS: "Of paint: its colors from shadow to light, in place of that of the material. Off: what the prims "
+                                 "above say, or else the material's.",
     styles.SURFACE_MARKS_SHADES: "Whether it throws shadows on what has marks. Turn it off for the dome of a sky.",
 }
 HOLD_TIP = ("Takes the strength and the heat that the renderer found for the picture in the viewport, and gives them "
@@ -172,7 +176,7 @@ def _show_color(button: QtWidgets.QAbstractButton, linear) -> None:
 class _Swatches(QtWidgets.QWidget):
     """A list of colors: a click changes one, and there can be more or fewer. `changed` gets the new ones."""
 
-    def __init__(self, kind: str, title: str, more_tip: str, fewer_tip: str, changed):
+    def __init__(self, kind: str, title: str, more_tip: str, fewer_tip: str, changed, has_cuts: bool = True):
         super().__init__()
         self.colors = []
         self._title, self._changed = title, changed
@@ -195,7 +199,7 @@ class _Swatches(QtWidgets.QWidget):
                 (self.more, "More", "+", more_tip, 1), (self.fewer, "Fewer", "\u2212", fewer_tip, -1)), in_a_row):
             button.setObjectName("lineStyles%s%ss" % (name, kind))
             button.setText(text)
-            button.setToolTip(tip + " Cuts that are set go, as they no longer fit: the colors are spread evenly.")
+            button.setToolTip(tip + (" Cuts that are set go, as they no longer fit: the colors are spread evenly." if has_cuts else ""))
             button.clicked.connect(lambda _=False, step=step: self._change(step))
             cells.addWidget(button, 0, column)
 
@@ -209,7 +213,8 @@ class _Swatches(QtWidgets.QWidget):
         self.fewer.setEnabled(len(self.colors) > 1)
 
     def _change(self, step: int) -> None:
-        self._changed(self.colors[:-1] if step < 0 else self.colors + [(self.colors[-1] + Gf.Vec3f(1)) / 2])
+        last = self.colors[-1] if self.colors else Gf.Vec3f(0)
+        self._changed(self.colors[:-1] if step < 0 else self.colors + [(last + Gf.Vec3f(1)) / 2])
 
     def _pick(self, i: int) -> None:
         color = QtWidgets.QColorDialog.getColor(_to_qcolor(self.colors[i]), self, self._title)
@@ -505,6 +510,9 @@ class StylePanel(QtWidgets.QWidget):
         self.shades_box = QtWidgets.QCheckBox("Throws shadows")
         self.shades_box.toggled.connect(lambda on: self._set_prim_value(styles.SURFACE_MARKS_SHADES, bool(on)))
         self.value_editors[styles.SURFACE_MARKS_AXIS] = self.axis_editor
+        self.paint_colors = _Swatches("Paint", "Color of Paint", "One more color, lighter than the last.", "Takes the lightest color away.",
+                                      lambda colors: self._set_prim_value(styles.SURFACE_MARKS_COLORS, colors), False)
+        self.value_editors[styles.SURFACE_MARKS_COLORS] = self.paint_colors
         self.value_editors[styles.SURFACE_MARKS_SHADES] = self.shades_box
         self._add_value_rows(grid, 0, SURFACE_TITLES)
         # What counts only where there are marks. Whether something throws shadows also counts where there are none.
@@ -889,7 +897,7 @@ class StylePanel(QtWidgets.QWidget):
             self._values_animated |= animated
 
     def _show_prim_value(self, name: str, value) -> None:
-        if name in CUTS_OF:
+        if name in CUTS_OF or name == styles.SURFACE_MARKS_COLORS:
             self.value_editors[name].show_colors(value)
         elif name == styles.CUTS:
             self.cuts_edit.setText(styles.format_dashes(value))

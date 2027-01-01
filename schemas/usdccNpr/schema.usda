@@ -334,6 +334,10 @@ class "LineMarksAPI" (
         displayName = "Marks Detail"
         doc = "How much the smaller brushes of paint do, from 0, where there is only the widest, to 1, where the smallest goes over all. Between them they work where the light changes, beside edges, and here and there."
     )
+    color3f[] npr:marks:colors = [] (
+        displayName = "Marks Colors"
+        doc = "Of paint: its colors from shadow to light, in place of that of the material, at most 8. Each has as much of the light as the others. With none of them it is the material's."
+    )
     float npr:marks:fill = 0 (
         displayName = "Marks Fill"
         doc = "How much of all tones is filled with the ink of the marks, from 0 for none to 1 for all. With 0.4 what is darker than 0.6 is black, or what is as light as that if marks are of the light. Lines and strokes get wider towards it."

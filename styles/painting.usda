@@ -1,0 +1,158 @@
+#usda 1.0
+(
+    doc = """Looks that paint surfaces with strokes of a brush, in the color of their material and in the light. Reference one on
+the prim that is to have them:
+
+    def Xform "World" (
+        prepend references = @painting.usda@</OilPainting>
+    )
+
+It goes for all meshes below, as those of marks.usda do. A small npr:marks:spacing shows more of a texture and of small things, and a
+large one paints them broadly.
+
+For a moving camera set npr:marks:light on the RenderSettings, or the light goes with it. PosterPaint has its own colors, in
+npr:marks:colors: say others on the prim, or on some of those below it."""
+)
+
+def "OilPainting" (
+    doc = "Thick oil paint around the forms, with the hairs of the brush in it, and no lines."
+)
+{
+    token npr:marks = "paint"
+    token npr:marks:along = "curvature"
+    float npr:marks:spacing = 7
+    rel npr:marks:style = <LineStyles/Paint>
+    rel npr:style = <LineStyles/NoLine>
+
+    def Scope "LineStyles"
+    {
+        def LineStyle "Paint"
+        {
+            token npr:medium = "oil"
+            float npr:bristles = 0.6
+            float npr:relief = 1
+            float npr:runOut = 0.3
+            float npr:mix = 0.3
+        }
+        def LineStyle "NoLine"
+        {
+            bool npr:show = 0
+        }
+    }
+}
+
+def "GouachePainting" (
+    doc = "Broad, flat and matte strokes that show where one lies over the next, and no lines."
+)
+{
+    token npr:marks = "paint"
+    token npr:marks:along = "curvature"
+    float npr:marks:spacing = 9
+    float npr:marks:detail = 0.4
+    rel npr:marks:style = <LineStyles/Paint>
+    rel npr:style = <LineStyles/NoLine>
+
+    def Scope "LineStyles"
+    {
+        def LineStyle "Paint"
+        {
+            token npr:medium = "oil"
+            float npr:load = 1.6
+            float npr:bristles = 0.12
+            float npr:relief = 0
+            float npr:gloss = 0
+            float npr:runOut = 0.1
+            float npr:mix = 0
+        }
+        def LineStyle "NoLine"
+        {
+            bool npr:show = 0
+        }
+    }
+}
+
+def "PosterPaint" (
+    doc = "Four colors from shadow to light in place of those of the materials, in flat strokes, with a dark outline of the same brush."
+)
+{
+    token npr:marks = "paint"
+    token npr:marks:along = "curvature"
+    float npr:marks:spacing = 8
+    color3f[] npr:marks:colors = [(0.022, 0.035, 0.1), (0.42, 0.075, 0.07), (0.88, 0.4, 0.09), (0.94, 0.83, 0.58)]
+    rel npr:marks:style = <LineStyles/Paint>
+    rel npr:style = <LineStyles/NoLine>
+    rel npr:outline:style = <LineStyles/Outline>
+    rel npr:border:style = <LineStyles/Outline>
+
+    def Scope "LineStyles"
+    {
+        def LineStyle "Paint"
+        {
+            token npr:medium = "oil"
+            float npr:load = 1.6
+            float npr:bristles = 0.15
+            float npr:relief = 0
+            float npr:gloss = 0
+            float npr:runOut = 0.1
+            float npr:mix = 0.15
+        }
+        def LineStyle "NoLine"
+        {
+            bool npr:show = 0
+        }
+        def LineStyle "Outline"
+        {
+            token npr:medium = "ink"
+            bool npr:show = 1
+            color3f npr:color = (0.022, 0.035, 0.1)
+            float npr:width = 4
+            float npr:referenceHeight = 1080
+            float npr:taper = 20
+            float npr:tip = 0.3
+            float npr:breakAngle = 50
+            float npr:pressure = 0.4
+            float npr:wobble = 0.3
+            float npr:wobbleLength = 70
+        }
+    }
+}
+
+def "TintedDrawing" (
+    doc = "Flat tones of watercolor in the colors of the materials, below the lines of a pen, as in an illustrated book."
+)
+{
+    token npr:marks = "paint"
+    float npr:marks:spacing = 7
+    rel npr:marks:style = <LineStyles/Tint>
+    rel npr:style = <LineStyles/Line>
+    rel npr:outline:style = <LineStyles/Outline>
+
+    def Scope "LineStyles"
+    {
+        def LineStyle "Tint"
+        {
+            token npr:medium = "watercolor"
+        }
+        def LineStyle "Line"
+        {
+            token npr:medium = "ink"
+            color3f npr:color = (0.018, 0.013, 0.012)
+            float npr:width = 1.8
+            float npr:referenceHeight = 1080
+            float npr:taper = 14
+            float npr:tip = 0.25
+            float npr:extend = 1
+            float npr:breakAngle = 50
+            float npr:pressure = 0.3
+            float npr:wobble = 0.5
+            float npr:wobbleLength = 60
+        }
+        def LineStyle "Outline" (
+            inherits = <../Line>
+        )
+        {
+            float npr:width = 3
+            float npr:referenceHeight = 1080
+        }
+    }
+}
