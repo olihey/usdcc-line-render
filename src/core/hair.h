@@ -90,12 +90,15 @@ public:
     // How many hairs there would be on a piece of skin at that distance if all were wanted: `spacing` pixels from one to
     // the next, as lengths of a style are. The area is that in the world.
     double most(double area, double distance, float spacing) const;
-    // No part is more than this, for who wants to know without a ray.
+    // No part is more than this, with a rest up to kRest, for who wants to know without a ray.
     static double mostPart(float shadow);
-    // Which part of them is wanted at a place: all at the rim, `shadow` of them where it is dark, and hardly any in the
-    // light. `faces` is the skin there, which throws no shadow on itself, and has no instance if nothing is known of it.
+    // Which part of them is wanted at a place: all at the rim, `shadow` of them where it is dark, and `rest` in the light.
+    // `faces` is the skin there, which throws no shadow on itself, and has no instance if nothing is known of it.
     // `facing` gets how much the skin faces the camera: less than 0 on the far side.
-    double part(const pxr::GfVec3d& root, const pxr::GfVec3d& normal, const Faces& faces, float shadow, double* facing) const;
+    double part(const pxr::GfVec3d& root, const pxr::GfVec3d& normal, const Faces& faces, float shadow, double rest,
+                double* facing) const;
+    // Hardly any, so that a surface in the light is not bare.
+    static constexpr double kRest = 0.03;
     // The skin that faces the camera less than this has no part.
     static constexpr double kFarthest = -0.45;
 

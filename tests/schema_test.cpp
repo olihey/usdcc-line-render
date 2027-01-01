@@ -28,6 +28,7 @@ namespace {
 TF_DEFINE_PRIVATE_TOKENS(_style, HDUSDCCNPR_LINE_TOKENS);
 TF_DEFINE_PRIVATE_TOKENS(_marks, HDUSDCCNPR_MARKS_TOKENS);
 TF_DEFINE_PRIVATE_TOKENS(_strands, HDUSDCCNPR_STRANDS_TOKENS);
+TF_DEFINE_PRIVATE_TOKENS(_fur, HDUSDCCNPR_FUR_TOKENS);
 TF_DEFINE_PRIVATE_TOKENS(_settings, HDUSDCCNPR_SETTINGS_TOKENS);
 
 const SdfPath kCamera("/Camera");
@@ -118,7 +119,7 @@ void testGenerated()
         const bool hasBuiltIn = schema == "LineStyle" || schema == "FrameStyle" || schema == "LineFrameStyleAPI";
         check(hasBuiltIn ? !declared.empty() : declared.empty(), schema + " has nothing else");
     }
-    check(schemas == 18, "all of them: " + std::to_string(schemas));
+    check(schemas == 19, "all of them: " + std::to_string(schemas));
 }
 
 // Every name the renderer knows is in a schema, and every name in a schema is one it knows.
@@ -179,6 +180,11 @@ void testNames()
         if (token == _strands->strands || TfStringStartsWith(token.GetString(), "strands:"))
             strands.insert("npr:" + token.GetString());
     check(names("LineStrandsAPI") == strands, "of strands: " + std::to_string(strands.size()));
+    std::set<std::string> fur;
+    for (const TfToken& token : _fur->allTokens)
+        if (TfStringStartsWith(token.GetString(), "fur"))  // and no value of one
+            fur.insert("npr:" + token.GetString());
+    check(names("LineFurAPI") == fur, "of fur: " + std::to_string(fur.size()));
 
     std::set<std::string> settings, declared;
     for (const TfToken& token : _settings->allTokens)
@@ -307,6 +313,14 @@ void testDefaults()
               fallback("LineStrandsAPI", "npr:strands:shadow") == VtValue(strands.shadow) &&
               fallback("LineStrandsAPI", "npr:strands:coat") == VtValue(strands.coat),
           "of strands");
+    check(fallback("LineFurAPI", "npr:fur") == VtValue(_style->none) && !usdcc_npr::FurEdits().grows() &&
+              fallback("LineFurAPI", "npr:fur:length") == VtValue(0.0f) &&
+              fallback("LineFurAPI", "npr:fur:direction") == VtValue(usdcc_npr::kUsualFurDirection) &&
+              fallback("LineFurAPI", "npr:fur:lift") == VtValue(usdcc_npr::kUsualFurLift) &&
+              fallback("LineFurAPI", "npr:fur:spacing") == VtValue(usdcc_npr::kUsualFurSpacing) &&
+              fallback("LineFurAPI", "npr:fur:shadow") == VtValue(usdcc_npr::kUsualFurShadow) &&
+              fallback("LineFurAPI", "npr:fur:skin") == VtValue(false),
+          "of fur");
 
     // What the renderer tells a host. Colors are a text there, and tokens too.
     UsdImagingGLEngine engine(engineParameters());

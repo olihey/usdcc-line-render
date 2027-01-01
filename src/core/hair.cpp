@@ -27,8 +27,8 @@ constexpr int kMostLooks = 64;
 constexpr double kOnSurface = 1e-4;
 // How dark a place in a shadow is at least, and how much of a surface's projected size counts at its rim.
 constexpr double kInShadow = 0.85, kLeastFacing = 0.35;
-// The parts that are wanted at the rim, and where the surface faces the camera in the light.
-constexpr double kHairRim = 1.0, kHairRest = 0.03;
+// The part that is wanted at the rim.
+constexpr double kHairRim = 1.0;
 
 double smoothStep(double from, double to, double x)
 {
@@ -81,10 +81,11 @@ double HairDrawer::most(double area, double distance, float spacing) const
 
 double HairDrawer::mostPart(float shadow)
 {
-    return std::max(kHairRim, double(shadow)) + kHairRest;
+    return std::max(kHairRim, double(shadow)) + kRest;
 }
 
-double HairDrawer::part(const GfVec3d& root, const GfVec3d& normal, const Faces& faces, float shadow, double* facing) const
+double HairDrawer::part(const GfVec3d& root, const GfVec3d& normal, const Faces& faces, float shadow, double rest,
+                        double* facing) const
 {
     *facing = GfDot(normal, _camera.toEye(root));
     // Also a little behind the rim: what grows there stands out over it.
@@ -97,7 +98,7 @@ double HairDrawer::part(const GfVec3d& root, const GfVec3d& normal, const Faces&
             dark = kInShadow;
         dark = std::pow(dark, 1.5);
     }
-    const double weight = std::max(kHairRim * rim, double(shadow) * dark) + (*facing > 0.0 ? kHairRest : 0.0);
+    const double weight = std::max(kHairRim * rim, double(shadow) * dark) + (*facing > 0.0 ? rest : 0.0);
     return weight * std::max(std::abs(*facing), kLeastFacing);
 }
 

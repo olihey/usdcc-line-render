@@ -25,8 +25,8 @@ constexpr size_t kBlock = 512;
 // Pixels, as lengths of a style are. A tuft is at least this long, or it would be a dot.
 constexpr double kLeastLength = 9.0;
 // A tuft is so many straight pieces, and bends this much towards the way of the fur from one to the next.
-constexpr int kPieces = 4;
-constexpr double kBend = 0.5;
+constexpr int kPieces = 8;
+constexpr double kBend = 0.25;
 // How much one differs from the next, in its way and, as a part, in its length. How thin it gets at its tip.
 constexpr double kStray = 0.3, kUneven = 0.5, kTip = 0.2;
 // Where the way of the fur goes nearly straight into the surface or out of it, this part of it or less lies along the
@@ -58,6 +58,7 @@ struct Skin
     int style = 0;
     double pen = 0.0;  // pixels: how wide a tuft is where it starts
     float spacing = 0.0f, shadow = 0.0f;
+    double rest = 0.0;  // the part that is wanted in the light
     double scale = 1.0;  // of lengths in the world against those of the mesh
     GfMatrix4d normals{1.0}, fromWorld{1.0};
     uint32_t key = 0;  // its own, so that two of the same mesh do not look alike
@@ -241,7 +242,7 @@ private:
         place.normal = mixed(_normals).GetNormalized();
         double facing = 0.0;
         const Faces faces{{_skin.number, _skin.number}, {int(_triangle), -1}};
-        if (!(wanted < most * _hairs.part(place.root, place.normal, faces, _skin.shadow, &facing)))
+        if (!(wanted < most * _hairs.part(place.root, place.normal, faces, _skin.shadow, _skin.rest, &facing)))
             return;
 
         place.length = (values.hasLength ? shape[0] : double(_skin.says->length.value_or(0.0f))) * _skin.scale;
@@ -355,6 +356,8 @@ bool addTufts(const Scene& scene, const Frame& frame, const std::function<bool()
         skin.pen = double(styles->styles()[size_t(skin.style)].width);
         skin.spacing = binding.fur.spacing.value_or(kUsualFurSpacing);
         skin.shadow = binding.fur.shadow.value_or(kUsualFurShadow);
+        // Without the shadow there is the rim and nothing else.
+        skin.rest = HairDrawer::kRest * std::min(double(skin.shadow) / double(kUsualFurShadow), 1.0);
         skin.scale = std::cbrt(size);
         skin.key = scramble((instance.id ? hairKeyOf(*instance.id) : 0u) + uint32_t(instance.index));
         skin.normals = instance.transform.GetInverse().GetTranspose();

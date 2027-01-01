@@ -359,6 +359,16 @@ foreach(case wires curves fur instances)
     usdcc_npr_test_env(strands_stage.${case})
 endforeach()
 
+# Fur on meshes from a stage.
+add_executable(tufts_stage_test tufts_stage_test.cpp)
+target_link_libraries(tufts_stage_test PRIVATE usdImagingGL cameraUtil usdGeom usd hd)
+set_target_properties(tufts_stage_test PROPERTIES BUILD_RPATH "${USDCC_NPR_PXR_ROOT}/lib")
+add_dependencies(tufts_stage_test hdUsdccNpr)
+foreach(case inheritance primvars shapes edits picking instances)
+    add_test(NAME tufts_stage.${case} COMMAND tufts_stage_test ${case})
+    usdcc_npr_test_env(tufts_stage.${case})
+endforeach()
+
 # Marks on surfaces from a stage.
 add_executable(marks_stage_test marks_stage_test.cpp)
 target_link_libraries(marks_stage_test PRIVATE usdImagingGL cameraUtil hio usdGeom usdRender usdShade usd hd)

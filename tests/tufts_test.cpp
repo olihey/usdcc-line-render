@@ -185,8 +185,8 @@ void testChosen()
     size_t inside = 0;
     for (const auto& [key, at] : around.starts())
         inside += (at - GfVec2f(400, 400)).GetLength() < 150.0f;
-    check(around.stats.tufts < drawn.stats.tufts * 3 / 4 && inside < around.stats.strokes / 10 && around.stats.tufts > 400,
-          "without the shadow those at the rim stay: " + counted(around.stats.tufts) + ", " + counted(inside) + " inside");
+    check(around.stats.tufts < drawn.stats.tufts * 3 / 4 && inside == 0 && around.stats.tufts > 400,
+          "without the shadow only those at the rim stay: " + counted(around.stats.tufts) + ", " + counted(inside) + " inside");
 
     FurEdits apart = tufts(0.02f);
     apart.spacing = 12.0f;

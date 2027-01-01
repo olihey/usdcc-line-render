@@ -19,6 +19,7 @@ PXR_NAMESPACE_OPEN_SCOPE
 TF_DEFINE_PUBLIC_TOKENS(HdUsdccNprLineTokens, HDUSDCCNPR_LINE_TOKENS);
 TF_DEFINE_PUBLIC_TOKENS(HdUsdccNprMarksTokens, HDUSDCCNPR_MARKS_TOKENS);
 TF_DEFINE_PUBLIC_TOKENS(HdUsdccNprStrandsTokens, HDUSDCCNPR_STRANDS_TOKENS);
+TF_DEFINE_PUBLIC_TOKENS(HdUsdccNprFurTokens, HDUSDCCNPR_FUR_TOKENS);
 
 namespace {
 
@@ -176,6 +177,32 @@ usdcc_npr::MarkEdits ReadMarks(SdfPath const& id, std::function<VtValue(TfToken 
     return marks;
 }
 
+usdcc_npr::FurEdits ReadFur(SdfPath const& id, std::function<VtValue(TfToken const&)> const& get)
+{
+    usdcc_npr::FurEdits fur;
+    const auto& tokens = *HdUsdccNprFurTokens;
+    fur.fur = ReadWord<usdcc_npr::SurfaceFur>(id, tokens.fur, get(tokens.fur),
+                                              {{HdUsdccNprLineTokens->none, usdcc_npr::SurfaceFur::kNone},
+                                               {tokens.tufts, usdcc_npr::SurfaceFur::kTufts}});
+    const auto number = [&](TfToken const& name, float least, float most) -> std::optional<float> {
+        const std::optional<float> said = Read<float>(get(name));
+        return said && std::isfinite(*said) ? std::optional<float>(std::clamp(*said, least, most)) : std::nullopt;
+    };
+    fur.length = number(tokens.furLength, 0.0f, kFurthest);
+    fur.lift = number(tokens.furLift, 0.0f, 1.0f);
+    fur.spacing = number(tokens.furSpacing, kLeastPattern, kMostPattern);
+    fur.shadow = number(tokens.furShadow, 0.0f, 4.0f);
+    fur.hasSkin = Read<bool>(get(tokens.furSkin));
+    if (const std::optional<GfVec3f> direction = Read<GfVec3f>(get(tokens.furDirection)))
+    {
+        if (std::isfinite(direction->GetLength()) && direction->GetLength() > 0.0f)
+            fur.direction = direction;
+        else
+            TF_WARN("usdcc NPR: npr:fur:direction of <%s> is no direction", id.GetText());
+    }
+    return fur;
+}
+
 }  // namespace
 
 std::optional<GfVec3f> HdUsdccNprReadColor(VtValue const& value)
@@ -284,11 +311,14 @@ usdcc_npr::StyleBinding HdUsdccNprReadBinding(HdRenderIndex const& index, SdfPat
     for (int t = 0; t < usdcc_npr::kLineTypeCount; ++t)
         binding.types[size_t(t)] =
             read(TfToken(std::string(usdcc_npr::lineTypeName(usdcc_npr::LineType(t))) + ":style"));
-    binding.marks = ReadMarks(id, [&](TfToken const& name) {
+    const auto readValue = [&](TfToken const& name) {
         auto const source = HdSampledDataSource::Cast(container->Get(name));
         return source ? source->GetValue(0.0f) : VtValue();
-    });
+    };
+    binding.marks = ReadMarks(id, readValue);
     binding.marks.style = read(HdUsdccNprMarksTokens->marksStyle);
+    binding.fur = ReadFur(id, readValue);
+    binding.fur.style = read(HdUsdccNprFurTokens->furStyle);
     return binding;
 }
 

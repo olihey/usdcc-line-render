@@ -128,7 +128,7 @@ public:
             }
         }
         double facing = 0.0;
-        const double part = _hairs.part(root, normal, faces, job.look->shadow, &facing);
+        const double part = _hairs.part(root, normal, faces, job.look->shadow, HairDrawer::kRest, &facing);
         *isBehind = facing < 0.0;
         return number < part * most;
     }
