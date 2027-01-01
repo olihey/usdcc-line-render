@@ -23,6 +23,7 @@ struct RenderStats
     StrandStats strands;
     TuftStats tufts;
     VolumeStats volumes;
+    bool isPainted = false;  // whether any surface is
     double seconds = 0.0;
 };
 
@@ -36,6 +37,10 @@ void layPaper(const Scene& scene, const Frame& frame, Image* image);
 // are right to some pixels, in much less time, and the lines are the same.
 bool render(Scene& scene, const Frame& frame, const std::function<bool()>& cancelled, Image* image,
             RenderStats* stats, const std::function<bool()>& isOutdated = {});
+
+// The same picture, as large, from one with half as many pixels along each side and without the finest brush of paint: what
+// there is to see until render() is done. No line is blurred.
+bool renderRough(Scene& scene, const Frame& frame, const std::function<bool()>& cancelled, Image* image, RenderStats* stats);
 
 // The same lines as an SVG document of the frame's window. They are found by clipping, whatever the
 // settings say: a file may be enlarged, and nothing about it depends on the size of a pixel then but

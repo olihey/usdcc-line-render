@@ -72,7 +72,7 @@
     },
     {
       "name": "Quality",
-      "keys": ["npr:preview", "npr:preview:curveTolerance", "npr:depthOfField", "npr:curveTolerance", "npr:roundMeshes"]
+      "keys": ["npr:preview", "npr:preview:curveTolerance", "npr:paint:roughAfter", "npr:depthOfField", "npr:curveTolerance", "npr:roundMeshes"]
     },
     {
       "name": "Viewport",
@@ -363,6 +363,11 @@
       "label": "Preview Curve Tolerance",
       "help": "Only with Preview: pixels of the picture that a curved surface may be off, where Curve Tolerance does not allow more. Larger is faster, most of all close to a character that moves. 1 is finer and slower.",
       "min": 0.001
+    },
+    "npr:paint:roughAfter": {
+      "label": "Rough Paint After",
+      "help": "Milliseconds. If a picture with painted surfaces takes longer, a viewport shows a rough one first, so that paint goes along with a camera that moves. 0: always. -1: never. Final renders have none.",
+      "min": -1
     },
     "npr:pickSurfaces": {
       "label": "Pick Surfaces",

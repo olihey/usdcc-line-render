@@ -67,6 +67,9 @@ Each is a pull request that can be used by itself.
    a few plain textures, and 40 % less for noisy ones. A preview looks for paint on every second pixel and takes a third less again.
 6. **Looks**, done. [styles/painting.usda](../styles/painting.usda) has oil, gouache, a poster of four colors, and flat tones below a pen. The
    poster has its colors from `npr:marks:colors`.
+7. **Rough while it moves**, done. In a viewport a picture of paint took longer than a step of the camera, so the objects lagged behind the
+   grid. Now a rough one comes first, with half as many pixels along each side and the two wider brushes, and the whole one is given up as soon as
+   the camera goes on. With the widest brush alone, a face lost its eyes; all three take half as much time again as two.
 
 Watercolor has the flat tones alone: where its strokes lie over each other they would get darker, so it needs washes for each tone as smoke has
 them.

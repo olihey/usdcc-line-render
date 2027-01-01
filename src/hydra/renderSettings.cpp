@@ -361,6 +361,8 @@ HdRenderSettingDescriptorList HdUsdccNprSettingDescriptors()
                     VtValue(defaults.preview)});
     list.push_back({"Preview Curve Tolerance (pixels of the picture)", HdUsdccNprSettingsTokens->previewTolerance,
                     VtValue(defaults.previewTolerance)});
+    list.push_back({"Rough Paint First (if a picture takes more milliseconds)", HdUsdccNprSettingsTokens->roughAfter,
+                    VtValue(defaults.roughAfter)});
     // On, unlike in the core: a host's viewport is where someone clicks.
     list.push_back({"Pick Surfaces (in a viewport: ids and depth between the lines too)",
                     HdUsdccNprSettingsTokens->pickSurfaces, VtValue(true)});
@@ -543,6 +545,7 @@ usdcc_npr::Settings HdUsdccNprReadSettings(HdRenderDelegate const& delegate, VtD
     settings.preview = finder.find(HdUsdccNprSettingsTokens->preview, settings.preview);
     settings.previewTolerance =
         std::max(finder.find(HdUsdccNprSettingsTokens->previewTolerance, settings.previewTolerance), 0.001f);
+    settings.roughAfter = finder.find(HdUsdccNprSettingsTokens->roughAfter, settings.roughAfter);
     settings.pickSurfaces = finder.find(HdUsdccNprSettingsTokens->pickSurfaces, true);
     const TfToken method = finder.find(HdUsdccNprSettingsTokens->visibility, HdUsdccNprSettingsTokens->rounding);
     if (method == HdUsdccNprSettingsTokens->clip)
