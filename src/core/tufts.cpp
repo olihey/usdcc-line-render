@@ -113,6 +113,10 @@ public:
             return;
         // How many of a unit of the mesh at rest there are for one in the world.
         _stretch = now / twice;
+        for (int i = 0; i < 3; ++i)
+            _far[i] = -_view.Transform(_world[i])[2];
+        _nearest = std::min({_far[0], _far[1], _far[2]});
+        _most = _mostAt(_nearest);
         for (int axis = 0; axis < 3; ++axis)
             if (const double share = std::abs(across[axis]) / twice; share > kLeastShare)
                 _findAlong(axis, across[axis] > 0.0, share);
@@ -131,40 +135,102 @@ private:
         _twice = a[0] * b[1] - a[1] * b[0];
         if (!(std::abs(_twice) > 0.0))
             return;
-        const auto evenOf = [&](double f0, double f1, double f2) {
-            Even even;
-            even.u = ((f1 - f0) * b[1] - (f2 - f0) * a[1]) / _twice;
-            even.v = ((f2 - f0) * a[0] - (f1 - f0) * b[0]) / _twice;
-            even.base = f0 - even.u * _flat[0][0] - even.v * _flat[0][1];
-            return even;
-        };
-        GfVec4d clip[3];
-        double away[3];
-        for (int i = 0; i < 3; ++i)
+        _low = GfVec2d(std::min({_flat[0][0], _flat[1][0], _flat[2][0]}), std::min({_flat[0][1], _flat[1][1], _flat[2][1]}));
+        _high = GfVec2d(std::max({_flat[0][0], _flat[1][0], _flat[2][0]}), std::max({_flat[0][1], _flat[1][1], _flat[2][1]}));
+        _hasParts = false;
+
+        // In a grid whose squares are larger than the triangle there are four to look at, at most. Nearly all triangles of a
+        // fine mesh need no finer one.
+        const double large = std::max(_high[0] - _low[0], _high[1] - _low[1]);
+        int level = _skin.coarsest;
+        double side = std::ldexp(1.0, -level);
+        for (; side > large && level <= kFinest; ++level, side *= 0.5)
         {
-            clip[i] = GfVec4d(_world[i][0], _world[i][1], _world[i][2], 1.0) * _toClip;
-            away[i] = -_view.Transform(_world[i])[2];
+            const double own = 1.0 / (side * side);
+            if (!(_most > own / 3.0))
+                return;
+            _forSquares(side, [&](int64_t x, int64_t y) { _try(level, side, x, y); });
         }
-        _away = evenOf(away[0], away[1], away[2]);
-        _nearest = std::min({away[0], away[1], away[2]});
+        if (level > kFinest)
+            return;
+        // In the others most squares are beyond its sides, or not in the picture.
+        _setSides();
+        _forSquares(side, [&](int64_t x, int64_t y) { _visit(level, x, y); });
+    }
+
+    // The squares of a grid that the square around the triangle touches.
+    template <class Take>
+    void _forSquares(double side, const Take& take) const
+    {
+        const int64_t left = int64_t(std::floor(_low[0] / side));
+        for (int64_t y = int64_t(std::floor(_low[1] / side)); double(y) * side <= _high[1]; ++y)
+            for (int64_t x = left; double(x) * side <= _high[0]; ++x)
+                take(x, y);
+    }
+
+    // What changes evenly over the triangle, from what it is at the corners.
+    Even _evenOf(double f0, double f1, double f2) const
+    {
+        const GfVec2d a = _flat[1] - _flat[0], b = _flat[2] - _flat[0];
+        Even even;
+        even.u = ((f1 - f0) * b[1] - (f2 - f0) * a[1]) / _twice;
+        even.v = ((f2 - f0) * a[0] - (f1 - f0) * b[0]) / _twice;
+        even.base = f0 - even.u * _flat[0][0] - even.v * _flat[0][1];
+        return even;
+    }
+
+    void _setParts()
+    {
+        if (!_hasParts)
+            for (int i = 0; i < 3; ++i)
+                _parts[size_t(i)] = _evenOf(i == 0, i == 1, i == 2);
+        _hasParts = true;
+    }
+
+    void _setSides()
+    {
+        _setParts();
+        _away = _evenOf(_far[0], _far[1], _far[2]);
+        GfVec4d clip[3];
+        for (int i = 0; i < 3; ++i)
+            clip[i] = GfVec4d(_world[i][0], _world[i][1], _world[i][2], 1.0) * _toClip;
         // What is before the camera and not beyond a side of the window is where all of these are more than 0.
         const auto inside = [&](int i, int side) {
             const double x = side < 4 ? clip[i][side / 2] : -clip[i][2];
             return side < 4 ? kGuard * clip[i][3] + (side % 2 ? x : -x) : clip[i][3] - x;
         };
         for (int side = 0; side < 5; ++side)
-            _sides[size_t(side)] = evenOf(inside(0, side), inside(1, side), inside(2, side));
-        for (int i = 0; i < 3; ++i)
-            _parts[size_t(i)] = evenOf(i == 0, i == 1, i == 2);
-        _low = GfVec2d(std::min({_flat[0][0], _flat[1][0], _flat[2][0]}), std::min({_flat[0][1], _flat[1][1], _flat[2][1]}));
-        _high = GfVec2d(std::max({_flat[0][0], _flat[1][0], _flat[2][0]}), std::max({_flat[0][1], _flat[1][1], _flat[2][1]}));
-        const double side = std::ldexp(1.0, -_skin.coarsest);
-        for (int64_t y = int64_t(std::floor(_low[1] / side)); double(y) * side <= _high[1]; ++y)
-            for (int64_t x = int64_t(std::floor(_low[0] / side)); double(x) * side <= _high[0]; ++x)
-                _visit(_skin.coarsest, x, y);
+            _sides[size_t(side)] = _evenOf(inside(0, side), inside(1, side), inside(2, side));
     }
 
-    // A square of a grid, with one line somewhere in it, and the four squares of the next grid that it has.
+    // How many places a unit of the surface has at most, so far away.
+    double _mostAt(double distance) const
+    {
+        return _hairs.most(_stretch, std::max(distance, 1e-12), _skin.spacing) * HairDrawer::mostPart(_skin.shadow);
+    }
+
+    // The one line of a square of a grid, which is somewhere in it.
+    void _try(int level, double side, int64_t x, int64_t y)
+    {
+        const uint32_t sheet = scramble(uint32_t(level + 1024) * 8u + uint32_t(_axis) * 2u + uint32_t(_isUp)) ^ _skin.key;
+        const auto number = [&](uint32_t of) { return unitOf(uint32_t(x), uint32_t(y), sheet + of); };
+        GfVec2d at;
+        for (int i = 0; i < 2; ++i)
+        {
+            at[i] = double(i == 0 ? x : y) * side + number(uint32_t(i) + 1u) * side;
+            if (at[i] < _low[i] || at[i] > _high[i])
+                return;
+        }
+        // A line meets a surface that it goes along less often, and three grids together meet each as often.
+        if (!(number(3) < _share) || !_isOn(at))
+            return;
+        // For a unit of the surface this grid has `own` places, and those before it a third of that.
+        const double own = 1.0 / (side * side);
+        _setParts();
+        _look(at, own / 3.0 + number(4) * own, scramble(sheet + 5u) ^ scramble(uint32_t(x) * 0x9E3779B1u + uint32_t(y)));
+    }
+
+    // A square of a grid, and the four squares of the next grid that it has.
     void _visit(int level, int64_t x, int64_t y)
     {
         const double side = std::ldexp(1.0, -level), half = 0.5 * side;
@@ -177,19 +243,10 @@ private:
         for (const Even& of : _sides)
             if (!(of.most(middle, half) > 0.0))
                 return;
-        // For a unit of the surface this grid has `own` places, and those before it a third of that.
-        const double own = 1.0 / (side * side), before = own / 3.0;
         const Even nearer{-_away.base, -_away.u, -_away.v};
-        const double distance = std::max({-nearer.most(middle, half), _nearest, 1e-12});
-        const double most = _hairs.most(_stretch, distance, _skin.spacing) * HairDrawer::mostPart(_skin.shadow);
-        if (!(most > before))
+        if (!(_mostAt(std::max(-nearer.most(middle, half), _nearest)) > 1.0 / (side * side) / 3.0))
             return;
-        const uint32_t sheet = scramble(uint32_t(level + 1024) * 8u + uint32_t(_axis) * 2u + uint32_t(_isUp)) ^ _skin.key;
-        const auto number = [&](uint32_t of) { return unitOf(uint32_t(x), uint32_t(y), sheet + of); };
-        const GfVec2d at = low + GfVec2d(number(1), number(2)) * side;
-        // A line meets a surface that it goes along less often, and three grids together meet each as often.
-        if (number(3) < _share && _isOn(at))
-            _look(at, before + number(4) * own, scramble(sheet + 5u) ^ scramble(uint32_t(x) * 0x9E3779B1u + uint32_t(y)));
+        _try(level, side, x, y);
         if (level < kFinest)
             for (int64_t i = 0; i < 4; ++i)
                 _visit(level + 1, 2 * x + i % 2, 2 * y + i / 2);
@@ -290,13 +347,16 @@ private:
 
     size_t _triangle = 0;
     GfVec3d _world[3], _rest[3], _normals[3];
-    double _stretch = 1.0;
+    double _far[3];  // how far away the corners are
+    double _nearest = 0.0, _stretch = 1.0;
+    double _most = 0.0;  // no place on the triangle has more around it
 
     int _axis = 0;
     bool _isUp = false;  // whether the surface faces the way of the axis
     double _share = 0.0;
     GfVec2d _flat[3], _low, _high;  // the corners as one sees them along the axis, and the square around them
-    double _twice = 0.0, _nearest = 0.0;
+    double _twice = 0.0;
+    bool _hasParts = false;
     Even _away;                  // how far away it is
     std::array<Even, 5> _sides;  // of the picture
     std::array<Even, 3> _parts;  // of the corners

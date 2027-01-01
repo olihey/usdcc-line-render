@@ -1095,8 +1095,9 @@ What a prim says goes for all below it, unless one says otherwise.
   `Sphere`. Those have no points of their own, so the attributes alone count for them.
 - It works in point instancers and native instances. A click [picks](#picking) the mesh, and `elementId` is the face that a tuft is on.
 - An [SVG file](#svg-files) has tufts with its other lines.
-- A picture of the animal at 1200 by 1200 takes 0.014 s on a Mac with 18 cores. One of a ball with 10,700 strokes takes 0.012 s if the
-  ball has 10,000 triangles, and 0.10 s if it has two million.
+- While the camera turns, a picture of the animal at 1200 by 1200 takes 13 ms on a Mac with 18 cores. One of a ball with 10,800
+  strokes takes 13 ms if the ball has 10,000 triangles, and 60 ms if it has two million, which are 12 ms without fur. So a curved
+  surface that is made very fine costs more with fur, and a [preview](#preview), which makes it coarser, helps there.
 - The render stats have `tufts` for those that were chosen, and `tuftStrokes` for what is seen of them.
 
 ## Volumes
