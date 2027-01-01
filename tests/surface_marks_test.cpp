@@ -1792,6 +1792,40 @@ void testTexture()
     check(turning < 0.05 && nearing < 0.05, "little changes as the camera turns or gets closer: " + text(turning) + ", " + text(nearing));
 }
 
+// A rough picture has everything in its place, whatever part of the image the camera sees.
+void testRough()
+{
+    Things things;
+    MarkEdits marks = marked();
+    marks.marks = SurfaceMarks::kPaint;
+    things.add(ball(60, 2.0), marks);
+    things.add(sheet(3.0f, -1.0f), marks);
+    for (const GfRect2i& window : {GfRect2i(GfVec2i(0), 301, 303), GfRect2i(GfVec2i(40, 31), 221, 240), GfRect2i(GfVec2i(-51, -20), 400, 343)})
+        for (const double fullHeight : {0.0, 540.0})
+        {
+            Frame frame = marksOnly(frameOf(301, 303), GfVec3d(-1, 1, 1));
+            frame.window = window;
+            frame.fullHeight = fullHeight;
+            frame.settings.styles.referenceHeight = 1080.0f;
+            const Image whole = draw(&things.scene, frame);
+            Image rough;
+            RenderStats stats;
+            check(renderRough(things.scene, frame, kGoOn, &rough, &stats) && stats.isPainted, "it is drawn");
+            check(rough.width == whole.width && rough.height == whole.height && rough.color.size() == whole.color.size(), "as large");
+            double off = 0.0;
+            size_t others = 0, painted = 0;
+            for (size_t p = 0; p < whole.primId.size(); ++p)
+            {
+                painted += whole.primId[p] >= 0;
+                others += (whole.color[4 * p + 3] > 0.5f) != (rough.color[4 * p + 3] > 0.5f) || whole.primId[p] != rough.primId[p];
+                for (size_t c = 4 * p; c < 4 * p + 3; ++c)
+                    off += std::abs(double(whole.color[c]) - double(rough.color[c])) / double(3 * whole.primId.size());
+            }
+            check(painted > whole.primId.size() / 5 && double(others) < 0.02 * double(whole.primId.size()) && off < 0.08,
+                  "in the same places: " + text(double(others) / double(whole.primId.size())) + " elsewhere, " + text(off) + " off");
+        }
+}
+
 // Paint can have a few colors from shadow to light in place of those of the materials.
 void testColors()
 {
@@ -1956,7 +1990,8 @@ int main(int argc, char** argv)
                                                      {"strokes", testStrokes}, {"fill", testFill}, {"gap", testGap},
                                                      {"paint", testPaint}, {"brushes", testBrushes}, {"calm", testCalm},
                                                      {"texture", testTexture},        {"borders", testBorders},
-                                                     {"colors", testColors}};
+                                                     {"colors", testColors},
+                                                     {"rough", testRough}};
     const auto found = argc > 1 ? cases.find(argv[1]) : cases.end();
     if (found == cases.end())
     {
@@ -1968,7 +2003,7 @@ int main(int argc, char** argv)
         kind = SurfaceMarks::kDots;
     if (of == "strokes")
         kind = SurfaceMarks::kHatching;
-    if (of == "paint" || of == "brushes" || of == "calm" || of == "texture" || of == "borders" || of == "colors")
+    if (of == "paint" || of == "brushes" || of == "calm" || of == "texture" || of == "borders" || of == "colors" || of == "rough")
         kind = SurfaceMarks::kPaint;
     found->second();
     return failures == 0 ? 0 : 1;

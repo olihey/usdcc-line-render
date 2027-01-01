@@ -137,6 +137,7 @@ VtDictionary HdUsdccNprRenderDelegate::GetRenderStats() const
             {"volumeHottest", byPath(stats.volumes.hottest)},
             {"materialsRead", VtValue(_renderParam->GetReadMaterials())},
             {"baseSamples", VtValue(_baseRenderer.GetSamples())},
+            {"roughFrames", VtValue(_job.GetRoughFrames())},
             {"seconds", VtValue(stats.seconds)}};
 }
 

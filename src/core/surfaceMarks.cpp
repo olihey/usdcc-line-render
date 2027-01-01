@@ -129,6 +129,8 @@ constexpr float kGroundNoise = 0.06f;
 constexpr double kMostPixels = 24e6;
 // A preview looks for paint on so many pixels for each one of the picture, along each side.
 constexpr double kPreviewFineness = 0.5;
+// A rough picture has so many of the brushes, the widest ones. With one alone, what is on a texture is not recognized.
+constexpr int kRoughBrushes = 2;
 // Of what is filled, as parts of the setting for the spacing: the widest stroke, and the side of a square that is as large
 // as the smallest area or hole. Its thinnest stroke, and how far its tone is smoothed, in pixels of a setting.
 constexpr float kFillBrush = 2.5f;
@@ -415,7 +417,7 @@ public:
         const bool needsTone = hasAny([](const Look& look) { return look.needsTone(); });
         const auto findTone = [&](const std::vector<char>& where) {
             return findSurfaceTone(_scene, _fine, wanted, _frame.settings.markLight,
-                                   _frame.settings.preview ? kPreviewToneRays : kToneRays, where, cancelled, &_tone);
+                                   _frame.settings.preview || _frame.isRough ? kPreviewToneRays : kToneRays, where, cancelled, &_tone);
         };
         if (needsTone && !_forRows(_tone.height, cancelled, [&](int y) {
                 for (int x = 0; x < _tone.width; ++x)
@@ -2015,7 +2017,7 @@ private:
         Field room;
         if (!_addGround(tone, cancelled, line, strokes) || !_findRoom(cancelled, &room))
             return false;
-        for (int brush = 0; brush < kBrushes; ++brush)
+        for (int brush = 0; brush < (_frame.isRough ? kRoughBrushes : kBrushes); ++brush)
         {
             std::vector<Spot> spots;
             if (!_findSpots(cancelled, brush, &spots))
@@ -2791,7 +2793,7 @@ bool addSurfaceMarks(const Scene& scene, const Frame& frame, double fineness, co
                      std::vector<SeenSurface>* seen)
 {
     *count = 0;
-    if (frame.settings.preview && isAllPaint(scene))
+    if ((frame.settings.preview || frame.isRough) && isAllPaint(scene))
         fineness *= kPreviewFineness;
     if (!Marker(scene, frame, fineness, styleBases, styles).run(cancelled, strokes, count, seen))
         return false;

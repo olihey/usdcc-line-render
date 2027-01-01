@@ -180,6 +180,9 @@ struct Settings
     // Whether the ids and the depth are those of the surfaces where there is no line. Then a click between the lines
     // of something finds it, and what a host draws behind it is hidden.
     bool pickSurfaces = false;
+    // A viewport shows a rough picture first if the last whole one with paint took more milliseconds than this. Never if it
+    // is below 0.
+    float roughAfter = 80.0f;
 
     // Whether anything in the picture has a full-frame style.
     bool isStylized() const { return frameStyle.mode != FrameStyleMode::kOff || !objectStyles.empty(); }
@@ -222,6 +225,8 @@ struct Frame
     double framesPerSecond = 24.0;
     // Whether the places of those go to a file. Someone who only looks around must not write files.
     bool writesPlaces = false;
+    // Whether it is drawn in a hurry: paint has its wide brushes alone. See renderRough().
+    bool isRough = false;
     Settings settings;
 };
 

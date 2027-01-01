@@ -121,6 +121,7 @@ a host has changed from the default wins over the prim. Styles of objects win ov
 | `npr:depthOfField` | false | Blurs lines as the camera's lens does. See [Depth of field](#depth-of-field) |
 | `npr:preview` | false | Draws faster, with coarser curves and no depth of field. See [Preview](#preview) |
 | `npr:preview:curveTolerance` | 3 | Pixels that a curved surface may be off in a preview, if `npr:curveTolerance` does not allow more |
+| `npr:paint:roughAfter` | 80 | Milliseconds that a picture with [paint](#paint) may take before a viewport shows a rough one first. 0 is always, and -1 never |
 | `npr:pickSurfaces` | true | In a viewport, the depth and the ids are those of the surfaces where there is no line. See [Picking](#picking) |
 | `npr:motion` | `none` | What shows that something moves: `none`, `lines` or `multiples`, and on a prim also `smear`. See [Motion](#motion) |
 | `npr:motion:length`, `:subframes`, `:threshold` and others | | See [Motion](#motion) |
@@ -1060,6 +1061,10 @@ the border of an object, so that it is clean. With 0 there is only the widest br
 - It takes more time than other marks. The first picture above is drawn in 0.33 s at 1100 by 1100, and a scene of 283 meshes in 1 s at
   1600 by 588. A [preview](#preview) takes about two
   thirds of that, as it looks for strokes on every second pixel, unless there are other marks as well.
+
+- So a viewport shows a rough picture first, if the last whole one took longer than `npr:paint:roughAfter`: half as fine, and without the
+  smallest brush. While the camera moves, or an animation plays, there are only rough ones, and the whole one is drawn once it rests.
+  Lines and other marks are as rough in them. Files and final renders have none, nor have pictures with a full-frame style.
 
 #### Textures in paint
 

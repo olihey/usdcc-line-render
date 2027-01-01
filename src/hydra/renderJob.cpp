@@ -100,7 +100,7 @@ void HdUsdccNprRenderJob::Run(HdRenderThread* renderThread)
     // From here on KeepFrame() knows about it.
     const auto isOutdated = [this] {
         std::lock_guard<std::mutex> lock(_stateMutex);
-        _isCoarse = _next.has_value();
+        _isCoarse = _isCoarse || _next.has_value();
         return _isCoarse;
     };
     const auto draw = [&] {
@@ -139,8 +139,25 @@ void HdUsdccNprRenderJob::Run(HdRenderThread* renderThread)
         usdcc_npr::RenderStats stats;
         if (!styleActive)
         {
-            if (!usdcc_npr::render(*_scene, _frame, cancelled, &_image, &stats, isOutdated))
-                return false;
+            // Paint can take longer than a step of a moving camera. Then each step shows a rough picture, and the whole one is
+            // drawn once the camera rests.
+            const float after = _frame.settings.roughAfter;
+            const bool isRoughFirst = _isViewport && _files.empty() && !_frame.inParts && after >= 0.0f && _paintTook &&
+                                      *_paintTook * 1000.0 > double(after);
+            if (isRoughFirst)
+            {
+                usdcc_npr::RenderStats roughStats;
+                if (!usdcc_npr::renderRough(*_scene, _frame, cancelled, &_image, &roughStats))
+                    return false;
+                _WriteAovs();
+                ++_roughFrames;
+            }
+            const auto given = [&] { return cancelled() || (isRoughFirst && isOutdated()); };
+            usdcc_npr::Image whole;
+            if (!usdcc_npr::render(*_scene, _frame, given, &whole, &stats, isOutdated))
+                return isRoughFirst && !cancelled();
+            _image = std::move(whole);
+            _paintTook = stats.isPainted ? std::optional<double>(stats.seconds) : std::nullopt;
         }
         else
         {

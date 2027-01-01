@@ -1025,6 +1025,13 @@ class "LineSettingsAPI" (
         displayName = "Outline Width"
         doc = "Pixels at the reference height, of the lines where a surface turns away from the camera. 0 is the width of all lines."
     )
+    float npr:paint:roughAfter = 80 (
+        customData = {
+            string userDocBrief = "Milliseconds."
+        }
+        displayName = "Rough Paint After"
+        doc = "Milliseconds. If a picture with painted surfaces takes longer than this, a viewport shows a rough one first: half as fine, and without the smallest brush. So paint goes along with a camera that moves. 0 always shows one, and -1 never. Final renders have none."
+    )
     bool npr:pickSurfaces = 1 (
         customData = {
             string userDocBrief = "In a viewport, a click between the lines of something picks it, and it hides what a host draws behind it."

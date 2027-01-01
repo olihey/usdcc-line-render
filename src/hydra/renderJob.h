@@ -10,6 +10,7 @@
 #include <pxr/imaging/hd/aov.h>
 #include <pxr/imaging/hd/renderThread.h>
 
+#include <atomic>
 #include <mutex>
 #include <optional>
 #include <string>
@@ -54,6 +55,8 @@ public:
     // The camera is back where it was, in the same scene: the frame that was set is the last one after all. Returns
     // false if it has to be set again, as it was taken for outdated and some of it is coarse.
     bool KeepFrame();
+    // How many rough pictures have been shown before a whole one, or in its place.
+    int GetRoughFrames() const { return _roughFrames; }
 
     // On the render thread. The buffers keep the last image until this one is whole. The files are
     // written before that, so that a host that waits for the image finds them.
@@ -130,6 +133,7 @@ private:
     int _baseSceneVersion = 0;
     int _lineSettingsVersion = 0;
     usdcc_npr::Image _image;
+    std::optional<double> _paintTook;  // seconds for the last whole picture, if there was paint in it
     usdcc_npr::StyleBuffers _styleBuffers;
     bool _hasLinesCache = false;
     LinesCacheKey _cachedLinesKey;
@@ -137,10 +141,12 @@ private:
     usdcc_npr::RenderStats _cachedLinesStats;
     bool _hasBaseCache = false;
     BaseCacheKey _cachedBaseKey;
+    std::atomic<int> _roughFrames{0};
     std::mutex _stateMutex;
     bool _isDrawing = false;
     bool _isWhole = false;  // the buffers show the frame that was set: it may be stopped and start again before
-    bool _isCoarse = false;  // the frame that was set was outdated when its lines were there (usdcc_npr::render())
+    bool _isCoarse = false;  // the frame that was set was outdated when its lines were there (usdcc_npr::render()),
+                             // or there is a rough one only
     std::optional<usdcc_npr::Frame> _next;  // what the frame that was set is outdated by
     mutable std::mutex _statsMutex;
     usdcc_npr::RenderStats _stats;
