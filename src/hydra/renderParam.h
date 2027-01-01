@@ -88,12 +88,19 @@ public:
     }
     int GetFrameStyleVersion() const { return _frameStyleVersion.load(); }
 
-    // The names of the texture coordinates that a material asks its meshes for, empty for none.
+    // The names of the texture coordinates that a material asks its meshes for, and the like, empty for none.
     struct Coordinates
     {
         TfToken clear, color;  // for how clear it is, and for its color, which only painted meshes need
-        bool isEmpty() const { return clear.IsEmpty() && color.IsEmpty(); }
-        bool operator==(Coordinates const& other) const { return clear == other.clear && color == other.color; }
+        // Not for coordinates but for the color of each strand of hair, and whether it is how much light hair takes away.
+        TfToken strands;
+        bool isAbsorption = false;
+        bool isEmpty() const { return clear.IsEmpty() && color.IsEmpty() && strands.IsEmpty(); }
+        bool operator==(Coordinates const& other) const
+        {
+            return clear == other.clear && color == other.color && strands == other.strands &&
+                   isAbsorption == other.isAbsorption;
+        }
     };
     void SetCoordinates(SdfPath const& material, Coordinates const& names)
     {
@@ -103,12 +110,13 @@ public:
         if (before == names)
             return;
         if (names.isEmpty())
-            _coordinates.erase(found);
+            _coordinates.erase(material);
         else
             _coordinates[material] = names;
         // Those that are there already do no harm.
         const bool isMore = (names.clear != before.clear && !names.clear.IsEmpty()) ||
-                            (names.color != before.color && !names.color.IsEmpty());
+                            (names.color != before.color && !names.color.IsEmpty()) ||
+                            names.strands != before.strands || names.isAbsorption != before.isAbsorption;
         if (!isMore || !_asked.count(material))
             return;
         _asked.clear();

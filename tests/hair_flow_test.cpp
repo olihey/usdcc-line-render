@@ -410,6 +410,101 @@ void testPieces()
     check(Strands(wires).count() == 10, "and a few wires that touch");
 }
 
+// Lines in the color of their strands.
+void testColors()
+{
+    const StrandsInput input = curtain();
+    const auto strands = std::make_shared<const Strands>(input);
+    StrandPlacement placement;
+    placement.instances = {GfMatrix4d(1.0)};
+    placement.styles = {{}};
+    placement.instanceStyles = {0};
+    placement.look.draw = StrandLook::Draw::kFlow;
+    placement.look.hasStrandColor = true;
+    placement.look.shade = 0.5f;
+    placement.guides = findHairGuides(*strands);
+    placement.material = SdfPath("/Looks/Hair");
+    const GfVec3f red(1, 0, 0), blue(0, 0, 1), green(0, 1, 0);
+    Scene scene;
+    const auto drawWith = [&](std::shared_ptr<const StrandColors> colors, bool isOfMaterial = false) {
+        placement.colors = std::move(colors);
+        placement.areColorsOfMaterial = isOfMaterial;
+        scene.setStrands(SdfPath("/Hair"), strands, placement);
+        return draw(&scene, pictureOf(kDark));
+    };
+    const auto isAll = [](const Drawn& drawn, std::optional<GfVec3f> color) {
+        return !drawn.strokes.strokes.empty() &&
+               std::all_of(drawn.strokes.strokes.begin(), drawn.strokes.strokes.end(),
+                           [&](const Stroke& stroke) { return stroke.color == color; });
+    };
+    const Drawn plain = drawWith(nullptr);
+    check(isAll(plain, std::nullopt), "without any color that of the style");
+
+    // Each strand has its own: red on the left, blue on the right.
+    auto sides = std::make_shared<StrandColors>();
+    for (size_t i = 0; i < strands->count(); ++i)
+        sides->colors.push_back(input.points[i * 5][0] < 0.0f ? red : blue);
+    const Drawn two = drawWith(sides);
+    size_t wrong = 0, reds = 0, blues = 0;
+    for (const Stroke& stroke : two.strokes.strokes)
+    {
+        const float x = two.strokes.points[(stroke.begin + stroke.end) / 2].p[0];
+        if (std::abs(x - pixel(0, 0)[0]) < 30.0f)
+            continue;  // where they meet
+        const bool isLeft = x < pixel(0, 0)[0];
+        ++(isLeft ? reds : blues);
+        wrong += !stroke.color || (*stroke.color - (isLeft ? red : blue) * 0.5f).GetLength() > 0.01f;
+    }
+    check(wrong == 0 && reds > 3 && blues > 3, "lines have the color of their strands, so much darker: " + std::to_string(wrong) +
+                                                  " of " + std::to_string(reds + blues) + " do not");
+    const GfVec2f all0 = pixel(-2, -2), all1 = pixel(2, 2);
+    check(std::abs(two.length(all0, all1) - plain.length(all0, all1)) < 0.01, "and lie where they were");
+
+    // From red at the top to blue at the tip.
+    auto along = std::make_shared<StrandColors>();
+    along->each = 2;
+    for (size_t i = 0; i < strands->count(); ++i)
+        along->colors.insert(along->colors.end(), {red, blue});
+    const Drawn faded = drawWith(along);
+    bool isFaded = true;
+    for (const Stroke& stroke : faded.strokes.strokes)
+    {
+        const double down = (1.2 - (double(faded.strokes.points[(stroke.begin + stroke.end) / 2].p[1]) - 200.0) / 100.0) / 2.2;
+        isFaded = isFaded && stroke.color && std::abs((*stroke.color)[2] - 0.5 * down) < 0.06;
+    }
+    check(isFaded && faded.strokes.strokes.size() > plain.strokes.strokes.size(), "a color that changes along them does so in the lines");
+    check(std::abs(faded.length(all0, all1) - plain.length(all0, all1)) < 0.01, "without a gap");
+
+    // What the material says goes before what the curves say, unless it asks them.
+    ColorMaterial material;
+    material.ofStrands = green;
+    scene.setColorMaterial(placement.material, material);
+    check(isAll(drawWith(sides), green * 0.5f), "the color of the material goes first");
+    check(!isAll(drawWith(sides, true), green * 0.5f), "unless it asks for theirs");
+    material.ofStrands.reset();
+    material.hasMean = true;
+    material.key = "picture";
+    material.load = [&] { return std::optional<GfVec3f>(blue); };
+    scene.setColorMaterial(placement.material, material);
+    check(!isAll(drawWith(sides), blue * 0.5f), "the mean of a texture is not better than theirs");
+    check(isAll(drawWith(nullptr), blue * 0.5f), "but better than nothing");
+    placement.look.hasStrandColor = false;
+    check(isAll(drawWith(sides), std::nullopt), "and nobody has to ask for it");
+
+    // The same for a choice of strands.
+    placement.look.hasStrandColor = true;
+    placement.look.draw = StrandLook::Draw::kChosen;
+    placement.colors = nullptr;
+    scene.setStrands(SdfPath("/Hair"), strands, placement);
+    scene.applyEdits();
+    const Frame frame = pictureOf(kDark);
+    check(scene.commit(frame, kGoOn), "a choice is there");
+    StyleTable styles(frame.settings.styles, [](const SdfPath&) { return nullptr; }, double(frame.height));
+    Drawn chosen;
+    addStrands(scene, frame, kGoOn, &styles, &chosen.strokes, &chosen.stats);
+    check(isAll(chosen, blue * 0.5f), "chosen strands have it too");
+}
+
 // What is no hair at all, or odd, does no harm.
 void testOdd()
 {
@@ -455,7 +550,8 @@ int main(int argc, char** argv)
     const std::vector<std::pair<std::string, void (*)()>> cases = {
         {"border", testBorder}, {"flow", testFlow},           {"edges", testEdges}, {"hides", testHides},
         {"steady", testSteady}, {"instances", testInstances}, {"odd", testOdd},
-        {"holes", testHoles},   {"close", testClose},         {"pieces", testPieces}};
+        {"holes", testHoles},   {"close", testClose},         {"pieces", testPieces},
+        {"colors", testColors}};
     for (const auto& [name, run] : cases)
         if (name == which)
         {

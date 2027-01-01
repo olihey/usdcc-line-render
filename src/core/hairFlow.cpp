@@ -62,6 +62,10 @@ constexpr double kShort = 27.0, kLong = 58.0;
 constexpr double kShortBorder = 22.0, kBorderTaper = 30.0;
 // A hole in the hair has a border if that is longer.
 constexpr double kShortHole = 100.0;
+// How many points to each side a color is evened over, and how much it changes before a stroke goes on in the next one:
+// the most of red, green and blue, as square roots of what they are.
+constexpr int kColorEvened = 8;
+constexpr float kColorStep = 0.05f;
 // How far around a border hair and the body are looked for.
 constexpr double kAround = 5.0;
 
@@ -73,6 +77,7 @@ double smooth(double from, double to, double x)
 // The curves of one instance.
 struct Job
 {
+    const StrandsInstance* instance = nullptr;
     const Strands* strands = nullptr;
     const StrandLook* look = nullptr;
     const HairGuides* guides = nullptr;
@@ -116,6 +121,7 @@ struct Picture
     std::vector<float> even;   // how much hair there is around a pixel, from 0 to 1
     std::vector<float> front;  // the distance, evened over the hair around it
     std::vector<float> wider;  // by how much the strand is wider here than it is, to each side
+    std::vector<float> along;  // where on the strand it is, from 0 to 1
 
     void reset(const GfRect2i& window)
     {
@@ -128,6 +134,7 @@ struct Picture
         strand.assign(pixels, -1);
         cover.assign(pixels, kNothing);
         wider.assign(pixels, 0.0f);
+        along.assign(pixels, 0.0f);
     }
     // The number of the pixel that a place is in, or -1 beside the picture.
     std::ptrdiff_t at(const GfVec2f& p) const
@@ -188,6 +195,7 @@ struct InkPoint
     float depth, distance, pen;  // the width, in pixels
     float part;                  // what is left of it
     int job, strand;
+    float along;  // on its strand, from 0 to 1
     GfVec3d world;
 };
 
@@ -479,7 +487,8 @@ private:
                                 const int radius = radiusAt(s, along, double(distance));
                                 const double wider = std::max(0.0, double(radius) + 0.5 - ownAt(s, along, double(distance)));
                                 _dot(int(std::floor(p[0])) - _picture.origin[0], int(std::floor(p[1])) - _picture.origin[1],
-                                     radius, low, high, width, distance, float(wider), isHidden, number, int(chosen[s]));
+                                     radius, low, high, width, distance, float(wider), float(along), isHidden, number,
+                                     int(chosen[s]));
                             }
                         }
                 }
@@ -487,8 +496,8 @@ private:
             1);
     }
 
-    void _dot(int x, int y, int radius, int low, int high, int width, float distance, float wider, bool isHidden, int job,
-              int strand)
+    void _dot(int x, int y, int radius, int low, int high, int width, float distance, float wider, float along,
+              bool isHidden, int job, int strand)
     {
         for (int v = std::max(low, y - radius); v <= std::min(high - 1, y + radius); ++v)
             for (int u = std::max(0, x - radius); u <= std::min(width - 1, x + radius); ++u)
@@ -508,6 +517,7 @@ private:
                     _picture.strand[at] = strand;
                     _picture.cover[at] = kHair;
                     _picture.wider[at] = wider;
+                    _picture.along[at] = along;
                 }
             }
     }
@@ -623,7 +633,7 @@ private:
             const float distance = _picture.distance[size_t(nearest)];
             const GfVec3d world = camera.worldAt(p, double(distance));
             run.push_back({p, camera.at(world).depth, distance, float(_jobs[size_t(job)].pen), 1.0f, job,
-                           _picture.strand[size_t(nearest)], world});
+                           _picture.strand[size_t(nearest)], _picture.along[size_t(nearest)], world});
         }
         end();
     }
@@ -731,6 +741,7 @@ private:
                                1.0f,
                                number,
                                int(strand),
+                               (float(n) + t) / float(count - 1),
                                world[k] + (world[k + 1] - world[k]) * double(t)};
                 double atEdge = 0.0;
                 const int c = n / finer;
@@ -826,8 +837,61 @@ private:
         }
         stroke.end = strokes->points.size();
         stroke.brush = brush;
-        strokes->strokes.push_back(stroke);
+        _addColored(run, stroke, strokes);
         return 1;
+    }
+
+    // Adds a stroke as it is, or in pieces if its strands have colors that change on the way.
+    void _addColored(const std::vector<InkPoint>& run, Stroke stroke, Strokes* strokes) const
+    {
+        const size_t count = run.size();
+        std::vector<GfVec3f> colors;
+        for (const InkPoint& ink : run)
+            if (const std::optional<GfVec3f> color =
+                    _jobs[size_t(ink.job)].instance->lineColorAt(size_t(ink.strand), double(ink.along)))
+                colors.push_back(*color);
+        if (colors.size() != count)
+        {
+            strokes->strokes.push_back(stroke);
+            return;
+        }
+        // Sums up to each point: strands beside each other may have colors of their own.
+        std::vector<GfVec3d> sums(count + 1, GfVec3d(0.0));
+        for (size_t i = 0; i < count; ++i)
+            sums[i + 1] = sums[i] + GfVec3d(colors[i]);
+        const auto meanOf = [&](size_t from, size_t to) { return GfVec3f((sums[to] - sums[from]) / double(to - from)); };
+        for (size_t i = 0; i < count; ++i)
+            colors[i] = meanOf(i > size_t(kColorEvened) ? i - size_t(kColorEvened) : 0, std::min(i + size_t(kColorEvened) + 1, count));
+        const auto isOther = [](const GfVec3f& a, const GfVec3f& b) {
+            float most = 0.0f;
+            for (int c = 0; c < 3; ++c)
+                most = std::max(most, std::abs(std::sqrt(std::max(a[c], 0.0f)) - std::sqrt(std::max(b[c], 0.0f))));
+            return most > kColorStep;
+        };
+        std::vector<size_t> cuts{0};
+        for (size_t i = 1; i + 1 < count; ++i)
+            if (isOther(colors[i], colors[cuts.back()]))
+                cuts.push_back(i);
+        cuts.push_back(count - 1);
+        // Each has points of its own.
+        const std::vector<StrokePoint> points(strokes->points.begin() + std::ptrdiff_t(stroke.begin), strokes->points.end());
+        strokes->points.resize(stroke.begin);
+        for (size_t c = 0; c + 1 < cuts.size(); ++c)
+        {
+            Stroke piece = stroke;
+            piece.color = colors[(cuts[c] + cuts[c + 1]) / 2];
+            if (cuts.size() > 2)
+            {
+                piece.closed = false;
+                piece.ends[0] = c > 0 || stroke.closed ? kEndCut : stroke.ends[0];
+                piece.ends[1] = c + 2 < cuts.size() || stroke.closed ? kEndCut : stroke.ends[1];
+            }
+            piece.begin = strokes->points.size();
+            strokes->points.insert(strokes->points.end(), points.begin() + std::ptrdiff_t(cuts[c]),
+                                   points.begin() + std::ptrdiff_t(cuts[c + 1]) + 1);
+            piece.end = strokes->points.size();
+            strokes->strokes.push_back(piece);
+        }
     }
 
     const Scene& _scene;
@@ -855,6 +919,7 @@ bool addHairFlow(const Scene& scene, const Frame& frame, const std::function<boo
         if (!styles->draws(style))
             continue;
         Job job;
+        job.instance = &instance;
         job.strands = instance.strands;
         job.look = &placement.look;
         job.guides = placement.guides.get();

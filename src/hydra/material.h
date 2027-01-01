@@ -30,7 +30,13 @@ public:
         bool isMirror = false;
         usdcc_npr::ClearMaterial clear;
         usdcc_npr::ColorMaterial color;
+        // The primvar that has the color of each strand of hair, and whether it is how much light they take away.
+        TfToken strands;
+        bool isAbsorption = false;
     };
+
+    // The color of hair that takes so much light away.
+    static GfVec3f ColorOfAbsorption(GfVec3f const& absorption);
 
 private:
     friend void HdUsdccNprDirtyUnreadMaterials(HdRenderIndex& index);

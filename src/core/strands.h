@@ -8,6 +8,7 @@
 #include <pxr/base/gf/range3d.h>
 #include <pxr/base/gf/vec3f.h>
 #include <pxr/base/tf/token.h>
+#include <pxr/usd/sdf/path.h>
 
 #include <cstddef>
 #include <cstdint>
@@ -123,6 +124,19 @@ struct StrandLook
     // All strands together hide those of the far side, also where none is drawn: the end of such a strand still shows
     // this far behind the nearest strand, as a part of its own length. 0 lets everything show.
     float coat = 0.25f;
+    // Whether lines have the color of their strands in place of that of their style, and how much of its light: as light
+    // as the strands they would not be seen over a picture of them.
+    bool hasStrandColor = false;
+    float shade = 0.3f;
+};
+
+// The colors of strands, linear: so many of each, evenly along its length, or a single one for all.
+struct StrandColors
+{
+    size_t each = 1;
+    std::vector<pxr::GfVec3f> colors;
+    // `along`: from 0 where the strand starts to 1. There has to be a color.
+    pxr::GfVec3f at(size_t strand, double along) const;
 };
 
 // With `kAuto`, prims with more strands than this have a choice drawn.
@@ -138,6 +152,11 @@ struct StrandPlacement
     pxr::TfToken renderTag;
     StrandLook look;
     std::shared_ptr<const HairGuides> guides;  // for kFlow. Without them it has its border only
+    // For lines in the color of the strands: what the curves themselves say, or null, and whether that is what their
+    // material asks them for. Else the color of the material goes before it, if that is a single one.
+    std::shared_ptr<const StrandColors> colors;
+    bool areColorsOfMaterial = false;
+    pxr::SdfPath material;
 };
 
 }  // namespace usdcc_npr

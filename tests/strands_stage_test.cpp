@@ -5,7 +5,11 @@
 #include <pxr/usd/usdGeom/basisCurves.h>
 #include <pxr/usd/usdGeom/pointInstancer.h>
 #include <pxr/usd/usdGeom/sphere.h>
+#include <pxr/usd/usdGeom/primvarsAPI.h>
 #include <pxr/usd/usdGeom/xform.h>
+#include <pxr/usd/usdShade/material.h>
+#include <pxr/usd/usdShade/materialBindingAPI.h>
+#include <pxr/usd/usdShade/shader.h>
 
 #include <map>
 #include <set>
@@ -353,6 +357,96 @@ void testFlow()
     check(viewport.render().color == bare.color, "hair that cannot be seen hides nothing");
 }
 
+// Lines in the color of their strands: from the curves, or from their material.
+void testColors()
+{
+    const UsdStageRefPtr stage = newStage();
+    const UsdPrim world = UsdGeomXform::Define(stage, SdfPath("/World")).GetPrim();
+    UsdGeomBasisCurves wires = addWires(stage, "/World/Wires");
+    Viewport viewport(stage, kCamera);
+    const Result plain = viewport.render();
+    // The color on a wire, as the picture has it: of the pixel with the most ink there.
+    const auto colorAt = [](const Result& result, double y) {
+        GfVec4f most(0.0f);
+        for (int row = pixelOf(y) - 2; row <= pixelOf(y) + 2; ++row)
+        {
+            const float* const color = &result.color[4 * at(pixelOf(1.0), row)];
+            if (color[3] > most[3])
+                most = GfVec4f(color[0], color[1], color[2], color[3]);
+        }
+        return most[3] > 0.0f ? GfVec3f(most[0], most[1], most[2]) / most[3] : GfVec3f(-1.0f);
+    };
+    const auto isAt = [&](const Result& result, double y, const GfVec3f& color) {
+        const GfVec3f found = colorAt(result, y);
+        const bool isIt = (found - color).GetLength() < 0.02f;
+        if (!isIt)
+            std::printf("  at %g: %g %g %g\n", y, double(found[0]), double(found[1]), double(found[2]));
+        return isIt;
+    };
+    const GfVec3f black(0.0f), red(0.8f, 0, 0), green(0, 0.6f, 0), blue(0, 0, 1);
+
+    UsdGeomPrimvar const shown = wires.CreateDisplayColorPrimvar(UsdGeomTokens->uniform);
+    shown.Set(VtVec3fArray{red, green, blue});
+    check(viewport.render().color == plain.color, "a displayColor alone changes nothing");
+    // Said above the curves.
+    say(world, "npr:strands:color", SdfValueTypeNames->Token, TfToken("own"));
+    say(world, "npr:strands:shade", SdfValueTypeNames->Float, 1.0f);
+    Result result = viewport.render();
+    check(isAt(result, -2, red) && isAt(result, 0, green) && isAt(result, 2, blue), "each wire has its own color");
+    say(world, "npr:strands:shade", SdfValueTypeNames->Float, 0.5f);
+    result = viewport.render();
+    check(isAt(result, -2, red * 0.5f) && isAt(result, 2, blue * 0.5f), "and half of its light");
+    say(world, "npr:strands:shade", SdfValueTypeNames->Float, 1.0f);
+    shown.Set(VtVec3fArray{green, red, blue});
+    result = viewport.render();
+    check(isAt(result, -2, green) && isAt(result, 0, red), "a change of the colors shows");
+
+    // A plain surface has a color, which goes first.
+    UsdShadeMaterial const plastic = UsdShadeMaterial::Define(stage, SdfPath("/World/Plastic"));
+    UsdShadeShader surface = UsdShadeShader::Define(stage, SdfPath("/World/Plastic/Surface"));
+    surface.CreateIdAttr(VtValue(TfToken("UsdPreviewSurface")));
+    UsdShadeInput const diffuse = surface.CreateInput(TfToken("diffuseColor"), SdfValueTypeNames->Color3f);
+    diffuse.Set(blue);
+    plastic.CreateSurfaceOutput().ConnectToSource(surface.CreateOutput(TfToken("surface"), SdfValueTypeNames->Token));
+    UsdShadeMaterialBindingAPI const binding = UsdShadeMaterialBindingAPI::Apply(wires.GetPrim());
+    binding.Bind(plastic);
+    result = viewport.render();
+    check(isAt(result, -2, blue) && isAt(result, 0, blue), "that of a material goes first");
+    diffuse.Set(red);
+    check(isAt(viewport.render(), 2, red), "and a change of it shows");
+
+    // Hair says how much light it takes away, for all strands or for each.
+    UsdShadeMaterial const fiber = UsdShadeMaterial::Define(stage, SdfPath("/World/Fiber"));
+    UsdShadeShader bsdf = UsdShadeShader::Define(stage, SdfPath("/World/Fiber/Bsdf"));
+    bsdf.CreateIdAttr(VtValue(TfToken("ND_chiang_hair_bsdf")));
+    UsdShadeInput const absorption = bsdf.CreateInput(TfToken("absorption_coefficient"), SdfValueTypeNames->Vector3f);
+    absorption.Set(GfVec3f(0.0f, 0.04f, 9.0f));
+    UsdShadeShader top = UsdShadeShader::Define(stage, SdfPath("/World/Fiber/Surface"));
+    top.CreateIdAttr(VtValue(TfToken("ND_surface")));
+    top.CreateInput(TfToken("bsdf"), SdfValueTypeNames->Token)
+        .ConnectToSource(bsdf.CreateOutput(TfToken("out"), SdfValueTypeNames->Token));
+    fiber.CreateSurfaceOutput(TfToken("mtlx")).ConnectToSource(top.CreateOutput(TfToken("out"), SdfValueTypeNames->Token));
+    binding.Bind(fiber);
+    // Nothing taken away is white, and the more the darker.
+    check(isAt(viewport.render(), 0, GfVec3f(1.0f, std::exp(-5.9f * 0.2f), 0.0f)), "hair has the color that it lets through");
+
+    UsdShadeShader reader = UsdShadeShader::Define(stage, SdfPath("/World/Fiber/Reader"));
+    reader.CreateIdAttr(VtValue(TfToken("ND_geompropvalue_vector3")));
+    reader.CreateInput(TfToken("geomprop"), SdfValueTypeNames->String).Set(std::string("absorption"));
+    absorption.ConnectToSource(reader.CreateOutput(TfToken("out"), SdfValueTypeNames->Vector3f));
+    UsdGeomPrimvarsAPI(wires)
+        .CreatePrimvar(TfToken("absorption"), SdfValueTypeNames->Vector3fArray, UsdGeomTokens->uniform)
+        .Set(VtVec3fArray{GfVec3f(0, 9, 9), GfVec3f(9, 0, 9), GfVec3f(9, 9, 0)});
+    result = viewport.render();
+    check(isAt(result, -2, GfVec3f(1, 0, 0)) && isAt(result, 0, GfVec3f(0, 1, 0)) && isAt(result, 2, GfVec3f(0, 0, 1)),
+          "or each strand its own");
+    Viewport fresh(stage, kCamera);
+    check(fresh.render().color == result.color, "as in a viewport that starts there");
+
+    say(world, "npr:strands:color", SdfValueTypeNames->Token, TfToken("style"));
+    check(isAt(viewport.render(), 0, black) && viewport.render().color == plain.color, "and back to the color of the style");
+}
+
 // What the renderer says about the curves of a stage, and how long the second picture takes. Not a test:
 // `strands_stage_test file <stage> <camera>`.
 void tellAbout(const char* file, const char* camera)
@@ -385,7 +479,7 @@ int main(int argc, char** argv)
     method = argc > 2 ? argv[2] : "rounding";
     const std::map<std::string, void (*)()> cases = {
         {"wires", testWires}, {"curves", testCurves}, {"fur", testFur}, {"instances", testInstances},
-        {"flow", testFlow}};
+        {"flow", testFlow},   {"colors", testColors}};
     const auto found = argc > 1 ? cases.find(argv[1]) : cases.end();
     if (found == cases.end())
     {

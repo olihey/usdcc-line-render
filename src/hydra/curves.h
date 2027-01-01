@@ -2,12 +2,15 @@
 #pragma once
 
 #include "hydra/lineStyle.h"
+#include "hydra/renderParam.h"
+
 #include "core/strands.h"
 
 #include <pxr/pxr.h>
 #include <pxr/imaging/hd/basisCurves.h>
 
 #include <memory>
+#include <optional>
 
 PXR_NAMESPACE_OPEN_SCOPE
 
@@ -33,6 +36,8 @@ private:
     void _Read(HdSceneDelegate* sceneDelegate, bool sameTopology);
     // Finds the guides of long hair where it is at rest, unless it has them.
     void _FindGuides(HdSceneDelegate* sceneDelegate);
+    // Finds the color of each strand for lines in it, unless it has them.
+    void _SyncColors(HdSceneDelegate* sceneDelegate, HdRenderParam* renderParam, HdDirtyBits dirtyBits);
     // Hands the scene what it is and where, or takes it out if there is nothing.
     void _Place(HdRenderParam* renderParam);
 
@@ -40,6 +45,7 @@ private:
     usdcc_npr::StrandPlacement _placement;
     usdcc_npr::StyleBinding _styles;  // of this prim and those above it, not of its instances
     VtVec3fArray _points, _rest;      // as read, and where they were at rest when the guides were found
+    std::optional<HdUsdccNprRenderParam::Coordinates> _askedColors;  // what their material said when colors were read
     bool _isSynced = false;
 };
 

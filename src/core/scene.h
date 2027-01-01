@@ -57,6 +57,9 @@ struct ColorMaterial
     std::function<std::shared_ptr<const ColorMap>()> loadMap = nullptr;
     pxr::TfToken coordinates = {};  // the name of those by which the map lies on a mesh
     pxr::GfVec2d fallback{0.0};     // where on the map all of a mesh is that has none
+    // What it says to lines in the color of strands: a single color, or else whether `load` has the mean of a texture.
+    std::optional<pxr::GfVec3f> ofStrands = {};
+    bool hasMean = false;
 };
 
 // The color of a part of a mesh.
@@ -218,6 +221,11 @@ struct StrandsInstance
     const Strands* strands = nullptr;
     const StrandPlacement* placement = nullptr;
     int index = 0;  // among the instances of its curves
+    // For lines in the color of their strands: that of all of them, unless each has its own in the placement.
+    std::optional<pxr::GfVec3f> color = {};
+
+    // What a line on a strand is drawn with, or nothing for the color of its style.
+    std::optional<pxr::GfVec3f> lineColorAt(size_t strand, double along) const;
 };
 
 class Scene
@@ -369,6 +377,7 @@ private:
     void _findClear(const std::vector<Entry*>& shown, const Frame& frame);
     // Says which color the parts of those of these meshes have whose marks go by it.
     void _findColors(const std::vector<Entry*>& shown);
+    void _findStrandColors();
     // Finds the borders of what is cut out of these meshes, whose instances must be there.
     void _findCutLines(const std::vector<Entry*>& shown);
     // Makes the maps of these materials, unless they are there.

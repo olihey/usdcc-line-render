@@ -506,7 +506,7 @@ void Scene::applyEdits()
     if (!_colorEdits.empty())
     {
         for (auto& [id, material] : _colorEdits)
-            if (material.load || material.color != GfVec3f(1.0f))
+            if (material.load || material.ofStrands || material.color != GfVec3f(1.0f))
                 _colorMaterials[id] = std::move(material);
             else
                 _colorMaterials.erase(id);
@@ -786,6 +786,40 @@ void Scene::_findClear(const std::vector<Entry*>& shown, const Frame& frame)
             entry->clear = parts;
         _hasClear = isAsked;
         entry->glass = std::move(parts);
+    }
+}
+
+std::optional<GfVec3f> StrandsInstance::lineColorAt(size_t strand, double along) const
+{
+    if (!placement->look.hasStrandColor)
+        return std::nullopt;
+    if (color)
+        return *color * placement->look.shade;
+    if (placement->colors && !placement->colors->colors.empty())
+        return placement->colors->at(strand, along) * placement->look.shade;
+    return std::nullopt;
+}
+
+void Scene::_findStrandColors()
+{
+    for (StrandsInstance& instance : _strandInstances)
+    {
+        instance.color.reset();
+        const StrandPlacement& placement = *instance.placement;
+        if (!placement.look.hasStrandColor || (placement.colors && placement.areColorsOfMaterial))
+            continue;
+        const auto found = _colorMaterials.find(placement.material);
+        if (found == _colorMaterials.end())
+            continue;
+        const ColorMaterial& material = found->second;
+        instance.color = material.ofStrands;
+        // A texture counts with its mean, and the colors of the strands are better than that.
+        if (instance.color || placement.colors || !material.hasMean)
+            continue;
+        const auto known = _colors.find(material.key);
+        instance.color = known != _colors.end() ? known->second : material.load();
+        if (instance.color)
+            _colors[material.key] = *instance.color;
     }
 }
 
@@ -1072,6 +1106,7 @@ bool Scene::commit(const Frame& frame, const std::function<bool()>& cancelled)
     }
     _findClear(shown, frame);
     _findColors(shown);
+    _findStrandColors();
 
     if (_top)
         rtcReleaseScene(_top);

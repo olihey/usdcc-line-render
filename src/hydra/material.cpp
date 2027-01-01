@@ -20,6 +20,7 @@
 #include <pxr/imaging/hd/tokens.h>
 
 #include <algorithm>
+#include <cmath>
 #include <map>
 #include <optional>
 #include <string>
@@ -583,6 +584,7 @@ usdcc_npr::ColorMaterial readColor(HdMaterialNetworkSchema const& network, HdMat
     }
     color.key = texture.Key();
     color.load = [texture] { return texture.LoadMean(); };
+    color.hasMean = true;
     if (HdUsdccNprTexture const* const place = texture.Place())
     {
         color.loadMap = [texture] { return texture.LoadMap(); };
@@ -590,6 +592,86 @@ usdcc_npr::ColorMaterial readColor(HdMaterialNetworkSchema const& network, HdMat
         color.fallback = GfVec2d(place->fallback);
     }
     return color;
+}
+
+// The color of the strands that a material is on.
+struct StrandColor
+{
+    std::optional<GfVec3f> color;  // of all of them
+    TfToken primvar;               // or what has that of each
+    bool isAbsorption = false;
+};
+
+std::string nameOf(HdMaterialNodeSchema const& node)
+{
+    HdTokenDataSourceHandle const identifier = node ? node.GetNodeIdentifier() : nullptr;
+    return identifier ? identifier->GetTypedValue(0.0f).GetString() : std::string();
+}
+
+// The primvar that an input is read from, or nothing.
+TfToken primvarOf(HdMaterialNetworkSchema const& network, HdMaterialNodeSchema const& node, const char* input)
+{
+    HdMaterialNodeSchema const above = aboveOf(network, node, input);
+    const std::string name = nameOf(above);
+    const bool isUsd = name == "UsdPrimvarReader_float3" || name == "ND_UsdPrimvarReader_vector3";
+    if (!isUsd && name != "ND_geompropvalue_color3" && name != "ND_geompropvalue_vector3")
+        return {};
+    HdMaterialNodeParameterContainerSchema const parameters = above.GetParameters();
+    HdMaterialNodeParameterSchema const parameter =
+        parameters ? parameters.Get(TfToken(isUsd ? "varname" : "geomprop")) : HdMaterialNodeParameterSchema(nullptr);
+    HdSampledDataSourceHandle const source = parameter ? parameter.GetValue() : nullptr;
+    const VtValue said = source ? source->GetValue(0.0f) : VtValue();
+    return said.IsHolding<std::string>() ? TfToken(said.UncheckedGet<std::string>()) : said.GetWithDefault<TfToken>();
+}
+
+// How much light hair takes away, as the nodes of MaterialX say it.
+StrandColor absorptionOf(HdMaterialNetworkSchema const& network, HdMaterialNodeSchema const& hair)
+{
+    const char* const input = "absorption_coefficient";
+    const Inputs in(hair);
+    if (std::optional<GfVec3f> const absorption = in.get<GfVec3f>(input, GfVec3f(0.0f)))
+        return {HdUsdccNprMaterial::ColorOfAbsorption(*absorption), {}};
+    if (const TfToken primvar = primvarOf(network, hair, input); !primvar.IsEmpty())
+        return {std::nullopt, primvar, true};
+    HdMaterialNodeSchema const above = aboveOf(network, hair, input);
+    const std::string name = nameOf(above);
+    const Inputs from(above ? above : HdMaterialNodeSchema(nullptr));
+    if (name == "ND_chiang_hair_absorption_from_color")
+        return {from.get<GfVec3f>("color", GfVec3f(1.0f)), primvarOf(network, above, "color")};
+    if (name != "ND_deon_hair_absorption_from_melanin")
+        return {};
+    // See mx_deon_hair_absorption_from_melanin() of MaterialX.
+    std::optional<float> const amount = from.get<float>("melanin_concentration", 0.25f),
+                               redness = from.get<float>("melanin_redness", 0.5f);
+    std::optional<GfVec3f> const dark = from.get<GfVec3f>("eumelanin_color", GfVec3f(0.657704f, 0.498077f, 0.254107f)),
+                                 red = from.get<GfVec3f>("pheomelanin_color", GfVec3f(0.829444f, 0.67032f, 0.349938f));
+    if (!amount || !redness || !dark || !red)
+        return {};
+    const float melanin = -std::log(std::max(1.0f - *amount, 0.0001f));
+    GfVec3f absorption;
+    for (int i = 0; i < 3; ++i)
+        absorption[i] = -melanin * ((1.0f - *redness) * std::log(std::max((*dark)[i], 1e-4f)) +
+                                    *redness * std::log(std::max((*red)[i], 1e-4f)));
+    return {HdUsdccNprMaterial::ColorOfAbsorption(absorption), {}};
+}
+
+StrandColor readStrandColor(HdMaterialNetworkSchema const& network, HdMaterialNodeSchema const& surface)
+{
+    std::string const shader = nameOf(surface);
+    if (shader == "ND_surface")
+    {
+        HdMaterialNodeSchema const hair = aboveOf(network, surface, "bsdf");
+        return nameOf(hair) == "ND_chiang_hair_bsdf" ? absorptionOf(network, hair) : StrandColor();
+    }
+    for (const char* const input : {"diffuseColor", "base_color", "emission_color"})
+        if (const TfToken primvar = primvarOf(network, surface, input); !primvar.IsEmpty())
+            return {std::nullopt, primvar};
+    std::string unused;
+    std::optional<ColorSum> const sum = colorOf(network, surface, 0, &unused);
+    if (!sum)
+        return {};
+    const HdUsdccNprColorTexture texture{*sum};
+    return texture.hasTexture() ? StrandColor() : StrandColor{texture.Color(), {}};
 }
 
 // What a material says. From any thread: it only reads the scene.
@@ -607,8 +689,13 @@ HdUsdccNprMaterial::Told ReadMaterial(HdSceneIndexBaseRefPtr const& scene, SdfPa
         look = lookOf(network);
     }
     usdcc_npr::ColorMaterial color;
+    StrandColor strands;
     if (look)
+    {
         color = readColor(network, surfaceOf(network), id);
+        strands = readStrandColor(network, surfaceOf(network));
+        color.ofStrands = strands.color;
+    }
     else
         look = Look();
     usdcc_npr::ClearMaterial clear;
@@ -631,10 +718,20 @@ HdUsdccNprMaterial::Told ReadMaterial(HdSceneIndexBaseRefPtr const& scene, SdfPa
             return texture ? texture->Load() : nullptr;
         };
     }
-    return {look->isMirror, std::move(clear), std::move(color)};
+    return {look->isMirror, std::move(clear), std::move(color), strands.primvar, strands.isAbsorption};
 }
 
 }  // namespace
+
+GfVec3f HdUsdccNprMaterial::ColorOfAbsorption(GfVec3f const& absorption)
+{
+    // That of much hair together (Chiang et al. 2016), for hair that is about as rough across as it is by itself.
+    constexpr float kLong = 5.9f;
+    GfVec3f color;
+    for (int i = 0; i < 3; ++i)
+        color[i] = std::exp(-kLong * std::sqrt(std::max(absorption[i], 0.0f)));
+    return color;
+}
 
 void HdUsdccNprMaterial::_ReadAhead(HdRenderIndex& index)
 {
@@ -681,7 +778,7 @@ void HdUsdccNprMaterial::Sync(HdSceneDelegate* sceneDelegate, HdRenderParam* ren
     Told told = std::move(*_ahead);
     _ahead.reset();
     param->CountReadMaterial();
-    param->SetCoordinates(GetId(), {told.clear.coordinates, told.color.coordinates});
+    param->SetCoordinates(GetId(), {told.clear.coordinates, told.color.coordinates, told.strands, told.isAbsorption});
     usdcc_npr::Scene* const edits = param->EditScene();
     edits->setMirrorMaterial(GetId(), told.isMirror);
     edits->setClearMaterial(GetId(), std::move(told.clear));

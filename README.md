@@ -1105,6 +1105,8 @@ What a prim says goes for all curves below it, unless one says otherwise.
 | `npr:strands:spacing` | 6 | Pixels from one chosen strand to the next where all of them are wanted, in a picture as high as the [reference height](#picture-size). Smaller is more strands |
 | `npr:strands:shadow` | 0.8 | How many strands are chosen where it is dark, against those at the rim. With 0 there are only those at the rim |
 | `npr:strands:coat` | 0.25 | How far behind the nearest strand the end of one from the far side still shows, as a part of its own length. With 0 only surfaces hide strands |
+| `npr:strands:color` | `style` | The color of the lines: that of their style, or with `own` [that of the strands](#the-color-of-the-strands) |
+| `npr:strands:shade` | 0.3 | With `own`, how much of the strands' light lines have. With 1 they are as light as the strands, and with 0 black |
 
 - They are authored lines: `npr:style` on the prim or above it is their style, `npr:authored:style` goes before it, and the settings
   for authored lines count. A style [by hand](#lines-by-hand), a pencil or a brush draws them as it draws other lines.
@@ -1151,15 +1153,7 @@ def BasisCurves "Hair"
 ```
 
 The lines lie on the strands that a render shows, so they go well over a picture of another renderer, as in the lower row. Black is
-hard on light hair there. A style of its own for the hair, a bit thinner and in a dark tone of it, looks better:
-
-```usda
-def LineStyle "Hair"
-{
-    float npr:width = 1.3
-    color3f npr:color = (0.11, 0.022, 0.004)
-}
-```
+hard on light hair there. Lines in [the color of the strands](#the-color-of-the-strands), and a bit thinner, look better.
 
 - `npr:strands:spacing` is how much room lines have, and `npr:strands:shadow` how many there are along the flow where it is dark. With
   0 there are only the border and the edges of locks. `npr:strands:coat` does nothing.
@@ -1173,6 +1167,32 @@ def LineStyle "Hair"
 - The light is that of marks, `npr:marks:light`. It shades hair by the way the strands go. Shadows that something throws on the
   hair add no lines.
 - `auto` never takes `flow`. It is worth a try for fur as well: the creatures above have it.
+
+### The color of the strands
+
+With `npr:strands:color = "own"` lines have the color of their strands in place of that of their style, however strands are drawn.
+It may be said on any prim above them, so that each groom below gets its own:
+
+![Three tresses and a striped creature: lines in a dark tone of each over a render, and in its full color alone](docs/hair_color.jpg)
+
+```usda
+over "Grooms"
+{
+    token npr:strands = "flow"
+    token npr:strands:color = "own"
+    float npr:strands:shade = 0.3
+}
+```
+
+The left side has a shade of 0.3, and the right side 1.
+
+- The color is what the material says, if that is a single one or a primvar with one for each strand. Hair of MaterialX
+  (`chiang_hair_bsdf`) says how much light it takes away instead, and the color is what it lets through.
+- Else it is the `displayColor` of the curves, which may change from strand to strand and along them. Without it a texture of the
+  material counts with its mean. If there is nothing, lines keep the color of their style.
+- A line of long hair changes its color on the way, as its strands do. So does the border. A line of the other looks has a single
+  color, that of the middle of its strand.
+- The light of the scene changes nothing: it is the color of the hair, not of the render.
 - A gap in the hair has a border unless it is small, less than about 100 pixels around.
 - A close-up shows fewer lines for its size, as there are no more than 2,000 strands to draw them on.
 - It takes about as long as `chosen`, up to twice as long where hair fills the picture: 0.14 s at 1920 by 1080 for 11,652 strands. The

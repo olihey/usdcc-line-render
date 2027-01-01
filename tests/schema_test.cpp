@@ -311,7 +311,9 @@ void testDefaults()
               strands.draw == usdcc_npr::StrandLook::Draw::kAuto &&
               fallback("LineStrandsAPI", "npr:strands:spacing") == VtValue(strands.spacing) &&
               fallback("LineStrandsAPI", "npr:strands:shadow") == VtValue(strands.shadow) &&
-              fallback("LineStrandsAPI", "npr:strands:coat") == VtValue(strands.coat),
+              fallback("LineStrandsAPI", "npr:strands:coat") == VtValue(strands.coat) &&
+              fallback("LineStrandsAPI", "npr:strands:color") == VtValue(_style->style) && !strands.hasStrandColor &&
+              fallback("LineStrandsAPI", "npr:strands:shade") == VtValue(strands.shade),
           "of strands");
     check(fallback("LineFurAPI", "npr:fur") == VtValue(_style->none) && !usdcc_npr::FurEdits().grows() &&
               fallback("LineFurAPI", "npr:fur:length") == VtValue(0.0f) &&
