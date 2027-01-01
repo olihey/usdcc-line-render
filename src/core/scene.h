@@ -4,6 +4,7 @@
 
 #include "core/curvature.h"
 #include "core/clearMap.h"
+#include "core/colorMap.h"
 #include "core/cutOut.h"
 #include "core/frame.h"
 #include "core/intersection.h"
@@ -43,13 +44,26 @@ struct ClearPart
     int least = 0;  // the first level of the map that has not too many values on the mesh
 };
 
-// The color of a material, linear, for marks and paint. A texture counts with its mean.
+// The color of a material, linear, for marks and paint. For marks a texture counts with its mean.
 struct ColorMaterial
 {
     pxr::GfVec3f color = pxr::GfVec3f(1.0f);
     // Null if that color is all. Else it says the color, or nothing if it can't. It is only called when a frame needs it.
     std::function<std::optional<pxr::GfVec3f>()> load;
     std::string key;  // the same for those that say the same
+    // The color from place to place, for paint. Null if the material has no texture, or several that can't be looked up
+    // together, and then paint has the one color too. What it gives counts as white if it is null.
+    std::function<std::shared_ptr<const ColorMap>()> loadMap = nullptr;
+    pxr::TfToken coordinates = {};  // the name of those by which the map lies on a mesh
+    pxr::GfVec2d fallback{0.0};     // where on the map all of a mesh is that has none
+};
+
+// The color of a part of a mesh.
+struct ColorPart
+{
+    pxr::GfVec3f color = pxr::GfVec3f(1.0f);
+    std::shared_ptr<const ColorMap> map;        // null if that color is all
+    const pxr::GfVec2f* coordinates = nullptr;  // of the corners of all the mesh's triangles, with a map
 };
 
 // One placed mesh.
@@ -67,7 +81,7 @@ struct Instance
     const std::vector<ClearPart>* glass = nullptr;
     bool shades = true;  // whether it throws a shadow, for what goes by the light: see Scene::shaded()
     // The colors of the parts of its mesh, in the order of `clear`. Null if all of it is white, or nothing asks.
-    const std::vector<pxr::GfVec3f>* colors = nullptr;
+    const std::vector<ColorPart>* colors = nullptr;
     // 2 to the power of it are the pixels along a unit of the mesh's space where it is closest. Only if one of its
     // parts has a map.
     double pixels = 0.0;
@@ -112,11 +126,18 @@ inline float luminanceOf(const pxr::GfVec3f& color)
     return 0.2126f * color[0] + 0.7152f * color[1] + 0.0722f * color[2];
 }
 
-// The color of a triangle's material, linear.
-inline pxr::GfVec3f colorOf(const Instance& instance, int triangle)
+// The color of the part a triangle is of, or null if it is white.
+inline const ColorPart* colorPartOf(const Instance& instance, int triangle)
 {
     const size_t part = instance.colors ? partOf(instance, triangle) : 0;
-    return instance.colors && part < instance.colors->size() ? (*instance.colors)[part] : pxr::GfVec3f(1.0f);
+    return instance.colors && part < instance.colors->size() ? &(*instance.colors)[part] : nullptr;
+}
+
+// The one color of a triangle's material, linear.
+inline pxr::GfVec3f colorOf(const Instance& instance, int triangle)
+{
+    const ColorPart* const part = colorPartOf(instance, triangle);
+    return part ? part->color : pxr::GfVec3f(1.0f);
 }
 
 // The level of its map that an instance is seen with.
@@ -289,7 +310,7 @@ private:
         std::vector<char> flatParts;
         std::vector<Flat> flats;
         std::vector<ClearPart> clear, glass;  // see Instance
-        std::vector<pxr::GfVec3f> colors;     // the same
+        std::vector<ColorPart> colors;        // the same
         // The finenesses of its maps, and of which geometry they are.
         uint64_t finenessOf = 0;
         std::vector<std::pair<std::shared_ptr<const ClearMap>, ClearPart>> finenesses;
@@ -324,7 +345,7 @@ private:
     // Says which parts of these meshes are clear, if the frame asks for the lines behind them or for marks, whose light
     // goes through. They must be built.
     void _findClear(const std::vector<Entry*>& shown, const Frame& frame);
-    // Says how bright the parts of those of these meshes are whose marks go by it.
+    // Says which color the parts of those of these meshes have whose marks go by it.
     void _findColors(const std::vector<Entry*>& shown);
     // Finds the borders of what is cut out of these meshes, whose instances must be there.
     void _findCutLines(const std::vector<Entry*>& shown);
@@ -350,6 +371,7 @@ private:
     std::map<std::string, std::shared_ptr<const ClearMap>> _maps;  // by their keys. Null where nothing shows through
     std::map<pxr::SdfPath, ColorMaterial> _colorEdits, _colorMaterials;
     std::map<std::string, pxr::GfVec3f> _colors;  // by the keys of those that have to be loaded
+    std::map<std::string, std::shared_ptr<const ColorMap>> _colorMaps;  // the same. Null where one could not be
     bool _hasClear = false;
     std::vector<Mirror> _mirrors;
     std::string _leftOutMirrors;

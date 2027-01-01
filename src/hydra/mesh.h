@@ -72,7 +72,7 @@ private:
     std::shared_ptr<const usdcc_npr::RoundShape> _shape;  // null unless it was one
     std::shared_ptr<usdcc_npr::SubdivisionTopology> _subdivision;  // null unless it is one
     bool _isBuilt = false;
-    bool _hasMarks = false;  // as of the last time that it was visible
+    bool _hasMarks = false, _hasPaint = false;  // as of the last time that it was visible
     bool _isRestRead = false, _isRestMissed = false;  // whether it was asked for, and could not be told
     usdcc_npr::MirrorSource _mirror;
     std::optional<float> _transmission;  // see usdcc_npr::Placement

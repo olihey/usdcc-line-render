@@ -238,6 +238,16 @@ void HdUsdccNprRenderPass::_Execute(HdRenderPassStateSharedPtr const& renderPass
         return;
     }
     _wasUnread = false;
+    // And for meshes that have been read before a material said which texture coordinates it needs.
+    if (_renderParam->TakeMissingCoordinates())
+    {
+        HdUsdccNprDirtyPlacements(*GetRenderIndex());
+        _sceneVersion = -1;
+        for (HdRenderPassAovBinding const& binding : aovBindings)
+            if (binding.renderBuffer)
+                static_cast<HdUsdccNprRenderBuffer*>(binding.renderBuffer)->SetConverged(false);
+        return;
+    }
     for (HdUsdccNprSvgFile& file : files)
         file.frame.settings = frame.settings;
 

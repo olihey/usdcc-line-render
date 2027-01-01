@@ -426,7 +426,7 @@ std::optional<Look> lookOf(HdMaterialNetworkSchema const& network)
 }
 
 // The color of a surface, as a sum of products of its textures.
-using ColorSum = std::vector<HdUsdccNprMeanTexture::Term>;
+using ColorSum = std::vector<HdUsdccNprColorTexture::Term>;
 
 GfVec3f atLeastNothing(GfVec3f const& color)
 {
@@ -434,9 +434,9 @@ GfVec3f atLeastNothing(GfVec3f const& color)
 }
 
 // So much of one: a number, or a texture that says it.
-ColorSum partOf(ColorSum color, float number, HdUsdccNprMeanTexture::Factor const* factor)
+ColorSum partOf(ColorSum color, float number, HdUsdccNprColorTexture::Factor const* factor)
 {
-    for (HdUsdccNprMeanTexture::Term& term : color)
+    for (HdUsdccNprColorTexture::Term& term : color)
     {
         term.weight *= number;
         if (factor)
@@ -446,7 +446,7 @@ ColorSum partOf(ColorSum color, float number, HdUsdccNprMeanTexture::Factor cons
 }
 
 // The one of an input. A number is a grey. Nothing if it can't be told, and `problem` says why.
-std::optional<HdUsdccNprMeanTexture::Term> termOf(HdMaterialNetworkSchema const& network,
+std::optional<HdUsdccNprColorTexture::Term> termOf(HdMaterialNetworkSchema const& network,
                                                   HdMaterialNodeSchema const& node, Inputs const& in, const char* name,
                                                   float fallback, std::string* problem)
 {
@@ -457,16 +457,16 @@ std::optional<HdUsdccNprMeanTexture::Term> termOf(HdMaterialNetworkSchema const&
             color = GfVec3f(*number);
         if (!color || !std::isfinite((*color)[0]) || !std::isfinite((*color)[1]) || !std::isfinite((*color)[2]))
             return std::nullopt;
-        return HdUsdccNprMeanTexture::Term{atLeastNothing(*color), {}};
+        return HdUsdccNprColorTexture::Term{atLeastNothing(*color), {}};
     }
     std::optional<HdUsdccNprValue> const value = HdUsdccNprFollow(network, node, TfToken(name), problem);
     if (!value || value->parts.empty())
         return std::nullopt;
-    HdUsdccNprMeanTexture::Factor factor;
+    HdUsdccNprColorTexture::Factor factor;
     for (size_t i = 0; i < 3; ++i)
         factor.sums[i] = value->parts[value->parts.size() < 3 ? 0 : i];
     if (!value->texture)
-        return HdUsdccNprMeanTexture::Term{
+        return HdUsdccNprColorTexture::Term{
             atLeastNothing(GfVec3f(factor.sums[0][4], factor.sums[1][4], factor.sums[2][4])), {}};
     factor.texture = *value->texture;
     // The holes of a leaf are not seen. Most often they are in the same picture.
@@ -480,7 +480,7 @@ std::optional<HdUsdccNprMeanTexture::Term> termOf(HdMaterialNetworkSchema const&
             there->texture->liesAs(*value->texture))
             factor.presence = channelOf(*there);
     }
-    return HdUsdccNprMeanTexture::Term{GfVec3f(1.0f), {std::move(factor)}};
+    return HdUsdccNprColorTexture::Term{GfVec3f(1.0f), {std::move(factor)}};
 }
 
 // The color of a surface shader, or of several that are mixed. Nothing if it can't be told.
@@ -497,7 +497,7 @@ std::optional<ColorSum> colorOf(HdMaterialNetworkSchema const& network, HdMateri
     {
         if (depth >= kMostMixes)
             return std::nullopt;
-        std::optional<HdUsdccNprMeanTexture::Term> const amount = term("mix", 0.0f);
+        std::optional<HdUsdccNprColorTexture::Term> const amount = term("mix", 0.0f);
         if (!amount)
             return std::nullopt;
         const float number = std::min(amount->weight[0], 1.0f);
@@ -511,7 +511,7 @@ std::optional<ColorSum> colorOf(HdMaterialNetworkSchema const& network, HdMateri
         std::optional<ColorSum> const first = surface("bg"), second = surface("fg");
         if (!first || !second)
             return std::nullopt;
-        HdUsdccNprMeanTexture::Factor const* const factor = hasTexture ? &amount->factors[0] : nullptr;
+        HdUsdccNprColorTexture::Factor const* const factor = hasTexture ? &amount->factors[0] : nullptr;
         // All of the first one without so much of it, and as much of the second one.
         ColorSum result = *first;
         for (ColorSum const& part : {partOf(*first, -number, factor), partOf(*second, number, factor)})
@@ -520,25 +520,25 @@ std::optional<ColorSum> colorOf(HdMaterialNetworkSchema const& network, HdMateri
         return result.size() <= kMostTerms ? std::optional<ColorSum>(std::move(result)) : std::nullopt;
     }
     const auto product = [&](const char* amount, const char* color, float fallback) -> std::optional<ColorSum> {
-        std::optional<HdUsdccNprMeanTexture::Term> const a = term(amount, 1.0f), b = term(color, fallback);
+        std::optional<HdUsdccNprColorTexture::Term> const a = term(amount, 1.0f), b = term(color, fallback);
         // Nothing of something unknown is nothing.
         if ((a && a->weight == GfVec3f(0.0f)) || (b && b->weight == GfVec3f(0.0f)))
             return ColorSum{{GfVec3f(0.0f), {}}};
         if (!a || !b)
             return std::nullopt;
-        HdUsdccNprMeanTexture::Term both{GfCompMult(a->weight, b->weight), a->factors};
+        HdUsdccNprColorTexture::Term both{GfCompMult(a->weight, b->weight), a->factors};
         both.factors.insert(both.factors.end(), b->factors.begin(), b->factors.end());
         return ColorSum{std::move(both)};
     };
     if (shader == "UsdPreviewSurface" || startsWith(shader, "ND_UsdPreviewSurface_surfaceshader"))
     {
-        std::optional<HdUsdccNprMeanTexture::Term> const diffuse = term("diffuseColor", 0.18f);
+        std::optional<HdUsdccNprColorTexture::Term> const diffuse = term("diffuseColor", 0.18f);
         if (!diffuse)
             return std::nullopt;
         ColorSum result = {*diffuse};
         // There a metal has no other color.
         if (in.get<int>("useSpecularWorkflow", 0).value_or(0) == 1)
-            if (std::optional<HdUsdccNprMeanTexture::Term> const specular = term("specularColor", 0.0f))
+            if (std::optional<HdUsdccNprColorTexture::Term> const specular = term("specularColor", 0.0f))
                 result.push_back(*specular);
         return result;
     }
@@ -575,14 +575,20 @@ usdcc_npr::ColorMaterial readColor(HdMaterialNetworkSchema const& network, HdMat
         };
         return color;
     }
-    const HdUsdccNprMeanTexture mean{*sum};
-    if (!mean.hasTexture())
+    const HdUsdccNprColorTexture texture{*sum};
+    if (!texture.hasTexture())
     {
-        color.color = mean.Color();
+        color.color = texture.Color();
         return color;
     }
-    color.key = mean.Key();
-    color.load = [mean] { return mean.Load(); };
+    color.key = texture.Key();
+    color.load = [texture] { return texture.LoadMean(); };
+    if (HdUsdccNprTexture const* const place = texture.Place())
+    {
+        color.loadMap = [texture] { return texture.LoadMap(); };
+        color.coordinates = place->coordinates;
+        color.fallback = GfVec2d(place->fallback);
+    }
     return color;
 }
 
@@ -675,9 +681,7 @@ void HdUsdccNprMaterial::Sync(HdSceneDelegate* sceneDelegate, HdRenderParam* ren
     Told told = std::move(*_ahead);
     _ahead.reset();
     param->CountReadMaterial();
-    // Meshes have been read without the coordinates that it needs now.
-    if (param->SetCoordinates(GetId(), told.clear.coordinates))
-        HdUsdccNprDirtyPlacements(sceneDelegate->GetRenderIndex());
+    param->SetCoordinates(GetId(), {told.clear.coordinates, told.color.coordinates});
     usdcc_npr::Scene* const edits = param->EditScene();
     edits->setMirrorMaterial(GetId(), told.isMirror);
     edits->setClearMaterial(GetId(), std::move(told.clear));
@@ -701,7 +705,7 @@ void HdUsdccNprMaterial::Finalize(HdRenderParam* renderParam)
     edits->setMirrorMaterial(GetId(), false);
     edits->setClearMaterial(GetId(), 0.0f);
     edits->setColorMaterial(GetId(), {});
-    static_cast<HdUsdccNprRenderParam*>(renderParam)->SetCoordinates(GetId(), TfToken());
+    static_cast<HdUsdccNprRenderParam*>(renderParam)->SetCoordinates(GetId(), {});
 }
 
 PXR_NAMESPACE_CLOSE_SCOPE

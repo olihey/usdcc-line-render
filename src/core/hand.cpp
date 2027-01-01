@@ -142,14 +142,14 @@ private:
         size_t stroke, point;
     };
 
-    // The lines that can pass in front of others. Hidden ones do not.
+    // The lines that can pass in front of others. Hidden ones do not, and paint is no line.
     void _findPieces()
     {
         std::vector<Box> boxes;
         for (size_t s = 0; s < _in.strokes.size(); ++s)
         {
             const Stroke& stroke = _in.strokes[s];
-            if (!_styles.draws(stroke.style) || StyleTable::isHidden(stroke.style))
+            if (stroke.isFilling || !_styles.draws(stroke.style) || StyleTable::isHidden(stroke.style))
                 continue;
             for (size_t p = stroke.begin; p + 1 < stroke.end; ++p)
             {

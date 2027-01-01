@@ -2,6 +2,7 @@
 #pragma once
 
 #include "core/clearMap.h"
+#include "core/colorMap.h"
 
 #include <pxr/pxr.h>
 #include <pxr/base/gf/vec2f.h>
@@ -70,9 +71,8 @@ struct HdUsdccNprClearTexture
     std::shared_ptr<const usdcc_npr::ClearMap> Load() const;
 };
 
-// A sum of products of colors between 0 and 1, as one linear color for all of a surface. Each texture counts with its
-// mean, so the mean of a product is taken for the product of the means.
-struct HdUsdccNprMeanTexture
+// A sum of products of colors between 0 and 1, which is the linear color of a surface.
+struct HdUsdccNprColorTexture
 {
     struct Factor
     {
@@ -94,8 +94,13 @@ struct HdUsdccNprMeanTexture
     GfVec3f Color() const;
     // Different for any two that differ, and for an image that has changed.
     std::string Key() const;
-    // Nothing, with a warning, if an image can't be read.
-    std::optional<GfVec3f> Load() const;
+    // One color for all of the surface. Each texture counts with its mean, so the mean of a product is taken for the
+    // product of the means. Nothing, with a warning, if an image can't be read.
+    std::optional<GfVec3f> LoadMean() const;
+    // The texture whose place on a surface is that of all others, or null if there is none or they lie differently.
+    HdUsdccNprTexture const* Place() const;
+    // The color from place to place, if there is such a texture. Null, with a warning, if an image can't be read.
+    std::shared_ptr<const usdcc_npr::ColorMap> LoadMap() const;
 };
 
 PXR_NAMESPACE_CLOSE_SCOPE

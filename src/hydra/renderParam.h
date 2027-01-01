@@ -88,30 +88,41 @@ public:
     }
     int GetFrameStyleVersion() const { return _frameStyleVersion.load(); }
 
-    // The texture coordinates that a material asks its meshes for, or an empty name for none. True if meshes must be
-    // read again, as one has asked for this material and got another answer.
-    bool SetCoordinates(SdfPath const& material, TfToken const& name)
+    // The names of the texture coordinates that a material asks its meshes for, empty for none.
+    struct Coordinates
+    {
+        TfToken clear, color;  // for how clear it is, and for its color, which only painted meshes need
+        bool isEmpty() const { return clear.IsEmpty() && color.IsEmpty(); }
+        bool operator==(Coordinates const& other) const { return clear == other.clear && color == other.color; }
+    };
+    void SetCoordinates(SdfPath const& material, Coordinates const& names)
     {
         std::lock_guard<std::mutex> lock(_coordinatesMutex);
         const auto found = _coordinates.find(material);
-        if ((found == _coordinates.end() ? TfToken() : found->second) == name)
-            return false;
-        if (name.IsEmpty())
+        const Coordinates before = found == _coordinates.end() ? Coordinates() : found->second;
+        if (before == names)
+            return;
+        if (names.isEmpty())
             _coordinates.erase(found);
         else
-            _coordinates[material] = name;
+            _coordinates[material] = names;
         // Those that are there already do no harm.
-        if (name.IsEmpty() || !_asked.count(material))
-            return false;
+        const bool isMore = (names.clear != before.clear && !names.clear.IsEmpty()) ||
+                            (names.color != before.color && !names.color.IsEmpty());
+        if (!isMore || !_asked.count(material))
+            return;
         _asked.clear();
-        return true;
+        _areCoordinatesMissing = true;
     }
-    TfToken GetCoordinates(SdfPath const& material)
+    // Whether meshes must be read again, as one has asked for a material and it has got another answer since. It is only
+    // said once. While Hydra syncs the scene nothing may tell it that something has changed, so the next pass does.
+    bool TakeMissingCoordinates() { return _areCoordinatesMissing.exchange(false); }
+    Coordinates GetCoordinates(SdfPath const& material)
     {
         std::lock_guard<std::mutex> lock(_coordinatesMutex);
         _asked.insert(material);
         const auto found = _coordinates.find(material);
-        return found == _coordinates.end() ? TfToken() : found->second;
+        return found == _coordinates.end() ? Coordinates() : found->second;
     }
 
 private:
@@ -125,7 +136,8 @@ private:
     mutable std::mutex _frameStylesMutex;
     std::map<SdfPath, VtDictionary> _frameStyles;
     std::mutex _coordinatesMutex;
-    std::map<SdfPath, TfToken> _coordinates;  // by material
+    std::atomic<bool> _areCoordinatesMissing{false};
+    std::map<SdfPath, Coordinates> _coordinates;  // by material
     std::set<SdfPath> _asked;                 // the materials that meshes have been read with
 };
 

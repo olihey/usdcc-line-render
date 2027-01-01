@@ -95,6 +95,11 @@ constexpr float kBrushTone[kBrushes] = {0.0f, 0.06f, 0.16f}, kBrushEnd[kBrushes]
 constexpr float kBrushChance[kBrushes] = {1.0f, 0.25f, 0.04f};
 // A stroke ends where the tone is so much off the one it began with, or where an edge is this sharp, by its cosine.
 constexpr float kStrokeTone = 0.16f, kStrokeEdge = 0.8f;
+// Or where the color of a texture is so much off. As much as one of them calls for smaller brushes as the other does.
+constexpr float kStrokeColor = 0.16f;
+// How wide the part of a texture is that a brush mixes its color from, as a part of its own width, and how wide the place
+// is that the ground has one color of, as a part of the spacing. Below strokes little of it is seen.
+constexpr float kColorWidth = 0.5f, kGroundColor = 0.8f, kGroundBelow = 3.0f;
 // Strokes do not come and go at once. One grows while there gets to be this much more room than it needs, and while what calls
 // for its brush gets from this much less to as much more than it takes.
 constexpr float kStrokeGrows = 1.3f, kCallGrows = 0.6f;
@@ -1450,15 +1455,83 @@ private:
         }
     }
 
-    // The color of what a pixel sees, before any light falls on it.
-    GfVec3f _colorAt(size_t pixel) const
+    // The texture that says the color of what a pixel sees, or null.
+    const ColorPart* _textureAt(size_t pixel) const
+    {
+        const SurfaceTone::Place& place = _tone.places[pixel];
+        const Look& look = *_lookOfInstance[size_t(place.instance)];
+        if (look.pigment || look.material <= 0.0f)
+            return nullptr;
+        const ColorPart* const part = colorPartOf(_scene.instances()[size_t(place.instance)], place.triangle);
+        return part && part->map ? part : nullptr;
+    }
+
+    // The color of what a pixel sees, before any light falls on it. That of a texture is mixed from what is so many pixels
+    // around it.
+    GfVec3f _colorAt(size_t pixel, float width) const
     {
         const SurfaceTone::Place& place = _tone.places[pixel];
         const Look& look = *_lookOfInstance[size_t(place.instance)];
         if (look.pigment)
             return *look.pigment;
-        const GfVec3f color = colorOf(_scene.instances()[size_t(place.instance)], place.triangle);
+        const ColorPart* const texture = _textureAt(pixel);
+        const GfVec3f color = texture ? _onTexture(pixel, *texture, width, [&](const GfVec2d& where, double values) {
+                                            return texture->map->at(where, values);
+                                        })
+                                      : colorOf(_scene.instances()[size_t(place.instance)], place.triangle);
+        return _shared(color, look);
+    }
+    // As much of a color as the material counts.
+    static GfVec3f _shared(const GfVec3f& color, const Look& look)
+    {
         return GfVec3f(1.0f) + (color - GfVec3f(1.0f)) * look.material;
+    }
+
+    // What `read` says of the place on a texture that a pixel sees, and of how many of its values so many pixels are wide.
+    template <class Read>
+    GfVec3f _onTexture(size_t pixel, const ColorPart& texture, float width, Read&& read) const
+    {
+        const SurfaceTone::Place& place = _tone.places[pixel];
+        const Instance& instance = _scene.instances()[size_t(place.instance)];
+        const GfVec3i& corners = instance.mesh->triangles()[size_t(place.triangle)];
+        const GfVec3d a = instance.point(corners[0]), u = instance.point(corners[1]) - a, v = instance.point(corners[2]) - a;
+        const GfVec3d world = instance.transform.Transform(GfVec3d(place.own)), normal = GfCross(u, v);
+        const double area2 = normal.GetLengthSq();
+        if (!(area2 > 0.0))
+            return texture.map->mean();
+        const double second = std::clamp(GfDot(GfCross(world - a, v), normal) / area2, 0.0, 1.0);
+        const double third = std::clamp(GfDot(GfCross(u, world - a), normal) / area2, 0.0, 1.0);
+        const GfVec2f* const at = texture.coordinates + 3 * size_t(place.triangle);
+        const GfVec2d first(at[0]), alongU = GfVec2d(at[1]) - first, alongV = GfVec2d(at[2]) - first;
+        // How many values of the texture are in a pixel, from the side as from the front.
+        GfVec3d right, up;
+        _stepsAt(int(pixel % size_t(_tone.width)), int(pixel / size_t(_tone.width)), world, &right, &up);
+        const double onMap = std::abs(alongU[0] * alongV[1] - alongU[1] * alongV[0]) * texture.map->density();
+        const double values = onMap / std::sqrt(area2) * GfCross(right, up).GetLength();
+        return read(first + alongU * second + alongV * third, std::sqrt(values) * double(width));
+    }
+
+    // The one of the few colors of the ground that what a pixel sees has.
+    GfVec3f _groundColorAt(size_t pixel) const
+    {
+        const ColorPart* const texture = _textureAt(pixel);
+        if (!texture)
+            return _colorAt(pixel, 0.0f);
+        const Look& look = *_lookOfInstance[size_t(_tone.places[pixel].instance)];
+        const float width = (look.hasStrokes ? kGroundBelow : kGroundColor) * look.spacing;
+        const GfVec3f color = _onTexture(pixel, *texture, width, [&](const GfVec2d& place, double values) {
+            return texture->map->mostAt(place, values);
+        });
+        return _shared(color, look);
+    }
+
+    // Whether the material has another color on the other one of two triangles beside each other. Where a texture changes its
+    // color is no border: that is for strokes to find.
+    bool _isOtherColor(size_t one, size_t other) const
+    {
+        const ColorPart* const a = _textureAt(one);
+        const ColorPart* const b = _textureAt(other);
+        return a || b ? !a || !b || a->map != b->map : _colorAt(one, 0.0f) != _colorAt(other, 0.0f);
     }
 
     // That in a light from 0 to 1, as painters mix it: shadows are cool, light is warm, and nothing is quite black.
@@ -1523,7 +1596,7 @@ private:
                         const SurfaceTone::Place& other = _tone.at(x + dx, y + dy);
                         isIn = isIn && _goesOn(x, y, x + dx, y + dy) && GfDot(own.normal, other.normal) > kPaintEdge &&
                                (own.triangle == other.triangle ||
-                                _colorAt(_indexOf(x, y)) == _colorAt(_indexOf(x + dx, y + dy)));
+                                !_isOtherColor(_indexOf(x, y), _indexOf(x + dx, y + dy)));
                     }
                     inside.set(x, y) = isIn ? 1.0f : -1.0f;
                 }
@@ -1542,6 +1615,13 @@ private:
             std::vector<size_t> pixels;
             GfVec2i low{std::numeric_limits<int>::max()}, high{-1};
         };
+        std::vector<GfVec3f> own(_tone.places.size());
+        if (!_forRows(_tone.height, cancelled, [&](int y) {
+                for (int x = 0; x < _tone.width; ++x)
+                    if (const Look* const look = _lookOf(x, y); look && look->hasGround)
+                        own[_indexOf(x, y)] = _groundColorAt(_indexOf(x, y));
+            }))
+            return false;
         std::map<std::array<float, 3>, Color> colors;
         Color* last = nullptr;
         for (int y = 0; y < _tone.height; ++y)
@@ -1550,7 +1630,7 @@ private:
                 const Look* const look = _lookOf(x, y);
                 if (!look || !look->hasGround)
                     continue;
-                const GfVec3f color = _colorAt(_indexOf(x, y));
+                const GfVec3f& color = own[_indexOf(x, y)];
                 if (!last || last->color != color)
                 {
                     last = &colors[{color[0], color[1], color[2]}];
@@ -1665,17 +1745,20 @@ private:
         std::vector<GfVec2f> points;
         std::vector<size_t> pixels;  // that each point is in
         float width = 0.0f, light = 0.0f;
+        GfVec3f color{1.0f};
     };
 
-    // The mean light below a round brush, and the least and the most of it.
+    // The mean light below a round brush, the least and the most of it, and how much the color of a texture changes there.
     struct Below
     {
-        float mean = 0.0f, least = 1.0f, most = 0.0f;
+        float mean = 0.0f, least = 1.0f, most = 0.0f, color = 0.0f;
     };
-    Below _belowBrush(const Field& tone, const Spot& spot, float radius) const
+    Below _belowBrush(const Field& tone, const Spot& spot, float radius, bool hasColor = false) const
     {
         Below below;
         float count = 0.0f;
+        const ColorPart* const texture = hasColor ? _textureAt(spot.pixel) : nullptr;
+        const GfVec3f middle = texture ? _colorAt(spot.pixel, radius) : GfVec3f(0.0f);
         for (int j = -2; j <= 2; ++j)
             for (int i = -2; i <= 2; ++i)
             {
@@ -1687,6 +1770,10 @@ private:
                 below.least = std::min(below.least, light);
                 below.most = std::max(below.most, light);
                 count += 1.0f;
+                if (!texture)
+                    continue;
+                if (const ColorPart* const other = _textureAt(_indexOf(at[0], at[1])); other && other->map == texture->map)
+                    below.color = std::max(below.color, differenceOf(_colorAt(_indexOf(at[0], at[1]), radius), middle));
             }
         if (count == 0.0f)
             below.mean = below.least = below.most = 1.0f - tone.values[spot.pixel];
@@ -1715,14 +1802,15 @@ private:
         {
             if (detail <= 0.0f)
                 return stroke;
-            const Below wide = _belowBrush(tone, spot, 0.7f * width);
+            const Below wide = _belowBrush(tone, spot, 0.7f * width, true);
             // 1 for the usual one.
             const float more = detail / kUsualMarkDetail;
             const float chances = std::pow(detail, std::log(kBrushChance[brush]) / std::log(kUsualMarkDetail));
             if (chance(2u) >= chances)
             {
                 const auto called = [](float much) { return smoothly(1.0f - kCallGrows, 1.0f + kCallGrows, much); };
-                const float byTone = called((wide.most - wide.least) * more / kBrushTone[brush]);
+                const float change = std::max(wide.most - wide.least, wide.color * kStrokeTone / kStrokeColor);
+                const float byTone = called(change * more / kBrushTone[brush]);
                 const float byEnd = 1.0f - called(free / (kBrushEnd[brush] * std::min(more, 1.0f) * whole));
                 grown *= 1.0f - (1.0f - byTone) * (1.0f - byEnd);
             }
@@ -1732,6 +1820,9 @@ private:
         if (width < 0.12f * whole)
             return stroke;
         const float light = _belowBrush(tone, spot, 0.25f * width).mean;
+        const float mixed = kColorWidth * whole;
+        const ColorPart* const texture = _textureAt(spot.pixel);
+        stroke.color = _colorAt(spot.pixel, mixed);
         GfVec2f first = _wayAt(spot.pixel);
         const float turn = kWayVariety * (2.0f * chance(3u) - 1.0f), c = std::cos(turn), s = std::sin(turn);
         first = GfVec2f(first[0] * c - first[1] * s, first[0] * s + first[1] * c) * (chance(4u) < 0.5f ? -1.0f : 1.0f);
@@ -1746,8 +1837,14 @@ private:
             size_t at = spot.pixel;
             // How far inside of where it may go it is.
             const auto spare = [&](size_t pixel, bool isFirst) {
-                return std::min((room.values[pixel] - least) / least,
-                                isFirst ? 1.0f : (kStrokeTone - std::abs(1.0f - tone.values[pixel] - light)) / kStrokeTone);
+                const float inside = (room.values[pixel] - least) / least;
+                if (isFirst)
+                    return std::min(inside, 1.0f);
+                const float byTone = (kStrokeTone - std::abs(1.0f - tone.values[pixel] - light)) / kStrokeTone;
+                if (!texture)
+                    return std::min(inside, byTone);
+                const float off = differenceOf(_colorAt(pixel, mixed), stroke.color);
+                return std::min({inside, byTone, (kStrokeColor - off) / kStrokeColor});
             };
             float spareHere = spare(at, true);
             for (int i = 0; float(i) < steps; ++i)
@@ -1842,7 +1939,8 @@ private:
         const GfVec3f hues[kHues] = {GfVec3f(1.0f), GfVec3f(1.12f, 0.98f, 0.86f), GfVec3f(0.9f, 1.0f, 1.14f),
                                      GfVec3f(1.08f, 1.06f, 1.02f)};
         const GfVec3f hue = hues[std::min(int(unitOf(spot.id, 7u, 81u) * kHues), kHues - 1)];
-        const GfVec3f color = _colorAt(spot.pixel), lit = GfCompMult(_lit(color, dragged.light), hue);
+        const GfVec3f& color = dragged.color;
+        const GfVec3f lit = GfCompMult(_lit(color, dragged.light), hue);
         stroke.color = GfVec3f(std::min(lit[0], 1.0f), std::min(lit[1], 1.0f), std::min(lit[2], 1.0f));
         if (!look.hasMixColor)
             stroke.mixColor = _lit(color, std::min(dragged.light + 0.17f, 1.0f));

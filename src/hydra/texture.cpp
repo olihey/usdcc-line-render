@@ -1,5 +1,7 @@
 #include "hydra/texture.h"
 
+#include "core/halve.h"
+
 #include <pxr/base/gf/half.h>
 #include <pxr/base/gf/vec2f.h>
 #include <pxr/base/gf/vec3d.h>
@@ -563,6 +565,15 @@ std::optional<Picture> ReadPicture(HdUsdccNprChannel const& channel, const char*
     return pixels ? std::optional<Picture>(PictureOf(*pixels, channel.sum)) : std::nullopt;
 }
 
+// The value of a sum beyond the borders of a texture.
+float OutsideOf(HdUsdccNprTexture const& texture, Sum const& sum)
+{
+    float value = sum[4];
+    for (size_t k = 0; k < 4; ++k)
+        value += sum[k] * texture.outside[k];
+    return std::clamp(value, 0.0f, 1.0f);
+}
+
 // A picture with another size, between its pixels where it needs to be.
 void Resize(Picture* picture, int width, int height)
 {
@@ -661,10 +672,7 @@ std::shared_ptr<const usdcc_npr::ClearMap> HdUsdccNprClearTexture::Load() const
         width = std::max(width, picture->width);
         height = std::max(height, picture->height);
         pictures.push_back(std::move(*picture));
-        float value = channels[i].sum[4];
-        for (size_t k = 0; k < 4; ++k)
-            value += channels[i].sum[k] * channels[i].texture.outside[k];
-        outside[i] = std::clamp(value, 0.0f, 1.0f);
+        outside[i] = OutsideOf(channels[i].texture, channels[i].sum);
     }
     for (Picture& picture : pictures)
         Resize(&picture, width, height);
@@ -683,12 +691,12 @@ std::shared_ptr<const usdcc_npr::ClearMap> HdUsdccNprClearTexture::Load() const
     return std::make_shared<const usdcc_npr::ClearMap>(width, height, std::move(values), layout, by);
 }
 
-bool HdUsdccNprMeanTexture::hasTexture() const
+bool HdUsdccNprColorTexture::hasTexture() const
 {
     return std::any_of(terms.begin(), terms.end(), [](Term const& term) { return !term.factors.empty(); });
 }
 
-GfVec3f HdUsdccNprMeanTexture::Color() const
+GfVec3f HdUsdccNprColorTexture::Color() const
 {
     GfVec3f sum(0.0f);
     for (Term const& term : terms)
@@ -698,7 +706,7 @@ GfVec3f HdUsdccNprMeanTexture::Color() const
 
 namespace {
 
-std::string KeyOf(HdUsdccNprMeanTexture::Factor const& factor)
+std::string KeyOf(HdUsdccNprColorTexture::Factor const& factor)
 {
     std::string key;
     for (HdUsdccNprValue::Sum const& sum : factor.sums)
@@ -706,15 +714,16 @@ std::string KeyOf(HdUsdccNprMeanTexture::Factor const& factor)
     return key + (factor.presence ? "of " + KeyOf(*factor.presence) : std::string());
 }
 
+const char* const kCountsAsWhite = "It counts as white for marks on surfaces";
+
 // The mean color of what is there, or nothing if an image can't be read.
-std::optional<GfVec3d> MeanOf(HdUsdccNprMeanTexture::Factor const& factor)
+std::optional<GfVec3d> MeanOf(HdUsdccNprColorTexture::Factor const& factor)
 {
     // More pixels say no more of a mean.
     constexpr int kMostPixels = 512;
-    const char* const without = "It counts as white for marks on surfaces";
-    std::optional<Pixels> const pixels = ReadPixels(factor.texture, without, kMostPixels);
+    std::optional<Pixels> const pixels = ReadPixels(factor.texture, kCountsAsWhite, kMostPixels);
     std::optional<Picture> const there =
-        pixels && factor.presence ? ReadPicture(*factor.presence, without, kMostPixels) : std::nullopt;
+        pixels && factor.presence ? ReadPicture(*factor.presence, kCountsAsWhite, kMostPixels) : std::nullopt;
     if (!pixels || (factor.presence && !there))
         return std::nullopt;
     GfVec3d mean;
@@ -741,7 +750,7 @@ std::optional<GfVec3d> MeanOf(HdUsdccNprMeanTexture::Factor const& factor)
 
 }  // namespace
 
-std::string HdUsdccNprMeanTexture::Key() const
+std::string HdUsdccNprColorTexture::Key() const
 {
     std::string key;
     for (Term const& term : terms)
@@ -753,7 +762,7 @@ std::string HdUsdccNprMeanTexture::Key() const
     return key;
 }
 
-std::optional<GfVec3f> HdUsdccNprMeanTexture::Load() const
+std::optional<GfVec3f> HdUsdccNprColorTexture::LoadMean() const
 {
     std::map<std::string, GfVec3d> means;
     GfVec3d sum(0.0);
@@ -777,6 +786,142 @@ std::optional<GfVec3f> HdUsdccNprMeanTexture::Load() const
     }
     return GfVec3f(float(std::clamp(sum[0], 0.0, 1.0)), float(std::clamp(sum[1], 0.0, 1.0)),
                    float(std::clamp(sum[2], 0.0, 1.0)));
+}
+
+HdUsdccNprTexture const* HdUsdccNprColorTexture::Place() const
+{
+    HdUsdccNprTexture const* place = nullptr;
+    for (Term const& term : terms)
+        for (Factor const& factor : term.factors)
+        {
+            if (place && !place->liesAs(factor.texture))
+                return nullptr;
+            place = place ? place : &factor.texture;
+        }
+    return place;
+}
+
+namespace {
+
+// The color of a factor from place to place.
+struct Colors
+{
+    int width = 0, height = 0;
+    std::vector<GfVec3f> values;
+    GfVec3f outside{0.0f};
+};
+
+// A picture with no more pixels than that along a side.
+void Shrink(Picture* picture, int most)
+{
+    while (std::max(picture->width, picture->height) > most)
+    {
+        const int width = (picture->width + 1) / 2, height = (picture->height + 1) / 2;
+        picture->values = usdcc_npr::halve<double>(picture->values, picture->width, picture->height, width, height);
+        picture->width = width;
+        picture->height = height;
+    }
+}
+
+// Nothing if an image can't be read.
+std::optional<Colors> ColorsOf(HdUsdccNprColorTexture::Factor const& factor)
+{
+    // A brush is many pixels wide, so more would hardly be seen.
+    constexpr int kMostPixels = 1024;
+    std::optional<Pixels> const pixels = ReadPixels(factor.texture, kCountsAsWhite);
+    std::optional<Picture> there = pixels && factor.presence ? ReadPicture(*factor.presence, kCountsAsWhite) : std::nullopt;
+    if (!pixels || (factor.presence && !there))
+        return std::nullopt;
+    Colors colors;
+    for (size_t c = 0; c < 3; ++c)
+    {
+        colors.outside[c] = OutsideOf(factor.texture, factor.sums[c]);
+        if (c > 0 && factor.sums[c] == factor.sums[c - 1])
+        {
+            for (GfVec3f& value : colors.values)
+                value[c] = value[c - 1];
+            continue;
+        }
+        Picture picture = PictureOf(*pixels, factor.sums[c]);
+        if (there)
+            for (size_t i = 0; i < picture.values.size(); ++i)
+                picture.values[i] *= there->values[i];
+        Shrink(&picture, kMostPixels);
+        colors.width = picture.width;
+        colors.height = picture.height;
+        colors.values.resize(picture.values.size(), GfVec3f(0.0f));
+        for (size_t i = 0; i < colors.values.size(); ++i)
+            colors.values[i][c] = picture.values[i];
+    }
+    if (!there)
+        return colors;
+    // What is not there has the mean color of what is, so that a wide brush mixes nothing else into that.
+    Shrink(&*there, kMostPixels);
+    GfVec3d seen(0.0);
+    double all = 0.0;
+    for (size_t i = 0; i < colors.values.size(); ++i)
+    {
+        seen += GfVec3d(colors.values[i]);
+        all += double(there->values[i]);
+    }
+    const GfVec3f mean = all > 0.0 ? GfVec3f(seen / all) : GfVec3f(1.0f);
+    for (size_t i = 0; i < colors.values.size(); ++i)
+        colors.values[i] += mean * (1.0f - there->values[i]);
+    return colors;
+}
+
+}  // namespace
+
+std::shared_ptr<const usdcc_npr::ColorMap> HdUsdccNprColorTexture::LoadMap() const
+{
+    HdUsdccNprTexture const* const place = Place();
+    if (!place)
+        return nullptr;
+    std::map<std::string, Colors> known;
+    int width = 1, height = 1;
+    for (Term const& term : terms)
+        for (Factor const& factor : term.factors)
+        {
+            const auto [found, isNew] = known.emplace(KeyOf(factor), Colors());
+            if (!isNew)
+                continue;
+            std::optional<Colors> colors = ColorsOf(factor);
+            if (!colors)
+                return nullptr;
+            width = std::max(width, colors->width);
+            height = std::max(height, colors->height);
+            found->second = std::move(*colors);
+        }
+    std::vector<GfVec3f> sum(size_t(width) * size_t(height), GfVec3f(0.0f));
+    GfVec3f outside(0.0f);
+    for (Term const& term : terms)
+    {
+        std::vector<GfVec3f> product(sum.size(), term.weight);
+        GfVec3f beyond = term.weight;
+        for (Factor const& factor : term.factors)
+        {
+            Colors const& colors = known[KeyOf(factor)];
+            beyond = GfCompMult(beyond, colors.outside);
+            // They need not have the same size. The values of each are as large as those of the picture, or larger.
+            for (int y = 0; y < height; ++y)
+                for (int x = 0; x < width; ++x)
+                {
+                    const size_t fromX = size_t(x) * size_t(colors.width) / size_t(width);
+                    const size_t fromY = size_t(y) * size_t(colors.height) / size_t(height);
+                    GfVec3f& value = product[size_t(y) * size_t(width) + size_t(x)];
+                    value = GfCompMult(value, colors.values[fromY * size_t(colors.width) + fromX]);
+                }
+        }
+        for (size_t i = 0; i < sum.size(); ++i)
+            sum[i] += product[i];
+        outside += beyond;
+    }
+    const auto clamped = [](GfVec3f const& color) {
+        return GfVec3f(std::clamp(color[0], 0.0f, 1.0f), std::clamp(color[1], 0.0f, 1.0f), std::clamp(color[2], 0.0f, 1.0f));
+    };
+    for (GfVec3f& value : sum)
+        value = clamped(value);
+    return std::make_shared<const usdcc_npr::ColorMap>(width, height, std::move(sum), place->layout, clamped(outside));
 }
 
 PXR_NAMESPACE_CLOSE_SCOPE

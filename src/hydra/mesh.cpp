@@ -538,9 +538,10 @@ bool HdUsdccNprMesh::_SyncCoordinates(HdSceneDelegate* sceneDelegate, HdRenderPa
     HdUsdccNprRenderParam* const param = static_cast<HdUsdccNprRenderParam*>(renderParam);
     std::vector<TfToken> names;
     const auto ask = [&](SdfPath const& material) {
-        TfToken const name = param->GetCoordinates(material);
-        if (!name.IsEmpty() && std::find(names.begin(), names.end(), name) == names.end())
-            names.push_back(name);
+        HdUsdccNprRenderParam::Coordinates const asked = param->GetCoordinates(material);
+        for (TfToken const& name : {asked.clear, _hasPaint ? asked.color : TfToken()})
+            if (!name.IsEmpty() && std::find(names.begin(), names.end(), name) == names.end())
+                names.push_back(name);
     };
     // A round shape has none that go with its triangles.
     if (!_shape)
@@ -836,11 +837,13 @@ void HdUsdccNprMesh::Sync(HdSceneDelegate* sceneDelegate, HdRenderParam* renderP
             _placement.order = instancer->ComputeOrder(id);
             within = std::move(instances.transforms);
         }
-        _hasMarks = std::any_of(_placement.styles.begin(), _placement.styles.end(),
-                                [](usdcc_npr::StyleBinding const& binding) {
-                                    return binding.marks.marks.value_or(usdcc_npr::SurfaceMarks::kNone) !=
-                                           usdcc_npr::SurfaceMarks::kNone;
-                                });
+        _hasMarks = _hasPaint = false;
+        for (usdcc_npr::StyleBinding const& binding : _placement.styles)
+        {
+            const usdcc_npr::SurfaceMarks marks = binding.marks.marks.value_or(usdcc_npr::SurfaceMarks::kNone);
+            _hasMarks = _hasMarks || marks != usdcc_npr::SurfaceMarks::kNone;
+            _hasPaint = _hasPaint || marks == usdcc_npr::SurfaceMarks::kPaint;
+        }
     }
     _SyncGeometry(sceneDelegate, renderParam, *dirtyBits);
     _SyncMirror(sceneDelegate, *dirtyBits);

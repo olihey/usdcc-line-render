@@ -1639,6 +1639,159 @@ void testCalm()
 }
 
 // A preview has the same lines, with a tone from fewer rays.
+// A square with the coordinates of a texture, once all over it.
+MeshInput textured(float half, const TfToken& name)
+{
+    MeshInput input = sheet(half);
+    const GfVec2f corners[4] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+    TextureCoordinates coordinates;
+    coordinates.name = name;
+    for (const GfVec3i& triangle : input.triangles)
+        for (int k = 0; k < 3; ++k)
+            coordinates.corners.push_back(corners[triangle[k]]);
+    input.coordinates = {coordinates};
+    return input;
+}
+
+// Paint has the colors of a texture where they are.
+void testTexture()
+{
+    const SdfPath material("/Textured"), style("/Style");
+    const TfToken st("st");
+    const GfVec3f red(0.7f, 0.05f, 0.05f), blue(0.05f, 0.05f, 0.7f);
+    int maps = 0, means = 0;
+    // Columns of red and blue, so many of each.
+    const auto columns = [&](int count) {
+        ColorMaterial color;
+        color.key = "columns " + std::to_string(count);
+        color.load = [&means, red, blue] {
+            ++means;
+            return std::optional<GfVec3f>((red + blue) * 0.5f);
+        };
+        color.loadMap = [&maps, red, blue, count] {
+            ++maps;
+            std::vector<GfVec3f> values;
+            for (int y = 0; y < 256; ++y)
+                for (int x = 0; x < 256; ++x)
+                    values.push_back(x * 2 * count / 256 % 2 ? blue : red);
+            return std::make_shared<const ColorMap>(256, 256, std::move(values), ClearMap::Layout(), GfVec3f(0.0f));
+        };
+        color.coordinates = TfToken("st");
+        color.fallback = GfVec2d(0.25, 0.5);
+        return color;
+    };
+    const auto place = [&](Things* things, const MeshInput& input, const MarkEdits& marks, const ColorMaterial& color) {
+        const auto mesh = std::make_shared<Mesh>();
+        mesh->build(input);
+        Placement placement;
+        placement.instances = {GfMatrix4d(1.0)};
+        placement.styles = {{}};
+        placement.styles[0].marks = marks;
+        placement.instanceStyles = {0};
+        placement.mirror.material = material;
+        things->scene.setColorMaterial(material, color);
+        things->scene.setMesh(SdfPath("/Textured"), mesh, placement);
+        things->scene.applyEdits();
+    };
+    // How many pixels have the color of the other column, farther from a border than so many.
+    const auto wrongIn = [](const Image& image, int count, double beside) {
+        size_t wrong = 0;
+        for (int y = 0; y < image.height; ++y)
+            for (int x = 0; x < image.width; ++x)
+            {
+                const double at = (x + 0.5) * 2 * count / image.width, off = std::abs(at - std::round(at)) * image.width / (2 * count);
+                const float* const color = &image.color[4 * (size_t(y) * size_t(image.width) + size_t(x))];
+                wrong += off > beside && (color[0] > color[2]) != (int(at) % 2 == 0);
+            }
+        return double(wrong) / double(image.width * image.height);
+    };
+    const Frame lit = marksOnly(frameOf(400, 400), GfVec3d(0, 0, 1));
+    Things things;
+    place(&things, textured(2.0f, st), marked(), columns(1));
+    RenderStats calm, busy;
+    const Image two = draw(&things.scene, lit, &calm);
+    check(wrongIn(two, 1, 9.0) < 0.001, "each half has its own color: " + text(wrongIn(two, 1, 9.0)));
+    check(inkOf(two) > 0.999, "nothing is open");
+    check(maps == 1 && means == 0, "the texture is read once, and no mean is asked for");
+    place(&things, textured(2.0f, st), marked(), columns(6));
+    const Image many = draw(&things.scene, lit, &busy);
+    check(wrongIn(many, 6, 9.0) < 0.01, "so have narrow ones: " + text(wrongIn(many, 6, 9.0)));
+    check(busy.surfaceMarks > calm.surfaceMarks * 5 / 4, "smaller brushes come to where the color changes: " +
+                                                             std::to_string(busy.surfaceMarks) + " for " + std::to_string(calm.surfaceMarks));
+
+    // Columns that are far smaller than a brush are one color, and no noise.
+    place(&things, textured(2.0f, st), marked(), columns(128));
+    const Image fine = draw(&things.scene, lit, &busy);
+    size_t own = 0;
+    for (size_t i = 0; i < fine.color.size(); i += 4)
+        own += fine.color[i] > 3.0f * fine.color[i + 2] || fine.color[i + 2] > 3.0f * fine.color[i];
+    check(own == 0, "what is smaller than a brush is mixed: " + std::to_string(own));
+    check(busy.surfaceMarks < calm.surfaceMarks * 5 / 4, "and calls for no small ones");
+
+    // Flat areas have the few colors of the texture.
+    StyleEdits edits;
+    edits.medium = Medium::kWatercolor;
+    things.scene.setStyle(style, edits);
+    MarkEdits washed = marked();
+    washed.style = style;
+    place(&things, textured(2.0f, st), washed, columns(6));
+    const Image flat = draw(&things.scene, lit);
+    check(wrongIn(flat, 6, 3.0) < 0.001 && inkOf(flat) > 0.999, "so has watercolor: " + text(wrongIn(flat, 6, 3.0)));
+
+    // Without what it takes to look a place up.
+    const auto isAll = [&](const Image& image, bool isRed) {
+        const GfVec3f mean = meanOf(image, 0.9);
+        return isRed ? mean[0] > 4.0f * mean[2] : std::abs(mean[0] - mean[2]) < 0.3f * mean[0];
+    };
+    MeshInput bare = sheet(2.0f);
+    place(&things, bare, marked(), columns(1));
+    check(isAll(draw(&things.scene, lit), false), "it has the mean color with coordinates that can't be read");
+    bare.absentCoordinates = {st};
+    place(&things, bare, marked(), columns(1));
+    check(isAll(draw(&things.scene, lit), true), "and that of the material's own place without any");
+    ColorMaterial lost = columns(1);
+    lost.key = "lost";
+    lost.loadMap = [] { return std::shared_ptr<const ColorMap>(); };
+    place(&things, textured(2.0f, st), marked(), lost);
+    const GfVec3f white = meanOf(draw(&things.scene, lit), 0.9);
+    check(white[0] > 0.6f && white[1] > 0.6f && white[2] > 0.5f, "one that can't be read is white");
+    ColorMaterial apart = columns(1);
+    apart.key = "apart";
+    apart.loadMap = nullptr;
+    place(&things, textured(2.0f, st), marked(), apart);
+    check(isAll(draw(&things.scene, lit), false) && means == 1, "one without a map has its mean");
+
+    // Some of it, and none.
+    MarkEdits some = marked();
+    some.material = 0.0f;
+    place(&things, textured(2.0f, st), some, columns(1));
+    const GfVec3f plaster = meanOf(draw(&things.scene, lit), 0.9);
+    check(plaster[1] > 0.6f, "none of it is white");
+
+    // It stays on the object as the camera moves, and as evenly as paint of one color.
+    Things moving;
+    edits.medium = Medium::kOil;
+    edits.relief = edits.bristles = edits.mix = edits.runOut = 0.0f;
+    moving.scene.setStyle(style, edits);
+    MarkEdits marks = marked(7.0f);
+    marks.style = style;
+    place(&moving, textured(1.8f, st), marks, columns(4));
+    Frame frame = marksOnly(frameOf(400, 400, false));
+    frame.settings.markLight = GfVec3d(-1, 1, 1);
+    double turning = 0.0, nearing = 0.0;
+    for (int i = 0; i < 4; ++i)
+    {
+        turning = std::max(turning, changedOf(&moving, turned(frame, i * 0.25), turned(frame, i * 0.25 + 0.25)));
+        const auto closer = [&](int step) {
+            Frame moved = frame;
+            moved.view = frame.view * GfMatrix4d().SetTranslate(GfVec3d(0.0, 0.0, 0.03 * step));
+            return moved;
+        };
+        nearing = std::max(nearing, changedOf(&moving, closer(i), closer(i + 1)));
+    }
+    check(turning < 0.05 && nearing < 0.05, "little changes as the camera turns or gets closer: " + text(turning) + ", " + text(nearing));
+}
+
 void testPreview()
 {
     Things things;
@@ -1685,7 +1838,8 @@ int main(int argc, char** argv)
                                                      {"preview", testPreview}, {"dots", testDots},
                                                      {"pattern", testPattern}, {"bend", testBend},
                                                      {"strokes", testStrokes}, {"fill", testFill}, {"gap", testGap},
-                                                     {"paint", testPaint}, {"brushes", testBrushes}, {"calm", testCalm}};
+                                                     {"paint", testPaint}, {"brushes", testBrushes}, {"calm", testCalm},
+                                                     {"texture", testTexture}};
     const auto found = argc > 1 ? cases.find(argv[1]) : cases.end();
     if (found == cases.end())
     {
@@ -1697,7 +1851,7 @@ int main(int argc, char** argv)
         kind = SurfaceMarks::kDots;
     if (of == "strokes")
         kind = SurfaceMarks::kHatching;
-    if (of == "paint" || of == "brushes" || of == "calm")
+    if (of == "paint" || of == "brushes" || of == "calm" || of == "texture")
         kind = SurfaceMarks::kPaint;
     found->second();
     return failures == 0 ? 0 : 1;
