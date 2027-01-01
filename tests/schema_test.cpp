@@ -287,7 +287,8 @@ void testDefaults()
               fallback("LineMarksAPI", "npr:marks:spacing") == VtValue(usdcc_npr::kUsualMarkSpacing) &&
               fallback("LineMarksAPI", "npr:marks:axis") == VtValue(usdcc_npr::kUsualMarkAxis) &&
               fallback("LineMarksAPI", "npr:marks:shades") == VtValue(true) &&
-              fallback("LineMarksAPI", "npr:marks:material") == VtValue(usdcc_npr::kUsualMarkMaterial),
+              fallback("LineMarksAPI", "npr:marks:material") == VtValue(usdcc_npr::kUsualMarkMaterial) &&
+              fallback("LineMarksAPI", "npr:marks:fill") == VtValue(0.0f),
           "of marks on surfaces");
 
     // What the renderer tells a host. Colors are a text there, and tokens too.

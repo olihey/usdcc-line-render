@@ -187,6 +187,10 @@ struct LineStyle
     bool hasHandOf(const LineStyle& other) const;
 };
 
+// The same look without what a hand, a nib or the distance does to a line: strokes that fill an area side by side leave
+// nothing open between them.
+LineStyle steady(LineStyle look);
+
 // The parts of a style that someone chose. The rest comes from the style underneath.
 struct StyleEdits
 {
@@ -239,6 +243,7 @@ struct MarkEdits
     std::optional<pxr::GfVec3f> axis;
     std::optional<bool> shades;  // whether it throws shadows, for whatever has marks
     std::optional<float> material;  // how much a dark material makes the tone darker, from 0 to 1
+    std::optional<float> fill;  // how much of all tones is filled, from 0 to 1: with 0.4 the darkest four tenths
 
     MarkEdits over(const MarkEdits& above) const;
     bool operator<(const MarkEdits& other) const;

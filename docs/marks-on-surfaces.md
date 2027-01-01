@@ -55,6 +55,7 @@ In the schema `LineMarksAPI`, for any prim:
 | `npr:marks:spacing` | 9 | Pixels at the [reference height](../README.md#picture-size) from one line to the next. Where it is darkest strokes are 0.62 times as far apart, and dots half as far |
 | `npr:marks:axis` | (0.28, 0.9, 0.33) | The direction across the planes that cut the lines, in the space of the object |
 | `npr:marks:material` | 0.5 | How much a dark material makes the tone darker, from 0 for not at all to 1 |
+| `npr:marks:fill` | 0 | How much of all tones is [filled](#large-areas-of-black) with ink, from the darkest on |
 | `npr:marks:shades` | true | Whether the object throws shadows on what has marks |
 
 One on `RenderSettings`, in `LineSettingsAPI`:
@@ -192,6 +193,25 @@ endless dots. So no mesh has any now:
 - The darkest places have 40 % ink, and lines 86. More dots would grow together.
 - A dot that would lie over the border of its object is made smaller. In an SVG file each is a circle.
 
+### Large areas of black
+
+With `npr:marks:fill` all that is darker than 1 less that number is filled:
+
+1. The tone is smoothed over 6 pixels of a setting, along the rows and then the columns of pixels. That stops where a surface ends or has an
+   edge, so the corner of a house stays sharp.
+2. Objects with the same pen have one picture of numbers, so there is no seam where two of them meet.
+3. Areas and holes that are smaller than a square with 1.2 times the spacing to each side are left out.
+4. What is left is filled with strokes side by side along its border, as the shapes of smoke are. So any medium can fill it, and an SVG file has it, too.
+
+Lines get wider from 0.3 below that tone on, and beside an area all strokes are there, so they run into it. Well inside of it there are none.
+
+The tone is needed for a whole area and not only beside lines. It is found for every second pixel to each side first. The others have the mean
+of those around them if these are all well on one side of the border, and else their own. That takes half as long again as no area does, and looks
+the same: 0.08 s in place of 0.06 for the small scene, and 0.6 in place of 0.4 for the large one.
+
+In usdcc's viewport a turn of the camera in the large scene takes 0.22 s for each frame with lines alone, 0.38 s with engraved lines and 0.66 s with
+filled areas as well, with 1172 by 1386 pixels.
+
 ### What changes its shape
 
 A mesh that bends moves through the planes, and lines would swim over a figure that walks. The numbers therefore come from its
@@ -278,7 +298,8 @@ The code of the trial does not go in. It takes its settings from an environment 
   They follow a form better than planes do, on a face or a hand above all. It is a research step: directions have to be smoothed over the
   mesh, and lines kept evenly apart along them. A trial comes first. If the pictures are not clearly
   better it is not worth its price.
-- **Large areas of black** with lines only where they are needed. They take the same tone.
+- **Large areas of black.** Built, see [above](#large-areas-of-black). A thin line of paper where a dark form lies before another one
+  would keep both readable, as woodcuts have it.
 - **Strokes of paint** that fill a surface, spread as the dots are.
 - **Dots that stay even** on a ground seen from low down. They would have to go by the camera, and then they move.
 - Marks in mirrors and behind clear surfaces, lights of the stage, and textures in full.

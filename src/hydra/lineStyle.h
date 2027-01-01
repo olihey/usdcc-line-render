@@ -156,7 +156,8 @@ TF_DECLARE_PUBLIC_TOKENS(HdUsdccNprLineTokens, HDUSDCCNPR_LINE_TOKENS);
     ((marksSpacing, "marks:spacing")) \
     ((marksAxis, "marks:axis"))       \
     ((marksShades, "marks:shades"))   \
-    ((marksMaterial, "marks:material"))
+    ((marksMaterial, "marks:material")) \
+    ((marksFill, "marks:fill"))
 
 TF_DECLARE_PUBLIC_TOKENS(HdUsdccNprMarksTokens, HDUSDCCNPR_MARKS_TOKENS);
 

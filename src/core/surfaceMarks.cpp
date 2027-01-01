@@ -79,6 +79,18 @@ constexpr double kMostLines = 32.0;
 constexpr int kOrder = -1;
 // The most pixels that marks are looked for on, as a file of a large picture asks for many.
 constexpr double kMostPixels = 24e6;
+// Of what is filled, as parts of the setting for the spacing: the widest stroke, and the side of a square that is as large
+// as the smallest area or hole. Its thinnest stroke, and how far its tone is smoothed, in pixels of a setting.
+constexpr float kFillBrush = 2.5f;
+constexpr double kFillLeast = 1.2;
+constexpr float kFillEdge = 1.5f;
+// By how much two strokes overlap, as a part of the widest one. A medium other than ink is thin at its sides.
+constexpr float kFillOverlap = 0.1f, kSoftOverlap = 0.35f;
+constexpr double kFillSoft = 6.0;
+// How far from there a tone is for the pixels beside it to be on the same side.
+constexpr float kFillSure = 0.1f;
+// Between two points of its border, and how much of the tone below it has lines that get wider towards it.
+constexpr float kFillSpacing = 1.5f, kFeather = 0.3f, kStrokeFeather = 0.25f;
 
 // How an instance is engraved. Lengths are pixels of the finer picture.
 struct Look
@@ -95,6 +107,8 @@ struct Look
     GfMatrix4d toView;  // from there
     GfMatrix4d toWorld, fromWorld;
     double least = 0.0;  // of the distance between places that rounding does not make
+    float filledFrom = 2.0f;  // the tone from which on all is ink. Above 1 for none
+    bool isFilled() const { return filledFrom <= 1.0f; }
 };
 
 // What a pixel sees, as far as neighbours are compared: how far away it is, and how much more that gets from there to
@@ -311,13 +325,33 @@ public:
                 isBeside[_startOf(*crossing)] = isBeside[_endOf(*crossing)] = 1;
         for (const Spot& spot : spots)
             _forAround(spot.pixel, [&](size_t pixel) { isBeside[pixel] = 1; });
-        if (!findSurfaceTone(_scene, _fine, wanted, _frame.settings.markLight,
-                             _frame.settings.preview ? kPreviewToneRays : kToneRays, isBeside, cancelled, &_tone))
+        // An area can be anywhere.
+        const bool isFilled = std::any_of(_looks.begin(), _looks.end(), [](const auto& look) { return look.second.isFilled(); });
+        const auto findTone = [&](const std::vector<char>& where) {
+            return findSurfaceTone(_scene, _fine, wanted, _frame.settings.markLight,
+                                   _frame.settings.preview ? kPreviewToneRays : kToneRays, where, cancelled, &_tone);
+        };
+        if (isFilled && !_forRows(_tone.height, cancelled, [&](int y) {
+                for (int x = 0; x < _tone.width; ++x)
+                    if (const Look* const look = _lookOf(x, y); look && look->isFilled() && _isOnGrid(x, y))
+                        isBeside[_indexOf(x, y)] = 1;
+            }))
+            return false;
+        if (!findTone(isBeside))
+            return false;
+        // The others only where the border of an area may be.
+        if (isFilled)
+        {
+            std::vector<char> isOpen(isBeside.size(), 0);
+            if (!_forRows(_tone.height, cancelled, [&](int y) { _guess(y, isBeside, &isOpen); }) || !findTone(isOpen))
+                return false;
+        }
+        size_t line = strokes->strokes.empty() ? 0 : strokes->strokes.back().line + 1;
+        if (isFilled && !_fill(cancelled, &line, strokes))
             return false;
         std::vector<Strokes> marks(lines.size());
         if (!_forRows(int(lines.size()), cancelled, [&](int i) { _addLine(lines[size_t(i)], &marks[size_t(i)]); }))
             return false;
-        size_t line = strokes->strokes.empty() ? 0 : strokes->strokes.back().line + 1;
         for (const Strokes& some : marks)
         {
             const size_t first = strokes->points.size();
@@ -398,6 +432,8 @@ private:
             look.isOfDots = isOfDots;
             look.isOfStrokes = isOfStrokes;
             look.isCrossed = isCrossed;
+            if (const float fill = says.fill.value_or(0.0f); fill > 0.0f)
+                look.filledFrom = 1.0f - fill;
             look.layers = isOfDots ? 0 : 1 + int(isCrossed) + int(isOfStrokes);
             GfVec3d axis(says.axis.value_or(kUsualMarkAxis));
             if (!(axis.GetLength() > 0.0) || !std::isfinite(axis.GetLength()))
@@ -739,7 +775,13 @@ private:
     static float _shareOf(float dark, const Look& look, float first = kFirstTone)
     {
         const float tone = std::clamp(look.isOfLight ? 1.0f - dark : dark, 0.0f, 1.0f);
-        return tone < first ? 0.0f : std::pow(tone, 1.25f);
+        if (tone < first)
+            return 0.0f;
+        const float share = std::pow(tone, 1.25f);
+        if (!look.isFilled() || look.isOfDots)
+            return share;
+        // Lines grow together with what is filled, as a brush feathers the border of an area.
+        return share + (1.0f - share) * smoothly(look.filledFrom - kFeather, look.filledFrom, tone);
     }
     // The same for the lines of an axis, which may be the first ones at one place and crossed ones at another.
     static float _shareOf(float dark, const Crossing& on, const Look& look, float first = kFirstTone)
@@ -958,7 +1000,7 @@ private:
         float sum = 0.0f, pixels = 0.0f;
         _forAround(spot.pixel, [&](size_t pixel) { sum += _tone.dark.values[pixel], pixels += 1.0f; });
         const float share = _shareOf(sum / pixels, look);
-        if (share <= 0.0f)
+        if (share <= 0.0f || _isCovered(spot.pixel, look.width))
             return 0.0f;
         // What is covered goes with the square of the size, and with how many there are. Both grow with the tone.
         const float size = kLeastDot + (1.0f - kLeastDot) * share;
@@ -1130,6 +1172,13 @@ private:
         for (size_t i = 0; i < count; ++i)
         {
             const Crossing& on = *line[i];
+            // Beside what is filled all lines are there, without ends, and run into it.
+            if (look.isFilled())
+            {
+                const float tone = look.isOfLight ? 1.0f - on.soft : on.soft;
+                const float beside = smoothly(look.filledFrom - kStrokeFeather, look.filledFrom, tone);
+                (*widths)[i] = beside * _widthOf(on.room, 1.0f, look) * std::min(on.first, 1.0f);
+            }
             const auto darkOf = [&](int k) {
                 const Part& part = parts[k][places[i].part[k]];
                 return float(part.sum / part.length);
@@ -1147,8 +1196,202 @@ private:
             const float there = float(on.rank) > coarse ? 1.0f : float(on.rank) == coarse ? 1.0f - faded : 0.0f;
             // As much ink while every second line goes.
             const float even = std::exp2(coarse - fits) / (1.0f - 0.5f * faded);
-            (*widths)[i] = look.width * share / some * there * even * here * places[i].thin;
+            (*widths)[i] = std::max((*widths)[i], look.width * share / some * there * even * here * places[i].thin);
         }
+    }
+
+    // Every second pixel of the whole picture along each side, so that a part of it has the same ones.
+    bool _isOnGrid(int x, int y) const { return ((x - _fine.window.GetMinX()) & 1) == 0 && ((y - _fine.window.GetMinY()) & 1) == 0; }
+
+    // For the pixels of a row that may be filled and have no tone yet: the mean of those around them that are on the grid,
+    // if they all are on one surface and well on one side of where it is filled. `isOpen` says which others there are.
+    void _guess(int y, const std::vector<char>& isKnown, std::vector<char>* isOpen)
+    {
+        const int oddY = (y - _fine.window.GetMinY()) & 1;
+        for (int x = 0; x < _tone.width; ++x)
+        {
+            const size_t at = _indexOf(x, y);
+            const Look* const look = _lookOf(x, y);
+            if (!look || !look->isFilled() || isKnown[at])
+                continue;
+            const int oddX = (x - _fine.window.GetMinX()) & 1;
+            float sum = 0.0f;
+            int darker = 0, lighter = 0;
+            for (const int toX : {x - oddX, x + oddX})
+                for (const int toY : {y - oddY, y + oddY})
+                {
+                    if (!_goesOn(x, y, toX, toY) || GfDot(_tone.at(x, y).normal, _tone.at(toX, toY).normal) < kStrokeTurn)
+                        continue;
+                    const float dark = _tone.dark.at(toX, toY), over = (look->isOfLight ? 1.0f - dark : dark) - look->filledFrom;
+                    sum += dark;
+                    darker += over > kFillSure ? 1 : 0;
+                    lighter += over < -kFillSure ? 1 : 0;
+                }
+            if (darker == 4 || lighter == 4)
+                _tone.dark.set(x, y) = 0.25f * sum;
+            else
+                (*isOpen)[at] = 1;
+        }
+    }
+
+    // Whether something as wide as that is well inside of what is filled there.
+    bool _isCovered(size_t pixel, float width) const
+    {
+        return !_filled.empty() && _filled[pixel] > 0.5f * width + 2.0f * float(_scale);
+    }
+
+    // The tone of the pixels that are to be filled from some tone on, as the mean of what is around each on the same
+    // surface. It goes along the rows and then along the columns, and stops where the surface ends or has an edge.
+    bool _smoothed(const std::function<bool()>& cancelled, Field* tone) const
+    {
+        const int width = _tone.width, height = _tone.height, reach = std::max(int(std::ceil(kFillSoft * _scale)) - 1, 1);
+        const auto isOne = [&](int x, int y, int toX, int toY) {
+            return _goesOn(x, y, toX, toY) && GfDot(_tone.at(x, y).normal, _tone.at(toX, toY).normal) > kStrokeTurn;
+        };
+        *tone = _tone.dark;
+        for (const bool isUp : {false, true})
+        {
+            const Field from = *tone;
+            const int length = isUp ? height : width;
+            if (!_forRows(isUp ? width : height, cancelled, [&](int across) {
+                    const auto indexOf = [&](int i) { return isUp ? _indexOf(across, i) : _indexOf(i, across); };
+                    // Where each run of pixels ends that see one surface.
+                    std::vector<int> ends(static_cast<size_t>(length));
+                    for (int i = length; i-- > 0;)
+                        ends[size_t(i)] = i + 1 < length && (isUp ? isOne(across, i, across, i + 1) : isOne(i, across, i + 1, across))
+                                              ? ends[size_t(i) + 1]
+                                              : i + 1;
+                    for (int begin = 0; begin < length; begin = ends[size_t(begin)])
+                    {
+                        const Look* const look = isUp ? _lookOf(across, begin) : _lookOf(begin, across);
+                        if (!look || !look->isFilled())
+                            continue;
+                        const int end = ends[size_t(begin)];
+                        for (int i = begin; i < end; ++i)
+                        {
+                            float sum = 0.0f, weights = 0.0f;
+                            for (int j = std::max(i - reach, begin); j < std::min(i + reach + 1, end); ++j)
+                            {
+                                const float weight = float(reach + 1 - std::abs(j - i));
+                                sum += weight * from.values[indexOf(j)];
+                                weights += weight;
+                            }
+                            tone->values[indexOf(i)] = sum / weights;
+                        }
+                    }
+                }))
+                return false;
+        }
+        return true;
+    }
+
+    // Fills what is dark enough for it. Objects with the same pen have their areas as one.
+    bool _fill(const std::function<bool()>& cancelled, size_t* line, Strokes* strokes)
+    {
+        Field tone;
+        if (!_smoothed(cancelled, &tone))
+            return false;
+        _filled.assign(_tone.places.size(), 0.0f);
+        std::map<int, float> spacings;  // of each pen that fills something
+        for (const auto& [instance, look] : _looks)
+            if (look.isFilled())
+            {
+                float& spacing = spacings.emplace(look.style, look.spacing).first->second;
+                spacing = std::max(spacing, look.spacing);
+            }
+        for (const auto& one : spacings)
+        {
+            const int pen = one.first;
+            const float spacing = one.second;
+            constexpr float kNowhere = -2.0f;
+            Field inked(_tone.width, _tone.height, kNowhere);
+            if (!_forRows(_tone.height, cancelled, [&](int y) {
+                    for (int x = 0; x < _tone.width; ++x)
+                        if (const Look* const look = _lookOf(x, y); look && look->style == pen && look->isFilled())
+                        {
+                            const float dark = tone.at(x, y);
+                            inked.set(x, y) = (look->isOfLight ? 1.0f - dark : dark) - look->filledFrom;
+                        }
+                }))
+                return false;
+            const double least = kFillLeast * double(spacing) * kFillLeast * double(spacing);
+            const Field shape = withoutSpecks(inked, least);
+            // How far it is to where something is left open. An object that ends leaves nothing open.
+            Field closed = shape;
+            for (size_t i = 0; i < closed.values.size(); ++i)
+                if (inked.values[i] == kNowhere)
+                    closed.values[i] = 1.0f;
+            const Field depth = depthInside(closed, 0.0f);
+            for (size_t i = 0; i < _filled.size(); ++i)
+                if (inked.values[i] != kNowhere)
+                    _filled[i] = depth.values[i];
+
+            LineStyle paint = steady(_styles.styles()[size_t(pen)]);
+            const float edge = std::max(kFillEdge * float(_scale), 1.0f), brush = std::max(kFillBrush * spacing, 4.0f);
+            const bool isInk = paint.medium == Medium::kInk;
+            const float overlap = std::max((isInk ? kFillOverlap : kSoftOverlap) * brush, 1.0f);
+            for (const FillLayer& layer : fillShape(shape, edge, brush, overlap, 0.5 * least,
+                                                    std::max(kFillSpacing * float(_scale), 1.0f), isInk ? 1.0f : overlap))
+            {
+                if (cancelled && cancelled())
+                    return false;
+                if (layer.borders.empty())
+                    continue;
+                // A medium takes the width of its brush from the style.
+                paint.width = layer.width * float(1.0 / _finer[1]);
+                const int style = _styles.addArea(paint, kOrder);
+                for (const Border& border : layer.borders)
+                    _addArea(border, style, paint.width, (*line)++, strokes);
+            }
+        }
+        return true;
+    }
+
+    // A stroke of an area. It can go over several objects, and has the ids and the depth of each.
+    void _addArea(const Border& border, int style, float width, size_t line, Strokes* strokes) const
+    {
+        Stroke stroke{strokes->points.size(), 0, style, line, true, false, false, {kEndPoint, kEndPoint}};
+        const float unit = float(1.0 / _finer[1]);
+        float distance = 0.0f;
+        size_t known = _pixelWith(border.front(), _tone.places.size());
+        for (size_t i = 0; i <= border.size(); ++i)
+        {
+            const GfVec2f& p = border[i % border.size()];
+            if (i > 0)
+                distance += (p - border[i - 1]).GetLength() * unit;
+            known = _pixelWith(p, known);
+            if (known == _tone.places.size())
+                return;
+            const SurfaceTone::Place& place = _tone.places[known];
+            const Instance& instance = _scene.instances()[size_t(place.instance)];
+            const Look& look = *_lookOfInstance[size_t(place.instance)];
+            StrokePoint point;
+            point.p = _toPicture(p);
+            point.depth = place.depth;
+            point.width = width;
+            point.distance = distance;
+            point.primId = instance.mesh->placement.primId;
+            point.instanceId = instance.index;
+            point.elementId = instance.mesh->triangleFaces()[size_t(place.triangle)];
+            const GfVec3d own = look.toOwn.Transform(GfVec3d(place.own));
+            point.place = _placeOf(own, look.hasRest ? _toRest(place, look).place(own) : own, look);
+            strokes->points.push_back(point);
+        }
+        stroke.end = strokes->points.size();
+        strokes->strokes.push_back(stroke);
+    }
+
+    // The pixel at a place that sees something with marks, or one beside it, or else `known`.
+    size_t _pixelWith(const GfVec2f& p, size_t known) const
+    {
+        const GfVec2i at = _pixelOf(p);
+        for (const auto [dx, dy] : {std::pair(0, 0), std::pair(1, 0), std::pair(-1, 0), std::pair(0, 1), std::pair(0, -1)})
+        {
+            const int x = at[0] + dx, y = at[1] + dy;
+            if (x >= 0 && y >= 0 && x < _tone.width && y < _tone.height && _lookOf(x, y))
+                return _indexOf(x, y);
+        }
+        return known;
     }
 
     // Finds how dark it is along a line, and cuts it into the pieces that leave a mark.
@@ -1194,7 +1437,10 @@ private:
             for (size_t i = 0; i < count; ++i)
                 widths[i] = _widthOf(line[i]->room, _shareOf(line[i]->soft, *line[i], look), look);
         const float thinnest = float(kThinnest * _scale);
-        const auto isThere = [&](size_t i) { return widths[i] >= thinnest; };
+        // Well inside of an area a line has nothing to add.
+        const auto isThere = [&](size_t i) {
+            return widths[i] >= thinnest && !_isCovered(line[i]->part < 0.5f ? _startOf(*line[i]) : _endOf(*line[i]), widths[i]);
+        };
         size_t shift = 0;
         if (isRing)
         {
@@ -1409,6 +1655,7 @@ private:
     std::vector<const Look*> _lookOfInstance;
     SurfaceTone _tone;
     std::vector<Slope> _slopes;
+    std::vector<float> _filled;  // how far it is from a pixel that is filled to one that is not. Empty if nothing is
     std::vector<Rest> _rests;  // empty if nothing has one
     bool _isParallel = false;
     double _pixel = 0.0;
