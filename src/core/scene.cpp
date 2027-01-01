@@ -713,7 +713,7 @@ void Scene::_findClear(const std::vector<Entry*>& shown, const Frame& frame)
     const bool hasMarks = std::any_of(shown.begin(), shown.end(), [](const Entry* entry) {
         const std::vector<StyleBinding>& styles = entry->mesh->placement.styles;
         return std::any_of(styles.begin(), styles.end(), [](const StyleBinding& binding) {
-            return binding.marks.marks.value_or(SurfaceMarks::kNone) != SurfaceMarks::kNone;
+            return binding.marks.marks.value_or(SurfaceMarks::kNone) != SurfaceMarks::kNone || binding.fur.grows();
         });
     });
     std::set<SdfPath> materials;
@@ -1035,6 +1035,7 @@ bool Scene::commit(const Frame& frame, const std::function<bool()>& cancelled)
                                   entry->clear.empty() ? nullptr : &entry->clear,
                                   entry->glass.empty() ? nullptr : &entry->glass,
                                   placement.styles[size_t(placement.instanceStyles[i])].marks.shades.value_or(true)});
+            _instances.back().id = &entry->id;
             if (!entry->brightness.empty())
                 _instances.back().brightness = &entry->brightness;
             if (hasMap)

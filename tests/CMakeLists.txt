@@ -340,6 +340,15 @@ foreach(case all hidden chosen coat width stable cubic instances auto parallel)
     usdcc_npr_test_env(strands.${case})
 endforeach()
 
+# Fur on meshes without a groom.
+add_executable(tufts_test tufts_test.cpp)
+target_link_libraries(tufts_test PRIVATE usdcc_npr_core)
+set_target_properties(tufts_test PROPERTIES BUILD_RPATH "${USDCC_NPR_PXR_ROOT}/lib")
+foreach(case chosen count stable bend shape refined skin instances threads)
+    add_test(NAME tufts.${case} COMMAND tufts_test ${case})
+    usdcc_npr_test_env(tufts.${case})
+endforeach()
+
 # Curves from a stage.
 add_executable(strands_stage_test strands_stage_test.cpp)
 target_link_libraries(strands_stage_test PRIVATE usdImagingGL cameraUtil usdGeom usd hd)

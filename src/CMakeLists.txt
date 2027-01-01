@@ -54,6 +54,7 @@ add_library(usdcc_npr_core STATIC
     core/hair.cpp
     core/strandLines.cpp
     core/strands.cpp
+    core/tufts.cpp
     core/stroke.cpp
     core/rasterizer.cpp
     core/refinement.cpp

@@ -217,6 +217,38 @@ bool MarkEdits::operator<(const MarkEdits& other) const
     return keyOf(*this) < keyOf(other);
 }
 
+FurEdits FurEdits::over(const FurEdits& above) const
+{
+    FurEdits result = *this;
+    const auto complete = [](auto* own, const auto& other) {
+        if (!*own)
+            *own = other;
+    };
+    complete(&result.fur, above.fur);
+    complete(&result.length, above.length);
+    complete(&result.direction, above.direction);
+    complete(&result.lift, above.lift);
+    complete(&result.spacing, above.spacing);
+    complete(&result.shadow, above.shadow);
+    complete(&result.hasSkin, above.hasSkin);
+    if (style.IsEmpty())
+        result.style = above.style;
+    return result;
+}
+
+bool FurEdits::operator<(const FurEdits& other) const
+{
+    const auto keyOf = [](const FurEdits& f) {
+        std::optional<std::array<float, 3>> direction;
+        if (f.direction)
+            direction = {(*f.direction)[0], (*f.direction)[1], (*f.direction)[2]};
+        return std::make_tuple(f.fur, f.length, direction, f.lift, f.spacing, f.shadow, f.hasSkin);
+    };
+    if (style != other.style)
+        return SdfPath::FastLessThan()(style, other.style);
+    return keyOf(*this) < keyOf(other);
+}
+
 StyleBinding StyleBinding::over(const StyleBinding& above) const
 {
     const auto choose = [](const SdfPath& own, const SdfPath& other) { return own.IsEmpty() ? other : own; };
@@ -229,6 +261,7 @@ StyleBinding StyleBinding::over(const StyleBinding& above) const
     for (size_t t = 0; t < types.size(); ++t)
         result.types[t] = choose(types[t], above.types[t]);
     result.marks = marks.over(above.marks);
+    result.fur = fur.over(above.fur);
     return result;
 }
 
@@ -247,7 +280,9 @@ bool StyleBinding::operator<(const StyleBinding& other) const
         return less(through, other.through);
     if (types != other.types)
         return std::lexicographical_compare(types.begin(), types.end(), other.types.begin(), other.types.end(), less);
-    return marks < other.marks;
+    if (marks < other.marks || other.marks < marks)
+        return marks < other.marks;
+    return fur < other.fur;
 }
 
 double lengthScale(float referenceHeight, double height)

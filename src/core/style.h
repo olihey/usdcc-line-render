@@ -254,6 +254,36 @@ struct MarkEdits
     bool operator<(const MarkEdits& other) const;
 };
 
+// What is drawn of the fur on a surface that has no strands of its own.
+enum class SurfaceFur
+{
+    kNone,
+    kTufts,  // strokes that are made up where the form needs them: see tufts.h
+};
+
+inline constexpr float kUsualFurSpacing = 6.0f, kUsualFurShadow = 0.8f, kUsualFurLift = 0.35f;
+inline const pxr::GfVec3f kUsualFurDirection(0.0f, -1.0f, 0.0f);
+
+// What a prim says about that. What it leaves out is up to the prims above.
+struct FurEdits
+{
+    std::optional<SurfaceFur> fur;
+    pxr::SdfPath style;  // of the pen
+    std::optional<float> length;  // in the object's own unit. However short it is, a tuft is long enough to be seen
+    std::optional<pxr::GfVec3f> direction;  // the way it is combed, in the object's own axes
+    std::optional<float> lift;     // how much it stands off the surface where it starts: 0 lies flat, 1 stands straight
+    std::optional<float> spacing;  // pixels from one to the next where all are wanted, as lengths of a style are
+    std::optional<float> shadow;   // how much of that is wanted where it is dark. 0 leaves the rim
+    std::optional<bool> hasSkin;   // whether the surface keeps its own lines
+
+    bool grows() const { return fur.value_or(SurfaceFur::kNone) != SurfaceFur::kNone; }
+    // Whether the surface below has no lines.
+    bool hidesLines() const { return grows() && !hasSkin.value_or(false); }
+
+    FurEdits over(const FurEdits& above) const;
+    bool operator<(const FurEdits& other) const;
+};
+
 // The styles a prim asks for, by path. An empty path leaves the choice to the prims above, and the
 // root path, which no style has, asks for none whatever those say.
 struct StyleBinding
@@ -261,6 +291,7 @@ struct StyleBinding
     pxr::SdfPath all, hidden, under, reflection, through;
     std::array<pxr::SdfPath, kLineTypeCount> types;
     MarkEdits marks;
+    FurEdits fur;
 
     // This one, completed by what `above` says.
     StyleBinding over(const StyleBinding& above) const;
