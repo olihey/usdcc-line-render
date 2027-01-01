@@ -930,6 +930,7 @@ def Xform "Statue" (
 | `npr:marks:tone` | `shadow` | With `light` marks are widest in the light: for a pale pen on a dark ground |
 | `npr:marks:spacing` | 9 | Pixels at the [reference height](#picture-size) from one line to the next. Where it is darkest strokes are 0.62 times as far apart, and dots half as far |
 | `npr:marks:axis` | (0.28, 0.9, 0.33) | The direction across the lines, in the space of the object: each is where a plane cuts through it |
+| `npr:marks:along` | `planes` | With `curvature` engraved lines go the way that a surface is bent the most, as rings around a limb. Strokes and dots always go by the planes |
 | `npr:marks:material` | 0.5 | How much a dark material makes the tone darker: from 0, where all objects look like plaster, to 1 |
 | `npr:marks:fill` | 0 | How much of all tones is filled, from 0 for none to 1 for all. With 0.4 what is darker than 0.6 is solid ink, or what is as light as that if `npr:marks:tone` is `light` |
 | `npr:marks:gap` | 0 | Where something filled covers something else that is filled: pixels at the reference height that stay paper beside its outline, 50 at most |
@@ -956,6 +957,10 @@ def Xform "Statue" (
 - So a figure whose arms are stretched out at rest has the lines on them that suit them there: with the usual axis, along its arms.
 - Where a round surface only touches a plane, engraved lines are rings. Another `npr:marks:axis` moves them elsewhere. Strokes turn
   there and go straight on, so a flat side that faces along the axis has strokes, too, and no engraved lines.
+- With `npr:marks:along = "curvature"` lines model a form: they go around an arm, a neck or a branch. Where nothing is bent, and on a
+  ball, they are those of the planes. Something closed like a ring has two places where they meet at an angle. Finding them takes
+  time once for each mesh, and far longer the more points it has. Those of a subdivision surface come from its cage, so they stay as they are
+  when it gets finer.
 - A stroke is as dark as the mean of its place, so a shadow has a looser border than with engraved lines, but none goes over a sharp edge.
 - They take time. The picture above is drawn in 0.06 s at 1200 by 800, and in half of that as a [preview](#preview). A scene of
   283 meshes takes 0.44 s at 1600 by 588 instead of 0.19, and about 0.4 as a preview.

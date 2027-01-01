@@ -168,7 +168,8 @@ void testNames()
         if (isOfVolume(token))
             volume.insert("npr:" + token.GetString());
     for (const TfToken& token : _marks->allTokens)
-        marks.insert("npr:" + token.GetString());
+        if (TfStringStartsWith(token.GetString(), "marks"))  // and no value of one
+            marks.insert("npr:" + token.GetString());
     check(names("LineMarksAPI") == marks, "of marks on surfaces: " + std::to_string(marks.size()));
     check(names("LineVolumeAPI") == volume, "of a volume: " + std::to_string(volume.size()));
 
@@ -286,6 +287,7 @@ void testDefaults()
               fallback("LineMarksAPI", "npr:marks:tone") == VtValue(_style->shadow) &&
               fallback("LineMarksAPI", "npr:marks:spacing") == VtValue(usdcc_npr::kUsualMarkSpacing) &&
               fallback("LineMarksAPI", "npr:marks:axis") == VtValue(usdcc_npr::kUsualMarkAxis) &&
+              fallback("LineMarksAPI", "npr:marks:along") == VtValue(TfToken("planes")) &&
               fallback("LineMarksAPI", "npr:marks:shades") == VtValue(true) &&
               fallback("LineMarksAPI", "npr:marks:material") == VtValue(usdcc_npr::kUsualMarkMaterial) &&
               fallback("LineMarksAPI", "npr:marks:fill") == VtValue(0.0f) &&

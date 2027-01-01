@@ -75,6 +75,8 @@ constexpr float kLeastDot = 0.6f, kDotVariety = 0.12f;
 constexpr float kDotGrows = 1.15f;
 // More lines between two pixels than this are a jump and no surface.
 constexpr double kMostLines = 32.0;
+// How much more the numbers of a curved surface may change from a pixel to the next than they do at those.
+constexpr double kJump = 4.0;
 // All marks are under all areas of smoke, whose orders begin at 0.
 constexpr int kOrder = -1;
 // The most pixels that marks are looked for on, as a file of a large picture asks for many.
@@ -108,6 +110,11 @@ struct Look
     // over from another.
     int layers = 0;
     GfVec3d axes[3], axesInWorld[3];
+    // Of each layer of lines that follow the curvature: three for each triangle, in place of the distance along its axis,
+    // and what they are multiplied by. Null for lines along planes.
+    bool isCurved = false;
+    std::shared_ptr<const std::vector<double>> numbers[2];
+    double numberScale = 1.0;
     bool hasRest = false;  // whether marks go by where the mesh is at rest, and not by where it is
     GfMatrix4d toOwn;   // from the mesh's space to the object's own axes, in the scene's unit
     GfMatrix4d toView;  // from there
@@ -281,6 +288,8 @@ public:
         const std::vector<char> wanted = _findLooks();
         if (_looks.empty() || _fine.width <= 0 || _fine.height <= 0 || _fine.window.IsEmpty())
             return true;
+        if (!_findNumbers(cancelled))
+            return false;
         // Marks go on beyond the picture, so that they do not end beside its border. A stroke is as dark as the mean of
         // what is seen of it, and with half of one more that is nearly the same in a part of the picture.
         _margin = int(std::ceil(_widest + 2.0 * kSoft * _scale + _beyond + double(_widestGap))) + 2;
@@ -442,6 +451,7 @@ private:
             look.isOfDots = isOfDots;
             look.isOfStrokes = isOfStrokes;
             look.isCrossed = isCrossed;
+            look.isCurved = says.isCurved.value_or(false) && !isOfDots && !isOfStrokes;
             if (const float fill = says.fill.value_or(0.0f); fill > 0.0f)
                 look.filledFrom = 1.0f - fill;
             if (const float gap = says.gap.value_or(0.0f); gap > 0.0f && look.isFilled())
@@ -493,6 +503,23 @@ private:
         for (const auto& [i, look] : _looks)
             _lookOfInstance[size_t(i)] = &look;
         return wanted;
+    }
+
+    // For lines that follow the curvature.
+    bool _findNumbers(const std::function<bool()>& cancelled)
+    {
+        for (auto& [i, look] : _looks)
+            for (int layer = 0; look.isCurved && layer < look.layers; ++layer)
+            {
+                GfMatrix3d toOwn;
+                for (int k = 0; k < 3; ++k)
+                    toOwn.SetRow(k, look.toOwn.GetRow3(k));
+                look.numbers[layer] = _scene.curvatures().find(*_scene.instances()[size_t(i)].mesh, toOwn, look.axes[layer],
+                                                               layer == 1, cancelled, &look.numberScale);
+                if (!look.numbers[layer])
+                    return false;
+            }
+        return true;
     }
 
     // The pixels that a crossing is between.
@@ -631,10 +658,36 @@ private:
             right = toRest->direction(look->fromWorld.TransformDir(right));
             up = toRest->direction(look->fromWorld.TransformDir(up));
         }
+        if (look->isCurved)
+        {
+            _readNumber(place, *look, layer, x, y, &corner);
+            return corner;
+        }
         corner.number[0] = GfDot(corner.rest, look->axes[layer]);
         const GfVec3d& axis = look->hasRest ? look->axes[layer] : look->axesInWorld[layer];
         corner.change[0] = float(std::hypot(GfDot(right, axis), GfDot(up, axis)));
         return corner;
+    }
+
+    // The number of a place between those of the corners of its triangle.
+    void _readNumber(const SurfaceTone::Place& place, const Look& look, int layer, int x, int y, Corner* corner) const
+    {
+        const Mesh& mesh = *_scene.instances()[size_t(place.instance)].mesh;
+        const GfVec3i& points = mesh.triangles()[size_t(place.triangle)];
+        const double* const numbers = look.numbers[layer]->data() + 3 * size_t(place.triangle);
+        GfVec3d p[3];
+        for (int i = 0; i < 3; ++i)
+            p[i] = look.toOwn.Transform(GfVec3d(mesh.points()[size_t(points[i])]));
+        const GfVec3d normal = GfCross(p[1] - p[0], p[2] - p[0]);
+        const double length = normal.GetLengthSq();
+        GfVec3d slope(0.0);
+        for (int i = 0; i < 3 && length > 0.0; ++i)
+            slope += GfCross(normal, p[(i + 2) % 3] - p[(i + 1) % 3]) * (numbers[i] * look.numberScale / length);
+        GfVec3d right, up;
+        _stepsAt(x, y, _worldAt(x, y), &right, &up);
+        corner->number[0] = numbers[0] * look.numberScale + GfDot(slope, corner->own - p[0]);
+        corner->change[0] = float(
+            std::hypot(GfDot(look.fromWorld.TransformDir(right), slope), GfDot(look.fromWorld.TransformDir(up), slope)));
     }
 
     // Which way a surface looks in the object's own axes, at rest if it has one.
@@ -701,6 +754,9 @@ private:
             least = std::min(least, double(corners[i]->change[0]));
             most = std::max(most, double(corners[i]->change[0]));
         }
+        // Over a sharp edge the numbers of a curved surface have nothing to do with each other.
+        if (look.isCurved && high - low > kJump * (most + least) + look.least)
+            return;
         // Along a plane there is no line, only the rounding of numbers that are all the same.
         if (!(most > look.least) || !(low < high))
             return;
@@ -1844,7 +1900,10 @@ bool addSurfaceMarks(const Scene& scene, const Frame& frame, double fineness, co
                      const std::function<bool()>& cancelled, StyleTable* styles, Strokes* strokes, size_t* count)
 {
     *count = 0;
-    return Marker(scene, frame, fineness, styleBases, styles).run(cancelled, strokes, count);
+    if (!Marker(scene, frame, fineness, styleBases, styles).run(cancelled, strokes, count))
+        return false;
+    scene.curvatures().endPicture();
+    return true;
 }
 
 }  // namespace usdcc_npr

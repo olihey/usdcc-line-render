@@ -191,6 +191,8 @@ public:
     // Whether refine() has something to do.
     bool needsLevel(int level, double tolerance = 0.0) const;
     void refine(int level, double tolerance = 0.0);
+    // A value for each corner of its triangles, from one for each point of its surface's cage. Empty without a cage.
+    std::vector<float> carried(const std::vector<float>& ofCage) const;
 
     const std::vector<pxr::GfVec3f>& points() const { return _geometry->points(); }
     const std::vector<pxr::GfVec3i>& triangles() const { return _geometry->triangles(); }

@@ -2,6 +2,7 @@
 // they are here because they hide lines.
 #pragma once
 
+#include "core/curvature.h"
 #include "core/clearMap.h"
 #include "core/cutOut.h"
 #include "core/frame.h"
@@ -228,6 +229,8 @@ public:
     const std::vector<VolumeInstance>& volumes() const { return _volumeInstances; }
     // Of the strokes on them. Only for the thread that draws the scene.
     PlaceBook& places() { return _places; }
+    // Of the lines that follow the form of its meshes. Only for the thread that draws the scene.
+    CurvatureCache& curvatures() const { return _curvatures; }
     // Around all the instances of meshes, as of the same. Empty without any.
     pxr::GfRange3d bounds() const;
     // How many meshes the last commit() had to build.
@@ -330,6 +333,7 @@ private:
     std::map<pxr::SdfPath, VolumeEntry> _volumeEdits, _volumes;
     std::vector<VolumeInstance> _volumeInstances;
     PlaceBook _places;
+    mutable CurvatureCache _curvatures;
     std::map<pxr::SdfPath, Entry> _meshes;
     std::vector<Entry*> _sorted;  // the same ones
     std::vector<Entry> _extras;

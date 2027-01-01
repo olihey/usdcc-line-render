@@ -25,6 +25,13 @@ public:
     virtual MeshInput tessellate(int level, double tolerance = 0.0) const = 0;
     // The faces that are flat, as triangles in the same plane at every level. They may reach further there.
     virtual MeshInput flatFaces() const = 0;
+    // What the surface comes from, if it is a mesh with fewer points, or null.
+    virtual const MeshInput* cage() const { return nullptr; }
+    // The same triangles as tessellate() makes, with a value for each point of the cage in the place of where it is at
+    // rest. Values are refined as places are. Only for a surface that has a cage.
+    virtual MeshInput carry(const pxr::VtVec3fArray& /*values*/, int /*level*/, double /*tolerance*/) const { return {}; }
+    // The axis, 0 to 2, that it is turned around. -1 if it is not, or around any.
+    virtual int turnsAround() const { return -1; }
 };
 
 // A sphere, cylinder, cone or capsule: a profile turned around an axis.
@@ -48,6 +55,7 @@ public:
     // The face of a triangle is 0, or on a cylinder 1 at the bottom and 2 at the top.
     MeshInput tessellate(int level, double tolerance = 0.0) const override;
     MeshInput flatFaces() const override;
+    int turnsAround() const override { return _kind == Kind::kSphere ? -1 : _axis; }
 
 private:
     Kind _kind;

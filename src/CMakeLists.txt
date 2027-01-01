@@ -18,6 +18,7 @@ add_library(usdcc_npr_core STATIC
     core/boxtree.cpp
     core/clearMap.cpp
     core/cutOut.cpp
+    core/curvature.cpp
     core/curve.cpp
     core/hand.cpp
     core/intersection.cpp
