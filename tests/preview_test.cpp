@@ -251,6 +251,108 @@ void testOutdated()
     }
 }
 
+// Paint that takes longer than it may: a rough picture first, and that one alone while the camera moves.
+void testRough()
+{
+    UsdStageRefPtr stage = waveStage();
+    for (const char* const path : {"/Front", "/Back"})
+        stage->GetPrimAtPath(SdfPath(path))
+            .CreateAttribute(TfToken("npr:marks"), SdfValueTypeNames->Token)
+            .Set(TfToken("paint"));
+    const UsdGeomXformCommonAPI camera(stage->GetPrimAtPath(kCamera));
+    const auto turn = [&](double angle) { camera.SetRotate(GfVec3f(0, 0, float(angle))); };
+    const auto start = [&](Viewport& viewport, float after) {
+        viewport.set("npr:pickSurfaces", VtValue(true));
+        viewport.set("npr:paint:roughAfter", VtValue(after));
+    };
+    // Each of them once without a rough one before it.
+    const auto fresh = [&](double angle) {
+        turn(angle);
+        Viewport viewport(stage, kCamera);
+        start(viewport, -1.0f);
+        const Result result = viewport.render();
+        check(viewport.stat("roughFrames") == 0, "there is no rough one if nobody wants it");
+        return result;
+    };
+    const Result at0 = fresh(0.0), at20 = fresh(20.0), at50 = fresh(50.0);
+
+    turn(0.0);
+    Viewport viewport(stage, kCamera);
+    start(viewport, 0.0f);
+    check(isSame(viewport.render(), at0) && viewport.stat("roughFrames") == 0, "the first picture tells how long it takes");
+    turn(20.0);
+    check(isSame(viewport.render(), at20) && viewport.stat("roughFrames") == 1, "then a rough one comes first, and the whole one stays");
+
+    int seen = 0, wrong = 0;
+    double mostOff = 0.0;
+    int mostIds = 0;
+    for (int i = 0; i < 40 && seen < 5; ++i)
+    {
+        turn(0.0);
+        const std::vector<float> rest = viewport.render().color;
+        turn(20.0);
+        viewport.step();
+        turn(50.0);
+        viewport.step();
+        const auto since = std::chrono::steady_clock::now();
+        while (viewport.color() == rest && std::chrono::steady_clock::now() - since < std::chrono::seconds(30))
+            std::this_thread::sleep_for(std::chrono::milliseconds(1));
+        // The ids are written after the color.
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        const Result shown = viewport.shown();
+        if (shown.color != at20.color)
+        {
+            ++seen;
+            wrong += viewport.isDone();
+            double off = 0.0;
+            int ids = 0;
+            for (size_t p = 0; p < shown.primId.size(); ++p)
+            {
+                ids += shown.primId[p] != at20.primId[p];
+                for (size_t c = 4 * p; c < 4 * p + 3; ++c)
+                    off += std::abs(double(shown.color[c]) - double(at20.color[c])) / double(3 * shown.primId.size());
+            }
+            mostOff = std::max(mostOff, off);
+            mostIds = std::max(mostIds, ids);
+        }
+        // Also back at the view that there is only a rough picture of.
+        const bool isBack = i % 2 == 0;
+        if (isBack)
+            turn(20.0);
+        check(isSame(viewport.render(), isBack ? at20 : at50), isBack ? "back where it was, it is whole" : "the one that stays is whole");
+    }
+    check(seen >= 5 && wrong == 0, std::to_string(seen) + " rough ones are shown, and not taken for the last one");
+    check(mostOff < 0.06 && mostIds < kSize * kSize / 20,
+          "they look like the whole one, but for " + std::to_string(mostOff) + " and another id at " + std::to_string(mostIds) + " pixels");
+
+    // The camera goes on all the time.
+    const int before = viewport.stat("roughFrames");
+    for (int i = 0; i < 60; ++i)
+    {
+        turn(0.5 * i);
+        viewport.step();
+        std::this_thread::sleep_for(std::chrono::milliseconds(5));
+    }
+    check(viewport.stat("roughFrames") > before, "they come while it moves: " + std::to_string(viewport.stat("roughFrames") - before));
+    turn(50.0);
+    check(isSame(viewport.render(), at50), "and at its end there is the whole one");
+
+    // Lines alone are fast, and nothing takes longer than that.
+    viewport.set("npr:paint:roughAfter", VtValue(1e6f));
+    const int then = viewport.stat("roughFrames");
+    turn(20.0);
+    viewport.render();
+    check(viewport.stat("roughFrames") == then, "there is none for a picture that is fast enough");
+    viewport.set("npr:paint:roughAfter", VtValue(0.0f));
+    for (const char* const path : {"/Front", "/Back"})
+        stage->GetPrimAtPath(SdfPath(path)).GetAttribute(TfToken("npr:marks")).Set(TfToken("none"));
+    viewport.render();
+    const int last = viewport.stat("roughFrames");
+    turn(0.0);
+    viewport.render();
+    check(viewport.stat("roughFrames") == last, "nor for one without paint");
+}
+
 }  // namespace
 
 int main(int argc, char** argv)
@@ -260,7 +362,8 @@ int main(int argc, char** argv)
         method = argv[2];
     const std::map<std::string, std::function<void()>> cases = {
         {"picture", testPicture}, {"tolerance", testTolerance}, {"stage", testStage}, {"files", testFiles},
-        {"outdated", testOutdated}};
+        {"outdated", testOutdated},
+        {"rough", testRough}};
     const auto found = cases.find(name);
     if (found == cases.end())
     {

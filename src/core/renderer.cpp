@@ -7,6 +7,7 @@
 #include "core/rasterizer.h"
 #include "core/round.h"
 #include "core/stroke.h"
+#include "core/styleFrame.h"
 #include "core/surfaceMarks.h"
 #include "core/svg.h"
 #include "core/visibility.h"
@@ -330,6 +331,7 @@ bool render(Scene& scene, const Frame& wanted, const std::function<bool()>& canc
     std::vector<SeenSurface> painted;
     if (!addSurfaceMarks(scene, frame, 1.0, styleBases, cancelled, &styles, &strokes, &stats->surfaceMarks, &painted))
         return false;
+    stats->isPainted = !painted.empty();
     // So are curves.
     if (!addStrands(scene, frame, cancelled, &styles, &strokes, &stats->strands))
         return false;
@@ -375,6 +377,48 @@ bool render(Scene& scene, const Frame& wanted, const std::function<bool()>& canc
             return false;
     }
     stats->seconds = std::chrono::duration<double>(std::chrono::steady_clock::now() - start).count();
+    return true;
+}
+
+bool renderRough(Scene& scene, const Frame& frame, const std::function<bool()>& cancelled, Image* image, RenderStats* stats)
+{
+    constexpr int kSmaller = 2;
+    const auto smaller = [](int pixels) { return (pixels + kSmaller - 1) / kSmaller; };
+    Frame rough = frame;
+    rough.isRough = true;
+    rough.width = smaller(frame.width);
+    rough.height = smaller(frame.height);
+    const double wide = double(rough.width) / std::max(frame.width, 1), high = double(rough.height) / std::max(frame.height, 1);
+    const int left = int(std::lround(frame.window.GetMinX() * wide)), low = int(std::lround(frame.window.GetMinY() * high));
+    rough.window = GfRect2i(GfVec2i(left, low), std::max(int(std::lround(frame.window.GetWidth() * wide)), 1),
+                            std::max(int(std::lround(frame.window.GetHeight() * high)), 1));
+    // All that is so many pixels long is half as long, also if nothing says how high the whole picture is.
+    rough.settings.styles.referenceHeight = 1000.0f;
+    rough.fullHeight = 1000.0 * lengthScale(frame) * high;
+    // Curves have the pieces that they have in the whole picture, so that no surface is made anew for this one.
+    rough.settings.curveTolerance *= float(high);
+    rough.settings.previewTolerance *= float(high);
+    rough.settings.depthOfField = false;
+    rough.settings.visibility = Visibility::kRounding;
+    rough.inParts = false;
+    Image small;
+    if (!render(scene, rough, cancelled, &small, stats))
+        return false;
+    image->reset(frame.width, frame.height);
+    upsampleRgbaBilinear(small.color, small.width, small.height, frame.width, frame.height, &image->color);
+    WorkParallelForN(size_t(frame.height), [&](size_t begin, size_t end) {
+        for (size_t y = begin; y < end; ++y)
+            for (size_t x = 0; x < size_t(frame.width); ++x)
+            {
+                const size_t to = y * size_t(frame.width) + x;
+                const size_t from = std::min(size_t(double(y) * high), size_t(small.height - 1)) * size_t(small.width) +
+                                    std::min(size_t(double(x) * wide), size_t(small.width - 1));
+                image->depth[to] = small.depth[from];
+                image->primId[to] = small.primId[from];
+                image->instanceId[to] = small.instanceId[from];
+                image->elementId[to] = small.elementId[from];
+            }
+    });
     return true;
 }
 

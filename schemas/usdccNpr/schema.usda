@@ -589,6 +589,10 @@ class "LineSettingsAPI" (
     float npr:preview:curveTolerance = 3 (
         doc = "Pixels of the picture that a curved surface may be off in a preview, where npr:curveTolerance does not allow more. Larger is faster, most of all close to a mesh that bends."
     )
+    float npr:paint:roughAfter = 80 (
+        displayName = "Rough Paint After"
+        doc = "Milliseconds. If a picture with painted surfaces takes longer than this, a viewport shows a rough one first: half as fine, and without the smallest brush. So paint goes along with a camera that moves. 0 always shows one, and -1 never. Final renders have none."
+    )
     bool npr:pickSurfaces = true (
         doc = "In a viewport, a click between the lines of something picks it, and it hides what a host draws behind it. The depth and the ids are those of the surfaces then, where there is no line. Final renders have those of the lines alone."
     )
