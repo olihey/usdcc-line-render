@@ -77,8 +77,11 @@ public:
     // strands that start there. From how close together they start, as nothing says which surface that is.
     const std::shared_ptr<const std::vector<float>>& areas() const { return _areas; }
     const pxr::GfRange3d& bounds() const { return _bounds; }
+    // Different for all strands that are made.
+    uint64_t version() const { return _version; }
 
 private:
+    uint64_t _version = 0;
     std::vector<size_t> _firsts;
     std::vector<pxr::GfVec3f> _points;
     std::vector<float> _widths;
