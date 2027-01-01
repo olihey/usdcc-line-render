@@ -54,7 +54,7 @@ In the schema `LineMarksAPI`, for any prim:
 | `npr:marks:tone` | `shadow` | With `light` marks are widest in the light: for a pale pen on a dark ground, as on a scratchboard |
 | `npr:marks:spacing` | 9 | Pixels at the [reference height](../README.md#picture-size) from one line to the next. Where it is darkest strokes are 0.62 times as far apart, and dots half as far |
 | `npr:marks:axis` | (0.28, 0.9, 0.33) | The direction across the planes that cut the lines, in the space of the object |
-| `npr:marks:along` | `planes` | `curvature` for engraved lines that [follow the form](#lines-along-the-curvature) |
+| `npr:marks:along` | `planes` | `curvature` for lines and strokes that [follow the form](#lines-along-the-curvature) |
 | `npr:marks:material` | 0.5 | How much a dark material makes the tone darker, from 0 for not at all to 1 |
 | `npr:marks:fill` | 0 | How much of all tones is [filled](#large-areas-of-black) with ink, from the darkest on |
 | `npr:marks:gap` | 0 | Pixels of [paper](#a-line-of-paper-between-dark-forms) around what is filled where it covers something else that is |
@@ -240,22 +240,47 @@ the place of the distance along the axis, and all that comes after is the same: 
    most is that of the lines. It is sure where the two curvatures differ a lot, and not at all on a flat piece, a ball or a saddle.
 2. Directions are evened out over 0.12 of the size of the part, and the sure ones decide for the others.
 3. A line has two ends and no direction, but numbers grow to one side of it. Which side that is goes on from the surest place to its
-   neighbours, or it is the one of the axis. Both are tried and the better one stays. The first has no seams, but fails on a ring, where numbers
-   that grow all the way round would not fit together. The second has two places there where lines meet at an angle.
+   neighbours, or it is the one of the axis. Both are tried and the better one stays. The first has no seams, but fails on a
+   [ring](#lines-around-a-ring). The second has two places there where lines meet at an angle.
 4. The numbers whose slope is nearest to these directions, with a length of 1, so that lines are as far apart as planes would be.
 
 Crossed lines go the other way, by numbers of their own. Steps 2 to 4 are each a large system of equations, solved by conjugate
-gradients. Simpler ways, which go from neighbour to neighbour, get less far the finer a mesh is, and then the lines go by its triangles.
+gradients whose steps come from ever coarser versions of it. Simpler ways, which go from neighbour to neighbour, get less far the finer a mesh
+is, and then the lines go by its triangles.
+
+A part that is bent about as much in all directions is a ball, and has the lines of the planes. If a part three times as large is close to it,
+the planes go by the lines of that one, so those of an eye go on from its lids.
+
+**Strokes** are cut out of the lines by the numbers of the lines that cross them. On a flat part they are those of [hatching](#hatching) along the planes.
 
 Numbers go by where a mesh is at rest, and are kept for as long as it is drawn. Those of a subdivision surface come from its cage
 and are refined as its points are. So they are the same at all levels, and the head of a monkey takes 0.01 s and not 15. Cylinders, cones and
 capsules have exact rings.
 
+All meshes of a picture that have none yet are done at once. That takes about 12 µs for each point of a mesh, so a part with more than 300,000 points
+has the lines of the planes. The large scene has 283 meshes, and its first picture takes 1.3 s more on a busy computer. Later ones
+take as long as with planes, and so do those of a mesh that moves.
+
+#### Lines around a ring
+
+On a ring numbers would grow all the way round, and then do not fit where they began. They may be off by a period there, if that is a power of
+two: then every line of a finer step goes on. For a part with holes, whose lines fit badly without that:
+
+1. A tree of its points and one of its triangles leave one side for each way around that no other has, and so changes along the sides that are 0
+   around each triangle and 1 around one hole.
+2. Evened out, those say how much the numbers should change on each way. The largest of these is the period, and the others are rounded to a
+   multiple of it.
+3. The numbers are stretched until the period is a power of two. So lines there are at most 1.4 times as close or as far apart, which only moves
+   the place where others come in between.
+
+The numbers of a cage are refined twice, with the jump at two places, and each corner takes those that have none there. Parts with more than 12
+ways around keep what they have without.
+
 In steps:
 
 1. Engraved lines, the setting, and what is above. Done.
-2. Less time and a limit for very large meshes, small parts that follow what is around them, such as the balls of eyes, and a ring without seams.
-3. Hatching, a figure that moves, the row in the panel, and pictures for the README.
+2. Less time and a limit for very large meshes, small parts that follow what is around them, such as the balls of eyes, and a ring without seams. Done.
+3. Hatching, a figure that moves, the row in the panel, and pictures for the README. Done.
 
 ### What changes its shape
 
@@ -340,7 +365,7 @@ The code of the trial does not go in. It takes its settings from an environment 
 ### After the first version
 
 - **Lines that follow the curvature**, as in Hertzmann and Zorin's [Illustrating Smooth Surfaces](https://mrl.cs.nyu.edu/publications/illustrating-smooth/).
-  In a trial they were clearly better on limbs, cloth and the head of a monkey, and a little on a face. They are [in the works](#lines-along-the-curvature).
+  In a trial they were clearly better on limbs, cloth and the head of a monkey, and a little on a face. Built, see [above](#lines-along-the-curvature).
 - **Large areas of black.** Built, see [above](#large-areas-of-black), with a [line of paper](#a-line-of-paper-between-dark-forms) where a dark form
   lies before another one.
 - **Strokes of paint** that fill a surface, spread as the dots are.

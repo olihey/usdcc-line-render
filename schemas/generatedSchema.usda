@@ -445,10 +445,10 @@ class "LineMarksAPI" (
     token npr:marks:along = "planes" (
         allowedTokens = ["planes", "curvature"]
         customData = {
-            string userDocBrief = "What engraved lines follow: planes that cut through the object, or the way that its surface is bent the most, as rings around a limb."
+            string userDocBrief = "What engraved lines and strokes follow: planes that cut through the object, or the way that its surface is bent the most, as rings around a limb."
         }
         displayName = "Marks Along"
-        doc = "What engraved lines follow: planes that cut through the object, or the way that its surface is bent the most, as rings around a limb. Where nothing is bent they are the lines of the planes. Strokes and dots always go by the planes."
+        doc = "What engraved lines and strokes follow: planes that cut through the object, or the way that its surface is bent the most, as rings around a limb. Where nothing is bent they are the lines of the planes. Dots always go by the planes."
     )
     vector3f npr:marks:axis = (0.28, 0.9, 0.33) (
         customData = {

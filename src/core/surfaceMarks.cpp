@@ -110,11 +110,11 @@ struct Look
     // over from another.
     int layers = 0;
     GfVec3d axes[3], axesInWorld[3];
-    // Of each layer of lines that follow the curvature: three for each triangle, in place of the distance along its axis,
-    // and what they are multiplied by. Null for lines along planes.
+    // For lines that follow the curvature, and for those that cross them: three for each triangle, in place of the distance
+    // along an axis, and what they are multiplied by. Strokes are cut out of each by the numbers of the other.
     bool isCurved = false;
-    std::shared_ptr<const std::vector<double>> numbers[2];
-    double numberScale = 1.0;
+    std::shared_ptr<const CurvatureNumbers> numbers[2];
+    double numberScale[2] = {1.0, 1.0};
     bool hasRest = false;  // whether marks go by where the mesh is at rest, and not by where it is
     GfMatrix4d toOwn;   // from the mesh's space to the object's own axes, in the scene's unit
     GfMatrix4d toView;  // from there
@@ -176,6 +176,7 @@ struct Corner
     GfVec3d own{0.0}, rest{0.0};  // where it is in the object's own axes, now and at rest
     double number[2] = {0.0, 0.0};  // along the axis of each layer: a line is where it is a multiple of the step
     float change[2] = {0.0f, 0.0f};  // of that for each pixel
+    double period = 0.0;  // if this is not 0, numbers that are so far apart are one. A power of two
     float first = 0.0f, second = 0.0f;  // how much of the lines here is of this axis: of all of them, and of crossed ones
 };
 
@@ -451,7 +452,7 @@ private:
             look.isOfDots = isOfDots;
             look.isOfStrokes = isOfStrokes;
             look.isCrossed = isCrossed;
-            look.isCurved = says.isCurved.value_or(false) && !isOfDots && !isOfStrokes;
+            look.isCurved = says.isCurved.value_or(false) && !isOfDots;
             if (const float fill = says.fill.value_or(0.0f); fill > 0.0f)
                 look.filledFrom = 1.0f - fill;
             if (const float gap = says.gap.value_or(0.0f); gap > 0.0f && look.isFilled())
@@ -508,17 +509,24 @@ private:
     // For lines that follow the curvature.
     bool _findNumbers(const std::function<bool()>& cancelled)
     {
+        std::vector<CurvatureCache::Request> requests;
+        std::vector<std::pair<Look*, int>> ofLooks;
         for (auto& [i, look] : _looks)
-            for (int layer = 0; look.isCurved && layer < look.layers; ++layer)
+            for (int layer = 0; look.isCurved && layer < (look.isCrossed || look.isOfStrokes ? 2 : 1); ++layer)
             {
                 GfMatrix3d toOwn;
                 for (int k = 0; k < 3; ++k)
                     toOwn.SetRow(k, look.toOwn.GetRow3(k));
-                look.numbers[layer] = _scene.curvatures().find(*_scene.instances()[size_t(i)].mesh, toOwn, look.axes[layer],
-                                                               layer == 1, cancelled, &look.numberScale);
-                if (!look.numbers[layer])
-                    return false;
+                requests.push_back({_scene.instances()[size_t(i)].mesh, toOwn, look.axes[layer], layer == 1});
+                ofLooks.push_back({&look, layer});
             }
+        if (!_scene.curvatures().prepare(requests, cancelled))
+            return false;
+        for (size_t i = 0; i < requests.size(); ++i)
+        {
+            const auto [look, layer] = ofLooks[i];
+            look->numbers[layer] = _scene.curvatures().find(requests[i], &look->numberScale[layer]);
+        }
         return true;
     }
 
@@ -644,7 +652,12 @@ private:
         std::optional<ToRest> toRest;
         if (look->hasRest)
             toRest.emplace(_toRest(place, *look));
-        if (look->isOfStrokes)
+        const bool isCurved = _isCurved(place, *look);
+        if (isCurved && (layer == 0 || (layer == 1 && look->isCrossed)))
+            (layer == 0 ? corner.first : corner.second) = 1.0f;
+        else if (isCurved)
+            return corner;
+        else if (look->isOfStrokes)
             _takeOver(_normalAt(place, *look, toRest), layer, *look, &corner);
         else
             (layer == 0 ? corner.first : corner.second) = 1.0f;
@@ -652,15 +665,19 @@ private:
         corner.own = corner.rest = look->toOwn.Transform(GfVec3d(place.own));
         GfVec3d right, up;
         _stepsAt(x, y, _worldAt(x, y), &right, &up);
+        const GfVec3d ownRight = look->fromWorld.TransformDir(right), ownUp = look->fromWorld.TransformDir(up);
         if (toRest)
         {
             corner.rest = toRest->place(corner.own);
-            right = toRest->direction(look->fromWorld.TransformDir(right));
-            up = toRest->direction(look->fromWorld.TransformDir(up));
+            right = toRest->direction(ownRight);
+            up = toRest->direction(ownUp);
         }
-        if (look->isCurved)
+        if (isCurved)
         {
-            _readNumber(place, *look, layer, x, y, &corner);
+            const Number number = _numberAt(place, *look, layer);
+            corner.number[0] = number.at(corner.own);
+            corner.change[0] = float(std::hypot(GfDot(ownRight, number.slope), GfDot(ownUp, number.slope)));
+            corner.period = number.period;
             return corner;
         }
         corner.number[0] = GfDot(corner.rest, look->axes[layer]);
@@ -669,12 +686,26 @@ private:
         return corner;
     }
 
-    // The number of a place between those of the corners of its triangle.
-    void _readNumber(const SurfaceTone::Place& place, const Look& look, int layer, int x, int y, Corner* corner) const
+    // Whether the lines at a place go by numbers that follow the curvature.
+    static bool _isCurved(const SurfaceTone::Place& place, const Look& look)
+    {
+        return look.isCurved && !look.numbers[0]->isPlain[size_t(place.triangle)];
+    }
+
+    // The numbers of places on a triangle, between those of its corners. All in the object's own axes.
+    struct Number
+    {
+        GfVec3d from, slope;
+        double first, period;
+        double at(const GfVec3d& own) const { return first + GfDot(slope, own - from); }
+    };
+    Number _numberAt(const SurfaceTone::Place& place, const Look& look, int which) const
     {
         const Mesh& mesh = *_scene.instances()[size_t(place.instance)].mesh;
         const GfVec3i& points = mesh.triangles()[size_t(place.triangle)];
-        const double* const numbers = look.numbers[layer]->data() + 3 * size_t(place.triangle);
+        const CurvatureNumbers& all = *look.numbers[which];
+        const double* const numbers = all.ofCorners.data() + 3 * size_t(place.triangle);
+        const double scale = look.numberScale[which];
         GfVec3d p[3];
         for (int i = 0; i < 3; ++i)
             p[i] = look.toOwn.Transform(GfVec3d(mesh.points()[size_t(points[i])]));
@@ -682,12 +713,8 @@ private:
         const double length = normal.GetLengthSq();
         GfVec3d slope(0.0);
         for (int i = 0; i < 3 && length > 0.0; ++i)
-            slope += GfCross(normal, p[(i + 2) % 3] - p[(i + 1) % 3]) * (numbers[i] * look.numberScale / length);
-        GfVec3d right, up;
-        _stepsAt(x, y, _worldAt(x, y), &right, &up);
-        corner->number[0] = numbers[0] * look.numberScale + GfDot(slope, corner->own - p[0]);
-        corner->change[0] = float(
-            std::hypot(GfDot(look.fromWorld.TransformDir(right), slope), GfDot(look.fromWorld.TransformDir(up), slope)));
+            slope += GfCross(normal, p[(i + 2) % 3] - p[(i + 1) % 3]) * (numbers[i] * scale / length);
+        return {p[0], slope, numbers[0] * scale, all.periods.empty() ? 0.0 : all.periods[size_t(place.triangle)] * scale};
     }
 
     // Which way a surface looks in the object's own axes, at rest if it has one.
@@ -747,10 +774,18 @@ private:
     {
         const Look& look = *_lookOfInstance[size_t(corners[0]->instance)];
         double low = HUGE_VAL, high = -HUGE_VAL, least = HUGE_VAL, most = 0.0;
+        double numbers[4];
+        const double period = corners[0]->period;
         for (int i = 0; i < 4; ++i)
         {
-            low = std::min(low, corners[i]->number[0]);
-            high = std::max(high, corners[i]->number[0]);
+            if (corners[i]->period != period)
+                return;
+            numbers[i] = corners[i]->number[0];
+            // All in the same turn as the first, and that in the first turn of all.
+            if (period > 0.0)
+                numbers[i] -= (i == 0 ? std::floor(numbers[0] / period) : std::round((numbers[i] - numbers[0]) / period)) * period;
+            low = std::min(low, numbers[i]);
+            high = std::max(high, numbers[i]);
             least = std::min(least, double(corners[i]->change[0]));
             most = std::max(most, double(corners[i]->change[0]));
         }
@@ -762,6 +797,9 @@ private:
             return;
         const int finest = int(std::floor(std::log2(double(look.spacing) * std::max(least, look.least))));
         const double step = std::ldexp(1.0, finest);
+        // Of a whole turn there are no lines that go on.
+        if (period > 0.0 && step > period)
+            return;
         const double first = std::ceil(low / step), last = std::floor(high / step);
         if (!(last - first < kMostLines) || !(std::abs(first) < 1e15))
             return;
@@ -772,21 +810,28 @@ private:
         for (double k = first; k <= last; k += 1.0)
         {
             const double number = k * step + 0.0;  // no -0, which has other bits
-            const int rank = finest + evenness(int64_t(k));
+            int rank = finest + evenness(int64_t(k));
+            double name = number;  // the same for all squares
+            if (period > 0.0)
+            {
+                name = number - std::floor(number / period) * period + 0.0;
+                rank = std::min(rank, std::ilogb(period));
+            }
             Crossing found[4];
             bool has[4];
             int count = 0;
             for (int side = 0; side < 4; ++side)
             {
                 const Corner &a = *corners[ends[side][0]], &b = *corners[ends[side][1]];
-                has[side] = (a.number[0] < number) != (b.number[0] < number);
+                const double from = numbers[ends[side][0]], to = numbers[ends[side][1]];
+                has[side] = (from < number) != (to < number);
                 if (!has[side])
                     continue;
                 ++count;
-                const double t = (number - a.number[0]) / (b.number[0] - a.number[0]);
+                const double t = (number - from) / (to - from);
                 found[side] = _crossingAt(x, y, side, t, a, b, look, rank);
                 found[side].edge = edges[side];
-                found[side].number = number;
+                found[side].number = name;
             }
             const auto add = [&](int one, int other) {
                 if (found[one].room <= 0.0f && found[other].room <= 0.0f)
@@ -807,8 +852,8 @@ private:
                 // Around the corners that differ from the middle.
                 double middle = 0.0;
                 for (int i = 0; i < 4; ++i)
-                    middle += 0.25 * corners[i]->number[0];
-                const bool isFirstAlone = (corners[0]->number[0] < number) != (middle < number);
+                    middle += 0.25 * numbers[i];
+                const bool isFirstAlone = (numbers[0] < number) != (middle < number);
                 add(isFirstAlone ? 3 : 0, isFirstAlone ? 0 : 1);
                 add(isFirstAlone ? 1 : 2, isFirstAlone ? 2 : 3);
             }
@@ -1142,19 +1187,34 @@ private:
         const Crossing* on;
     };
 
-    // Where a place on a line is along it: by the axis that the line goes along the most, of the two that are not its own.
+    // Where a place on a line is along it: by the axis that the line goes along the most, of the two that are not its own. One
+    // that follows the curvature goes by the numbers of those that cross it.
     struct Along
     {
         int axis;
         double at;
         double fits;  // the logarithm to 2 of how long a stroke is in it
         GfVec3f normal;
+        double period = 0.0;  // as for a corner
     };
     Along _alongAt(const Crossing& on, int layer, double lean, const Look& look) const
     {
         const size_t pixel = on.part < 0.5f ? _startOf(on) : _endOf(on);
         const int x = int(pixel % size_t(_tone.width)), y = int(pixel / size_t(_tone.width));
         const SurfaceTone::Place& place = _tone.places[pixel];
+        const double longest = kStrokeLength / kHatchApart * double(look.spacing);
+        if (_isCurved(place, look))
+        {
+            const Number own = _numberAt(place, look, layer), other = _numberAt(place, look, 1 - layer);
+            GfVec3d right, up;
+            _stepsAt(x, y, _worldAt(x, y), &right, &up);
+            right = look.fromWorld.TransformDir(right);
+            up = look.fromWorld.TransformDir(up);
+            const GfVec2d across(GfDot(right, own.slope), GfDot(up, own.slope));
+            const GfVec3d step = (up * across[0] - right * across[1]) / std::max(across.GetLength(), 1e-300);
+            const double change = std::max(std::abs(GfDot(step, other.slope)), look.least);
+            return {3, other.at(GfVec3d(on.own)), std::log2(longest * change), place.normal, other.period};
+        }
         std::optional<ToRest> toRest;
         if (look.hasRest)
             toRest.emplace(_toRest(place, look));
@@ -1174,7 +1234,7 @@ private:
         const GfVec2d across(GfDot(right, look.axes[layer]), GfDot(up, look.axes[layer]));
         const GfVec3d step = (up * across[0] - right * across[1]) / std::max(across.GetLength(), 1e-300);
         const double change = std::max(std::abs(GfDot(step, look.axes[axis])), look.least);
-        return {axis, GfDot(GfVec3d(on.rest), look.axes[axis]), std::log2(kStrokeLength / kHatchApart * double(look.spacing) * change), place.normal};
+        return {axis, GfDot(GfVec3d(on.rest), look.axes[axis]), std::log2(longest * change), place.normal};
     }
 
     // The widths of a line that is cut into strokes. Where they end goes by the object, as the line does: at multiples of
@@ -1209,7 +1269,9 @@ private:
         for (size_t i = 0; i < count; ++i)
         {
             const Along at = _alongAt(*line[i], whole.layer, lean, look);
-            const double v = at.at * stretch + shift, fits = at.fits + std::log2(stretch), coarse = std::floor(fits);
+            // Over the end of a period strokes go on, as long as they are not stretched.
+            const double longer = at.period > 0.0 ? 1.0 : stretch;
+            const double v = at.at * longer + shift, fits = at.fits + std::log2(longer), coarse = std::floor(fits);
             const double side = std::exp2(coarse), cell = std::floor(v / side), length = std::exp2(fits);
             const bool isOdd = std::fmod(std::abs(cell), 2.0) == 1.0;
             At& place = places[i];
@@ -1224,7 +1286,10 @@ private:
             const double weight = 0.5 * (along[std::min(i + 1, count - 1)] - along[i > 0 ? i - 1 : 0]) + 1e-9;
             for (int k = 0; k < 2; ++k)
             {
-                const std::tuple<int, int, double> key(at.axis, int(coarse) + k, k ? std::floor(0.5 * cell) : cell);
+                double name = k ? std::floor(0.5 * cell) : cell;
+                if (const double turn = at.period / (k ? 2.0 * side : side); turn >= 1.0)
+                    name -= std::floor(name / turn) * turn;
+                const std::tuple<int, int, double> key(at.axis, int(coarse) + k, name);
                 if (i == 0)
                     first[k] = key;
                 if (i == 0 || key != last[k] || isTurned)
