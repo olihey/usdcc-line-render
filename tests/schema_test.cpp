@@ -313,6 +313,7 @@ void testDefaults()
               fallback("LineStrandsAPI", "npr:strands:shadow") == VtValue(strands.shadow) &&
               fallback("LineStrandsAPI", "npr:strands:coat") == VtValue(strands.coat) &&
               fallback("LineStrandsAPI", "npr:strands:color") == VtValue(_style->style) && !strands.hasStrandColor &&
+              fallback("LineStrandsAPI", "npr:strands:lockSize") == VtValue(strands.lockSize) &&
               fallback("LineStrandsAPI", "npr:strands:shade") == VtValue(strands.shade),
           "of strands");
     check(fallback("LineFurAPI", "npr:fur") == VtValue(_style->none) && !usdcc_npr::FurEdits().grows() &&

@@ -231,7 +231,7 @@ bool addStrands(const Scene& scene, const Frame& frame, const std::function<bool
         const StrandPlacement& placement = *instance.placement;
         const StrandLook& look = placement.look;
         // Long hair is found in another way: see hairFlow.h.
-        if (look.draw == StrandLook::Draw::kNone || look.draw == StrandLook::Draw::kFlow)
+        if (look.draw == StrandLook::Draw::kNone || isLongHair(look.draw))
             continue;
         const size_t count = instance.strands->count();
         const size_t binding = size_t(placement.instanceStyles[size_t(instance.index)]);

@@ -1,6 +1,8 @@
 // What prims need of the renderer while they sync.
 #pragma once
 
+#include "hydra/strandColor.h"
+
 #include "core/scene.h"
 
 #include <pxr/pxr.h>
@@ -12,6 +14,7 @@
 #include <cmath>
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <set>
 #include <utility>
@@ -92,14 +95,16 @@ public:
     struct Coordinates
     {
         TfToken clear, color;  // for how clear it is, and for its color, which only painted meshes need
-        // Not for coordinates but for the color of each strand of hair, and whether it is how much light hair takes away.
-        TfToken strands;
-        bool isAbsorption = false;
-        bool isEmpty() const { return clear.IsEmpty() && color.IsEmpty() && strands.IsEmpty(); }
+        // Not coordinates but the color of each strand of hair, or null.
+        std::shared_ptr<const HdUsdccNprStrandColor> strands;
+        bool isEmpty() const { return clear.IsEmpty() && color.IsEmpty() && !strands; }
+        bool hasStrandsOf(Coordinates const& other) const
+        {
+            return strands && other.strands ? strands->Key() == other.strands->Key() : strands == other.strands;
+        }
         bool operator==(Coordinates const& other) const
         {
-            return clear == other.clear && color == other.color && strands == other.strands &&
-                   isAbsorption == other.isAbsorption;
+            return clear == other.clear && color == other.color && hasStrandsOf(other);
         }
     };
     void SetCoordinates(SdfPath const& material, Coordinates const& names)
@@ -116,7 +121,7 @@ public:
         // Those that are there already do no harm.
         const bool isMore = (names.clear != before.clear && !names.clear.IsEmpty()) ||
                             (names.color != before.color && !names.color.IsEmpty()) ||
-                            names.strands != before.strands || names.isAbsorption != before.isAbsorption;
+                            !names.hasStrandsOf(before);
         if (!isMore || !_asked.count(material))
             return;
         _asked.clear();

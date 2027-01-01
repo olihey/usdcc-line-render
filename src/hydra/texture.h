@@ -7,6 +7,7 @@
 #include <pxr/pxr.h>
 #include <pxr/base/gf/vec2f.h>
 #include <pxr/base/tf/token.h>
+#include <pxr/base/vt/value.h>
 #include <pxr/imaging/hd/materialNetworkSchema.h>
 #include <pxr/imaging/hd/materialNodeSchema.h>
 
@@ -44,6 +45,13 @@ struct HdUsdccNprValue
 std::optional<HdUsdccNprValue> HdUsdccNprFollow(HdMaterialNetworkSchema const& network,
                                                 HdMaterialNodeSchema const& node, TfToken const& input,
                                                 std::string* problem);
+
+// The numbers of a parameter: of one, or of a vector or color with two to four. None for anything else.
+std::vector<float> HdUsdccNprNumbers(VtValue const& value);
+// The text of one, which may come as a token.
+std::string HdUsdccNprText(VtValue const& value);
+// How many numbers one of the types in the names of MaterialX's nodes has, or 0 for another one.
+size_t HdUsdccNprCountOf(std::string const& type);
 
 // A texture of which one sum counts.
 struct HdUsdccNprChannel
