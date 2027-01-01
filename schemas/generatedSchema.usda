@@ -456,6 +456,13 @@ class "LineMarksAPI" (
         displayName = "Marks Fill"
         doc = "How much of all tones is filled with the ink of the marks, from 0 for none to 1 for all. With 0.4 what is darker than 0.6 is black, or what is as light as that if marks are of the light. Lines and strokes get wider towards it."
     )
+    float npr:marks:gap = 0 (
+        customData = {
+            string userDocBrief = "Where something filled covers something else that is filled: pixels of paper that stay free beside its outline, so that both can be told apart."
+        }
+        displayName = "Marks Gap"
+        doc = "Where something filled covers something else that is filled: pixels of paper that stay free beside its outline, so that both can be told apart. At most 50."
+    )
     float npr:marks:material = 0.5 (
         customData = {
             string userDocBrief = "How much a dark material makes the tone darker, from 0 for not at all to 1 for all of it."

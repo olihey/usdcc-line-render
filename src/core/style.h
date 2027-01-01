@@ -231,6 +231,9 @@ enum class SurfaceMarks
 // How much a dark material counts for marks if nobody says it.
 inline constexpr float kUsualMarkMaterial = 0.5f;
 
+// The widest gap between two things that are filled, as the time that takes goes with its square.
+inline constexpr float kMostMarkGap = 50.0f;
+
 // What a prim says about that. What it leaves out is up to the prims above.
 struct MarkEdits
 {
@@ -244,6 +247,7 @@ struct MarkEdits
     std::optional<bool> shades;  // whether it throws shadows, for whatever has marks
     std::optional<float> material;  // how much a dark material makes the tone darker, from 0 to 1
     std::optional<float> fill;  // how much of all tones is filled, from 0 to 1: with 0.4 the darkest four tenths
+    std::optional<float> gap;  // pixels of paper between what is filled and its outline, where it covers something filled
 
     MarkEdits over(const MarkEdits& above) const;
     bool operator<(const MarkEdits& other) const;

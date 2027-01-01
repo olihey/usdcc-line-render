@@ -327,7 +327,7 @@ bool render(Scene& scene, const Frame& wanted, const std::function<bool()>& canc
     if (!addMotion(scene, frame, styleBases, cancelled, &styles, &strokes, stats))
         return false;
     // Before the smoke, which hides them as it hides lines.
-    if (!addSurfaceMarks(scene, frame, 1.0, cancelled, &styles, &strokes, &stats->surfaceMarks))
+    if (!addSurfaceMarks(scene, frame, 1.0, styleBases, cancelled, &styles, &strokes, &stats->surfaceMarks))
         return false;
     stats->volumes = {};
     if (!addVolumes(scene, frame, cancelled, &styles, &strokes, &stats->volumes))
@@ -381,7 +381,7 @@ bool renderSvg(Scene& scene, const Frame& frame, const std::function<bool()>& ca
     if (!addMotion(scene, clipped, styleBases, cancelled, &styles, &strokes, &stats))
         return false;
     // Always on as many pixels, so that a larger picture has the same file, larger.
-    if (!addSurfaceMarks(scene, clipped, kSvgMarkPixels / styles.scale(), cancelled, &styles, &strokes,
+    if (!addSurfaceMarks(scene, clipped, kSvgMarkPixels / styles.scale(), styleBases, cancelled, &styles, &strokes,
                          &stats.surfaceMarks))
         return false;
     addUnderlines(styles, &strokes);

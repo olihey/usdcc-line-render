@@ -196,6 +196,7 @@ MarkEdits MarkEdits::over(const MarkEdits& above) const
     complete(&result.shades, above.shades);
     complete(&result.material, above.material);
     complete(&result.fill, above.fill);
+    complete(&result.gap, above.gap);
     if (style.IsEmpty())
         result.style = above.style;
     return result;
@@ -207,7 +208,7 @@ bool MarkEdits::operator<(const MarkEdits& other) const
         std::optional<std::array<float, 3>> axis;
         if (m.axis)
             axis = {(*m.axis)[0], (*m.axis)[1], (*m.axis)[2]};
-        return std::make_tuple(m.marks, m.isCrossed, m.isOfLight, m.spacing, axis, m.shades, m.material, m.fill);
+        return std::make_tuple(m.marks, m.isCrossed, m.isOfLight, m.spacing, axis, m.shades, m.material, m.fill, m.gap);
     };
     if (style != other.style)
         return SdfPath::FastLessThan()(style, other.style);

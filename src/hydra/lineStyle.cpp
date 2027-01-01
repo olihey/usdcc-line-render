@@ -168,6 +168,8 @@ usdcc_npr::MarkEdits ReadMarks(SdfPath const& id, std::function<VtValue(TfToken 
         marks.material = std::clamp(*material, 0.0f, 1.0f);
     if (const std::optional<float> fill = Read<float>(get(HdUsdccNprMarksTokens->marksFill)); fill && std::isfinite(*fill))
         marks.fill = std::clamp(*fill, 0.0f, 1.0f);
+    if (const std::optional<float> gap = Read<float>(get(HdUsdccNprMarksTokens->marksGap)); gap && std::isfinite(*gap))
+        marks.gap = std::clamp(*gap, 0.0f, usdcc_npr::kMostMarkGap);
     return marks;
 }
 

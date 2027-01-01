@@ -194,6 +194,9 @@ void testEdits()
     changes(prim, "npr:marks:pattern", SdfValueTypeNames->Token, TfToken("crossed"));
     changes(prim, "npr:marks:axis", SdfValueTypeNames->Vector3f, GfVec3f(1, 0.2f, 0));
     changes(prim, "npr:marks:fill", SdfValueTypeNames->Float, 0.5f);
+    changes(prim, "npr:marks:fill", SdfValueTypeNames->Float, 1.0f);
+    changes(prim, "npr:marks:gap", SdfValueTypeNames->Float, 6.0f);
+    say(prim, "npr:marks:gap", SdfValueTypeNames->Float, 0.0f);
     say(prim, "npr:marks:fill", SdfValueTypeNames->Float, 0.0f);
     changes(prim, "npr:marks:tone", SdfValueTypeNames->Token, TfToken("light"));
     changes(prim, "npr:marks", SdfValueTypeNames->Token, TfToken("dots"));
@@ -231,6 +234,10 @@ void testEdits()
     isIgnored(prim, "npr:marks:spacing", SdfValueTypeNames->Float, std::numeric_limits<float>::quiet_NaN(), false);
     isIgnored(prim, "npr:marks:fill", SdfValueTypeNames->Float, std::numeric_limits<float>::quiet_NaN(), false);
     isIgnored(prim, "npr:marks:fill", SdfValueTypeNames->Float, -1.0f, false);
+    say(prim, "npr:marks:fill", SdfValueTypeNames->Float, 1.0f);
+    isIgnored(prim, "npr:marks:gap", SdfValueTypeNames->Float, std::numeric_limits<float>::quiet_NaN(), false);
+    isIgnored(prim, "npr:marks:gap", SdfValueTypeNames->Float, -1.0f, false);
+    say(prim, "npr:marks:fill", SdfValueTypeNames->Float, 0.0f);
     // One on the ball hides what is said above it, as any value does.
     sayMarks(ball.GetPrim(), "none");
     const Result bare = viewport.render();
