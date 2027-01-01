@@ -432,9 +432,29 @@ void Scene::removeVolume(const SdfPath& id)
     _volumeEdits[id] = {};
 }
 
+void Scene::setStrands(const SdfPath& id, std::shared_ptr<const Strands> strands, StrandPlacement placement)
+{
+    std::lock_guard<std::mutex> lock(_editMutex);
+    _strandEdits[id] = {std::move(strands), std::move(placement)};
+}
+
+void Scene::removeStrands(const SdfPath& id)
+{
+    std::lock_guard<std::mutex> lock(_editMutex);
+    _strandEdits[id] = {};
+}
+
 void Scene::applyEdits()
 {
     std::lock_guard<std::mutex> lock(_editMutex);
+    if (!_strandEdits.empty())
+        _strandInstances.clear();  // they point into the curves
+    for (auto& [id, edit] : _strandEdits)
+        if (edit.strands)
+            _strands[id] = std::move(edit);
+        else
+            _strands.erase(id);
+    _strandEdits.clear();
     if (!_volumeEdits.empty())
         _volumeInstances.clear();  // they point into the volumes
     for (auto& [id, edit] : _volumeEdits)
@@ -898,6 +918,11 @@ bool Scene::commit(const Frame& frame, const std::function<bool()>& cancelled)
         if (entry.volume->isValid() && isShown(entry.placement.renderTag))
             for (size_t i = 0; i < entry.placement.instances.size(); ++i)
                 _volumeInstances.push_back({&id, entry.volume.get(), &entry.placement, int(i)});
+    _strandInstances.clear();
+    for (const auto& [id, entry] : _strands)
+        if (entry.strands->count() > 0 && isShown(entry.placement.renderTag))
+            for (size_t i = 0; i < entry.placement.instances.size(); ++i)
+                _strandInstances.push_back({&id, entry.strands.get(), &entry.placement, int(i)});
     _mirrors.clear();
     _leftOutMirrors.clear();
     std::vector<Entry*> shown;

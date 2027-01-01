@@ -331,7 +331,26 @@ foreach(case inside ends fold still bend parts file clear odd preview fill gap)
     endforeach()
 endforeach()
 
-# The same from a stage.
+# Curves as lines: wires, and the strands of hair and fur.
+add_executable(strands_test strands_test.cpp)
+target_link_libraries(strands_test PRIVATE usdcc_npr_core)
+set_target_properties(strands_test PROPERTIES BUILD_RPATH "${USDCC_NPR_PXR_ROOT}/lib")
+foreach(case all hidden chosen coat width stable cubic instances auto parallel)
+    add_test(NAME strands.${case} COMMAND strands_test ${case})
+    usdcc_npr_test_env(strands.${case})
+endforeach()
+
+# Curves from a stage.
+add_executable(strands_stage_test strands_stage_test.cpp)
+target_link_libraries(strands_stage_test PRIVATE usdImagingGL cameraUtil usdGeom usd hd)
+set_target_properties(strands_stage_test PROPERTIES BUILD_RPATH "${USDCC_NPR_PXR_ROOT}/lib")
+add_dependencies(strands_stage_test hdUsdccNpr)
+foreach(case wires curves fur instances)
+    add_test(NAME strands_stage.${case} COMMAND strands_stage_test ${case})
+    usdcc_npr_test_env(strands_stage.${case})
+endforeach()
+
+# Marks on surfaces from a stage.
 add_executable(marks_stage_test marks_stage_test.cpp)
 target_link_libraries(marks_stage_test PRIVATE usdImagingGL cameraUtil hio usdGeom usdRender usdShade usd hd)
 set_target_properties(marks_stage_test PROPERTIES BUILD_RPATH "${USDCC_NPR_PXR_ROOT}/lib")

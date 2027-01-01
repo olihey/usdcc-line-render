@@ -329,6 +329,9 @@ bool render(Scene& scene, const Frame& wanted, const std::function<bool()>& canc
     // Before the smoke, which hides them as it hides lines.
     if (!addSurfaceMarks(scene, frame, 1.0, styleBases, cancelled, &styles, &strokes, &stats->surfaceMarks))
         return false;
+    // So are curves.
+    if (!addStrands(scene, frame, cancelled, &styles, &strokes, &stats->strands))
+        return false;
     stats->volumes = {};
     if (!addVolumes(scene, frame, cancelled, &styles, &strokes, &stats->volumes))
         return false;
@@ -383,6 +386,9 @@ bool renderSvg(Scene& scene, const Frame& frame, const std::function<bool()>& ca
     // Always on as many pixels, so that a larger picture has the same file, larger.
     if (!addSurfaceMarks(scene, clipped, kSvgMarkPixels / styles.scale(), styleBases, cancelled, &styles, &strokes,
                          &stats.surfaceMarks))
+        return false;
+    // The coat of strands is as fine as the picture that is asked for.
+    if (!addStrands(scene, clipped, cancelled, &styles, &strokes, &stats.strands))
         return false;
     addUnderlines(styles, &strokes);
     drawByHand(styles, pixelSize(frame), middleDistance(scene, frame), &strokes);

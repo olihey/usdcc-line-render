@@ -49,6 +49,7 @@ and seven have [marks on surfaces](#marks-on-surfaces).
   runtime by `usdcc Render` (`hdUcr`) G-buffers and Light Path Expressions, composited under usdcc NPR's lines.
 - [Volumes](#volumes) from OpenVDB files: smoke as outlines, or painted in a few flat tones or with strokes that go with it.
 - [Marks on surfaces](#marks-on-surfaces): engraved lines, hatching and dots that show light and form, and stay on the object when the camera moves.
+- [Strands](#strands): curves as lines. Each wire is drawn, and of the many strands of hair or fur a few that stand for all.
 - [Paper](#paper) of five kinds, canvas among them, that pencil and paint feel, and that can be drawn too.
 - Hidden line removal with Embree, and anti-aliased lines from a deterministic CPU rasterizer.
 - [Depth of field](#depth-of-field): lines as blurred as the camera's lens makes what they are on.
@@ -265,6 +266,7 @@ same with and without it.
 | `LineMotionAPI` | any prim | `npr:motion`, `npr:motion:joints` and the numbers of a [smear](#smear-frames) |
 | `LineVolumeAPI` | any prim | `npr:volume:*` for the [volumes](#volumes) in it |
 | `LineMarksAPI` | any prim | `npr:marks` and `npr:marks:*` for [marks on surfaces](#marks-on-surfaces) |
+| `LineStrandsAPI` | any prim | `npr:strands` and `npr:strands:*` for the [curves](#strands) in it |
 | `LineSettingsAPI` | `RenderSettings` | Which lines there are, how wide each type is, and how they are found |
 | `LineLookAPI`, `LineHandAPI`, `LineDryMediaAPI`, `LinePaintAPI` | `RenderSettings` | The look of all lines. A `LineStyle` has these built in |
 | `LineTypeAPI:<type>` | `RenderSettings` | The look of one type: `outline`, `hidden`, `under` and so on |
@@ -979,6 +981,60 @@ def Xform "Statue" (
 
 [The plan](docs/marks-on-surfaces.md) says how they are found and what is to come.
 
+## Strands
+
+A `BasisCurves` prim is drawn as lines: each curve is one, in the [style](#line-styles) of its prim, and surfaces hide it as they
+hide other lines. That suits wires, ropes and whiskers. A groom of hair or fur has many thousands of curves, and all of them
+together are a black shape. So of a prim with more than 2,000 curves a few are drawn that stand for all: more where the surface
+they grow on turns away from the camera and where it is in the shadow, and hardly any in the light.
+
+![An animal whose fur is 30,000 curves, all of them drawn, and drawn with a choice of them](docs/strands.jpg)
+
+Above, the same 30,000 strands: every one on the left, and a choice on the right.
+
+```usda
+def BasisCurves "Fur"
+{
+    rel npr:style = </Styles/Hair>
+    token npr:strands = "chosen"
+    float npr:strands:spacing = 4
+}
+```
+
+What a prim says goes for all curves below it, unless one says otherwise.
+
+| Attribute | Default | |
+|---|---|---|
+| `npr:strands` | `auto` | `all` draws every curve, `chosen` a few of them, and `none` nothing. `auto` is `all` for a prim with 2,000 curves or fewer, and `chosen` for one with more |
+| `npr:strands:spacing` | 6 | Pixels from one chosen strand to the next where all of them are wanted, in a picture as high as the [reference height](#picture-size). Smaller is more strands |
+| `npr:strands:shadow` | 0.8 | How many strands are chosen where it is dark, against those at the rim. With 0 there are only those at the rim |
+| `npr:strands:coat` | 0.25 | How far behind the nearest strand the end of one from the far side still shows, as a part of its own length. With 0 only surfaces hide strands |
+
+- They are authored lines: `npr:style` on the prim or above it is their style, `npr:authored:style` goes before it, and the settings
+  for authored lines count. A style [by hand](#lines-by-hand), a pencil or a brush draws them as it draws other lines.
+- A strand is as wide as its curve's `widths` are in the picture. Where it starts it is at least as wide as its style, and from
+  there it gets thin as the curve does, so fur that is far away is still seen. Curves without `widths` are as wide as their style.
+- How many strands are chosen goes by how large the fur is in the picture, and not by how many the groom has: about 2,800
+  above, of which 1,700 are seen, from 30,000 strands or from 300,000.
+- Every strand has a number of its own, and is drawn if that is below the part of the strands that are wanted where it starts. So
+  the next picture has the same ones, and when the animal turns by 2 degrees, nine of ten stay. The others come and go at once.
+- Nothing says which surface a strand grows on. How much of it is a strand's own is found from how close together the strands
+  start, and which way it faces from the surface that the strand starts on, or from the strand itself if there is none.
+- The light is that of [marks](#marks-on-surfaces), `npr:marks:light`, and what has `npr:marks:shades = false` throws no shadow on fur.
+- The coat is how far away the nearest strand is at each pixel, from all strands and not only the chosen ones. It hides the strands
+  that start on the far side, which would show where the skin is thin or where there is none, as on a tail. A strand of the near
+  side is drawn down to where it starts, under the tips of the others. Wires have no coat.
+- The surface below keeps its own lines. A style with `npr:show = false` on it leaves the strands alone.
+- Curves may be `linear` or `cubic`, with the bases `bezier`, `bspline` and `catmullRom`, and `nonperiodic`, `periodic` or `pinned`.
+  A smooth one is straight pieces, one for every 12 degrees that it turns.
+- They work in point instancers and native instances. A click [picks](#picking) the prim, and `elementId` is the number of the curve.
+- An [SVG file](#svg-files) has them with its other lines.
+- A picture of the animal at 1000 by 1000 takes 0.12 s with a choice, of 30,000 strands or of 300,000, and 0.53 s with every
+  one of 300,000. Of that the choice and the coat are 0.06 s for 300,000 strands, and 0.19 s for a million.
+- The render stats have `strands`, `strandsDrawn` for those that were chosen, and `strandStrokes` for what is seen of them.
+
+[The spike](spikes/fur/README.md) compares this with tufts that grow on the skin, which need no groom.
+
 ## Volumes
 
 A `Volume` prim with an `OpenVDBAsset` is drawn as smoke is in a comic. By itself it gets lines: its border is an `outline`,
@@ -1580,8 +1636,11 @@ resolution or a small tolerance.
   shape is built again for every picture.
 - Close to where the outline of a curved surface ends on the surface, it zigzags by a fraction of a
   pixel, so dashes come out shorter there.
-- No curves, points, clipping planes or displacement. No motion blur: [motion](#motion)
+- No points, clipping planes or displacement. No motion blur: [motion](#motion)
   is drawn with lines, or as a [smear](#smear-frames).
+- [Strands](#strands) have no motion lines and are not smeared. There are none in mirrors. Behind a clear surface they are as
+  strong as before it. They have the color of their style and not of the fur. A strand that enters or leaves the choice does so
+  at once, and a thin part with long hair, such as a tail, gets few strokes for its size.
 - Surfaces that only touch get no line for it: a box on a floor has its own edges there, but a ball has
   none. Two that lie nearly in one plane, by more than rounding, may cross many times, with a line for
   each.
@@ -1704,6 +1763,7 @@ PYTHONPATH=$HOME/deps/usd-26.11/lib/python3.13/site-packages python3.13 -m unitt
   `volume` is smoke, `toneMap` finds how much of it a pixel sees and how lit that is, `shapes` finds the borders of
   its tones, `volumeForms` tears, rounds or facets those, `volumeMarks` finds the lines and dots that go over them,
   `volumePaint` draws all that and takes out the lines that smoke hides, and `places` remembers where strokes were.
+  `strands` is curves, and `strandLines` chooses which of them are [drawn](#strands) and finds what is seen of those.
 - `src/hydra`: the render delegate around it, with `rendererHints.json` for [usdcc](#in-usdcc). `vdb` reads OpenVDB
   files, and nothing else knows that library.
 - `schemas`: the codeless [schemas](#schemas), and `tools/generate_schemas.py` for them.

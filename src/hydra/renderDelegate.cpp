@@ -1,5 +1,6 @@
 #include "hydra/renderDelegate.h"
 
+#include "hydra/curves.h"
 #include "hydra/frameStyle.h"
 #include "hydra/instancer.h"
 #include "hydra/lineStyle.h"
@@ -60,6 +61,7 @@ TfTokenVector const& HdUsdccNprRenderDelegate::GetSupportedRprimTypes() const
 {
     static const TfTokenVector types = {
         HdPrimTypeTokens->mesh,
+        HdPrimTypeTokens->basisCurves,
 #ifdef USDCC_NPR_WITH_OPENVDB
         HdPrimTypeTokens->volume,
 #endif
@@ -121,6 +123,9 @@ VtDictionary HdUsdccNprRenderDelegate::GetRenderStats() const
             {"multiples", VtValue(int(stats.multiples))},
             {"mirrors", VtValue(int(stats.mirrors))},
             {"surfaceMarks", VtValue(int(stats.surfaceMarks))},
+            {"strands", VtValue(int(stats.strands.strands))},
+            {"strandsDrawn", VtValue(int(stats.strands.drawn))},
+            {"strandStrokes", VtValue(int(stats.strands.strokes))},
             {"volumes", VtValue(int(stats.volumes.volumes))},
             {"volumeMarks", VtValue(int(stats.volumes.marks))},
             {"volumeStrokes", VtValue(int(stats.volumes.carried))},
@@ -225,6 +230,8 @@ HdRprim* HdUsdccNprRenderDelegate::CreateRprim(TfToken const& typeId, SdfPath co
 {
     if (typeId == HdPrimTypeTokens->mesh)
         return new HdUsdccNprMesh(rprimId);
+    if (typeId == HdPrimTypeTokens->basisCurves)
+        return new HdUsdccNprCurves(rprimId);
 #ifdef USDCC_NPR_WITH_OPENVDB
     if (typeId == HdPrimTypeTokens->volume)
         return new HdUsdccNprVolume(rprimId);

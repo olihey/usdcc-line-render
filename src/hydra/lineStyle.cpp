@@ -18,6 +18,7 @@ PXR_NAMESPACE_OPEN_SCOPE
 
 TF_DEFINE_PUBLIC_TOKENS(HdUsdccNprLineTokens, HDUSDCCNPR_LINE_TOKENS);
 TF_DEFINE_PUBLIC_TOKENS(HdUsdccNprMarksTokens, HDUSDCCNPR_MARKS_TOKENS);
+TF_DEFINE_PUBLIC_TOKENS(HdUsdccNprStrandsTokens, HDUSDCCNPR_STRANDS_TOKENS);
 
 namespace {
 
@@ -322,6 +323,35 @@ HdUsdccNprMotion HdUsdccNprReadMotion(HdRenderIndex const& index, SdfPath const&
     motion.joints = read(HdUsdccNprLineTokens->motionJoints).GetWithDefault<VtTokenArray>();
     motion.figure = read(HdUsdccNprLineTokens->motionFigure).GetWithDefault<SdfPath>();
     return motion;
+}
+
+usdcc_npr::StrandLook HdUsdccNprReadStrandLook(HdRenderIndex const& index, SdfPath const& id)
+{
+    usdcc_npr::StrandLook look;
+    HdContainerDataSourceHandle const container = ReadContainer(index, id, HdUsdccNprLineTokens->lineBinding);
+    if (!container)
+        return look;
+    const auto read = [&](TfToken const& name) {
+        auto const source = HdSampledDataSource::Cast(container->Get(name));
+        return source ? source->GetValue(0.0f) : VtValue();
+    };
+    const auto& tokens = *HdUsdccNprStrandsTokens;
+    using Draw = usdcc_npr::StrandLook::Draw;
+    look.draw = ReadWord<Draw>(id, tokens.strands, read(tokens.strands),
+                               {{HdUsdccNprLineTokens->automatic, Draw::kAuto},
+                                {tokens.all, Draw::kAll},
+                                {tokens.chosen, Draw::kChosen},
+                                {HdUsdccNprLineTokens->none, Draw::kNone}})
+                    .value_or(look.draw);
+    // Numbers that are none would go on into every strand.
+    const auto readNumber = [&](TfToken const& name, float least, float most, float* value) {
+        if (const std::optional<float> said = Read<float>(read(name)); said && std::isfinite(*said))
+            *value = std::clamp(*said, least, most);
+    };
+    readNumber(tokens.strandsSpacing, 0.5f, kMostPattern, &look.spacing);
+    readNumber(tokens.strandsShadow, 0.0f, 4.0f, &look.shadow);
+    readNumber(tokens.strandsCoat, 0.0f, 100.0f, &look.coat);
+    return look;
 }
 
 usdcc_npr::VolumeLook HdUsdccNprReadVolumeLook(HdRenderIndex const& index, SdfPath const& id,

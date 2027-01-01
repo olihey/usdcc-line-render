@@ -51,6 +51,8 @@ add_library(usdcc_npr_core STATIC
     core/dotPattern.cpp
     core/surfaceTone.cpp
     core/toneMap.cpp
+    core/strandLines.cpp
+    core/strands.cpp
     core/stroke.cpp
     core/rasterizer.cpp
     core/refinement.cpp
@@ -117,6 +119,7 @@ add_library(hdUsdccNpr SHARED
     hydra/renderSettings.cpp
     hydra/renderProducts.cpp
     hydra/baseRenderer.cpp
+    hydra/curves.cpp
     hydra/frameStyle.cpp
     hydra/material.cpp
     hydra/mesh.cpp

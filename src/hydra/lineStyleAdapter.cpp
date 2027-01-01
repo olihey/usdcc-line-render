@@ -137,9 +137,11 @@ private:
 };
 
 // What any prim may say in an attribute for itself and the prims below it: about its motion, about marks on its
-// surfaces, and how smoke is painted.
+// surfaces, how smoke is painted and how curves are drawn.
 bool IsInherited(TfToken const& name)
 {
+    if (name == HdUsdccNprStrandsTokens->strands || TfStringStartsWith(name.GetString(), "strands:"))
+        return true;
     if (name == HdUsdccNprMarksTokens->marks ||
         (name != HdUsdccNprMarksTokens->marksStyle && TfStringStartsWith(name.GetString(), "marks:")))
         return true;
@@ -149,7 +151,7 @@ bool IsInherited(TfToken const& name)
 }
 
 // The attributes of a prim that has a look, or the relationships of any other one, that are in the
-// namespace `npr`. Of any other one also what it says about its motion, about marks and about smoke.
+// namespace `npr`. Of any other one also what it says about its motion, about marks, about smoke and about curves.
 class LineDataSource final : public HdContainerDataSource
 {
 public:

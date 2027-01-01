@@ -1,0 +1,222 @@
+#include "hydra/curves.h"
+
+#include "hydra/instancer.h"
+#include "hydra/renderParam.h"
+
+#include <pxr/imaging/hd/basisCurvesTopology.h>
+#include <pxr/imaging/hd/renderIndex.h>
+#include <pxr/imaging/hd/sceneDelegate.h>
+#include <pxr/imaging/hd/tokens.h>
+
+#include <algorithm>
+#include <cmath>
+#include <utility>
+
+PXR_NAMESPACE_OPEN_SCOPE
+
+namespace {
+
+using usdcc_npr::CurveKind;
+using usdcc_npr::CurveWrap;
+
+// How many numbers a curve of so many points has that go from the start of one piece to the start of the next.
+size_t VaryingCount(size_t points, CurveKind kind, CurveWrap wrap)
+{
+    if (kind == CurveKind::kLinear)
+        return points;
+    const size_t step = kind == CurveKind::kBezier ? 3 : 1;
+    if (wrap == CurveWrap::kClosed)
+        return points / step;
+    if (wrap == CurveWrap::kPinned && kind != CurveKind::kBezier)
+        return points;
+    return points < 4 ? 0 : (points - 4) / step + 2;
+}
+
+// A width for each point, from as many as the curves have in whatever way. None if they have none.
+std::vector<float> WidthsOf(VtFloatArray const& widths, usdcc_npr::StrandsInput const& input)
+{
+    const size_t points = input.points.size();
+    std::vector<float> each;
+    if (widths.empty() || points == 0)
+        return each;
+    if (widths.size() == points)
+        return std::vector<float>(widths.cbegin(), widths.cend());
+    each.reserve(points);
+    if (widths.size() == input.counts.size() && widths.size() > 1)
+    {
+        for (size_t curve = 0; curve < input.counts.size(); ++curve)
+            each.insert(each.end(), size_t(std::max(input.counts[curve], 0)), widths[curve]);
+        each.resize(points, widths[widths.size() - 1]);
+        return each;
+    }
+    size_t varying = 0;
+    for (const int count : input.counts)
+        varying += VaryingCount(size_t(std::max(count, 0)), input.kind, input.wrap);
+    if (widths.size() == varying)
+    {
+        // Along each curve, the same part of the way along its points as along its numbers.
+        size_t first = 0;
+        for (const int count : input.counts)
+        {
+            const size_t size = size_t(std::max(count, 0)), numbers = VaryingCount(size, input.kind, input.wrap);
+            for (size_t i = 0; i < size; ++i)
+            {
+                if (numbers == 0)
+                {
+                    each.push_back(0.0f);
+                    continue;
+                }
+                const float at = size > 1 ? float(i) / float(size - 1) * float(numbers - 1) : 0.0f;
+                const size_t low = std::min(size_t(at), numbers - 1), high = std::min(low + 1, numbers - 1);
+                each.push_back(widths[first + low] + (widths[first + high] - widths[first + low]) * (at - float(low)));
+            }
+            first += numbers;
+        }
+        each.resize(points, widths[widths.size() - 1]);
+        return each;
+    }
+    // One for all, or something that fits nothing.
+    each.assign(points, widths[0]);
+    return each;
+}
+
+}  // namespace
+
+HdDirtyBits HdUsdccNprCurves::GetInitialDirtyBitsMask() const
+{
+    return HdChangeTracker::InitRepr | HdChangeTracker::DirtyPrimID | HdChangeTracker::DirtyRenderTag |
+           HdChangeTracker::DirtyTransform | HdChangeTracker::DirtyVisibility | HdChangeTracker::DirtyPrimvar |
+           HdChangeTracker::DirtyInstancer | HdChangeTracker::DirtyInstanceIndex | HdChangeTracker::DirtyTopology |
+           HdChangeTracker::DirtyPoints | HdChangeTracker::DirtyWidths;
+}
+
+void HdUsdccNprCurves::Sync(HdSceneDelegate* sceneDelegate, HdRenderParam* renderParam, HdDirtyBits* dirtyBits,
+                            TfToken const&)
+{
+    SdfPath const& id = GetId();
+    HdRenderIndex& index = sceneDelegate->GetRenderIndex();
+    // The scene index reports a change of the styles, and of how strands are drawn, as one of a primvar.
+    if (HdChangeTracker::IsPrimvarDirty(*dirtyBits, id, HdUsdccNprLineTokens->lineBinding))
+    {
+        _styles = HdUsdccNprReadBinding(index, id);
+        _placement.look = HdUsdccNprReadStrandLook(index, id);
+    }
+    _UpdateVisibility(sceneDelegate, dirtyBits);
+    _UpdateInstancer(sceneDelegate, dirtyBits);
+    HdInstancer::_SyncInstancerAndParents(index, GetInstancerId());
+
+    const bool isTopologyDirty = HdChangeTracker::IsTopologyDirty(*dirtyBits, id);
+    if (!_strands || isTopologyDirty || HdChangeTracker::IsPrimvarDirty(*dirtyBits, id, HdTokens->points) ||
+        HdChangeTracker::IsPrimvarDirty(*dirtyBits, id, HdTokens->widths))
+        _Read(sceneDelegate, _strands && !isTopologyDirty);
+
+    const GfMatrix4d transform = sceneDelegate->GetTransform(id);
+    _placement.instances.clear();
+    _placement.styles.clear();
+    _placement.instanceStyles.clear();
+    if (IsVisible() && GetInstancerId().IsEmpty())
+    {
+        _placement.instances.push_back(transform);
+        _placement.styles.push_back(_styles);
+        _placement.instanceStyles.push_back(0);
+    }
+    else if (IsVisible())
+        if (auto const* const instancer = static_cast<HdUsdccNprInstancer*>(index.GetInstancer(GetInstancerId())))
+        {
+            HdUsdccNprInstances instances = instancer->ComputeInstances(id);
+            for (GfMatrix4d const& instance : instances.transforms)
+                _placement.instances.push_back(transform * instance);
+            for (usdcc_npr::StyleBinding const& above : instances.styles)
+                _placement.styles.push_back(_styles.over(above));
+            _placement.instanceStyles = std::move(instances.instanceStyles);
+        }
+    _placement.primId = GetPrimId();
+    _placement.renderTag = GetRenderTag();
+    _isSynced = true;
+    _Place(renderParam);
+
+    *dirtyBits &= HdChangeTracker::Varying;
+}
+
+void HdUsdccNprCurves::_Read(HdSceneDelegate* sceneDelegate, bool sameTopology)
+{
+    SdfPath const& id = GetId();
+    const HdBasisCurvesTopology topology = GetBasisCurvesTopology(sceneDelegate);
+    const VtVec3fArray points = sceneDelegate->Get(id, HdTokens->points).GetWithDefault<VtVec3fArray>();
+    VtIntArray const& counts = topology.GetCurveVertexCounts();
+    VtIntArray const& indices = topology.GetCurveIndices();
+
+    usdcc_npr::StrandsInput input;
+    const bool isCubic = topology.GetCurveType() == HdTokens->cubic;
+    TfToken const& basis = topology.GetCurveBasis();
+    input.kind = !isCubic                       ? CurveKind::kLinear
+                 : basis == HdTokens->bezier    ? CurveKind::kBezier
+                 : basis == HdTokens->bspline   ? CurveKind::kBSpline
+                                                : CurveKind::kCatmullRom;
+    TfToken const& wrap = topology.GetCurveWrap();
+    input.wrap = wrap == HdTokens->periodic ? CurveWrap::kClosed
+                 : wrap == HdTokens->pinned ? CurveWrap::kPinned
+                                            : CurveWrap::kOpen;
+    // With indices a curve's points are the ones those name.
+    if (indices.empty())
+        input.points.assign(points.cbegin(), points.cend());
+    else
+        for (const int at : indices)
+            input.points.push_back(at >= 0 && size_t(at) < points.size() ? points[size_t(at)] : GfVec3f(0.0f));
+    if (wrap == HdTokens->segmented && !isCubic)
+    {
+        // Every two points are a line of their own.
+        size_t first = 0;
+        std::vector<GfVec3f> pairs;
+        for (const int count : counts)
+        {
+            const size_t size = size_t(std::max(count, 0));
+            for (size_t i = 0; i + 1 < size && first + i + 1 < input.points.size(); i += 2)
+            {
+                pairs.push_back(input.points[first + i]);
+                pairs.push_back(input.points[first + i + 1]);
+                input.counts.push_back(2);
+            }
+            first += size;
+        }
+        input.points = std::move(pairs);
+    }
+    else
+    {
+        input.counts.assign(counts.cbegin(), counts.cend());
+        // Widths go by the points as the curves have them.
+        if (indices.empty())
+            input.widths = WidthsOf(sceneDelegate->Get(id, HdTokens->widths).GetWithDefault<VtFloatArray>(), input);
+    }
+    if (input.widths.empty())
+        if (const VtFloatArray widths = sceneDelegate->Get(id, HdTokens->widths).GetWithDefault<VtFloatArray>();
+            !widths.empty())
+            input.widths.assign(input.points.size(), widths[0]);
+    _strands = std::make_shared<const usdcc_npr::Strands>(input, sameTopology && _strands ? _strands->areas() : nullptr);
+}
+
+void HdUsdccNprCurves::_Place(HdRenderParam* renderParam)
+{
+    usdcc_npr::Scene* const edits = static_cast<HdUsdccNprRenderParam*>(renderParam)->EditScene();
+    if (_strands && _strands->count() > 0 && !_placement.instances.empty())
+        edits->setStrands(GetId(), _strands, _placement);
+    else
+        edits->removeStrands(GetId());
+}
+
+void HdUsdccNprCurves::UpdateRenderTag(HdSceneDelegate* sceneDelegate, HdRenderParam* renderParam)
+{
+    HdRprim::UpdateRenderTag(sceneDelegate, renderParam);
+    // The first Sync() reads it too.
+    if (!_isSynced || GetRenderTag() == _placement.renderTag)
+        return;
+    _placement.renderTag = GetRenderTag();
+    _Place(renderParam);
+}
+
+void HdUsdccNprCurves::Finalize(HdRenderParam* renderParam)
+{
+    static_cast<HdUsdccNprRenderParam*>(renderParam)->EditScene()->removeStrands(GetId());
+}
+
+PXR_NAMESPACE_CLOSE_SCOPE
