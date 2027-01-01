@@ -1,4 +1,4 @@
-// Meshes that a skeleton or blend shapes pose. Each picture is compared with one of the same stage
+// Meshes and curves that a skeleton or blend shapes pose. Each picture is compared with one of the same stage
 // after OpenUSD has written the posed points into it, which needs no computation from the renderer.
 
 #include "viewport.h"
@@ -10,6 +10,7 @@
 #include <pxr/base/gf/vec3h.h>
 #include <pxr/usd/usd/primRange.h>
 #include <pxr/usd/usd/references.h>
+#include <pxr/usd/usdGeom/basisCurves.h>
 #include <pxr/usd/usdGeom/primvarsAPI.h>
 #include <pxr/usd/usdSkel/animation.h>
 #include <pxr/usd/usdSkel/bakeSkinning.h>
@@ -98,6 +99,40 @@ UsdGeomMesh addArm(const UsdStageRefPtr& stage, const std::string& root, const T
     return mesh;
 }
 
+// Four wires along the edges of the arm in place of its mesh, in the same pose.
+UsdGeomBasisCurves addWires(const UsdStageRefPtr& stage, const UsdGeomMesh& mesh)
+{
+    VtVec3fArray points, along;
+    VtIntArray joints, influences;
+    VtFloatArray weights, each;
+    const UsdSkelBindingAPI arm(mesh.GetPrim());
+    mesh.GetPointsAttr().Get(&points);
+    arm.GetJointIndicesPrimvar().Get(&joints);
+    arm.GetJointWeightsPrimvar().Get(&weights);
+    for (int edge = 0; edge < 4; ++edge)
+        for (int ring = 0; ring < kRings; ++ring)
+        {
+            const size_t i = size_t(4 * ring + edge);
+            along.push_back(points[i]);
+            for (const size_t k : {2 * i, 2 * i + 1})
+            {
+                influences.push_back(joints[k]);
+                each.push_back(weights[k]);
+            }
+        }
+    UsdGeomBasisCurves wires = UsdGeomBasisCurves::Define(stage, mesh.GetPath().GetParentPath().AppendChild(TfToken("Wires")));
+    wires.CreateTypeAttr().Set(UsdGeomTokens->linear);
+    wires.CreatePointsAttr().Set(along);
+    wires.CreateCurveVertexCountsAttr().Set(VtIntArray(4, kRings));
+    const UsdSkelBindingAPI binding = UsdSkelBindingAPI::Apply(wires.GetPrim());
+    binding.CreateSkeletonRel().SetTargets({mesh.GetPath().GetParentPath().AppendChild(TfToken("Skeleton"))});
+    binding.CreateJointIndicesPrimvar(false, 2).Set(influences);
+    binding.CreateJointWeightsPrimvar(false, 2).Set(each);
+    binding.CreateGeomBindTransformAttr().Set(GfMatrix4d(1));
+    stage->RemovePrim(mesh.GetPath());
+    return wires;
+}
+
 // Pulls the top of the arm out into a point, by a weight that grows until the last frame.
 void addBlendShape(const UsdStageRefPtr& stage, const UsdGeomMesh& mesh)
 {
@@ -179,6 +214,15 @@ void testSkeleton()
     // The skeleton, its mesh and the root each have a place of their own.
     UsdGeomXformCommonAPI(stage->GetPrimAtPath(SdfPath("/Arm"))).SetTranslate(GfVec3d(0.7, -0.6, 0));
     UsdGeomXformCommonAPI(stage->GetPrimAtPath(SdfPath("/Arm/Skeleton"))).SetTranslate(GfVec3d(0.4, 0, 0));
+    compare(stage, bake(stage));
+}
+
+// Curves follow a skeleton as meshes do.
+void testCurves()
+{
+    const UsdStageRefPtr stage = newStage();
+    addWires(stage, addArm(stage, "/Arm", UsdGeomTokens->none));
+    UsdGeomXformCommonAPI(stage->GetPrimAtPath(SdfPath("/Arm"))).SetTranslate(GfVec3d(0.7, -0.6, 0));
     compare(stage, bake(stage));
 }
 
@@ -333,6 +377,8 @@ int main(int argc, char** argv)
     method = argv[2];
     if (name == "skeleton")
         testSkeleton();
+    else if (name == "curves")
+        testCurves();
     else if (name == "blend_shapes")
         testBlendShapes();
     else if (name == "smooth")

@@ -99,7 +99,10 @@ public:
         *isBehind = false;
         const size_t first = job.strands->firsts()[strand], end = job.strands->firsts()[strand + 1];
         const GfVec3d root = job.point(first);
-        const HairCamera::Seen seen = _hairs.camera().at(root);
+        // A strand may come into the picture from a root beside it: then it is as far away as where it does.
+        HairCamera::Seen seen = _hairs.camera().at(root);
+        for (size_t i = first + 1; i < end && !seen.isInside; ++i)
+            seen = _hairs.camera().at(job.point(i));
         if (!seen.isInside)
             return false;
         // As many as there would be if all were wanted, which is few of a dense groom: the others need no rays.

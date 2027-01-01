@@ -3,6 +3,7 @@
 #include "hydra/implicitSurfaceSceneIndexPlugin.h"
 #include "hydra/instancer.h"
 #include "hydra/lineStyle.h"
+#include "hydra/points.h"
 #include "hydra/renderParam.h"
 #include "hydra/renderSettings.h"
 
@@ -125,23 +126,6 @@ std::shared_ptr<const usdcc_npr::RoundShape> ReadRoundShape(HdRenderIndex const&
     if (const auto capsule = HdCapsuleSchema::GetFromParent(parent))
         return taper(capsule, Shape::Kind::kCapsule, 0.5);
     return nullptr;
-}
-
-// The points of a mesh. A skeleton or blend shapes leave none on the prim, only the computation of them.
-VtVec3fArray ReadPoints(HdSceneDelegate* sceneDelegate, SdfPath const& id)
-{
-    for (HdExtComputationPrimvarDescriptor const& primvar :
-         sceneDelegate->GetExtComputationPrimvarDescriptors(id, HdInterpolationVertex))
-    {
-        if (primvar.name != HdTokens->points)
-            continue;
-        const HdExtComputationUtils::ValueStore values =
-            HdExtComputationUtils::GetComputedPrimvarValues({primvar}, sceneDelegate);
-        const auto points = values.find(HdTokens->points);
-        if (points != values.end() && points->second.IsHolding<VtVec3fArray>())
-            return points->second.UncheckedGet<VtVec3fArray>();
-    }
-    return sceneDelegate->Get(id, HdTokens->points).GetWithDefault<VtVec3fArray>();
 }
 
 // The value at a time, of samples that have one at least: the one of that time, or one between its neighbours.
@@ -761,7 +745,7 @@ void HdUsdccNprMesh::_SyncGeometry(HdSceneDelegate* sceneDelegate, HdRenderParam
         hasChanged = true;
     if (arePointsDirty)
     {
-        VtVec3fArray points = ReadPoints(sceneDelegate, id);
+        VtVec3fArray points = HdUsdccNprReadPoints(sceneDelegate, id);
         if (points != _input.points)
         {
             _input.points = std::move(points);

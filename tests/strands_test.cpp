@@ -315,6 +315,53 @@ void testChosen(bool isParallel)
               std::to_string(rimOnly.elements().size()));
 }
 
+// A strand that grows beside the picture, or behind the camera, is drawn where it comes into it.
+void testBeside(bool isParallel)
+{
+    // Hair that hangs from a strip above the picture down to its middle, and as much that hangs beside it.
+    const int count = 4000;
+    const auto hair = [&](double left, double z) {
+        StrandsInput input;
+        for (int i = 0; i < count; ++i)
+        {
+            const double x = left + 2.0 * unitOf(uint32_t(i), 1u, 5u), deep = z + unitOf(uint32_t(i), 2u, 5u);
+            for (int k = 0; k < 12; ++k)
+                input.points.push_back(GfVec3f(GfVec3d(x, 3.0 - 3.0 * double(k) / 11.0, deep)));
+            input.counts.push_back(12);
+        }
+        return input;
+    };
+    Scene scene;
+    addStrands(&scene, "/Hair", hair(-1.0, 0.0), StrandLook::Draw::kChosen);
+    const Drawn drawn = draw(&scene, pictureOf(kSize, isParallel));
+    bool isCut = true, comesIn = true;
+    for (const Stroke& stroke : drawn.strokes.strokes)
+    {
+        isCut = isCut && stroke.ends[0] == kEndCut && stroke.ends[1] == kEndPoint;
+        comesIn = comesIn && drawn.strokes.points[stroke.begin].p[1] > float(kSize) &&
+                  drawn.strokes.points[stroke.end - 1].p[1] < 0.6f * float(kSize);
+    }
+    check(drawn.stats.drawn > 50 && drawn.stats.drawn < size_t(count) / 2,
+          "hair from above the picture: a choice of " + std::to_string(drawn.stats.drawn));
+    check(drawn.strokes.strokes.size() == drawn.stats.drawn && isCut && comesIn, "each from the edge to its end");
+
+    Scene beside;
+    addStrands(&beside, "/Hair", hair(6.0, 0.0), StrandLook::Draw::kChosen);
+    check(draw(&beside, pictureOf(kSize, isParallel)).stats.drawn == 0, "and none of hair that is all beside it");
+
+    if (isParallel)
+        return;
+    // From behind the camera, which is 10 from the middle, past it and into the picture.
+    StrandsInput past = hair(-1.0, 0.0);
+    for (size_t i = 0; i < past.points.size(); ++i)
+        past.points[i] = GfVec3f(past.points[i][0], past.points[i][2], 12.0f - float(i % 12));
+    Scene behind;
+    addStrands(&behind, "/Hair", past, StrandLook::Draw::kChosen);
+    const Drawn through = draw(&behind, pictureOf());
+    check(through.stats.drawn > 50 && !through.strokes.strokes.empty(),
+          "hair from behind the camera: " + std::to_string(through.strokes.strokes.size()) + " strokes");
+}
+
 // All strands together hide those behind them.
 void testCoat()
 {
@@ -602,6 +649,8 @@ int main(int argc, char** argv)
         testHidden(false);
     else if (which == "chosen")
         testChosen(false);
+    else if (which == "beside")
+        testBeside(false);
     else if (which == "coat")
         testCoat();
     else if (which == "width")
@@ -620,6 +669,7 @@ int main(int argc, char** argv)
     {
         testHidden(true);
         testChosen(true);
+        testBeside(true);
     }
     else
     {

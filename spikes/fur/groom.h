@@ -24,7 +24,7 @@ struct Skin
 };
 
 // Strands as `BasisCurves` hold them: points one strand after the other, and a width at each.
-struct Strands
+struct GroomStrands
 {
     std::vector<int> counts;
     std::vector<pxr::GfVec3f> points;
@@ -34,7 +34,7 @@ struct Strands
 struct Groom
 {
     std::vector<Skin> skins;
-    Strands strands;
+    GroomStrands strands;
 };
 
 // The animal: a body, a head with a snout and ears, and a tail with long fur, and bare eyes and a nose. Its fur has
