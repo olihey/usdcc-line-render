@@ -8,7 +8,10 @@ it be drawn, and which way is the better one?
 2. **From locks.** Strands are put together to locks, and each lock gets a surface, which has lines as any mesh has.
 
 It was tried on a dancer with 11,652 strands that move by a simulation, 60 frames from the front and 21 from the side, next
-to the same hair as meshes that an artist made. Those pictures are not ours to publish, so there are none here.
+to the same hair as meshes that an artist made. Those pictures are not ours to publish. The ones here are of a bust with
+9,000 strands that `make_hair.py` makes, 60 frames in which the head turns.
+
+![A bust with long hair, two frames drawn from the strands and the same two drawn from locks](sheet.jpg)
 
 ## How it works
 
@@ -33,20 +36,27 @@ to the same hair as meshes that an artist made. Those pictures are not ours to p
 How much of the ink on the hair is gone in the next frame, where the strand below it is still seen, and the time for a
 picture 1080 high:
 
-| | Front, 60 frames | Side, 21 frames | Time |
-|---|---|---|---|
-| From the strands | 10 to 18 % | 25 % | 0.3 s |
-| The same, with the lines of the frame before drawn first | 7 to 15 % | 22 % | 0.3 s |
-| From locks | 4 to 7 % | 5 % | 0.2 s |
-| From locks, with the border | 4 to 7 % | 5 % | 0.4 s |
+| | Dancer, front | Dancer, side | Bust | Time |
+|---|---|---|---|---|
+| From the strands | 10 to 18 % | 25 % | 9 to 12 % | 0.3 s |
+| The same, with the lines of the frame before drawn first | 7 to 15 % | 22 % | 7 to 9 % | 0.3 s |
+| From locks | 4 to 7 % | 5 % | 3 % | 0.2 s |
+| From locks, with the border | 4 to 7 % | 5 % | 3 % | 0.4 s |
 
-- **Locks are the better way.** They look close to the hair meshes, near and far, and are two to four times as steady.
+- **Lines alone: locks are the better way.** They look close to the hair meshes, near and far, and are two to four times as steady.
+- **Over a rendered picture: the strands are the better way.** Laid over the dancer as usdcc Render draws her, the lines lie on
+  the strands that are seen there, and the picture has the form of the hair already. Locks are too many lines on the
+  fringe, and the tubes do not end where the hair does, so there are lines beside the tips. Both sit better in a dark tone
+  of the hair than in black.
 - **The strands alone give an outline and a soft flow.** Close up that is a look of its own. From further away locks are
   narrower than the coat can tell apart, and the hair becomes a blob.
 - **The border belongs to both.** It closes the outline at the crown, where the tubes have none.
 - **Locks have to be found in a better way.** With 90 the long hair is right, but two strands of the fringe are one blunt
   sausage over the nose, where the first way shows both. With 45 there are more of those, and with 160 the long hair is too
   dense. Short hair needs smaller locks than long hair: the distance should count against the length of the strands.
+- **That was tried, and is not done.** A new lock starts at the strand that is farthest from all others against its own
+  length, until none is farther than 0.09. That gives 76 locks by itself, and the fringe has its strands. But from the side 12 to
+  14 % of the ink then goes from one frame to the next, and it is not known why. The code here still has the 90 locks.
 
 ## What it leaves out
 
@@ -70,6 +80,12 @@ cmake -S spikes/hair -B build-hair -G Ninja -DCMAKE_BUILD_TYPE=Release -DCMAKE_P
 cmake --build build-hair --target hair
 ```
 
+The bust needs OpenUSD's Python and numpy:
+
 ```bash
-mkdir -p pictures && ./build-hair/hair stage.usdc pictures --first 1 --last 20
+PYTHONPATH=$HOME/deps/usd-26.11/lib/python3.13/site-packages uv run --no-project --python 3.13 --with numpy python spikes/hair/make_hair.py bust.usdc
+```
+
+```bash
+mkdir -p pictures && ./build-hair/hair bust.usdc pictures --first 1 --last 20
 ```
