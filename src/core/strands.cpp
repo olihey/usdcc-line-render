@@ -92,6 +92,15 @@ std::vector<float> areasOf(const std::vector<GfVec3f>& roots, const GfRange3d& b
 
 }  // namespace
 
+GfVec3f StrandColors::at(size_t strand, double along) const
+{
+    if (strand * each + each > colors.size())
+        return colors.front();
+    const double place = std::clamp(along, 0.0, 1.0) * double(each - 1);
+    const size_t low = std::min(size_t(place), each - 1), high = std::min(low + 1, each - 1);
+    return GfLerp(place - double(low), colors[strand * each + low], colors[strand * each + high]);
+}
+
 StrandsInput joinPieces(const StrandsInput& input, std::vector<int>* curves)
 {
     curves->clear();

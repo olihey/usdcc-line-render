@@ -1,6 +1,7 @@
 #include "hydra/curves.h"
 
 #include "hydra/instancer.h"
+#include "hydra/material.h"
 #include "hydra/points.h"
 #include "hydra/renderParam.h"
 
@@ -19,6 +20,26 @@ namespace {
 
 using usdcc_npr::CurveKind;
 using usdcc_npr::CurveWrap;
+
+CurveKind KindOf(HdBasisCurvesTopology const& topology)
+{
+    TfToken const& basis = topology.GetCurveBasis();
+    return topology.GetCurveType() != HdTokens->cubic ? CurveKind::kLinear
+           : basis == HdTokens->bezier                ? CurveKind::kBezier
+           : basis == HdTokens->bspline               ? CurveKind::kBSpline
+                                                      : CurveKind::kCatmullRom;
+}
+
+CurveWrap WrapOf(HdBasisCurvesTopology const& topology)
+{
+    TfToken const& wrap = topology.GetCurveWrap();
+    return wrap == HdTokens->periodic ? CurveWrap::kClosed
+           : wrap == HdTokens->pinned ? CurveWrap::kPinned
+                                      : CurveWrap::kOpen;
+}
+
+// Of a color that changes along a strand, so many are kept.
+constexpr size_t kColorsOfStrand = 6;
 
 // How many numbers a curve of so many points has that go from the start of one piece to the start of the next.
 size_t VaryingCount(size_t points, CurveKind kind, CurveWrap wrap)
@@ -88,7 +109,7 @@ HdDirtyBits HdUsdccNprCurves::GetInitialDirtyBitsMask() const
     return HdChangeTracker::InitRepr | HdChangeTracker::DirtyPrimID | HdChangeTracker::DirtyRenderTag |
            HdChangeTracker::DirtyTransform | HdChangeTracker::DirtyVisibility | HdChangeTracker::DirtyPrimvar |
            HdChangeTracker::DirtyInstancer | HdChangeTracker::DirtyInstanceIndex | HdChangeTracker::DirtyTopology |
-           HdChangeTracker::DirtyPoints | HdChangeTracker::DirtyWidths;
+           HdChangeTracker::DirtyPoints | HdChangeTracker::DirtyWidths | HdChangeTracker::DirtyMaterialId;
 }
 
 void HdUsdccNprCurves::Sync(HdSceneDelegate* sceneDelegate, HdRenderParam* renderParam, HdDirtyBits* dirtyBits,
@@ -118,6 +139,7 @@ void HdUsdccNprCurves::Sync(HdSceneDelegate* sceneDelegate, HdRenderParam* rende
         _placement.guides = nullptr;
     else if (!_placement.guides || HdChangeTracker::IsAnyPrimvarDirty(*dirtyBits, id))
         _FindGuides(sceneDelegate);
+    _SyncColors(sceneDelegate, renderParam, *dirtyBits);
 
     const GfMatrix4d transform = sceneDelegate->GetTransform(id);
     _placement.instances.clear();
@@ -155,23 +177,15 @@ usdcc_npr::StrandsInput HdUsdccNprCurves::_Input(HdSceneDelegate* sceneDelegate,
     VtIntArray const& indices = topology.GetCurveIndices();
 
     usdcc_npr::StrandsInput input;
-    const bool isCubic = topology.GetCurveType() == HdTokens->cubic;
-    TfToken const& basis = topology.GetCurveBasis();
-    input.kind = !isCubic                       ? CurveKind::kLinear
-                 : basis == HdTokens->bezier    ? CurveKind::kBezier
-                 : basis == HdTokens->bspline   ? CurveKind::kBSpline
-                                                : CurveKind::kCatmullRom;
-    TfToken const& wrap = topology.GetCurveWrap();
-    input.wrap = wrap == HdTokens->periodic ? CurveWrap::kClosed
-                 : wrap == HdTokens->pinned ? CurveWrap::kPinned
-                                            : CurveWrap::kOpen;
+    input.kind = KindOf(topology);
+    input.wrap = WrapOf(topology);
     // With indices a curve's points are the ones those name.
     if (indices.empty())
         input.points.assign(points.cbegin(), points.cend());
     else
         for (const int at : indices)
             input.points.push_back(at >= 0 && size_t(at) < points.size() ? points[size_t(at)] : GfVec3f(0.0f));
-    if (wrap == HdTokens->segmented && !isCubic)
+    if (topology.GetCurveWrap() == HdTokens->segmented && input.kind == CurveKind::kLinear)
     {
         // Every two points are a line of their own.
         size_t first = 0;
@@ -224,6 +238,96 @@ void HdUsdccNprCurves::_FindGuides(HdSceneDelegate* sceneDelegate)
     _placement.guides =
         usdcc_npr::findHairGuides(usdcc_npr::Strands(_Input(sceneDelegate, rest), _strands->areas()));
     _rest = std::move(rest);
+}
+
+void HdUsdccNprCurves::_SyncColors(HdSceneDelegate* sceneDelegate, HdRenderParam* renderParam, HdDirtyBits dirtyBits)
+{
+    SdfPath const& id = GetId();
+    // Nothing else of curves needs a material.
+    if (!_placement.look.hasStrandColor)
+    {
+        _placement.material = SdfPath();
+        _placement.colors = nullptr;
+        _askedColors.reset();
+        return;
+    }
+    HdUsdccNprRenderParam* const param = static_cast<HdUsdccNprRenderParam*>(renderParam);
+    param->AskForMaterials();
+    if (!_askedColors || (dirtyBits & HdChangeTracker::DirtyMaterialId))
+        _placement.material = sceneDelegate->GetMaterialId(id);
+    const HdUsdccNprRenderParam::Coordinates asked =
+        _placement.material.IsEmpty() ? HdUsdccNprRenderParam::Coordinates() : param->GetCoordinates(_placement.material);
+    // Points that move have the colors they had.
+    if (_askedColors && *_askedColors == asked && !HdChangeTracker::IsTopologyDirty(dirtyBits, id) &&
+        !(dirtyBits & HdChangeTracker::DirtyPrimvar))
+        return;
+    _askedColors = asked;
+    _placement.colors = nullptr;
+    _placement.areColorsOfMaterial = false;
+    const HdBasisCurvesTopology topology = GetBasisCurvesTopology(sceneDelegate);
+    VtIntArray const& counts = topology.GetCurveVertexCounts();
+    VtIntArray const& indices = topology.GetCurveIndices();
+    const CurveKind kind = KindOf(topology);
+    const CurveWrap wrap = WrapOf(topology);
+    for (TfToken const& name : {asked.strands, HdTokens->displayColor})
+    {
+        if (name.IsEmpty() || _placement.colors)
+            continue;
+        const bool isAbsorption = name == asked.strands && asked.isAbsorption;
+        for (const HdInterpolation interpolation : {HdInterpolationConstant, HdInterpolationUniform, HdInterpolationVarying,
+                                                    HdInterpolationVertex})
+            for (HdPrimvarDescriptor const& primvar : sceneDelegate->GetPrimvarDescriptors(id, interpolation))
+            {
+                if (primvar.name != name)
+                    continue;
+                VtValue const value = sceneDelegate->Get(id, name);
+                VtVec3fArray const values = value.IsHolding<GfVec3f>() ? VtVec3fArray(1, value.UncheckedGet<GfVec3f>())
+                                                                       : value.GetWithDefault<VtVec3fArray>();
+                if (values.empty())
+                    continue;
+                const auto colorOf = [&](size_t at) {
+                    GfVec3f color = values.cdata()[std::min(at, values.size() - 1)];
+                    for (int i = 0; i < 3; ++i)
+                        color[i] = std::isfinite(color[i]) ? std::max(color[i], 0.0f) : 0.0f;
+                    return isAbsorption ? HdUsdccNprMaterial::ColorOfAbsorption(color) : color;
+                };
+                auto colors = std::make_shared<usdcc_npr::StrandColors>();
+                // Curves of pairs are more strands than there are counts.
+                if (interpolation == HdInterpolationConstant || values.size() == 1 ||
+                    (topology.GetCurveWrap() == HdTokens->segmented && kind == CurveKind::kLinear))
+                    colors->colors.push_back(colorOf(0));
+                else if (interpolation == HdInterpolationUniform)
+                    for (size_t strand = 0; strand < _strands->count(); ++strand)
+                        colors->colors.push_back(colorOf(size_t(_strands->curveOf(strand))));
+                else
+                {
+                    // Where the numbers of each curve start.
+                    std::vector<size_t> firsts{0};
+                    for (const int count : counts)
+                    {
+                        const size_t size = size_t(std::max(count, 0));
+                        firsts.push_back(firsts.back() +
+                                         (interpolation == HdInterpolationVertex ? size : VaryingCount(size, kind, wrap)));
+                    }
+                    colors->each = kColorsOfStrand;
+                    for (size_t strand = 0; strand < _strands->count(); ++strand)
+                    {
+                        const size_t curve = size_t(_strands->curveOf(strand));
+                        const size_t next =
+                            strand + 1 < _strands->count() ? size_t(_strands->curveOf(strand + 1)) : counts.size();
+                        const size_t first = firsts[curve], count = firsts[next] - first;
+                        for (size_t k = 0; k < colors->each; ++k)
+                        {
+                            const size_t at = first + (count > 0 ? (count - 1) * k / (colors->each - 1) : 0);
+                            const bool isIndexed = interpolation == HdInterpolationVertex && at < indices.size();
+                            colors->colors.push_back(colorOf(isIndexed ? size_t(std::max(indices[at], 0)) : at));
+                        }
+                    }
+                }
+                _placement.colors = std::move(colors);
+                _placement.areColorsOfMaterial = name == asked.strands;
+            }
+    }
 }
 
 void HdUsdccNprCurves::_Place(HdRenderParam* renderParam)

@@ -193,6 +193,7 @@ void HairDrawer::draw(const Hair& hair, HairStrokes* found) const
             stroke.ends[0] = startEnd;
             stroke.ends[1] = why;
             stroke.brush = scramble(hair.key) | 1u;
+            stroke.color = hair.color;
             found->strokes.push_back(stroke);
         }
         else
