@@ -336,6 +336,8 @@ Geometry::Geometry(const MeshInput& input)
     const GfVec3f* const rest = input.rest.cdata();
     const bool hasRest = pointCount > 0 && input.rest.size() == pointCount &&
                          std::all_of(rest, rest + pointCount, [](const GfVec3f& p) { return std::isfinite(p.GetLength()); });
+    const bool hasDirections = pointCount > 0 && input.fur.directions.size() == pointCount;
+    const bool hasShapes = pointCount > 0 && input.fur.shapes.size() == pointCount;
     const GfVec3f* points = input.points.cdata();
     _points.assign(points, points + pointCount);
     _extent = GfVec3d(0.0);
@@ -400,6 +402,14 @@ Geometry::Geometry(const MeshInput& input)
         coordinates.corners.resize(3 * triangleCount);
     if (hasRest)
         _restCorners.resize(3 * triangleCount);
+    _furCorners.hasLength = hasShapes && input.fur.hasLength;
+    _furCorners.hasLift = hasShapes && input.fur.hasLift;
+    _furCorners.directions.resize(hasDirections ? 3 * triangleCount : 0);
+    _furCorners.shapes.resize(hasShapes ? 3 * triangleCount : 0);
+    const GfVec3f* const directions = input.fur.directions.cdata();
+    const GfVec3f* const shapes = input.fur.shapes.cdata();
+    GfVec3f* const cornerDirections = _furCorners.directions.data();
+    GfVec3f* const cornerShapes = _furCorners.shapes.data();
     forBlocks(kept.size(), 1, [&](size_t block, size_t, size_t) {
         for (size_t i = 0; i < kept[block].sources.size(); ++i)
         {
@@ -411,6 +421,10 @@ Geometry::Geometry(const MeshInput& input)
             _triangleNormals[index] = kept[block].normals[i];
             for (int corner = 0; corner < 3 && hasRest; ++corner)
                 _restCorners[3 * index + size_t(corner)] = rest[sources[t][corner]];
+            for (int corner = 0; corner < 3 && hasDirections; ++corner)
+                cornerDirections[3 * index + size_t(corner)] = directions[sources[t][corner]];
+            for (int corner = 0; corner < 3 && hasShapes; ++corner)
+                cornerShapes[3 * index + size_t(corner)] = shapes[sources[t][corner]];
             for (size_t set = 0; set < _coordinates.size(); ++set)
                 std::copy_n(ofTriangles[set]->begin() + std::ptrdiff_t(3 * t), 3,
                             _coordinates[set].corners.begin() + std::ptrdiff_t(3 * index));

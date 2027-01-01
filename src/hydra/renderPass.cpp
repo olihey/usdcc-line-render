@@ -272,8 +272,9 @@ void HdUsdccNprRenderPass::_Execute(HdRenderPassStateSharedPtr const& renderPass
         ++_lineSettingsVersion;
     }
 
-    _job->Set(frame, aovBindings, files, renderPassState, isViewport, sceneVersion, baseSceneVersion,
-              _lineSettingsVersion);
+    if (styleActive && _baseRenderer)
+        _baseRenderer->Prepare(*renderPassState, frame.renderTags, frame.width, frame.height, frame.settings);
+    _job->Set(frame, aovBindings, files, isViewport, sceneVersion, baseSceneVersion, _lineSettingsVersion);
     for (HdRenderPassAovBinding const& binding : aovBindings)
         if (binding.renderBuffer)
             static_cast<HdUsdccNprRenderBuffer*>(binding.renderBuffer)->SetConverged(false);

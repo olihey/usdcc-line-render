@@ -49,6 +49,8 @@ seven have [marks on surfaces](#marks-on-surfaces), and four [paint](#paint) the
   runtime by `usdcc Render` (`hdUcr`) G-buffers and Light Path Expressions, composited under usdcc NPR's lines.
 - [Volumes](#volumes) from OpenVDB files: smoke as outlines, or painted in a few flat tones or with strokes that go with it.
 - [Marks on surfaces](#marks-on-surfaces): engraved lines, hatching, dots, and strokes of [paint](#paint), that show light and form, and stay on the object when the camera moves.
+- [Strands](#strands): curves as lines. Each wire is drawn, and of the many strands of hair or fur a few that stand for all.
+- [Fur without a groom](#fur-without-a-groom): tufts that are made up on a mesh, at its rim and in its shadow.
 - [Paper](#paper) of five kinds, canvas among them, that pencil and paint feel, and that can be drawn too.
 - Hidden line removal with Embree, and anti-aliased lines from a deterministic CPU rasterizer.
 - [Depth of field](#depth-of-field): lines as blurred as the camera's lens makes what they are on.
@@ -265,6 +267,8 @@ same with and without it.
 | `LineMotionAPI` | any prim | `npr:motion`, `npr:motion:joints` and the numbers of a [smear](#smear-frames) |
 | `LineVolumeAPI` | any prim | `npr:volume:*` for the [volumes](#volumes) in it |
 | `LineMarksAPI` | any prim | `npr:marks` and `npr:marks:*` for [marks on surfaces](#marks-on-surfaces) |
+| `LineStrandsAPI` | any prim | `npr:strands` and `npr:strands:*` for the [curves](#strands) in it |
+| `LineFurAPI` | any prim | `npr:fur` and `npr:fur:*` for [fur](#fur-without-a-groom) on the surfaces in it |
 | `LineSettingsAPI` | `RenderSettings` | Which lines there are, how wide each type is, and how they are found |
 | `LineLookAPI`, `LineHandAPI`, `LineDryMediaAPI`, `LinePaintAPI` | `RenderSettings` | The look of all lines. A `LineStyle` has these built in |
 | `LineTypeAPI:<type>` | `RenderSettings` | The look of one type: `outline`, `hidden`, `under` and so on |
@@ -446,6 +450,9 @@ has the overhang of the render settings.
 - **Smoke and fire:** Volumes get no ink of their own from a style: they fade into what is around and behind them. Only
   an object clearly in front of smoke keeps its edge against it. Lines on a volume are those of `usdcc NPR`.
 - **Requirements:** `hdUcr` (`usdcc Render`) must be discoverable on `PXR_PLUGINPATH_NAME` (no fallback if missing).
+  It has to be one that knows the command `ucr:readScene`, with which the scene is read on the application's thread
+  before each frame. An older one reads it while it renders: that works, with a warning, but a scene that changes or
+  plays meanwhile can crash the application.
   The GPU stylization kernels currently target **macOS Metal**; on Linux and Windows the delegate builds cleanly and
   warns if a full-frame style mode is enabled.
 
@@ -1027,6 +1034,7 @@ the border of an object, so that it is clean. With 0 there is only the widest br
 - While the camera or the light moves, or a mesh bends, strokes stay in their places on the object. New ones grow from a dab, and others shrink
   until they are gone. For a moving camera give the [light](#marks-on-surfaces) a direction with `npr:marks:light`, or all shadows move with it.
 - Lines lie over it. Objects that are painted without them need a style with `npr:show = false`.
+  [Fur](#fur-without-a-groom) on such an object needs `npr:show = true` in its own style.
 - The grain of the paper, which paint feels, begins at the corner of a picture. For one that is drawn in tiles use `npr:grain:anchor = "line"`.
 - It takes more time than other marks. The first picture above is drawn in 0.33 s at 1100 by 1100, and a scene of 283 meshes in 1 s at
   1600 by 588. A [preview](#preview) takes about two
@@ -1046,7 +1054,124 @@ brushes becomes one color. The ground below, which is all there is in watercolor
 - Images are read with up to 1024 pixels along a side. Larger ones are made smaller.
 - It takes longer the busier a texture is.
 
-[The plan for it](docs/paint-on-surfaces.md) says what is to come.
+[The plan for it](docs/paint-on-surfaces.md) says how strokes are found.
+
+## Strands
+
+A `BasisCurves` prim is drawn as lines: each curve is one, in the [style](#line-styles) of its prim, and surfaces hide it as they
+hide other lines. That suits wires, ropes and whiskers. A groom of hair or fur has many thousands of curves, and all of them
+together are a black shape. So of a prim with more than 2,000 curves a few are drawn that stand for all: more where the surface
+they grow on turns away from the camera and where it is in the shadow, and hardly any in the light.
+
+![An animal whose fur is 30,000 curves, all of them drawn, and drawn with a choice of them](docs/strands.jpg)
+
+Above, the same 30,000 strands: every one on the left, and a choice on the right.
+
+```usda
+def BasisCurves "Fur"
+{
+    rel npr:style = </Styles/Hair>
+    token npr:strands = "chosen"
+    float npr:strands:spacing = 4
+}
+```
+
+What a prim says goes for all curves below it, unless one says otherwise.
+
+| Attribute | Default | |
+|---|---|---|
+| `npr:strands` | `auto` | `all` draws every curve, `chosen` a few of them, and `none` nothing. `auto` is `all` for a prim with 2,000 curves or fewer, and `chosen` for one with more |
+| `npr:strands:spacing` | 6 | Pixels from one chosen strand to the next where all of them are wanted, in a picture as high as the [reference height](#picture-size). Smaller is more strands |
+| `npr:strands:shadow` | 0.8 | How many strands are chosen where it is dark, against those at the rim. With 0 there are only those at the rim |
+| `npr:strands:coat` | 0.25 | How far behind the nearest strand the end of one from the far side still shows, as a part of its own length. With 0 only surfaces hide strands |
+
+- They are authored lines: `npr:style` on the prim or above it is their style, `npr:authored:style` goes before it, and the settings
+  for authored lines count. A style [by hand](#lines-by-hand), a pencil or a brush draws them as it draws other lines.
+- A strand is as wide as its curve's `widths` are in the picture. Where it starts it is at least as wide as its style, and from
+  there it gets thin as the curve does, so fur that is far away is still seen. Curves without `widths` are as wide as their style.
+- How many strands are chosen goes by how large the fur is in the picture, and not by how many the groom has: about 2,800
+  above, of which 1,700 are seen, from 30,000 strands or from 300,000.
+- Every strand has a number of its own, and is drawn if that is below the part of the strands that are wanted where it starts. So
+  the next picture has the same ones, and when the animal turns by 2 degrees, nine of ten stay. The others come and go at once.
+- Nothing says which surface a strand grows on. How much of it is a strand's own is found from how close together the strands
+  start, and which way it faces from the surface that the strand starts on, or from the strand itself if there is none.
+- The light is that of [marks](#marks-on-surfaces), `npr:marks:light`, and what has `npr:marks:shades = false` throws no shadow on fur.
+- The coat is how far away the nearest strand is at each pixel, from all strands and not only the chosen ones. It hides the strands
+  that start on the far side, which would show where the skin is thin or where there is none, as on a tail. A strand of the near
+  side is drawn down to where it starts, under the tips of the others. Wires have no coat.
+- The surface below keeps its own lines. A style with `npr:show = false` on it leaves the strands alone.
+- Curves may be `linear` or `cubic`, with the bases `bezier`, `bspline` and `catmullRom`, and `nonperiodic`, `periodic` or `pinned`.
+  A smooth one is straight pieces, one for every 12 degrees that it turns.
+- They work in point instancers and native instances. A click [picks](#picking) the prim, and `elementId` is the number of the curve.
+- An [SVG file](#svg-files) has them with its other lines.
+- A picture of the animal at 1000 by 1000 takes 0.12 s with a choice, of 30,000 strands or of 300,000, and 0.53 s with every
+  one of 300,000. Of that the choice and the coat are 0.06 s for 300,000 strands, and 0.19 s for a million.
+- The render stats have `strands`, `strandsDrawn` for those that were chosen, and `strandStrokes` for what is seen of them.
+
+A mesh that has no groom can have [tufts](#fur-without-a-groom) instead. [The spike](spikes/fur/README.md) compares the two.
+
+## Fur without a groom
+
+`npr:fur = "tufts"` on a prim draws fur on the meshes below it that have no strands of their own. Short strokes are made up on the
+skin: many where it turns away from the camera and where it is dark, and hardly any in the light.
+
+![An animal without hair as plain lines, then with tufts at its rim, then with tufts at its rim and in its shadow](docs/tufts.jpg)
+
+The same meshes three times: with no fur, with `npr:fur:shadow = 0`, and as it is by itself.
+
+```usda
+def Xform "Bear"
+{
+    token npr:fur = "tufts"
+    rel npr:fur:style = </Styles/Pen>
+    float npr:fur:length = 0.08
+
+    def Mesh "Body"
+    {
+        vector3f[] primvars:npr:fur:direction = [...] (interpolation = "vertex")
+        float[] primvars:npr:fur:length = [...] (interpolation = "vertex")
+    }
+    def Mesh "Nose"
+    {
+        token npr:fur = "none"
+    }
+}
+```
+
+What a prim says goes for all below it, unless one says otherwise.
+
+| Attribute | Default | |
+|---|---|---|
+| `npr:fur` | `none` | `tufts` draws them |
+| `npr:fur:style` | | A relationship to the [style](#line-styles) of the tufts. Its width is that where a tuft starts. Without it they are authored lines in the style of their mesh |
+| `npr:fur:length` | 0 | How long the fur is, in the units of the mesh. A tuft is never shorter than 9 pixels of a picture as high as the [reference height](#picture-size), so with 0 all are that short |
+| `npr:fur:direction` | (0, -1, 0) | The way the fur is combed, in the space of the mesh. It is laid along the surface at each place |
+| `npr:fur:lift` | 0.35 | How much a tuft stands off the skin where it starts: 0 lies flat, and 1 stands straight up |
+| `npr:fur:spacing` | 6 | Pixels from one tuft to the next where all of them are wanted, at the reference height. Smaller is more tufts |
+| `npr:fur:shadow` | 0.8 | How many tufts there are where it is dark, against those at the rim. With 0 there are only those at the rim |
+| `npr:fur:skin` | `false` | Whether a mesh with fur keeps its outline and its other lines |
+
+- A mesh can say the length, the direction and the lift for each of its points, as primvars with the same names. They go before the
+  attributes. Where the length of the primvar is 0 the skin is bare. Values for each face or each corner become their mean at
+  each point.
+- A tuft bends towards the direction as it was given, and that need not lie along the surface. Nothing says which way is down on a
+  stage, so fur does not hang by itself: a little of "down" in the direction makes it.
+- How many tufts there are goes by how large the fur is in the picture, and not by how fine the mesh is. The animal above has 1,417
+  strokes at its rim, and 2,997 with those in the shadow.
+- Places are fixed to the object at rest, and not to its triangles. So they stay when the camera turns, when a curved surface gets
+  finer triangles, and when a mesh bends. Closer up more come between them. On a ball in the tests 98 % are the same
+  after a turn of 2 degrees, and all stay when the camera comes closer.
+- Where the points of a mesh are at rest is found as for [marks](#marks-on-surfaces): from its primvar `Pref` or `rest`, its skeleton or
+  its blend shapes, or else from where they are first in the file.
+- The light is that of marks, `npr:marks:light`, and what has `npr:marks:shades = false` throws no shadow on fur.
+- It works on polygon meshes, on subdivision surfaces, whose primvars are refined with them, and on the round shapes of USD, such as
+  `Sphere`. Those have no points of their own, so the attributes alone count for them.
+- It works in point instancers and native instances. A click [picks](#picking) the mesh, and `elementId` is the face that a tuft is on.
+- An [SVG file](#svg-files) has tufts with its other lines.
+- While the camera turns, a picture of the animal at 1200 by 1200 takes 13 ms on a Mac with 18 cores. One of a ball with 10,800
+  strokes takes 13 ms if the ball has 10,000 triangles, and 60 ms if it has two million, which are 12 ms without fur. So a curved
+  surface that is made very fine costs more with fur, and a [preview](#preview), which makes it coarser, helps there.
+- The render stats have `tufts` for those that were chosen, and `tuftStrokes` for what is seen of them.
 
 ## Volumes
 
@@ -1649,8 +1774,14 @@ resolution or a small tolerance.
   shape is built again for every picture.
 - Close to where the outline of a curved surface ends on the surface, it zigzags by a fraction of a
   pixel, so dashes come out shorter there.
-- No curves, points, clipping planes or displacement. No motion blur: [motion](#motion)
+- No points, clipping planes or displacement. No motion blur: [motion](#motion)
   is drawn with lines, or as a [smear](#smear-frames).
+- [Strands](#strands) have no motion lines and are not smeared. There are none in mirrors. Behind a clear surface they are as
+  strong as before it. They have the color of their style and not of the fur. A strand that enters or leaves the choice does so
+  at once, and a thin part with long hair, such as a tail, gets few strokes for its size.
+- [Tufts](#fur-without-a-groom) come and go at once too, and are in no mirrors. They do not stand in wisps, and have the color of
+  their style and not of the coat. A mesh with fur has no motion lines unless its skin keeps its own lines, and tufts are not
+  smeared. A tail gets few tufts for its size: a smaller `npr:fur:spacing` on it helps.
 - Surfaces that only touch get no line for it: a box on a floor has its own edges there, but a ball has
   none. Two that lie nearly in one plane, by more than rounding, may cross many times, with a line for
   each.
@@ -1773,6 +1904,8 @@ PYTHONPATH=$HOME/deps/usd-26.11/lib/python3.13/site-packages python3.13 -m unitt
   `volume` is smoke, `toneMap` finds how much of it a pixel sees and how lit that is, `shapes` finds the borders of
   its tones, `volumeForms` tears, rounds or facets those, `volumeMarks` finds the lines and dots that go over them,
   `volumePaint` draws all that and takes out the lines that smoke hides, and `places` remembers where strokes were.
+  `strands` is curves, and `strandLines` chooses which of them are [drawn](#strands) and finds what is seen of those.
+  `tufts` makes up [fur](#fur-without-a-groom) on a mesh, and `hair` is what both share: how many are wanted at a place, and how one is drawn.
 - `src/hydra`: the render delegate around it, with `rendererHints.json` for [usdcc](#in-usdcc). `vdb` reads OpenVDB
   files, and nothing else knows that library.
 - `schemas`: the codeless [schemas](#schemas), and `tools/generate_schemas.py` for them.

@@ -432,9 +432,29 @@ void Scene::removeVolume(const SdfPath& id)
     _volumeEdits[id] = {};
 }
 
+void Scene::setStrands(const SdfPath& id, std::shared_ptr<const Strands> strands, StrandPlacement placement)
+{
+    std::lock_guard<std::mutex> lock(_editMutex);
+    _strandEdits[id] = {std::move(strands), std::move(placement)};
+}
+
+void Scene::removeStrands(const SdfPath& id)
+{
+    std::lock_guard<std::mutex> lock(_editMutex);
+    _strandEdits[id] = {};
+}
+
 void Scene::applyEdits()
 {
     std::lock_guard<std::mutex> lock(_editMutex);
+    if (!_strandEdits.empty())
+        _strandInstances.clear();  // they point into the curves
+    for (auto& [id, edit] : _strandEdits)
+        if (edit.strands)
+            _strands[id] = std::move(edit);
+        else
+            _strands.erase(id);
+    _strandEdits.clear();
     if (!_volumeEdits.empty())
         _volumeInstances.clear();  // they point into the volumes
     for (auto& [id, edit] : _volumeEdits)
@@ -695,7 +715,7 @@ void Scene::_findClear(const std::vector<Entry*>& shown, const Frame& frame)
     const bool hasMarks = std::any_of(shown.begin(), shown.end(), [](const Entry* entry) {
         const std::vector<StyleBinding>& styles = entry->mesh->placement.styles;
         return std::any_of(styles.begin(), styles.end(), [](const StyleBinding& binding) {
-            return binding.marks.marks.value_or(SurfaceMarks::kNone) != SurfaceMarks::kNone;
+            return binding.marks.marks.value_or(SurfaceMarks::kNone) != SurfaceMarks::kNone || binding.fur.grows();
         });
     });
     std::set<SdfPath> materials;
@@ -956,6 +976,11 @@ bool Scene::commit(const Frame& frame, const std::function<bool()>& cancelled)
         if (entry.volume->isValid() && isShown(entry.placement.renderTag))
             for (size_t i = 0; i < entry.placement.instances.size(); ++i)
                 _volumeInstances.push_back({&id, entry.volume.get(), &entry.placement, int(i)});
+    _strandInstances.clear();
+    for (const auto& [id, entry] : _strands)
+        if (entry.strands->count() > 0 && isShown(entry.placement.renderTag))
+            for (size_t i = 0; i < entry.placement.instances.size(); ++i)
+                _strandInstances.push_back({&id, entry.strands.get(), &entry.placement, int(i)});
     _mirrors.clear();
     _leftOutMirrors.clear();
     std::vector<Entry*> shown;
@@ -1068,6 +1093,7 @@ bool Scene::commit(const Frame& frame, const std::function<bool()>& cancelled)
                                   entry->clear.empty() ? nullptr : &entry->clear,
                                   entry->glass.empty() ? nullptr : &entry->glass,
                                   placement.styles[size_t(placement.instanceStyles[i])].marks.shades.value_or(true)});
+            _instances.back().id = &entry->id;
             if (!entry->colors.empty())
                 _instances.back().colors = &entry->colors;
             if (hasMap)

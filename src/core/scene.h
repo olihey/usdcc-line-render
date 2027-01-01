@@ -11,6 +11,7 @@
 #include "core/mesh.h"
 #include "core/mirror.h"
 #include "core/places.h"
+#include "core/strands.h"
 #include "core/volume.h"
 
 #include <embree4/rtcore.h>
@@ -87,6 +88,7 @@ struct Instance
     double pixels = 0.0;
     // The borders of what a texture cuts out of it, or null.
     const CutLines* cut = nullptr;
+    const pxr::SdfPath* id = nullptr;  // of its mesh
 
     pxr::GfVec3d point(int index) const
     {
@@ -209,6 +211,15 @@ struct VolumeInstance
     int index = 0;  // among the instances of its volume
 };
 
+// One placed set of curves.
+struct StrandsInstance
+{
+    const pxr::SdfPath* id = nullptr;
+    const Strands* strands = nullptr;
+    const StrandPlacement* placement = nullptr;
+    int index = 0;  // among the instances of its curves
+};
+
 class Scene
 {
 public:
@@ -225,6 +236,9 @@ public:
     // The same for smoke, which rays do not meet: it is for whoever draws the scene to look at.
     void setVolume(const pxr::SdfPath& id, std::shared_ptr<const Volume> volume, VolumePlacement placement);
     void removeVolume(const pxr::SdfPath& id);
+    // The same for curves: they hide nothing, and whoever draws the scene draws them.
+    void setStrands(const pxr::SdfPath& id, std::shared_ptr<const Strands> strands, StrandPlacement placement);
+    void removeStrands(const pxr::SdfPath& id);
     void setStyle(const pxr::SdfPath& id, const StyleEdits& style);
     void removeStyle(const pxr::SdfPath& id);
     // Whether what has a material is a mirror where it is flat. Without a word it is none.
@@ -254,6 +268,8 @@ public:
     const std::vector<Instance>& instances() const { return _instances; }
     // Those that the frame's render tags show, by their paths.
     const std::vector<VolumeInstance>& volumes() const { return _volumeInstances; }
+    // The same for curves.
+    const std::vector<StrandsInstance>& strands() const { return _strandInstances; }
     // Of the strokes on them. Only for the thread that draws the scene.
     PlaceBook& places() { return _places; }
     // Of the lines that follow the form of its meshes. Only for the thread that draws the scene.
@@ -286,7 +302,7 @@ public:
     // triangles in whose plane `from` lies, as far as rounding can tell, nor does what is clear.
     bool occluded(const pxr::GfVec3d& from, const pxr::GfVec3d& to, const Faces& faces) const;
     // The same for a way towards a light: what throws no shadow does not count either, and what is clear lets it
-    // through also if no lines behind it are asked for. For that some instance has to ask for marks.
+    // through also if no lines behind it are asked for. For that some instance has to ask for marks or for fur.
     bool shaded(const pxr::GfVec3d& from, const pxr::GfVec3d& to, const Faces& faces) const;
     // As occluded(), with the clear surfaces on the way.
     Sight sight(const pxr::GfVec3d& from, const pxr::GfVec3d& to, const Faces& faces) const;
@@ -332,6 +348,12 @@ private:
         VolumePlacement placement;
     };
 
+    struct StrandsEntry
+    {
+        std::shared_ptr<const Strands> strands;  // null in an edit that removes it
+        StrandPlacement placement;
+    };
+
     void _buildMesh(Entry& entry);
     // Whether something that is not clear lies on a way, as for occluded(), and what is clear there if `sight` is
     // not null. With `isLight` it is something that throws a shadow.
@@ -359,6 +381,8 @@ private:
     std::map<pxr::SdfPath, std::optional<StyleEdits>> _styleEdits;  // none to remove it
     std::map<pxr::SdfPath, VolumeEntry> _volumeEdits, _volumes;
     std::vector<VolumeInstance> _volumeInstances;
+    std::map<pxr::SdfPath, StrandsEntry> _strandEdits, _strands;
+    std::vector<StrandsInstance> _strandInstances;
     PlaceBook _places;
     mutable CurvatureCache _curvatures;
     std::map<pxr::SdfPath, Entry> _meshes;

@@ -1,0 +1,41 @@
+// Hydra's curves, turned into the line pipeline's strands: wires, and hair and fur.
+#pragma once
+
+#include "hydra/lineStyle.h"
+#include "core/strands.h"
+
+#include <pxr/pxr.h>
+#include <pxr/imaging/hd/basisCurves.h>
+
+#include <memory>
+
+PXR_NAMESPACE_OPEN_SCOPE
+
+class HdUsdccNprCurves final : public HdBasisCurves
+{
+public:
+    explicit HdUsdccNprCurves(SdfPath const& id) : HdBasisCurves(id) {}
+
+    HdDirtyBits GetInitialDirtyBitsMask() const override;
+    void Sync(HdSceneDelegate* sceneDelegate, HdRenderParam* renderParam, HdDirtyBits* dirtyBits,
+              TfToken const& reprToken) override;
+    void UpdateRenderTag(HdSceneDelegate* sceneDelegate, HdRenderParam* renderParam) override;
+    void Finalize(HdRenderParam* renderParam) override;
+
+protected:
+    void _InitRepr(TfToken const&, HdDirtyBits*) override {}
+    HdDirtyBits _PropagateDirtyBits(HdDirtyBits bits) const override { return bits; }
+
+private:
+    // Reads the curves again. With the same topology each strand stands for as much of its surface as before.
+    void _Read(HdSceneDelegate* sceneDelegate, bool sameTopology);
+    // Hands the scene what it is and where, or takes it out if there is nothing.
+    void _Place(HdRenderParam* renderParam);
+
+    std::shared_ptr<const usdcc_npr::Strands> _strands;  // the scene's: only ever replaced
+    usdcc_npr::StrandPlacement _placement;
+    usdcc_npr::StyleBinding _styles;  // of this prim and those above it, not of its instances
+    bool _isSynced = false;
+};
+
+PXR_NAMESPACE_CLOSE_SCOPE

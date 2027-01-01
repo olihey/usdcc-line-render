@@ -345,7 +345,45 @@ foreach(case inside parts odd preview)
     usdcc_npr_test_env(surface_marks.${case}_of_paint)
 endforeach()
 
-# The same from a stage.
+# Curves as lines: wires, and the strands of hair and fur.
+add_executable(strands_test strands_test.cpp)
+target_link_libraries(strands_test PRIVATE usdcc_npr_core)
+set_target_properties(strands_test PROPERTIES BUILD_RPATH "${USDCC_NPR_PXR_ROOT}/lib")
+foreach(case all hidden chosen coat width stable cubic instances auto parallel)
+    add_test(NAME strands.${case} COMMAND strands_test ${case})
+    usdcc_npr_test_env(strands.${case})
+endforeach()
+
+# Fur on meshes without a groom.
+add_executable(tufts_test tufts_test.cpp)
+target_link_libraries(tufts_test PRIVATE usdcc_npr_core)
+set_target_properties(tufts_test PROPERTIES BUILD_RPATH "${USDCC_NPR_PXR_ROOT}/lib")
+foreach(case chosen count stable bend shape refined skin instances threads)
+    add_test(NAME tufts.${case} COMMAND tufts_test ${case})
+    usdcc_npr_test_env(tufts.${case})
+endforeach()
+
+# Curves from a stage.
+add_executable(strands_stage_test strands_stage_test.cpp)
+target_link_libraries(strands_stage_test PRIVATE usdImagingGL cameraUtil usdGeom usd hd)
+set_target_properties(strands_stage_test PROPERTIES BUILD_RPATH "${USDCC_NPR_PXR_ROOT}/lib")
+add_dependencies(strands_stage_test hdUsdccNpr)
+foreach(case wires curves fur instances)
+    add_test(NAME strands_stage.${case} COMMAND strands_stage_test ${case})
+    usdcc_npr_test_env(strands_stage.${case})
+endforeach()
+
+# Fur on meshes from a stage.
+add_executable(tufts_stage_test tufts_stage_test.cpp)
+target_link_libraries(tufts_stage_test PRIVATE usdImagingGL cameraUtil usdGeom usd hd)
+set_target_properties(tufts_stage_test PROPERTIES BUILD_RPATH "${USDCC_NPR_PXR_ROOT}/lib")
+add_dependencies(tufts_stage_test hdUsdccNpr)
+foreach(case inheritance primvars shapes edits picking instances)
+    add_test(NAME tufts_stage.${case} COMMAND tufts_stage_test ${case})
+    usdcc_npr_test_env(tufts_stage.${case})
+endforeach()
+
+# Marks on surfaces from a stage.
 add_executable(marks_stage_test marks_stage_test.cpp)
 target_link_libraries(marks_stage_test PRIVATE usdImagingGL cameraUtil hio usdGeom usdRender usdShade usd hd)
 set_target_properties(marks_stage_test PROPERTIES BUILD_RPATH "${USDCC_NPR_PXR_ROOT}/lib")
@@ -437,6 +475,15 @@ foreach(case metal_watercolor metal_painterly metal_all_styles metal_stylit meta
     usdcc_npr_test_env(style_frame.${case})
     set_tests_properties(style_frame.${case} PROPERTIES SKIP_RETURN_CODE 77)
 endforeach()
+
+# A stage that plays while the base render reads it. Looks for a crash, and needs hdUcr.
+add_executable(scene_race_test scene_race_test.cpp)
+target_link_libraries(scene_race_test PRIVATE usdImagingGL cameraUtil usdGeom usdLux usdShade usd hd)
+set_target_properties(scene_race_test PROPERTIES BUILD_RPATH "${USDCC_NPR_PXR_ROOT}/lib")
+add_dependencies(scene_race_test hdUsdccNpr usdccSmear)
+add_test(NAME scene_race COMMAND scene_race_test)
+usdcc_npr_test_env(scene_race)
+set_tests_properties(scene_race PROPERTIES SKIP_RETURN_CODE 77)
 
 # How long pictures take, for tools/compare_speed.py. The test only sees that it runs.
 add_executable(render_benchmark render_benchmark.cpp)

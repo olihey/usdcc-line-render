@@ -774,14 +774,21 @@ MeshInput Subdivision::carry(const VtVec3fArray& values, int level, double toler
                        result.normals[i] = GfVec3f(0.0f);
                });
     // The surface at rest is one of its own, from the same faces.
-    if (!values.empty() && values.size() == _cage.points.size())
-    {
-        const std::unique_ptr<GfVec3d[]> rest = refinedPoints(refiner, level, values);
-        result.rest.resize(used.size());
-        GfVec3f* const restPlaces = result.rest.data();
-        findLimits(refiner, rest.get(), used.data(), used.size(),
-                   [&](size_t i, const GfVec3d& place, const GfVec3d&, const GfVec3d&) { restPlaces[i] = GfVec3f(place); });
-    }
+    const auto refine = [&](const VtVec3fArray& ofCage, VtVec3fArray* refinedValues) {
+        if (ofCage.empty() || ofCage.size() != _cage.points.size())
+            return;
+        const std::unique_ptr<GfVec3d[]> all = refinedPoints(refiner, level, ofCage);
+        refinedValues->resize(used.size());
+        GfVec3f* const limits = refinedValues->data();
+        findLimits(refiner, all.get(), used.data(), used.size(),
+                   [&](size_t i, const GfVec3d& place, const GfVec3d&, const GfVec3d&) { limits[i] = GfVec3f(place); });
+    };
+    refine(values, &result.rest);
+    // So is what is said about its fur.
+    result.fur.hasLength = _cage.fur.hasLength;
+    result.fur.hasLift = _cage.fur.hasLift;
+    refine(_cage.fur.directions, &result.fur.directions);
+    refine(_cage.fur.shapes, &result.fur.shapes);
     result.triangles.assign(triangles.begin(), triangles.end());
     result.faceParts = _cage.faceParts;
     result.sharpPairs = std::move(pairs[0]);

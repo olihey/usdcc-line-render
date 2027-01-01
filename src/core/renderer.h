@@ -3,6 +3,8 @@
 
 #include "core/frame.h"
 #include "core/scene.h"
+#include "core/strandLines.h"
+#include "core/tufts.h"
 #include "core/volumePaint.h"
 
 #include <functional>
@@ -18,6 +20,8 @@ struct RenderStats
     size_t mirrors = 0;  // in the picture that show lines
     std::string leftOutMirrors;  // see Scene
     size_t surfaceMarks = 0;  // strokes on solid surfaces
+    StrandStats strands;
+    TuftStats tufts;
     VolumeStats volumes;
     double seconds = 0.0;
 };

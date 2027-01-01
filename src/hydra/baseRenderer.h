@@ -8,6 +8,9 @@
 #include <pxr/pxr.h>
 #include <pxr/base/gf/matrix4d.h>
 #include <pxr/base/vt/dictionary.h>
+#include <pxr/imaging/cameraUtil/conformWindow.h>
+#include <pxr/imaging/cameraUtil/framing.h>
+#include <pxr/imaging/hd/camera.h>
 #include <pxr/imaging/hd/dataSourceLocator.h>
 #include <pxr/imaging/hd/pluginRenderDelegateUniqueHandle.h>
 #include <pxr/imaging/hd/primvarsSchema.h>
@@ -24,6 +27,7 @@
 #include <functional>
 #include <memory>
 #include <mutex>
+#include <optional>
 #include <string>
 #include <vector>
 
@@ -47,11 +51,11 @@ public:
 
     // Increments whenever other prims may ask for other FrameStyles.
     int GetBindingVersion() const { return _bindingVersion.load(); }
-    // The FrameStyles that prims ask for. Not while another thread asks the same.
+    // The FrameStyles that prims ask for.
     SdfPathSet const& GetBoundStyles();
-    // Finds again which of `styles` each object has in buffers that Render() has filled. False if they need another
-    // Render() for that.
-    bool UpdateObjectStyles(SdfPathVector const& styles, usdcc_npr::StyleBuffers* buffers);
+    // Says again which of the styles given to Prepare() each object has, in buffers that Render() has filled. False if
+    // they need another Render() for that.
+    bool UpdateObjectStyles(usdcc_npr::StyleBuffers* buffers);
 
     // How many samples a pixel of the last picture from Render() has, whether whole or not. 0 before the first one.
     int GetSamples() const { return _samples.load(); }
@@ -67,12 +71,17 @@ public:
         kPreview,  // the same, and all there is of it went to `onProgress`: the buffers are as they were
     };
 
-    // Renders the shaded base frame + G-buffer + LPEs using hdUcr.
+    // Reads all that Render() needs of the scene, the camera and the pass state, for a picture of this size. It is
+    // called where the scene changes, while the render thread is stopped: scene indices can't be read while they
+    // change, and the scene may change again before Render() is done.
+    void Prepare(HdRenderPassState const& passState, TfTokenVector const& renderTags, int width, int height,
+                 const usdcc_npr::Settings& settings);
+
+    // Renders the shaded base frame + G-buffer + LPEs of what Prepare() has read, using hdUcr. Touches no scene index.
     // The buffers say which of the settings' `objectStyles` each object has.
     // `isOutdated` says whether another frame is wanted already. Then this one ends as soon as there is a picture of
     // it, however coarse: a viewport that moves on before a frame is whole would otherwise never show one.
-    Result Render(HdRenderPassStateSharedPtr const& sourcePassState, TfTokenVector const& renderTags, int width,
-                  int height, const usdcc_npr::Settings& settings, bool isViewport,
+    Result Render(TfTokenVector const& renderTags, const usdcc_npr::Settings& settings, bool isViewport,
                   const std::function<bool()>& cancelled, usdcc_npr::StyleBuffers* outBuffers,
                   const ProgressCallback& onProgress = {}, const std::function<bool()>& isOutdated = {});
 
@@ -193,7 +202,28 @@ private:
         }
     };
 
+    // What Prepare() has read.
+    struct Prepared
+    {
+        bool isReady = false;
+        int width = 0;
+        int height = 0;
+        GfMatrix4d view{1.0};
+        GfMatrix4d projection{1.0};
+        std::optional<HdCamera> camera;  // the host may change or remove its own
+        std::optional<CameraUtilConformWindowPolicy> windowPolicy;
+        CameraUtilFraming framing;
+        // Of these versions of the scene, and for these styles.
+        int sceneVersion = -1;
+        int bindingVersion = -1;
+        SdfPathVector styles;
+        std::vector<int32_t> volumeIds;
+        usdcc_npr::ObjectStyles objectStyles;
+    };
+
     bool _EnsureInitialized(HdSceneIndexBaseRefPtr const& terminalSceneIndex);
+    // For a picture of what is prepared, in the size of these buffers.
+    HdRenderPassStateSharedPtr _MakePassState(const BufferPool& pool) const;
     void _ReleasePool(BufferPool* pool);
     bool _AllocatePool(BufferPool* pool, const char* prefix, int width, int height, bool needLpes);
     // Of the volumes in the render index, sorted.
@@ -202,8 +232,6 @@ private:
     void _CopyPoolToBuffers(const BufferPool& pool, usdcc_npr::StyleBuffers* out) const;
     void _SetUcrSettingIfChanged(TfToken const& key, VtValue const& value);
 
-    // Protects _terminalSceneIndex ONLY (never held during rendering, so UI thread never blocks).
-    std::mutex _sceneIndexMutex;
     std::atomic<int> _samples{0};
     HdSceneIndexBaseRefPtr _terminalSceneIndex;
     std::atomic<int> _sceneVersion{1};
@@ -213,8 +241,10 @@ private:
     SdfPathSet _boundStyles;
     int _boundVersion = 0;
 
-    // Protects hdUcr render state on the render thread.
+    // Protects hdUcr's state and what is prepared. Prepare() never waits for it: the render thread is stopped then.
     std::mutex _renderMutex;
+    Prepared _prepared;
+    bool _hasWarnedOfReading = false;
     HdSceneIndexBaseRefPtr _attachedSceneIndex;
     bool _initAttempted = false;
     bool _available = false;
