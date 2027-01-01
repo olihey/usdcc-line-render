@@ -129,8 +129,8 @@ VALUE_TIPS = {
     styles.SURFACE_MARKS_SPACING: "Pixels from one line to the next. Strokes and dots are closer where it is darkest.",
     styles.SURFACE_MARKS_FILL: "How much of all tones is filled with ink, from the darkest on. Lines get wider towards it.",
     styles.SURFACE_MARKS_GAP: "Pixels of paper around something filled where it covers something else that is filled.",
-    styles.SURFACE_MARKS_ALONG: "Which way engraved lines go: where planes cut through the object, or around its form as rings "
-                                "around an arm.",
+    styles.SURFACE_MARKS_ALONG: "Which way engraved lines and strokes go: where planes cut through the object, or around its form as "
+                                "rings around an arm.",
     styles.SURFACE_MARKS_AXIS: "The direction across the lines, in the space of the object: each is where a plane cuts "
                                "through it.",
     styles.SURFACE_MARKS_MATERIAL: "How much a dark material makes the tone darker. With 0 all looks like plaster.",

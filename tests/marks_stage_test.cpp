@@ -890,7 +890,10 @@ void testCurved()
         sayMarks(world.GetPrim(), marks);
         const Result curved = viewport.render();
         world.GetPrim().RemoveProperty(along);
-        check(viewport.render().color == curved.color, std::string(marks) + " go by the planes");
+        const Result other = viewport.render();
+        const bool isHatching = std::string(marks) == "hatching";
+        check(isHatching ? changedIn(other, curved) > 1000 : other.color == curved.color,
+              std::string(marks) + (isHatching ? " goes by it, too" : " go by the planes"));
         say(world.GetPrim(), along.GetText(), SdfValueTypeNames->Token, TfToken("curvature"));
     }
     const std::string text = said.take();

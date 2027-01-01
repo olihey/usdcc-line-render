@@ -27,7 +27,7 @@ const GfVec3d kAxis = GfVec3d(0.28, 0.9, 0.33).GetNormalized();
 
 std::vector<double> numbersOf(const Corners& corners, bool isAcross = false, const GfVec3d& axis = kAxis)
 {
-    return numbersAlongCurvature(corners, axis, isAcross, true, kGoOn);
+    return numbersAlongCurvature(corners, axis, isAcross, true, kGoOn).ofCorners;
 }
 
 // A sheet of so many squares, each as two triangles, put in its place.
@@ -241,7 +241,8 @@ void testOdd()
         std::swap(mixed[t + 1], mixed[t + 2]);
     check(isFinite(numbersOf(mixed)), "triangles that do not agree which side is outside");
     int asked = 0;
-    const std::vector<double> stopped = numbersAlongCurvature(tube(24, 30, 0.6), kAxis, false, true, [&] { return ++asked > 3; });
+    const std::vector<double> stopped =
+        numbersAlongCurvature(tube(24, 30, 0.6), kAxis, false, true, [&] { return ++asked > 3; }).ofCorners;
     check(stopped.empty(), "it stops when it is told to");
 }
 
@@ -275,13 +276,20 @@ std::shared_ptr<Subdivision> curvedTube(int around, int along, double bend, bool
     return std::make_shared<Subdivision>(SubdivisionTopology::create(topology, cage), cage);
 }
 
+std::shared_ptr<const CurvatureNumbers> findIn(CurvatureCache* cache, const Mesh& mesh, double size, double* scale,
+                                               const GfVec3d& axis = kAxis, const std::function<bool()>& cancelled = kGoOn)
+{
+    const CurvatureCache::Request request{&mesh, GfMatrix3d(size), axis, false};
+    return cache->prepare({request}, cancelled) ? cache->find(request, scale) : nullptr;
+}
+
 // The number at each place, for corners of a mesh.
 std::vector<double> foundFor(CurvatureCache* cache, const Mesh& mesh, double size = 1.0)
 {
     double scale = 0.0;
-    const auto numbers = cache->find(mesh, GfMatrix3d(size), kAxis, false, kGoOn, &scale);
-    check(numbers && numbers->size() == 3 * mesh.triangles().size(), "each corner has one");
-    std::vector<double> result = numbers ? *numbers : std::vector<double>(3 * mesh.triangles().size());
+    const auto numbers = findIn(cache, mesh, size, &scale);
+    check(numbers && numbers->ofCorners.size() == 3 * mesh.triangles().size(), "each corner has one");
+    std::vector<double> result = numbers ? numbers->ofCorners : std::vector<double>(3 * mesh.triangles().size());
     for (double& number : result)
         number *= scale;
     return result;
@@ -358,6 +366,147 @@ void testCage()
     }
 }
 
+// A ring around z, whose lines are to go around it the short way.
+Corners ring(int around, int along)
+{
+    return sheetOf(around, along, [=](double u, double v) {
+        const double angle = 2.0 * M_PI * (std::lround(u * around) % around) / around;
+        const double small = 2.0 * M_PI * (std::lround(v * along) % along) / along;
+        const double side = 1.5 + 0.5 * std::cos(small);
+        return GfVec3d(side * std::cos(angle), side * std::sin(angle), 0.5 * std::sin(small));
+    });
+}
+
+// On a ring numbers grow all the way round, and what is a period apart is one.
+void checkRing(const Corners& corners, const CurvatureNumbers& found, const std::string& what)
+{
+    check(!found.periods.empty() && found.periods.size() == corners.size() / 3, what + " has a period");
+    if (found.periods.empty())
+        return;
+    const double period = found.periods[0];
+    check(std::exp2(std::round(std::log2(period))) == period && period > 5.0 && period < 15.0, "a power of two: " + text(period));
+    double least = 1.0, side = 0.0;
+    for (const Slope& slope : slopesOf(corners, found.ofCorners))
+    {
+        const GfVec3d way = GfVec3d(-slope.middle[1], slope.middle[0], 0).GetNormalized();
+        least = std::min(least, std::abs(GfDot(slope.way.GetNormalized(), way)));
+        side += GfDot(slope.way, way) > 0.0 ? 1.0 : -1.0;
+    }
+    check(least > 0.95, "its lines go the short way around everywhere: " + text(least));
+    check(std::abs(side) == double(corners.size() / 3), "and never turn back");
+    std::map<std::tuple<long, long, long>, double> at;
+    double off = 0.0;
+    for (size_t i = 0; i < corners.size(); ++i)
+    {
+        const GfVec3d p = corners[i] * 1e4;
+        const auto [place, isNew] = at.emplace(std::tuple(std::lround(p[0]), std::lround(p[1]), std::lround(p[2])), found.ofCorners[i]);
+        const double turns = (found.ofCorners[i] - place->second) / period;
+        off = std::max(off, std::abs(turns - std::round(turns)));
+    }
+    check(off < 1e-4, "numbers at one place are whole periods apart: " + text(off));
+}
+
+void testRing()
+{
+    for (const auto& [around, along] : {std::pair(20, 10), std::pair(60, 30)})
+        checkRing(ring(around, along), numbersAlongCurvature(ring(around, along), kAxis, false, true, kGoOn), "one of " + std::to_string(around) + " pieces");
+    const CurvatureNumbers across = numbersAlongCurvature(ring(60, 30), kAxis, true, true, kGoOn);
+    check(!across.periods.empty() && across.periods[0] < 5.0, "the lines along it have one, too");
+
+    // As a subdivision surface, at all levels.
+    const int around = 24, along = 12;
+    VtIntArray counts, indices;
+    MeshInput cage;
+    for (int j = 0; j < along; ++j)
+        for (int i = 0; i < around; ++i)
+        {
+            const double angle = 2.0 * M_PI * i / around, small = 2.0 * M_PI * j / along, side = 1.5 + 0.5 * std::cos(small);
+            cage.points.push_back(GfVec3f(float(side * std::cos(angle)), float(side * std::sin(angle)), float(0.5 * std::sin(small))));
+            const int a = j * around + i, b = j * around + (i + 1) % around;
+            const int c = (j + 1) % along * around + (i + 1) % around, d = (j + 1) % along * around + i;
+            counts.push_back(4);
+            for (const int p : {a, b, c, d})
+                indices.push_back(p);
+            cage.triangles.push_back(GfVec3i(a, b, c));
+            cage.triangles.push_back(GfVec3i(a, c, d));
+            cage.triangleFaces.insert(cage.triangleFaces.end(), 2, a);
+            cage.trianglePolygons.insert(cage.trianglePolygons.end(), 2, a);
+        }
+    const PxOsdMeshTopology topology(PxOsdOpenSubdivTokens->catmullClark, PxOsdOpenSubdivTokens->rightHanded, counts, indices);
+    Mesh mesh;
+    mesh.setSurface(std::make_shared<Subdivision>(SubdivisionTopology::create(topology, cage), cage));
+    CurvatureCache cache;
+    for (const int level : {0, 1, 3})
+    {
+        mesh.refine(level);
+        Corners corners;
+        for (const GfVec3i& t : mesh.triangles())
+            for (int k = 0; k < 3; ++k)
+                corners.push_back(GfVec3d(mesh.points()[size_t(t[k])]));
+        double scale = 0.0;
+        const auto found = findIn(&cache, mesh, 1.0, &scale);
+        check(found && scale == 1.0, "level " + std::to_string(level));
+        if (found)
+            checkRing(corners, *found, "a refined one");
+        check(findIn(&cache, mesh, 5.0, &scale) && scale == 4.0, "its scale keeps the period a power of two: " + text(scale));
+    }
+}
+
+// The ball of an eye goes by its lids, whatever the axis is, and a ball alone by the axis.
+void testEye()
+{
+    const auto ballAt = [](const GfVec3d& middle, double size) {
+        Corners ball = sheetOf(16, 10, [=](double u, double v) {
+            const double angle = 2.0 * M_PI * (std::lround(u * 16) % 16) / 16, up = M_PI * (v - 0.5);
+            const double side = v == 0.0 || v == 1.0 ? 0.0 : std::cos(up);
+            return middle + GfVec3d(side * std::cos(angle), side * std::sin(angle), std::sin(up)) * size;
+        });
+        return ball;
+    };
+    const GfVec3d axis = GfVec3d(1, 0.2, 0.1).GetNormalized();
+    Corners head = tube(32, 40);
+    const size_t first = head.size() / 3;
+    for (const GfVec3d& middle : {GfVec3d(0, 0.45, 0.3), GfVec3d(0, 5, 0)})
+        for (const GfVec3d& p : ballAt(middle, 0.15))
+            head.push_back(p);
+    const CurvatureNumbers found = numbersAlongCurvature(head, axis, false, true, kGoOn);
+    const std::vector<Slope> slopes = slopesOf(head, found.ofCorners);
+    double least = 1.0, off = 0.0;
+    size_t plain = 0;
+    for (size_t t = first; t < slopes.size(); ++t)
+    {
+        const GfVec3d normal = GfCross(head[3 * t + 1] - head[3 * t], head[3 * t + 2] - head[3 * t]);
+        if (normal.GetLength() < 1e-9)
+            continue;
+        const auto along = [&](const GfVec3d& way) { return way - normal * (GfDot(way, normal) / normal.GetLengthSq()); };
+        if (slopes[t].middle[1] < 2.0)
+            least = std::min(least, std::abs(GfDot(slopes[t].way, along(GfVec3d(0, 0, 1))) / std::max(along(GfVec3d(0, 0, 1)).GetLengthSq(), 1e-9)));
+        else
+            off = std::max(off, (slopes[t].way - along(axis)).GetLength()), plain += size_t(found.isPlain[t]);
+    }
+    check(least > 0.9, "a ball in a tube has the lines of the tube: " + text(least));
+    check(off < 1e-6 && plain > 200, "and one far from it those of the axis: " + text(off));
+}
+
+// A fine mesh has the lines of a coarse one, and does not take forever.
+void testLarge()
+{
+    const Corners corners = tube(300, 500, 0.8);
+    int asked = 0;
+    const CurvatureNumbers found = numbersAlongCurvature(corners, kAxis, false, true, [&] { return ++asked < 0; });
+    double least = 1.0;
+    for (const Slope& slope : slopesOf(corners, found.ofCorners))
+        least = std::min(least, std::abs(GfDot(slope.way.GetNormalized(), GfVec3d(0.8 * std::cos(slope.middle[2]), 0, 1).GetNormalized())));
+    check(least > 0.9, "150000 points have rings: " + text(least));
+    check(asked < 1000, "after " + std::to_string(asked) + " steps");
+
+    // One that is too large has the planes, at once.
+    const Corners larger = tube(600, 501, 0.8);
+    asked = 0;
+    const CurvatureNumbers plain = numbersAlongCurvature(larger, kAxis, false, true, [&] { return ++asked < 0; });
+    check(asked == 0 && plain.isPlain[0] && plain.ofCorners[5] == GfDot(larger[5], kAxis), "300600 points have planes");
+}
+
 // What was found is kept as long as it is asked for.
 void testCache()
 {
@@ -380,27 +529,30 @@ void testCache()
     int asked = 0;
     const auto count = [&] { return ++asked < 0; };
     const Mesh first = meshOf(0.4, 0.0);
-    const auto one = cache.find(first, GfMatrix3d(1.0), kAxis, false, count, &scale);
+    const auto one = findIn(&cache, first, 1.0, &scale, kAxis, count);
     check(asked > 0, "the first time it is computed");
     for (int i = 1; i < 12; ++i)
     {
         asked = 0;
-        const auto other = cache.find(meshOf(0.4, 0.05 * i), GfMatrix3d(1.0), kAxis, false, count, &scale);
+        const Mesh moved = meshOf(0.4, 0.05 * i);
+        const auto other = findIn(&cache, moved, 1.0, &scale, kAxis, count);
         check(other == one && asked == 0, "a mesh that moves has what it had");
         cache.endPicture();
     }
-    const auto larger = cache.find(first, GfMatrix3d(5.0), kAxis, false, count, &scale);
+    const auto larger = findIn(&cache, first, 5.0, &scale, kAxis, count);
     check(asked == 0 && larger == one && isNear(scale, 5.0, 1e-9), "a larger one has the same, and a scale: " + text(scale));
-    check(cache.find(first, GfMatrix3d(1.0), GfVec3d(1, 0, 0), false, count, &scale) != one && asked > 0, "another axis is another");
+    check(findIn(&cache, first, 1.0, &scale, GfVec3d(1, 0, 0), count) != one && asked > 0, "another axis is another");
     asked = 0;
-    cache.find(meshOf(0.5, 0.0), GfMatrix3d(1.0), kAxis, false, count, &scale);
+    const Mesh another = meshOf(0.5, 0.0);
+    findIn(&cache, another, 1.0, &scale, kAxis, count);
     check(asked > 0, "and so is another rest");
     for (int i = 0; i < 6; ++i)
         cache.endPicture();
     asked = 0;
-    cache.find(first, GfMatrix3d(1.0), kAxis, false, count, &scale);
+    findIn(&cache, first, 1.0, &scale, kAxis, count);
     check(asked > 0, "what nobody asks for is forgotten");
-    check(!CurvatureCache().find(first, GfMatrix3d(1.0), kAxis, false, [] { return true; }, &scale), "it stops when it is told to");
+    CurvatureCache other;
+    check(!findIn(&other, first, 1.0, &scale, kAxis, [] { return true; }), "it stops when it is told to");
 }
 
 // In a picture: as much ink as is due, and lines that go around.
@@ -415,14 +567,15 @@ void testPicture()
         if (i % 3 == 0)
             input.triangles.push_back(GfVec3i(int(i), int(i) + 1, int(i) + 2));
     }
-    const auto draw = [&](bool isCurved, bool isCrossed, int size = 400) {
+    GfVec3d light = GfVec3d(0.2, 0.9, 0.3).GetNormalized();
+    const auto draw = [&](bool isCurved, bool isCrossed, SurfaceMarks kind = SurfaceMarks::kEngraving, int size = 400) {
         Scene scene;
         const auto mesh = std::make_shared<Mesh>();
         mesh->build(input);
         Placement placement;
         placement.instances = {GfMatrix4d(1.0)};
         placement.styles = {{}};
-        placement.styles[0].marks.marks = SurfaceMarks::kEngraving;
+        placement.styles[0].marks.marks = kind;
         placement.styles[0].marks.spacing = 9.0f;
         placement.styles[0].marks.isCurved = isCurved;
         placement.styles[0].marks.isCrossed = isCrossed;
@@ -433,7 +586,7 @@ void testPicture()
         frame.settings.styles.referenceHeight = 0.0f;
         frame.settings.styles.line.show = false;
         frame.settings.pickSurfaces = false;
-        frame.settings.markLight = GfVec3d(0.2, 0.9, 0.3).GetNormalized();
+        frame.settings.markLight = light;
         Image image;
         RenderStats stats;
         check(render(scene, frame, kGoOn, &image, &stats), "a picture is drawn");
@@ -460,6 +613,91 @@ void testPicture()
     check(ofRings[0] > 4.0 * ofRings[1], "and rings go around it: " + text(ofRings[0]) + " and " + text(ofRings[1]));
     check(isNear(inkOf(rings), inkOf(planes), 0.02), "there is as much ink: " + text(inkOf(rings)) + " and " + text(inkOf(planes)));
     check(changes(crossed)[1] > 1.5 * ofRings[1], "crossed lines go along it");
+
+    // The same in strokes, which have ends, too.
+    const Image straight = draw(false, false, SurfaceMarks::kHatching), strokes = draw(true, false, SurfaceMarks::kHatching);
+    const GfVec2d ofStraight = changes(straight), ofStrokes = changes(strokes);
+    check(ofStraight[1] > ofStraight[0] && ofStrokes[0] > 2.0 * ofStrokes[1],
+          "strokes go around it: " + text(ofStrokes[0]) + " and " + text(ofStrokes[1]));
+    check(isNear(inkOf(strokes), inkOf(straight), 0.03), "with as much ink: " + text(inkOf(strokes)) + " and " + text(inkOf(straight)));
+    check(draw(true, false, SurfaceMarks::kDots).color == draw(false, false, SurfaceMarks::kDots).color, "dots do not go by it");
+
+    // A ring that lies on the picture, in a light that is the same all around: as many lines in each part of it.
+    input = MeshInput();
+    const Corners around = ring(80, 40);
+    for (size_t i = 0; i < around.size(); ++i)
+    {
+        input.points.push_back(GfVec3f(around[i] * 0.95));
+        if (i % 3 == 0)
+            input.triangles.push_back(GfVec3i(int(i), int(i) + 1, int(i) + 2));
+    }
+    light = GfVec3d(0, 0, -1);
+    for (const SurfaceMarks kind : {SurfaceMarks::kEngraving, SurfaceMarks::kHatching})
+    {
+        const Image image = draw(true, false, kind, 600);
+        std::vector<double> parts(8, 0.0);
+        double last = 0.0;
+        for (int i = 0; i <= 8000; ++i)
+        {
+            const double angle = 2.0 * M_PI * i / 8000.0;
+            const int x = int(300.0 + 150.0 * 1.45 * std::cos(angle)), y = int(300.0 + 150.0 * 1.45 * std::sin(angle));
+            const double ink = double(image.color[4 * (size_t(y) * 600 + size_t(x)) + 3]);
+            if (i > 0)
+                parts[size_t((i - 1) / 1000)] += std::abs(ink - last);
+            last = ink;
+        }
+        const auto [low, high] = std::minmax_element(parts.begin(), parts.end());
+        check(*low > 0.75 * *high && *low > 5.0, "a ring is the same all around: " + text(*low) + " to " + text(*high));
+    }
+}
+
+// A tube that bends keeps its lines, as they go by its rest.
+void testMoving()
+{
+    const auto draw = [](double bend, bool hasRest, SurfaceMarks kind) {
+        const Corners now = tube(32, 60, bend), rest = tube(32, 60);
+        MeshInput input;
+        for (size_t i = 0; i < now.size(); ++i)
+        {
+            input.points.push_back(GfVec3f(float(now[i][2]) * 0.8f, float(now[i][0]), float(now[i][1])));
+            if (hasRest)
+                input.rest.push_back(GfVec3f(float(rest[i][2]) * 0.8f, float(rest[i][0]), float(rest[i][1])));
+            if (i % 3 == 0)
+                input.triangles.push_back(GfVec3i(int(i), int(i) + 1, int(i) + 2));
+        }
+        Scene scene;
+        const auto mesh = std::make_shared<Mesh>();
+        mesh->build(input);
+        Placement placement;
+        placement.instances = {GfMatrix4d(1.0)};
+        placement.styles = {{}};
+        placement.styles[0].marks.marks = kind;
+        placement.styles[0].marks.spacing = 12.0f;
+        placement.styles[0].marks.isCurved = true;
+        placement.instanceStyles = {0};
+        scene.setMesh(SdfPath("/Tube"), mesh, placement);
+        scene.applyEdits();
+        Frame frame = frameOf(400, 400);
+        frame.settings.styles.referenceHeight = 0.0f;
+        frame.settings.styles.line.show = false;
+        frame.settings.pickSurfaces = false;
+        frame.settings.markLight = GfVec3d(0.2, 0.9, 0.3).GetNormalized();
+        Image image;
+        RenderStats stats;
+        check(render(scene, frame, kGoOn, &image, &stats), "a picture is drawn");
+        return image;
+    };
+    for (const SurfaceMarks kind : {SurfaceMarks::kEngraving, SurfaceMarks::kHatching})
+    {
+        double changed = 0.0, ink = 0.0;
+        const Image one = draw(0.20, true, kind), other = draw(0.21, true, kind);
+        for (size_t i = 3; i < one.color.size(); i += 4)
+        {
+            changed += std::abs(double(one.color[i] - other.color[i]));
+            ink += double(one.color[i]);
+        }
+        check(ink > 1000.0 && changed < 0.12 * ink, "bending a little changes little: " + text(changed / ink));
+    }
 }
 
 }  // namespace
@@ -468,7 +706,8 @@ int main(int argc, char** argv)
 {
     const std::map<std::string, void (*)()> cases = {{"tube", testTube}, {"flat", testFlat},   {"edges", testEdges}, {"egg", testEgg},
                                                      {"parts", testParts}, {"size", testSize}, {"odd", testOdd},     {"cage", testCage},
-                                                     {"cache", testCache}, {"picture", testPicture}};
+                                                     {"cache", testCache}, {"picture", testPicture}, {"ring", testRing}, {"eye", testEye},
+                                                     {"large", testLarge}, {"moving", testMoving}};
     const auto found = argc > 1 ? cases.find(argv[1]) : cases.end();
     if (found == cases.end())
     {
