@@ -577,7 +577,7 @@ void testPicture()
         placement.styles = {{}};
         placement.styles[0].marks.marks = kind;
         placement.styles[0].marks.spacing = 9.0f;
-        placement.styles[0].marks.isCurved = isCurved;
+        placement.styles[0].marks.along = isCurved ? MarksAlong::kCurvature : MarksAlong::kPlanes;
         placement.styles[0].marks.isCrossed = isCrossed;
         placement.instanceStyles = {0};
         scene.setMesh(SdfPath("/Tube"), mesh, placement);
@@ -673,7 +673,7 @@ void testMoving()
         placement.styles = {{}};
         placement.styles[0].marks.marks = kind;
         placement.styles[0].marks.spacing = 12.0f;
-        placement.styles[0].marks.isCurved = true;
+        placement.styles[0].marks.along = MarksAlong::kCurvature;
         placement.instanceStyles = {0};
         scene.setMesh(SdfPath("/Tube"), mesh, placement);
         scene.applyEdits();

@@ -67,18 +67,18 @@ Dab oilAt(const Oil& oil, const BrushPlace& place, const Height& ground, double 
     return dab;
 }
 
-GfVec3f oilColor(const Oil& oil, const GfVec3f& color, const Dab& dab)
+GfVec3f oilColor(const GfVec3f& mixColor, const GfVec3f& color, const Dab& dab)
 {
-    const GfVec3f mixed = color + (oil.mixColor - color) * float(dab.mix);
+    const GfVec3f mixed = color + (mixColor - color) * float(dab.mix);
     const float light = float(1.0 + 0.2 * dab.tint);
     return GfVec3f(std::max(mixed[0] * light, 0.0f), std::max(mixed[1] * light, 0.0f),
                    std::max(mixed[2] * light, 0.0f));
 }
 
-GfVec3f oilTone(const Oil& oil, const GfVec3f& color)
+GfVec3f oilTone(const Oil& oil, const GfVec3f& mixColor, const GfVec3f& color)
 {
     // About this much of a stroke is in the second color's streaks.
-    return color + (oil.mixColor - color) * (0.4f * std::clamp(oil.mix, 0.0f, 1.0f));
+    return color + (mixColor - color) * (0.4f * std::clamp(oil.mix, 0.0f, 1.0f));
 }
 
 double reliefOf(const Oil& oil, double thick, double usual)

@@ -506,7 +506,7 @@ void Scene::applyEdits()
     if (!_colorEdits.empty())
     {
         for (auto& [id, material] : _colorEdits)
-            if (material.load || material.brightness != 1.0f)
+            if (material.load || material.color != GfVec3f(1.0f))
                 _colorMaterials[id] = std::move(material);
             else
                 _colorMaterials.erase(id);
@@ -514,8 +514,10 @@ void Scene::applyEdits()
         std::set<std::string> said;
         for (const auto& [id, material] : _colorMaterials)
             said.insert(material.key);
-        for (auto one = _brightness.begin(); one != _brightness.end();)
-            one = said.count(one->first) ? std::next(one) : _brightness.erase(one);
+        for (auto one = _colors.begin(); one != _colors.end();)
+            one = said.count(one->first) ? std::next(one) : _colors.erase(one);
+        for (auto one = _colorMaps.begin(); one != _colorMaps.end();)
+            one = said.count(one->first) ? std::next(one) : _colorMaps.erase(one);
     }
     if (_clearEdits.empty())
         return;
@@ -787,50 +789,106 @@ void Scene::_findClear(const std::vector<Entry*>& shown, const Frame& frame)
     }
 }
 
-void Scene::_findBrightness(const std::vector<Entry*>& shown)
+void Scene::_findColors(const std::vector<Entry*>& shown)
 {
-    const auto goesByIt = [](const StyleBinding& binding) {
-        return binding.marks.marks.value_or(SurfaceMarks::kNone) != SurfaceMarks::kNone &&
-               binding.marks.material.value_or(kUsualMarkMaterial) > 0.0f;
+    struct Part
+    {
+        const ColorMaterial* material = nullptr;
+        bool isMapped = false;
     };
-    std::vector<std::pair<Entry*, std::vector<const ColorMaterial*>>> asked;  // with the material of each part, or null
-    std::map<std::string, const ColorMaterial*> wanted;
+    struct Task
+    {
+        const ColorMaterial* material;
+        bool isMapped;
+        GfVec3f color{1.0f};
+        std::shared_ptr<const ColorMap> map = nullptr;
+    };
+    struct Asked
+    {
+        Entry* entry;
+        bool isMarked;  // whether some of its instances have lines or dots: others may have paint
+        std::vector<Part> parts;
+    };
+    std::vector<Asked> asked;
+    std::map<std::pair<std::string, bool>, const ColorMaterial*> wanted;
     for (Entry* const entry : shown)
     {
-        entry->brightness.clear();
+        entry->colors.clear();
         const Placement& placement = entry->mesh->placement;
-        if (_colorMaterials.empty() || std::none_of(placement.styles.begin(), placement.styles.end(), goesByIt))
+        bool isPainted = false, isMarked = false;
+        for (const StyleBinding& binding : placement.styles)
+        {
+            const SurfaceMarks marks = binding.marks.marks.value_or(SurfaceMarks::kNone);
+            if (marks == SurfaceMarks::kNone || !(binding.marks.materialPart() > 0.0f))
+                continue;
+            (marks == SurfaceMarks::kPaint ? isPainted : isMarked) = true;
+        }
+        if (_colorMaterials.empty() || (!isPainted && !isMarked))
             continue;
-        std::vector<const ColorMaterial*> parts;
+        std::vector<Part> parts;
         const auto add = [&](const SdfPath& id) {
             const auto found = _colorMaterials.find(id);
-            parts.push_back(found != _colorMaterials.end() ? &found->second : nullptr);
-            if (parts.back() && parts.back()->load && !_brightness.count(parts.back()->key))
-                wanted[parts.back()->key] = parts.back();
+            Part part;
+            part.material = found != _colorMaterials.end() ? &found->second : nullptr;
+            part.isMapped = isPainted && part.material && part.material->loadMap;
+            parts.push_back(part);
+            if (!part.material)
+                return;
+            if (part.isMapped && !_colorMaps.count(part.material->key))
+                wanted[{part.material->key, true}] = part.material;
+            if (part.material->load && (isMarked || !part.isMapped) && !_colors.count(part.material->key))
+                wanted[{part.material->key, false}] = part.material;
         };
         add(placement.mirror.material);
         for (const SdfPath& id : placement.mirror.partMaterials)
             add(id);
-        if (std::any_of(parts.begin(), parts.end(), [](const ColorMaterial* one) { return one; }))
-            asked.push_back({entry, std::move(parts)});
+        if (std::any_of(parts.begin(), parts.end(), [](const Part& one) { return one.material; }))
+            asked.push_back({entry, isMarked, std::move(parts)});
     }
     // One that can't say it is white.
-    const auto numberOf = [](float brightness) { return brightness >= 0.0f ? std::min(brightness, 1.0f) : 1.0f; };
-    std::vector<std::pair<const ColorMaterial*, float>> loaded;
+    const auto valid = [](const GfVec3f& color) {
+        const bool isColor = color[0] >= 0.0f && color[1] >= 0.0f && color[2] >= 0.0f;
+        return isColor ? GfVec3f(std::min(color[0], 1.0f), std::min(color[1], 1.0f), std::min(color[2], 1.0f))
+                       : GfVec3f(1.0f);
+    };
+    std::vector<Task> tasks;
     for (const auto& [key, material] : wanted)
-        loaded.push_back({material, 1.0f});
+        tasks.push_back({material, key.second});
     WorkParallelForN(
-        loaded.size(),
+        tasks.size(),
         [&](size_t begin, size_t end) {
             for (size_t i = begin; i < end; ++i)
-                loaded[i].second = numberOf(loaded[i].first->load().value_or(1.0f));
+                if (tasks[i].isMapped)
+                    tasks[i].map = tasks[i].material->loadMap();
+                else
+                    tasks[i].color = valid(tasks[i].material->load().value_or(GfVec3f(1.0f)));
         },
         1);
-    for (const auto& [material, brightness] : loaded)
-        _brightness[material->key] = brightness;
-    for (const auto& [entry, parts] : asked)
-        for (const ColorMaterial* const one : parts)
-            entry->brightness.push_back(!one ? 1.0f : one->load ? _brightness[one->key] : numberOf(one->brightness));
+    for (Task& task : tasks)
+        if (task.isMapped)
+            _colorMaps[task.material->key] = std::move(task.map);
+        else
+            _colors[task.material->key] = task.color;
+    for (const Asked& one : asked)
+        for (const Part& from : one.parts)
+        {
+            ColorPart part;
+            const std::shared_ptr<const ColorMap> map = from.isMapped ? _colorMaps[from.material->key] : nullptr;
+            if (map)
+            {
+                const Mesh& mesh = *one.entry->mesh;
+                part.coordinates = mesh.findCoordinates(from.material->coordinates);
+                // All of a mesh without coordinates is at one place of the map.
+                const bool isAtOnePlace = !part.coordinates && mesh.lacksCoordinates(from.material->coordinates);
+                part.color = isAtOnePlace ? map->at(from.material->fallback, 0.0) : map->mean();
+                if (part.coordinates)
+                    part.map = map;
+            }
+            // The one color is for lines, if there are any.
+            if (from.material && (one.isMarked || !from.isMapped))
+                part.color = from.material->load ? _colors[from.material->key] : valid(from.material->color);
+            one.entry->colors.push_back(std::move(part));
+        }
 }
 
 void Scene::_findCutLines(const std::vector<Entry*>& shown)
@@ -1013,7 +1071,7 @@ bool Scene::commit(const Frame& frame, const std::function<bool()>& cancelled)
         take(entry, builder->bvh);
     }
     _findClear(shown, frame);
-    _findBrightness(shown);
+    _findColors(shown);
 
     if (_top)
         rtcReleaseScene(_top);
@@ -1036,8 +1094,8 @@ bool Scene::commit(const Frame& frame, const std::function<bool()>& cancelled)
                                   entry->glass.empty() ? nullptr : &entry->glass,
                                   placement.styles[size_t(placement.instanceStyles[i])].marks.shades.value_or(true)});
             _instances.back().id = &entry->id;
-            if (!entry->brightness.empty())
-                _instances.back().brightness = &entry->brightness;
+            if (!entry->colors.empty())
+                _instances.back().colors = &entry->colors;
             if (hasMap)
                 _instances.back().pixels = std::log2(pixelsFor(mesh.bounds(), &instance, 1, frame, _mirrors));
             if (!entry->bvh)

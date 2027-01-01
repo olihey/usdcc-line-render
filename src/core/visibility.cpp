@@ -1462,6 +1462,73 @@ void finishOutlines(const Context& context, const Found* found, size_t count, Gr
     mergePieces(group->outlines, &group->segments);
 }
 
+// Some edges of an instance.
+struct EdgeRange
+{
+    int instance;
+    size_t begin, end;
+};
+
+// The edges of each instance that are no lines, as they are outlines too short to draw: see
+// Settings::outlineMinLength. In order.
+std::vector<std::vector<int>> findShortOutlines(const Context& context, const std::vector<EdgeRange>& ranges)
+{
+    std::vector<std::vector<int>> result(context.shown.size());
+    const double least = context.settings.outlineMinLength * context.styles.scale();
+    if (!(least > 0.0))
+        return result;
+    struct Lines
+    {
+        std::vector<OutlineEdge> outlines;
+        std::vector<int> others;  // the points of all other lines
+    };
+    std::vector<Lines> found(ranges.size());
+    WorkParallelForN(
+        ranges.size(),
+        [&](size_t begin, size_t end) {
+            for (size_t i = begin; i < end; ++i)
+            {
+                const Shown& shown = context.shown[size_t(ranges[i].instance)];
+                const Instance& instance = *shown.instance;
+                for (size_t e = ranges[i].begin; e < ranges[i].end; ++e)
+                {
+                    const Edge& edge = instance.mesh->edges()[e];
+                    Line line;
+                    if (isInner(shown, edge) || !findLine(context, ranges[i].instance, edge, &line))
+                        continue;
+                    if (StyleTable::typeOf(line.visibleStyle) != kLineOutline)
+                    {
+                        if (isDrawn(context, line.visibleStyle) || isDrawn(context, line.hiddenStyle))
+                            found[i].others.insert(found[i].others.end(), {edge.a, edge.b});
+                        continue;
+                    }
+                    const Traced traced(context, line);
+                    if (!traced.isSeen())
+                        continue;
+                    thread_local std::vector<std::pair<double, double>> there;
+                    const bool isOpen = traced.pointAt(0, 0.0) < 0 || traced.pointAt(1, 1.0) < 0 ||
+                                        (instance.cut && !findEdge(instance, line.point, line.faces.triangle, &there));
+                    found[i].outlines.push_back({int(e), {edge.a, edge.b}, traced.lengthOf(0.0, 1.0), isOpen});
+                }
+            }
+        },
+        1);
+
+    std::vector<Lines> all(context.shown.size());
+    for (size_t i = 0; i < ranges.size(); ++i)
+    {
+        Lines& of = all[size_t(ranges[i].instance)];
+        of.outlines.insert(of.outlines.end(), found[i].outlines.begin(), found[i].outlines.end());
+        of.others.insert(of.others.end(), found[i].others.begin(), found[i].others.end());
+    }
+    WorkParallelForN(all.size(), [&](size_t begin, size_t end) {
+        for (size_t i = begin; i < end; ++i)
+            if (!all[i].outlines.empty())
+                result[i] = findSpecks(all[i].outlines, std::move(all[i].others), least);
+    });
+    return result;
+}
+
 // What covers visible outlines, in the order of the meetings.
 void findCovers(const Context& context, const std::vector<Meeting>& meetings, const std::vector<Group>& groups,
                 std::vector<Cover>* covers)
@@ -1559,6 +1626,11 @@ bool findInView(const Scene& scene, const Settings& settings, const StyleTable& 
         }
     });
     const Context context{scene, view, settings, styles, styleBases, shadows, shown, direct, directShadows};
+    std::vector<EdgeRange> ranges;
+    for (const Task& task : tasks)
+        if (size_t(task.group) < instances.size())
+            ranges.push_back({task.group, task.begin, task.end});
+    const std::vector<std::vector<int>> shortOutlines = findShortOutlines(context, ranges);
 
     // Every thread takes the next task when it is done with one, as some take much longer than others. Only this
     // thread may ask whether to stop, and it does so before each of its own.
@@ -1577,11 +1649,13 @@ bool findInView(const Scene& scene, const Settings& settings, const StyleTable& 
             if (size_t(task.group) < instances.size())
             {
                 const Shown& of = shown[size_t(task.group)];
+                const std::vector<int>& leftOut = shortOutlines[size_t(task.group)];
                 for (size_t e = task.begin; e < task.end; ++e)
                 {
                     const Edge& edge = of.instance->mesh->edges()[e];
                     Line line;
-                    if (isInner(of, edge) || !findLine(context, task.group, edge, &line))
+                    if (isInner(of, edge) || std::binary_search(leftOut.begin(), leftOut.end(), int(e)) ||
+                        !findLine(context, task.group, edge, &line))
                         continue;
                     thread_local std::vector<std::pair<double, double>> there;
                     // Who asked for a line there gets it.

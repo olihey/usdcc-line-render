@@ -78,11 +78,11 @@ void add(const GfVec2d& a, const GfVec2d& b, float width, Strokes* strokes, int 
     strokes->strokes.push_back(stroke);
 }
 
-Image draw(const Strokes& strokes, const StyleSettings& settings)
+Image draw(const Strokes& strokes, const StyleSettings& settings, const GfRect2i& window = kWindow)
 {
     Image image;
     image.reset(kWidth, kHeight);
-    rasterize(strokes, table(settings), kWindow, &image);
+    rasterize(strokes, table(settings), window, &image);
     return image;
 }
 
@@ -445,7 +445,7 @@ void testStyles()
     const auto file = [&](const StyleSettings& look) { return toSvg(strokes, table(look), kWindow, 0.1); };
     StyleSettings ink = mixed;
     ink.line.medium = Medium::kInk;
-    const GfVec3f tone = oilTone(mixed.line.oil, mixed.line.color);
+    const GfVec3f tone = oilTone(mixed.line.oil, mixed.line.oil.mixColor, mixed.line.color);
     check(isNear(tone[0], 0.4, 0.01) && isNear(tone[2], 0.6, 0.01), "a line has the mean of its two colors");
     ink.line.color = tone;
     const std::string painted = file(mixed), inked = file(ink);
@@ -454,6 +454,98 @@ void testStyles()
         return at == std::string::npos ? std::string() : svg.substr(at, 7);
     };
     check(!colorOf(painted).empty() && colorOf(painted) == colorOf(inked), "which is its color there: " + colorOf(painted));
+}
+
+// Strokes that have colors of their own, and not that of their style.
+void testColors()
+{
+    std::printf("-- strokes with their own colors\n");
+    const GfVec3f red(0.7f, 0.05f, 0.02f), green(0.05f, 0.4f, 0.1f);
+    const std::pair<Medium, const char*> media[] = {
+        {Medium::kInk, "ink"},       {Medium::kPencil, "pencil"},         {Medium::kPastel, "pastel"},
+        {Medium::kCrayon, "crayon"}, {Medium::kAirbrush, "airbrush"}, {Medium::kOil, "oil"},
+        {Medium::kWatercolor, "watercolor"}};
+    Strokes one;
+    add(GfVec2d(60, 150), GfVec2d(580, 150), 24.0f, &one);
+    for (const auto& [medium, name] : media)
+    {
+        StyleSettings settings = oil(24.0f);
+        settings.line.medium = medium;
+        settings.line.oil.relief = 1.0f;
+        StyleSettings inRed = settings;
+        inRed.line.color = red;
+        Strokes own = one;
+        own.strokes[0].color = red;
+        const GfRect2i start(GfVec2i(40, 120), 120, 60);
+        const Image expected = draw(one, inRed, start);
+        check(draw(own, settings, start).color == expected.color && draw(one, settings, start).color != expected.color,
+              std::string(name) + " looks as if its style had the color");
+    }
+
+    // Two that cross: the one that comes later lies on top, whatever its color is.
+    Strokes cross;
+    add(GfVec2d(200, 150), GfVec2d(440, 150), 30.0f, &cross);
+    add(GfVec2d(320, 60), GfVec2d(320, 240), 30.0f, &cross);
+    StyleSettings ink = oil(30.0f);
+    ink.line.medium = Medium::kInk;
+    const auto colorAt = [&](const Image& image, int x, int y) {
+        return GfVec3f(at(image, x, y)[0], at(image, x, y)[1], at(image, x, y)[2]);
+    };
+    for (const auto& [below, above] : {std::pair(red, green), std::pair(green, red)})
+    {
+        cross.strokes[0].color = below;
+        cross.strokes[1].color = above;
+        const Image image = draw(cross, ink);
+        check(colorAt(image, 320, 150) == above && colorAt(image, 220, 150) == below, "the later one lies on top");
+    }
+    cross.strokes[1].color.reset();
+    check(colorAt(draw(cross, ink), 320, 150) == ink.line.color, "also if it has the color of its style");
+
+    // With one color they are one area, and with two each is transparent by itself.
+    ink.line.opacity = 0.5f;
+    cross.strokes[0].color = cross.strokes[1].color = red;
+    check(isNear(double(at(draw(cross, ink), 320, 150)[3]), 0.5, 1e-6), "two of one color look like one");
+    cross.strokes[1].color = green;
+    check(isNear(double(at(draw(cross, ink), 320, 150)[3]), 0.75, 1e-6), "two of two colors do not");
+
+    // Watercolor: where they meet, both pigments lie.
+    StyleSettings wash = oil(30.0f);
+    wash.line.medium = Medium::kWatercolor;
+    const Image wet = draw(cross, wash, GfRect2i(GfVec2i(210, 80), 160, 100));
+    const GfVec3f left = colorAt(wet, 230, 150), low = colorAt(wet, 320, 90), both = colorAt(wet, 320, 150);
+    check(left[0] > left[1] && low[1] > low[0], "each wash has its color");
+    check(at(wet, 320, 150)[3] > std::max(at(wet, 230, 150)[3], at(wet, 320, 90)[3]) &&
+              std::max(both[0], both[1]) < std::max(left[0], low[1]) + 0.2f,
+          "and is darker where they lie over each other");
+
+    // In a file each says its color, and only if it has one.
+    const auto count = [](const std::string& text, const std::string& what) {
+        int found = 0;
+        for (size_t i = text.find(what); i != std::string::npos; i = text.find(what, i + 1))
+            ++found;
+        return found;
+    };
+    ink.line.opacity = 1.0f;
+    cross.strokes[1].color.reset();
+    const std::string file = toSvg(cross, table(ink), kWindow, 0.1);
+    StyleSettings all = ink;
+    all.line.color = red;
+    const std::string inRed = toSvg(one, table(all), kWindow, 0.1);
+    const size_t from = inRed.find("stroke=\"#");
+    const std::string hex = inRed.substr(from, 16);
+    check(from != std::string::npos && count(file, hex) == 1 && count(file, "stroke=\"#") == 2 &&
+              file.find("<path " + hex) != std::string::npos,
+          "a file has the color at its path: " + hex);
+    // Dashes as well, whether they are lines or, where they are not as wide as their style, filled shapes.
+    StyleSettings dashed = ink;
+    dashed.line.dashes = {3.0f, 1.0f};
+    Strokes dashes = one;
+    dashes.strokes[0].color = red;
+    const std::string filled = toSvg(dashes, table(dashed), kWindow, 0.1);
+    dashed.line.width = 24.0f;
+    const std::string lines = toSvg(dashes, table(dashed), kWindow, 0.1);
+    check(count(lines, hex) == 1 && count(lines, "stroke=\"#") == 2 && count(filled, "fill=" + hex.substr(7)) == 1,
+          "also of dashes");
 }
 
 }  // namespace
@@ -465,6 +557,7 @@ int main()
     testBrush();
     testRelief();
     testStyles();
+    testColors();
     std::printf("%d failed\n", failures);
     return failures == 0 ? 0 : 1;
 }

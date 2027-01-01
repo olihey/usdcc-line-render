@@ -346,6 +346,8 @@ HdRenderSettingDescriptorList HdUsdccNprSettingDescriptors()
     list.push_back(
         {"Paper Color (linear red, green, blue)", HdUsdccNprSettingsTokens->paperColor, VtValue(kPaperColor)});
     list.push_back({"Crease Angle", HdUsdccNprSettingsTokens->creaseAngle, VtValue(defaults.creaseAngle)});
+    list.push_back({"Shortest Outline (pixels at the reference height; 0: all are drawn)",
+                    HdUsdccNprSettingsTokens->outlineMinLength, VtValue(defaults.outlineMinLength)});
     list.push_back({"Curve Tolerance (pixels of the picture)", HdUsdccNprSettingsTokens->curveTolerance,
                     VtValue(defaults.curveTolerance)});
     list.push_back({"Round Coarse Meshes (svg, always, never)", HdUsdccNprSettingsTokens->roundMeshes,
@@ -525,6 +527,7 @@ usdcc_npr::Settings HdUsdccNprReadSettings(HdRenderDelegate const& delegate, VtD
                                   std::clamp((*color)[2], 0.0f, 1.0f));
     settings.creaseAngle =
         std::clamp(finder.find(HdUsdccNprSettingsTokens->creaseAngle, settings.creaseAngle), 0.0f, 180.0f);
+    ReadNumber(finder, HdUsdccNprSettingsTokens->outlineMinLength, 0.0f, 1e5f, &settings.outlineMinLength);
     // Finer than this is not to be seen, and takes a long time.
     settings.curveTolerance =
         std::max(finder.find(HdUsdccNprSettingsTokens->curveTolerance, settings.curveTolerance), 0.001f);

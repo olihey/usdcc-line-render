@@ -149,7 +149,8 @@ usdcc_npr::MarkEdits ReadMarks(SdfPath const& id, std::function<VtValue(TfToken 
                                                     {{tokens.none, usdcc_npr::SurfaceMarks::kNone},
                                                      {tokens.engraving, usdcc_npr::SurfaceMarks::kEngraving},
                                                      {tokens.hatching, usdcc_npr::SurfaceMarks::kHatching},
-                                                     {tokens.dots, usdcc_npr::SurfaceMarks::kDots}});
+                                                     {tokens.dots, usdcc_npr::SurfaceMarks::kDots},
+                                                     {HdUsdccNprMarksTokens->paint, usdcc_npr::SurfaceMarks::kPaint}});
     marks.isCrossed = ReadWord<bool>(id, HdUsdccNprMarksTokens->marksPattern, get(HdUsdccNprMarksTokens->marksPattern),
                                      {{tokens.plain, false}, {tokens.crossed, true}});
     marks.isOfLight =
@@ -164,16 +165,33 @@ usdcc_npr::MarkEdits ReadMarks(SdfPath const& id, std::function<VtValue(TfToken 
         else
             TF_WARN("usdcc NPR: npr:marks:axis of <%s> is no direction", id.GetText());
     }
-    marks.isCurved = ReadWord<bool>(id, HdUsdccNprMarksTokens->marksAlong, get(HdUsdccNprMarksTokens->marksAlong),
-                                    {{HdUsdccNprMarksTokens->planes, false}, {HdUsdccNprMarksTokens->curvature, true}});
+    marks.along = ReadWord<usdcc_npr::MarksAlong>(
+        id, HdUsdccNprMarksTokens->marksAlong, get(HdUsdccNprMarksTokens->marksAlong),
+        {{HdUsdccNprMarksTokens->planes, usdcc_npr::MarksAlong::kPlanes},
+         {HdUsdccNprMarksTokens->curvature, usdcc_npr::MarksAlong::kCurvature},
+         {HdUsdccNprMarksTokens->across, usdcc_npr::MarksAlong::kAcross}});
     marks.shades = Read<bool>(get(HdUsdccNprMarksTokens->marksShades));
     if (const std::optional<float> material = Read<float>(get(HdUsdccNprMarksTokens->marksMaterial));
         material && std::isfinite(*material))
         marks.material = std::clamp(*material, 0.0f, 1.0f);
     if (const std::optional<float> fill = Read<float>(get(HdUsdccNprMarksTokens->marksFill)); fill && std::isfinite(*fill))
         marks.fill = std::clamp(*fill, 0.0f, 1.0f);
+    if (const std::optional<float> detail = Read<float>(get(HdUsdccNprMarksTokens->marksDetail));
+        detail && std::isfinite(*detail))
+        marks.detail = std::clamp(*detail, 0.0f, 1.0f);
     if (const std::optional<float> gap = Read<float>(get(HdUsdccNprMarksTokens->marksGap)); gap && std::isfinite(*gap))
         marks.gap = std::clamp(*gap, 0.0f, usdcc_npr::kMostMarkGap);
+    if (const std::optional<VtVec3fArray> colors = Read<VtVec3fArray>(get(HdUsdccNprMarksTokens->marksColors)))
+    {
+        if (colors->size() > usdcc_npr::kMostMarkColors)
+            TF_WARN("usdcc NPR: <%s> has %zu npr:marks:colors, and the first %zu are used", id.GetText(), colors->size(),
+                    usdcc_npr::kMostMarkColors);
+        const auto last = colors->cbegin() + std::min(colors->size(), usdcc_npr::kMostMarkColors);
+        if (std::all_of(colors->cbegin(), last, [](GfVec3f const& c) { return std::isfinite(c.GetLengthSq()); }))
+            marks.colors.emplace(colors->cbegin(), last);
+        else
+            TF_WARN("usdcc NPR: npr:marks:colors of <%s> has something that is no color", id.GetText());
+    }
     return marks;
 }
 

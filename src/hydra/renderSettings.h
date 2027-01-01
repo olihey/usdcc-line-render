@@ -15,6 +15,7 @@ PXR_NAMESPACE_OPEN_SCOPE
 
 #define HDUSDCCNPR_SETTINGS_TOKENS           \
     ((creaseAngle, "npr:creaseAngle"))       \
+    ((outlineMinLength, "npr:outline:minLength")) \
     ((curveTolerance, "npr:curveTolerance")) \
     ((roundMeshes, "npr:roundMeshes"))       \
     ((hideOccluded, "npr:hideOccluded"))     \

@@ -17,7 +17,7 @@ These come with the renderer, in [styles](styles), and an object asks for one by
 [Wax crayon](#wax-crayon), [Paint](#paint), [Watercolor](#watercolor), [Line and wash](#line-and-wash) and
 [Airbrush](#airbrush) for the others, with the [paper](#paper) that suits them. The picture shows
 [tests/scenes/ink.usda](tests/scenes/ink.usda) with `npr:paper:show`. Seventeen more are for smoke, see [Volumes](#volumes),
-and seven have [marks on surfaces](#marks-on-surfaces).
+seven have [marks on surfaces](#marks-on-surfaces), and four [paint](#paint) them.
 
 ## What works
 
@@ -48,7 +48,7 @@ and seven have [marks on surfaces](#marks-on-surfaces).
   `comic`, `cel`, `ligneClaire`, `gouache`, `oil`, `sumie`, `hatching`, `woodblock`, `pastel`, `pixel`) driven at
   runtime by `usdcc Render` (`hdUcr`) G-buffers and Light Path Expressions, composited under usdcc NPR's lines.
 - [Volumes](#volumes) from OpenVDB files: smoke as outlines, or painted in a few flat tones or with strokes that go with it.
-- [Marks on surfaces](#marks-on-surfaces): engraved lines, hatching and dots that show light and form, and stay on the object when the camera moves.
+- [Marks on surfaces](#marks-on-surfaces): engraved lines, hatching, dots, and strokes of [paint](#paint), that show light and form, and stay on the object when the camera moves.
 - [Strands](#strands): curves as lines. Each wire is drawn, and of the many strands of hair or fur a few that stand for all.
 - [Fur without a groom](#fur-without-a-groom): tufts that are made up on a mesh, at its rim and in its shadow.
 - [Paper](#paper) of five kinds, canvas among them, that pencil and paint feel, and that can be drawn too.
@@ -99,6 +99,7 @@ a host has changed from the default wins over the prim. Styles of objects win ov
 | `npr:through:width` | 0 | Pixels. 0 is as wide as the visible line |
 | `npr:through:fade` | 1 | How much paler a line is behind a clear surface. 1: by what the surface holds back. 0: not at all |
 | `npr:through:color`, `:opacity`, `:dashes`, `:medium` and others | | As the visible line's |
+| `npr:outline:minLength` | 0 | Pixels at the [reference height](#picture-size). An outline that stands alone and is shorter is not drawn. See [Specks](#specks) |
 | `npr:creaseAngle` | 30 | Degrees between two faces' normals |
 | `npr:medium`, `npr:touch`, `npr:darkness` | | See [Pencil](#pencil). For one type or for hidden lines too |
 | `npr:smudge`, `npr:smudgeLength` | | See [Pastel](#pastel-and-smudging). For one type or for hidden lines too |
@@ -532,6 +533,25 @@ def Scope "Styles"
 
 [tests/scenes/styles.usda](tests/scenes/styles.usda) uses all of this.
 
+### Specks
+
+Where a curved surface is almost edge-on, such as at the tip of a nose, a few of its triangles may turn away from the
+camera and back. That is an outline too, but all there is to see of it is a dot, which comes and goes from frame to frame.
+`npr:outline:minLength` leaves out outlines that are shorter than it. 4 is enough for most dots, and 0 draws them all:
+
+```usda
+def RenderSettings "Render"
+{
+    float npr:outline:minLength = 4
+}
+```
+
+- It counts pixels at the [reference height](#picture-size), all the way round for an outline that is a ring.
+- It measures all of an outline, with what is hidden of it. So a short piece of a longer one stays, whatever is before the
+  rest. So does an outline that ends at a line of another type, or leaves the picture: without it there would be a gap.
+- Small things have short outlines. A ball 1 pixel wide goes too with 4.
+- It is for the whole picture, and only for lines of the type `outline`.
+
 ### Which line is on top
 
 Lines of one type that overlap lie over each other by their colors, the one with less red at the bottom: always the same,
@@ -578,7 +598,7 @@ in the layer that is edited.
   what the prims above ask for, and sets a style of the stage, a new one, or no style.
 - **Marks on Surfaces** has the [marks](#marks-on-surfaces) of the selection and what is below it. A value that is off is left to the
   prims above, and shows what they say. Where there are no marks, only whether something throws shadows is left to set. The presets
-  under Marks on surfaces replace the marks that are there, but for their axis and shadows, which are of the object. One for lines
+  under Marks on surfaces and Painted surfaces replace the marks that are there, but for their axis and shadows, which are of the object. One for lines
   alone leaves all marks. The direction of the light is an attribute of the `RenderSettings`, for the Attribute Editor.
 - **Motion** says what shows that the selection moves: [lines, multiples](#motion) or a [smear](#smear-frames), none,
   or what the prims above say. Joints, and the length, lead and threshold of a smear, are there on the prim that
@@ -885,7 +905,7 @@ A style of your own:
 
 `npr:marks = "engraving"` on a prim draws parallel lines on it that get wider in the shadow, as on a copper plate. With `"hatching"`
 there are short strokes, and more of them in the shadow, as in a drawing with a pen. With `"dots"` there are dots, and more and larger
-ones in the shadow, as in a stippled drawing. It goes for all meshes below the prim, unless one says otherwise:
+ones in the shadow, as in a stippled drawing. With `"paint"` strokes of a brush [fill the surface](#paint). It goes for all meshes below the prim, unless one says otherwise:
 
 ```usda
 def Xform "Statue"
@@ -937,16 +957,18 @@ def Xform "Statue" (
 
 | Attribute | Default | |
 |---|---|---|
-| `npr:marks` | `none` | `none`, `engraving`, `hatching` or `dots` |
+| `npr:marks` | `none` | `none`, `engraving`, `hatching`, `dots` or `paint` |
 | `npr:marks:style` | | A relationship to the `LineStyle` of the pen, in any medium. Its width is that of a mark at its widest. Without a style it is dark ink, as wide as suits the spacing |
 | `npr:marks:pattern` | `plain` | `crossed` adds a second layer of lines or strokes in the shadow |
 | `npr:marks:tone` | `shadow` | With `light` marks are widest in the light: for a pale pen on a dark ground |
 | `npr:marks:spacing` | 9 | Pixels at the [reference height](#picture-size) from one line to the next. Where it is darkest strokes are 0.62 times as far apart, and dots half as far |
 | `npr:marks:axis` | (0.28, 0.9, 0.33) | The direction across the lines, in the space of the object: each is where a plane cuts through it |
-| `npr:marks:along` | `planes` | With `curvature` engraved lines and strokes go the way that a surface is bent the most, as rings around a limb. Dots always go by the planes |
-| `npr:marks:material` | 0.5 | How much a dark material makes the tone darker: from 0, where all objects look like plaster, to 1 |
+| `npr:marks:along` | `planes` | With `curvature` engraved lines and strokes go the way that a surface is bent the most, as rings around a limb. With `across` they go at a right angle to that, along the limb. Dots always go by the planes |
+| `npr:marks:material` | 0.5 | How much a dark material makes the tone darker: from 0, where all objects look like plaster, to 1. For paint it is how much of its color there is, and all if nobody says it |
 | `npr:marks:fill` | 0 | How much of all tones is filled, from 0 for none to 1 for all. With 0.4 what is darker than 0.6 is solid ink, or what is as light as that if `npr:marks:tone` is `light` |
 | `npr:marks:gap` | 0 | Where something filled covers something else that is filled: pixels at the reference height that stay paper beside its outline, 50 at most |
+| `npr:marks:detail` | 0.5 | For [paint](#paint): how much the smaller brushes do, from 0 to 1 |
+| `npr:marks:colors` | | For [paint](#paint): its colors from shadow to light in place of that of the material, 8 at most. With an empty list it is the material's again |
 | `npr:marks:shades` | true | Whether the prim throws shadows on what has marks. Turn it off for the dome of a sky |
 
 - Marks are fixed to the object, so they stay where they are when the camera moves. When it gets closer, others come in between.
@@ -982,6 +1004,77 @@ def Xform "Statue" (
 - The render stats have their number as `surfaceMarks`.
 
 [The plan](docs/marks-on-surfaces.md) says how they are found and what is to come.
+
+### Paint
+
+`npr:marks = "paint"` fills a surface with strokes of a brush, in the color of its material and in the light. Shadows are cool and light is
+warm, and each stroke is mixed a bit differently:
+
+```usda
+def Xform "Still life"
+{
+    token npr:marks = "paint"
+    token npr:marks:along = "curvature"
+    float npr:marks:spacing = 7
+}
+```
+
+![A ring, a bent tube, a twisted band, a vase, a cloth, an egg and a cube painted: in oil, with the widest brush alone, in chalk, and in flat paint with ink lines](docs/paint.jpg)
+
+Four looks come with the renderer, in [styles/painting.usda](styles/painting.usda): `OilPainting`, `GouachePainting`, `PosterPaint` and
+`TintedDrawing`. Reference one, or pick it [in usdcc](#styles-in-usdcc):
+
+```usda
+def Xform "Still life" (
+    prepend references = @painting.usda@</PosterPaint>
+)
+```
+
+![A small scene in the four looks: thick oil paint, broad flat strokes, four colors with a dark outline, and flat tones below the lines of a pen](docs/painting.jpg)
+
+`PosterPaint` says four `npr:marks:colors` from shadow to light, which take the place of those of all materials:
+
+```usda
+color3f[] npr:marks:colors = [(0.022, 0.035, 0.1), (0.42, 0.075, 0.07), (0.88, 0.4, 0.09), (0.94, 0.83, 0.58)]
+```
+
+Each has as much of the light as the others, and strokes are only a bit lighter or darker than it. The side away from the light still gets a
+third of it, so the darkest color is where things are close to each other. A prim below can have other colors, so that objects stay apart.
+
+There are three brushes. The smallest is as wide as `npr:marks:spacing`, and the others are twice and four times as wide. The widest covers
+all. The others work where the light changes, beside edges, and here and there: `npr:marks:detail` says how much. The smallest goes along
+the border of an object, so that it is clean. With 0 there is only the widest brush, which leaves the border torn.
+
+- Without a style it is oil. `npr:marks:style` takes any other medium, with its numbers: `npr:oil:relief = 0` looks like gouache. Chalk
+  and crayon leave some of the paper between strokes. In watercolor there are only flat tones, as strokes would get darker where they overlap.
+- A color that the style says is used in place of that of the material. Its width is not used.
+- `npr:marks:pattern`, `tone`, `fill` and `gap` do nothing to paint. All else goes for it as for other marks: strokes are fixed to the
+  object, bend with it, and go by the same light.
+- A [texture](#textures-in-paint) is painted from place to place.
+- While the camera or the light moves, or a mesh bends, strokes stay in their places on the object. New ones grow from a dab, and others shrink
+  until they are gone. For a moving camera give the [light](#marks-on-surfaces) a direction with `npr:marks:light`, or all shadows move with it.
+- Lines lie over it. Objects that are painted without them need a style with `npr:show = false`.
+  [Fur](#fur-without-a-groom) on such an object needs `npr:show = true` in its own style.
+- The grain of the paper, which paint feels, begins at the corner of a picture. For one that is drawn in tiles use `npr:grain:anchor = "line"`.
+- It takes more time than other marks. The first picture above is drawn in 0.33 s at 1100 by 1100, and a scene of 283 meshes in 1 s at
+  1600 by 588. A [preview](#preview) takes about two
+  thirds of that, as it looks for strokes on every second pixel, unless there are other marks as well.
+
+#### Textures in paint
+
+![A vase, a picture of hills, a face on a ball, a checkered floor and a cloth, all with textures: in oil on the left and in watercolor on the right](docs/paint-texture.jpg)
+
+Each stroke takes the color of the texture from where it begins, mixed from about half the width of its brush. It ends where the color
+changes much, and smaller brushes come to such places. So a small `npr:marks:spacing` shows more of a pattern, and what is finer than the
+brushes becomes one color. The ground below, which is all there is in watercolor, has up to eight colors of each texture.
+
+- Materials say their color as for [other marks](#marks-on-surfaces), which count a texture with its mean. Where they multiply or mix
+  textures, paint does so at each place, if all of them lie on the object in the same way. Otherwise each counts with its mean.
+- A mesh without the texture coordinates has the color at the `fallback` of their reader, and a round `Sphere`, `Cylinder` or the like the mean.
+- Images are read with up to 1024 pixels along a side. Larger ones are made smaller.
+- It takes longer the busier a texture is.
+
+[The plan for it](docs/paint-on-surfaces.md) says how strokes are found.
 
 ## Strands
 

@@ -204,6 +204,14 @@ void testEdits()
     changes(prim, "npr:marks:spacing", SdfValueTypeNames->Float, 9.0f);
     changes(prim, "npr:marks", SdfValueTypeNames->Token, TfToken("hatching"));
     changes(prim, "npr:marks:pattern", SdfValueTypeNames->Token, TfToken("plain"));
+    changes(prim, "npr:marks", SdfValueTypeNames->Token, TfToken("paint"));
+    changes(prim, "npr:marks:detail", SdfValueTypeNames->Float, 0.0f);
+    changes(prim, "npr:marks:detail", SdfValueTypeNames->Float, 1.0f);
+    changes(prim, "npr:marks:colors", SdfValueTypeNames->Color3fArray, VtVec3fArray{GfVec3f(0.5f, 0, 0), GfVec3f(0, 0.5f, 0)});
+    changes(prim, "npr:marks:colors", SdfValueTypeNames->Color3fArray, VtVec3fArray());
+    changes(prim, "npr:marks:along", SdfValueTypeNames->Token, TfToken("across"));
+    changes(prim, "npr:marks:along", SdfValueTypeNames->Token, TfToken("planes"));
+    changes(prim, "npr:marks", SdfValueTypeNames->Token, TfToken("hatching"));
     changes(prim, "npr:marks:pattern", SdfValueTypeNames->Token, TfToken("crossed"));
     changes(prim, "npr:marks", SdfValueTypeNames->Token, TfToken("engraving"));
     changes(ball.GetPrim(), "npr:marks:shades", SdfValueTypeNames->Bool, false);
@@ -253,28 +261,31 @@ void testEdits()
 // Every look with marks that comes with the renderer, referenced on what is above a ball.
 void testLooks()
 {
-    const UsdStageRefPtr looks = UsdStage::Open(std::string(USDCC_NPR_STYLES_DIR) + "/marks.usda");
-    check(bool(looks), "there are looks with marks");
-    if (!looks)
-        return;
     Said said;
     std::vector<std::pair<std::string, Result>> seen;
-    for (const UsdPrim& look : looks->GetPseudoRoot().GetChildren())
+    for (const char* const file : {"/marks.usda", "/painting.usda"})
     {
-        const std::string name = look.GetName().GetString();
-        const UsdStageRefPtr stage = newStage();
-        const UsdPrim world = UsdGeomXform::Define(stage, SdfPath("/World")).GetPrim();
-        UsdGeomSphere::Define(stage, SdfPath("/World/Ball")).CreateRadiusAttr().Set(3.0);
-        world.GetReferences().AddReference(looks->GetRootLayer()->GetIdentifier(), look.GetPath());
-        Viewport viewport(stage, kCamera);
-        const Result result = viewport.render();
-        check(viewport.stat("surfaceMarks") > 5, name + " has marks");
-        check(!look.GetDocumentation().empty(), "  and says what it is");
-        for (const auto& [other, picture] : seen)
-            check(changedIn(result, picture) > 200, "  it is not " + other);
-        seen.emplace_back(name, result);
+        const UsdStageRefPtr looks = UsdStage::Open(std::string(USDCC_NPR_STYLES_DIR) + file);
+        check(bool(looks), std::string("there are looks in ") + file);
+        if (!looks)
+            continue;
+        for (const UsdPrim& look : looks->GetPseudoRoot().GetChildren())
+        {
+            const std::string name = look.GetName().GetString();
+            const UsdStageRefPtr stage = newStage();
+            const UsdPrim world = UsdGeomXform::Define(stage, SdfPath("/World")).GetPrim();
+            UsdGeomSphere::Define(stage, SdfPath("/World/Ball")).CreateRadiusAttr().Set(3.0);
+            world.GetReferences().AddReference(looks->GetRootLayer()->GetIdentifier(), look.GetPath());
+            Viewport viewport(stage, kCamera);
+            const Result result = viewport.render();
+            check(viewport.stat("surfaceMarks") > 5, name + " has marks");
+            check(!look.GetDocumentation().empty(), "  and says what it is");
+            for (const auto& [other, picture] : seen)
+                check(changedIn(result, picture) > 200, "  it is not " + other);
+            seen.emplace_back(name, result);
+        }
     }
-    check(seen.size() == 7, std::to_string(seen.size()) + " of them");
+    check(seen.size() == 11, std::to_string(seen.size()) + " of them");
     const std::string text = said.take();
     check(text.empty(), "nothing was said: " + text);
 }
@@ -582,6 +593,22 @@ void writeImage(const std::string& name, HioFormat format, const std::function<s
     check(image && image->Write(storage), "wrote " + name);
 }
 
+// Connects an input of a shader below a material to one output of a texture.
+UsdShadeShader connect(Swatch* swatch, UsdShadeShader shader, const char* input, const char* file, const char* output,
+                       const std::string& suffix = "")
+{
+    const std::string path = shader.GetPath().GetParentPath().GetString();
+    const UsdShadeShader reader = swatch->addShader(path + "/Reader" + suffix, "UsdPrimvarReader_float2",
+                                                    {{"varname", VtValue(std::string("st"))}});
+    UsdShadeShader texture = swatch->addShader(path + "/Texture" + suffix, "UsdUVTexture",
+                                               {{"file", VtValue(SdfAssetPath((kFolder / file).string()))}});
+    texture.CreateInput(TfToken("st"), SdfValueTypeNames->Float2).ConnectToSource(reader.ConnectableAPI(), TfToken("result"));
+    const bool isColor = std::string(output) == "rgb";
+    shader.CreateInput(TfToken(input), isColor ? SdfValueTypeNames->Color3f : SdfValueTypeNames->Float)
+        .ConnectToSource(texture.ConnectableAPI(), TfToken(output));
+    return texture;
+}
+
 void testTextures()
 {
     // In sRGB 188 is a half of the light, and 0 none.
@@ -597,41 +624,33 @@ void testTextures()
     });
     Swatch swatch;
     Said said;
-    // Connects an input of a shader below a material to one output of a texture.
-    const auto connect = [&](UsdShadeShader shader, const char* input, const char* file, const char* output) {
-        const std::string path = shader.GetPath().GetParentPath().GetString();
-        const UsdShadeShader reader = swatch.addShader(path + "/Reader", "UsdPrimvarReader_float2",
-                                                       {{"varname", VtValue(std::string("st"))}});
-        UsdShadeShader texture = swatch.addShader(path + "/Texture", "UsdUVTexture",
-                                                  {{"file", VtValue(SdfAssetPath((kFolder / file).string()))}});
-        texture.CreateInput(TfToken("st"), SdfValueTypeNames->Float2)
-            .ConnectToSource(reader.ConnectableAPI(), TfToken("result"));
-        const bool isColor = std::string(output) == "rgb";
-        shader.CreateInput(TfToken(input), isColor ? SdfValueTypeNames->Color3f : SdfValueTypeNames->Float)
-            .ConnectToSource(texture.ConnectableAPI(), TfToken(output));
-        return texture;
-    };
     const auto addTextured = [&](const char* name, const char* file) {
-        return connect(swatch.add(name, kPreview, {}).second, "diffuseColor", file, "rgb");
+        return connect(&swatch, swatch.add(name, kPreview, {}).second, "diffuseColor", file, "rgb");
     };
     UsdShadeShader half = addTextured("Half", "half.png");
     // A quarter of it is a half, in light and not in numbers of the file.
     swatch.check("Half", 0.125f, "a texture counts with the mean of its light");
     half.CreateInput(TfToken("scale"), SdfValueTypeNames->Float4).Set(GfVec4f(2, 2, 2, 1));
     swatch.check("Half", 0.25f, "times what the material says");
+    // Half of the light in red, and a quarter in green. What is green is more than twice as bright.
+    writeImage("colors.png", HioFormatUNorm8Vec3srgb, [](int, int) { return std::vector<int>{188, 137, 0}; });
+    UsdShadeShader colors = addTextured("Colors", "colors.png");
+    swatch.check("Colors", 0.5f * 0.2126f + 0.25f * 0.7152f, "each of its colors counts as bright as it looks");
+    colors.CreateInput(TfToken("scale"), SdfValueTypeNames->Float4).Set(GfVec4f(0, 2, 1, 1));
+    swatch.check("Colors", 0.5f * 0.7152f, "each times its own number");
     addTextured("Strip", "strip.png");
     swatch.check("Strip", 0.125f, "a long one");
     addTextured("Large", "large.png");
     swatch.check("Large", 0.125f, "and a large one");
     addTextured("Leaf", "leaf.png");
-    connect(UsdShadeShader(swatch.stage->GetPrimAtPath(SdfPath("/Looks/Leaf/Surface"))), "opacity", "leaf.png", "a");
+    connect(&swatch, UsdShadeShader(swatch.stage->GetPrimAtPath(SdfPath("/Looks/Leaf/Surface"))), "opacity", "leaf.png", "a");
     swatch.bind("Leaf");
     // 137 in sRGB is a quarter of the light.
     swatch.check("Leaf", 0.25f, "holes do not count");
-    connect(swatch.add("Times", kStandard, {{"base", VtValue(0.4f)}}).second, "base_color", "half.png", "rgb");
+    connect(&swatch, swatch.add("Times", kStandard, {{"base", VtValue(0.4f)}}).second, "base_color", "half.png", "rgb");
     swatch.check("Times", 0.05f, "a texture times a number");
     swatch.addMix("Mix", 0.4f, 0.08f);
-    connect(UsdShadeShader(swatch.stage->GetPrimAtPath(SdfPath("/Looks/Mix/Mix"))), "mix", "half.png", "r");
+    connect(&swatch, UsdShadeShader(swatch.stage->GetPrimAtPath(SdfPath("/Looks/Mix/Mix"))), "mix", "half.png", "r");
     swatch.check("Mix", 0.36f, "a texture that mixes two surfaces");
     const std::string text = said.take();
     check(text.empty(), "nothing was said: " + text);
@@ -641,6 +660,90 @@ void testTextures()
     const std::string lost = said.take();
     check(lost.find("lost.png") != std::string::npos && lost.find("counts as white") != std::string::npos,
           "with a warning: " + lost);
+}
+
+// Paint takes the color of a texture from where it is.
+void testPainted()
+{
+    // From the left: red, and then blue. And from below: white, and then black.
+    writeImage("sides.png", HioFormatUNorm8Vec3srgb,
+               [](int x, int) { return x < 32 ? std::vector<int>{210, 40, 40} : std::vector<int>{40, 40, 210}; });
+    writeImage("levels.png", HioFormatUNorm8Vec3srgb, [](int, int y) { return std::vector<int>(3, y < 32 ? 0 : 255); });
+    // Red where it is there, and green where it is not.
+    writeImage("holes.png", HioFormatUNorm8Vec4srgb, [](int x, int y) {
+        return (x / 2 + y / 2) % 2 ? std::vector<int>{210, 40, 40, 255} : std::vector<int>{0, 255, 0, 0};
+    });
+    Swatch swatch;
+    Said said;
+    const auto addTextured = [&](const char* name, const char* file) {
+        return connect(&swatch, swatch.add(name, kPreview, {}).second, "diffuseColor", file, "rgb");
+    };
+    // The mean color of a part of the picture, from 0 to 1 along each side.
+    const auto meanIn = [](const std::vector<float>& color, double left, double right, double low, double high) {
+        GfVec3f sum(0.0f);
+        int count = 0;
+        for (int y = int(low * kSize); y < int(high * kSize); ++y)
+            for (int x = int(left * kSize); x < int(right * kSize); ++x, ++count)
+                sum += GfVec3f(&color[4 * at(x, y)]);
+        return sum / float(count);
+    };
+    const auto isRed = [](const GfVec3f& color) { return color[0] > 2.5f * color[1] && color[0] > 2.5f * color[2]; };
+    const auto isBlue = [](const GfVec3f& color) { return color[2] > 2.5f * color[1] && color[2] > 2.5f * color[0]; };
+    UsdShadeShader sides = addTextured("Sides", "sides.png");
+    // Lines first, which need no coordinates. Then the mesh has to get them.
+    const std::vector<float> lines = swatch.pictureOf("Sides");
+    sayMarks(swatch.panel.GetPrim(), "paint");
+    std::vector<float> picture = swatch.pictureOf("Sides");
+    check(isRed(meanIn(picture, 0.35, 0.45, 0.4, 0.6)) && isBlue(meanIn(picture, 0.55, 0.65, 0.4, 0.6)),
+          "a texture is painted where it is");
+    sides.CreateInput(TfToken("scale"), SdfValueTypeNames->Float4).Set(GfVec4f(1, 1, 0, 1));
+    picture = swatch.pictureOf("Sides");
+    const GfVec3f left = meanIn(picture, 0.35, 0.45, 0.4, 0.6), right = meanIn(picture, 0.55, 0.65, 0.4, 0.6);
+    check(isRed(left) && !isBlue(right) && right[2] < 0.5f * left[0], "times what the material says");
+    sides.GetInput(TfToken("scale")).Set(GfVec4f(1, 1, 1, 1));
+
+    // Two textures, of which one says how much there is of the other.
+    const UsdShadeShader product = swatch.add("Product", kPbr, {}).second;
+    connect(&swatch, product, "base_color", "sides.png", "rgb", "Color");
+    UsdShadeShader much = connect(&swatch, product, "base_weight", "levels.png", "r", "Weight");
+    picture = swatch.pictureOf("Product");
+    const GfVec3f above = meanIn(picture, 0.35, 0.45, 0.6, 0.7), below = meanIn(picture, 0.35, 0.45, 0.3, 0.4);
+    check((isRed(above) || isRed(below)) && std::min(above[0], below[0]) < 0.3f * std::max(above[0], below[0]),
+          "a product of two textures");
+    // They can't be looked up together, so both count with their mean.
+    const UsdShadeShader moved = swatch.addShader("/Looks/Product/Moved", "UsdTransform2d", {{"scale", VtValue(GfVec2f(3, 3))}});
+    UsdShadeShader(moved).CreateInput(TfToken("in"), SdfValueTypeNames->Float2)
+        .ConnectToSource(UsdShadeShader(swatch.stage->GetPrimAtPath(SdfPath("/Looks/Product/ReaderWeight"))).ConnectableAPI(), TfToken("result"));
+    much.GetInput(TfToken("st")).ConnectToSource(moved.ConnectableAPI(), TfToken("result"));
+    picture = swatch.pictureOf("Product");
+    const GfVec3f one = meanIn(picture, 0.35, 0.45, 0.3, 0.7), other = meanIn(picture, 0.55, 0.65, 0.3, 0.7);
+    check((one - other).GetLength() < 0.1f * one.GetLength(), "two that lie differently count with their mean");
+
+    addTextured("Holes", "holes.png");
+    connect(&swatch, UsdShadeShader(swatch.stage->GetPrimAtPath(SdfPath("/Looks/Holes/Surface"))), "opacity", "holes.png", "a", "Alpha");
+    picture = swatch.pictureOf("Holes");
+    check(isRed(meanIn(picture, 0.35, 0.65, 0.35, 0.65)), "what is not there has no color");
+
+    // Without coordinates all of it has the color of one place.
+    addTextured("Bare", "sides.png");
+    const UsdAttribute st = swatch.panel.GetPrim().GetAttribute(TfToken("primvars:st"));
+    swatch.panel.GetPrim().RemoveProperty(st.GetName());
+    UsdShadeShader(swatch.stage->GetPrimAtPath(SdfPath("/Looks/Bare/Reader")))
+        .CreateInput(TfToken("fallback"), SdfValueTypeNames->Float2).Set(GfVec2f(0.75f, 0.5f));
+    picture = swatch.pictureOf("Bare");
+    check(isBlue(meanIn(picture, 0.35, 0.45, 0.4, 0.6)) && isBlue(meanIn(picture, 0.55, 0.65, 0.4, 0.6)),
+          "a mesh without coordinates has that of the reader's place");
+    sayMarks(swatch.panel.GetPrim(), "engraving");
+    check(swatch.pictureOf("Sides") == lines, "lines are as before");
+    const std::string text = said.take();
+    check(text.empty(), "nothing was said: " + text);
+
+    sayMarks(swatch.panel.GetPrim(), "paint");
+    addTextured("Lost", "lost.png");
+    const GfVec3f white = meanIn(swatch.pictureOf("Lost"), 0.35, 0.65, 0.35, 0.65);
+    const std::string lost = said.take();
+    check(white[1] > 0.4f && lost.find("lost.png") != std::string::npos && lost.find("lost.png") == lost.rfind("lost.png"),
+          "one without its file is white, with one warning: " + lost);
 }
 
 // A cloth of so many quads to a side, flat at rest. Bent by 1, it is a wave that is wider than it was.
@@ -908,7 +1011,8 @@ int main(int argc, char** argv)
     const std::map<std::string, void (*)()> cases = {{"inheritance", testInheritance}, {"edits", testEdits},
                                                      {"instances", testInstances},     {"picking", testPicking},
                                                      {"glass", testGlass},             {"materials", testMaterials},
-                                                     {"textures", testTextures},       {"rest", testRest},
+                                                     {"textures", testTextures},       {"painted", testPainted},
+                                                     {"rest", testRest},
                                                      {"looks", testLooks},             {"curved", testCurved}};
     const auto found = argc > 1 ? cases.find(argv[1]) : cases.end();
     if (found == cases.end())

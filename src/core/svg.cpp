@@ -422,8 +422,10 @@ std::string toSvg(const Strokes& strokes, const StyleTable& styles, const GfRect
         }
 
         // A file has no grain and no hairs, so the line of a stick has its mean tone, and paint its mean color.
-        const std::string color =
-            toHex(layer.medium == Medium::kOil ? oilTone(layer.oil, layer.color) : layer.color);
+        const auto hexOf = [&layer](const GfVec3f& color, const GfVec3f& mixColor) {
+            return toHex(layer.medium == Medium::kOil ? oilTone(layer.oil, mixColor, color) : color);
+        };
+        const std::string color = hexOf(layer.color, layer.oil.mixColor);
         const double tone =
             double(layer.opacity) * (stickOf(layer)                       ? pencilTone(*stickOf(layer))
                                      : layer.medium == Medium::kAirbrush ? sprayTone(layer.spray)
@@ -444,17 +446,25 @@ std::string toSvg(const Strokes& strokes, const StyleTable& styles, const GfRect
                         line.add(strokes, stroke);
                         std::string& part = parts[i / kLinesPerTask];
                         const bool isPair = !line.flat().empty() && !line.round().empty();
-                        const std::string own = layer.buildup && !isPair ? opacity : "";
-                        if (layer.buildup && isPair)
-                            part += "<g" + opacity + ">\n";
+                        const bool isOwn = stroke.color || stroke.mixColor;
+                        const std::string tint = isOwn ? hexOf(stroke.color.value_or(layer.color),
+                                                               stroke.mixColor.value_or(layer.oil.mixColor))
+                                                       : color;
+                        const std::string look = (layer.buildup ? opacity : std::string()) +
+                                                 (isOwn ? " stroke=\"" + tint + "\"" : std::string());
+                        const std::string own = isPair ? std::string() : look;
+                        const bool isGroup = isPair && !look.empty();
+                        if (isGroup)
+                            part += "<g" + look + ">\n";
                         if (!line.flat().empty())
                             part += "<path stroke-linecap=\"butt\"" + own + " d=\"" + line.flat() + "\"/>\n";
                         if (!line.round().empty())
                             part += "<path" + own + " d=\"" + line.round() + "\"/>\n";
                         if (!line.border().empty())
-                            part += "<path fill=\"" + color + "\" stroke=\"none\"" + own + " d=\"" + line.border() +
+                            part += "<path fill=\"" + tint + "\" stroke=\"none\"" +
+                                    (layer.buildup && !isGroup ? opacity : std::string()) + " d=\"" + line.border() +
                                     "\"/>\n";
-                        if (layer.buildup && isPair)
+                        if (isGroup)
                             part += "</g>\n";
                     }
                 },
