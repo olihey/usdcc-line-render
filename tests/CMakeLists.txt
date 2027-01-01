@@ -340,6 +340,15 @@ foreach(case all hidden chosen coat width stable cubic instances auto parallel)
     usdcc_npr_test_env(strands.${case})
 endforeach()
 
+# Fur on meshes without a groom.
+add_executable(tufts_test tufts_test.cpp)
+target_link_libraries(tufts_test PRIVATE usdcc_npr_core)
+set_target_properties(tufts_test PROPERTIES BUILD_RPATH "${USDCC_NPR_PXR_ROOT}/lib")
+foreach(case chosen count stable bend shape refined skin instances threads)
+    add_test(NAME tufts.${case} COMMAND tufts_test ${case})
+    usdcc_npr_test_env(tufts.${case})
+endforeach()
+
 # Curves from a stage.
 add_executable(strands_stage_test strands_stage_test.cpp)
 target_link_libraries(strands_stage_test PRIVATE usdImagingGL cameraUtil usdGeom usd hd)
@@ -348,6 +357,16 @@ add_dependencies(strands_stage_test hdUsdccNpr)
 foreach(case wires curves fur instances)
     add_test(NAME strands_stage.${case} COMMAND strands_stage_test ${case})
     usdcc_npr_test_env(strands_stage.${case})
+endforeach()
+
+# Fur on meshes from a stage.
+add_executable(tufts_stage_test tufts_stage_test.cpp)
+target_link_libraries(tufts_stage_test PRIVATE usdImagingGL cameraUtil usdGeom usd hd)
+set_target_properties(tufts_stage_test PROPERTIES BUILD_RPATH "${USDCC_NPR_PXR_ROOT}/lib")
+add_dependencies(tufts_stage_test hdUsdccNpr)
+foreach(case inheritance primvars shapes edits picking instances)
+    add_test(NAME tufts_stage.${case} COMMAND tufts_stage_test ${case})
+    usdcc_npr_test_env(tufts_stage.${case})
 endforeach()
 
 # Marks on surfaces from a stage.

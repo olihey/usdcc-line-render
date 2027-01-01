@@ -51,8 +51,10 @@ add_library(usdcc_npr_core STATIC
     core/dotPattern.cpp
     core/surfaceTone.cpp
     core/toneMap.cpp
+    core/hair.cpp
     core/strandLines.cpp
     core/strands.cpp
+    core/tufts.cpp
     core/stroke.cpp
     core/rasterizer.cpp
     core/refinement.cpp

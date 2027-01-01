@@ -126,6 +126,8 @@ VtDictionary HdUsdccNprRenderDelegate::GetRenderStats() const
             {"strands", VtValue(int(stats.strands.strands))},
             {"strandsDrawn", VtValue(int(stats.strands.drawn))},
             {"strandStrokes", VtValue(int(stats.strands.strokes))},
+            {"tufts", VtValue(int(stats.tufts.tufts))},
+            {"tuftStrokes", VtValue(int(stats.tufts.strokes))},
             {"volumes", VtValue(int(stats.volumes.volumes))},
             {"volumeMarks", VtValue(int(stats.volumes.marks))},
             {"volumeStrokes", VtValue(int(stats.volumes.carried))},

@@ -74,6 +74,7 @@ struct Instance
     double pixels = 0.0;
     // The borders of what a texture cuts out of it, or null.
     const CutLines* cut = nullptr;
+    const pxr::SdfPath* id = nullptr;  // of its mesh
 
     pxr::GfVec3d point(int index) const
     {
@@ -274,7 +275,7 @@ public:
     // triangles in whose plane `from` lies, as far as rounding can tell, nor does what is clear.
     bool occluded(const pxr::GfVec3d& from, const pxr::GfVec3d& to, const Faces& faces) const;
     // The same for a way towards a light: what throws no shadow does not count either, and what is clear lets it
-    // through also if no lines behind it are asked for. For that some instance has to ask for marks.
+    // through also if no lines behind it are asked for. For that some instance has to ask for marks or for fur.
     bool shaded(const pxr::GfVec3d& from, const pxr::GfVec3d& to, const Faces& faces) const;
     // As occluded(), with the clear surfaces on the way.
     Sight sight(const pxr::GfVec3d& from, const pxr::GfVec3d& to, const Faces& faces) const;

@@ -367,6 +367,49 @@ class "LineStrandsAPI" (
     )
 }
 
+class "LineFurAPI" (
+    inherits = </APISchemaBase>
+    doc = "Fur on the surfaces of a prim and all below it that has no strands of its own: tufts that are made up where the surface turns away from the camera and where it is dark. They are fixed to the object. Primvars with the names of the length, the direction and the lift go before these, for each point of a mesh."
+    customData = {
+        token apiSchemaType = "singleApply"
+    }
+)
+{
+    token npr:fur = "none" (
+        displayName = "Fur"
+        allowedTokens = ["none", "tufts"]
+        doc = "Whether tufts of fur are drawn."
+    )
+    rel npr:fur:style (
+        displayName = "Fur Style"
+        doc = "The LineStyle of the tufts. Its width is that where a tuft starts. What it leaves out is as for the other authored lines of the prim."
+    )
+    float npr:fur:length = 0 (
+        displayName = "Fur Length"
+        doc = "How long the fur is, in the unit of the object. A tuft is never shorter than 9 pixels of a picture as high as the reference height, which is its length with 0. Where a primvar with this name is 0 the skin is bare."
+    )
+    vector3f npr:fur:direction = (0, -1, 0) (
+        displayName = "Fur Direction"
+        doc = "The way the fur is combed, in the space of the object. Tufts lie along the surface that way, and bend towards it."
+    )
+    float npr:fur:lift = 0.35 (
+        displayName = "Fur Lift"
+        doc = "How much a tuft stands off the surface where it starts: 0 lies flat, and 1 stands straight up."
+    )
+    float npr:fur:spacing = 6 (
+        displayName = "Fur Spacing"
+        doc = "From one tuft to the next where all of them are wanted, in pixels of a picture as high as the reference height. Smaller is more tufts."
+    )
+    float npr:fur:shadow = 0.8 (
+        displayName = "Fur In Shadow"
+        doc = "How many tufts there are where it is dark, against those at the rim. With 0 there are only those at the rim."
+    )
+    bool npr:fur:skin = false (
+        displayName = "Skin Keeps Its Lines"
+        doc = "Whether a surface with fur has its outline and its other lines as well."
+    )
+}
+
 class "LineVolumeAPI" (
     inherits = </APISchemaBase>
     doc = "How the smoke of a Volume is painted, for itself and all volumes below it. Its border is an outline and those between its tones are creases, so its lines have the styles of those."

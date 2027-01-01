@@ -177,6 +177,21 @@ TF_DECLARE_PUBLIC_TOKENS(HdUsdccNprMarksTokens, HDUSDCCNPR_MARKS_TOKENS);
 
 TF_DECLARE_PUBLIC_TOKENS(HdUsdccNprStrandsTokens, HDUSDCCNPR_STRANDS_TOKENS);
 
+// What a prim says about the fur on its surfaces, in the same container. Primvars of a mesh may have the names of its
+// length, its direction and its lift too.
+#define HDUSDCCNPR_FUR_TOKENS           \
+    (fur)                               \
+    ((furStyle, "fur:style"))           \
+    ((furLength, "fur:length"))         \
+    ((furDirection, "fur:direction"))   \
+    ((furLift, "fur:lift"))             \
+    ((furSpacing, "fur:spacing"))       \
+    ((furShadow, "fur:shadow"))         \
+    ((furSkin, "fur:skin"))             \
+    (tufts)
+
+TF_DECLARE_PUBLIC_TOKENS(HdUsdccNprFurTokens, HDUSDCCNPR_FUR_TOKENS);
+
 // Three numbers, or a text of them: a host's UI may have no other way. `what` is for the warning about another text.
 std::optional<GfVec3f> HdUsdccNprReadThree(VtValue const& value, const char* what);
 std::optional<GfVec3f> HdUsdccNprReadColor(VtValue const& value);
@@ -185,7 +200,7 @@ std::optional<GfVec3f> HdUsdccNprReadColor(VtValue const& value);
 // of numbers or a string of them.
 usdcc_npr::StyleEdits HdUsdccNprReadStyle(std::function<VtValue(TfToken const&)> const& get);
 
-// The styles that a prim or one of its parents asks for, and the marks on its surfaces. A native instance's parents end at the root
+// The styles that a prim or one of its parents asks for, and the marks and the fur on its surfaces. A native instance's parents end at the root
 // of what is instanced.
 usdcc_npr::StyleBinding HdUsdccNprReadBinding(HdRenderIndex const& index, SdfPath const& id);
 

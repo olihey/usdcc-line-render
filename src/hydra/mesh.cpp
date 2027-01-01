@@ -30,6 +30,7 @@
 #include <pxr/imaging/pxOsd/tokens.h>
 
 #include <algorithm>
+#include <array>
 #include <cmath>
 #include <iterator>
 #include <mutex>
@@ -51,7 +52,11 @@ TF_DEFINE_PRIVATE_TOKENS(_tokens,
                          // Whether its flat faces are mirrors, whatever its materials are.
                          ((mirror, "npr:mirror"))
                          // How much of what is behind it shows through, from 0 to 1, whatever its materials are.
-                         ((transmission, "npr:transmission")));
+                         ((transmission, "npr:transmission"))
+                         // What its points say about fur, in the place of what the attributes with these names do.
+                         ((furLength, "npr:fur:length"))
+                         ((furDirection, "npr:fur:direction"))
+                         ((furLift, "npr:fur:lift")));
 
 namespace {
 
@@ -389,12 +394,14 @@ struct HdUsdccNprMesh::Shared
         VtIntArray forcedPairs, conditionalPairs, suppressedPairs;
         bool smooth = false;
         std::vector<Coordinates> coordinates;
+        usdcc_npr::FurValues fur;
 
         bool operator==(Source const& other) const
         {
             // An array that two prims have from one file is the same without a look at what is in it.
             return smooth == other.smooth && polygons.leftHanded == other.polygons.leftHanded &&
-                   points == other.points && rest == other.rest && polygons.counts == other.polygons.counts &&
+                   points == other.points && rest == other.rest && fur == other.fur &&
+                   polygons.counts == other.polygons.counts &&
                    polygons.indices == other.polygons.indices && polygons.holes == other.polygons.holes &&
                    faceParts == other.faceParts && sharpPairs == other.sharpPairs &&
                    forcedPairs == other.forcedPairs && conditionalPairs == other.conditionalPairs &&
@@ -419,7 +426,9 @@ struct HdUsdccNprMesh::Shared
                 bytes(polygons.holes.cdata(), polygons.holes.size()), bytes(faceParts.data(), faceParts.size()),
                 bytes(sharpPairs.data(), sharpPairs.size()), bytes(forcedPairs.cdata(), forcedPairs.size()),
                 bytes(conditionalPairs.cdata(), conditionalPairs.size()),
-                bytes(suppressedPairs.cdata(), suppressedPairs.size()));
+                bytes(suppressedPairs.cdata(), suppressedPairs.size()),
+                bytes(fur.directions.cdata(), fur.directions.size()), bytes(fur.shapes.cdata(), fur.shapes.size()),
+                fur.hasLength, fur.hasLift);
             for (Coordinates const& one : coordinates)
                 hash = TfHash::Combine(hash, one.name, int(one.interpolation), one.isThere, one.values.size(),
                                        bytes(one.values.cdata(), one.values.size()));
@@ -510,7 +519,7 @@ void HdUsdccNprMesh::_Build(bool sameTopology)
         }
     }
     _shared = Shared::Find({_input.points, _input.rest, _polygons, _input.faceParts, _input.sharpPairs, _input.forcedPairs,
-                            _input.conditionalPairs, _input.suppressedPairs, _input.smooth, _coordinates});
+                            _input.conditionalPairs, _input.suppressedPairs, _input.smooth, _coordinates, _input.fur});
     bool isFirst = false;
     std::call_once(_shared->once, [&] {
         isFirst = true;
@@ -587,7 +596,7 @@ bool HdUsdccNprMesh::_SyncRest(HdSceneDelegate* sceneDelegate, HdDirtyBits dirty
 {
     SdfPath const& id = GetId();
     // Something round only gets larger or smaller.
-    const bool isWanted = _hasMarks && !_shape;
+    const bool isWanted = (_hasMarks || _hasFur) && !_shape;
     if (isWanted == _isRestRead && !(isWanted && (HdChangeTracker::IsTopologyDirty(dirtyBits, id) ||
                                                   HdChangeTracker::IsPrimvarDirty(dirtyBits, id, HdTokens->points) ||
                                                   HdChangeTracker::IsPrimvarDirty(dirtyBits, id, _tokens->Pref) ||
@@ -600,14 +609,94 @@ bool HdUsdccNprMesh::_SyncRest(HdSceneDelegate* sceneDelegate, HdDirtyBits dirty
         const bool wasMissed = _isRestMissed;
         rest = ReadRest(sceneDelegate->GetRenderIndex(), id, _input.points, &_isRestMissed);
         if (_isRestMissed && !wasMissed)
-            TF_WARN("usdcc NPR: the marks on <%s> do not stay in place while it changes its shape: its faces change, and "
-                    "it has no primvar Pref or rest with its points at rest", id.GetText());
+            TF_WARN("usdcc NPR: the marks or the fur on <%s> do not stay in place while it changes its shape: its faces "
+                    "change, and it has no primvar Pref or rest with its points at rest", id.GetText());
     }
     if (rest == _input.points)
         rest.clear();
     if (rest == _input.rest)
         return false;
     _input.rest = std::move(rest);
+    return true;
+}
+
+bool HdUsdccNprMesh::_SyncFur(HdSceneDelegate* sceneDelegate, HdDirtyBits dirtyBits)
+{
+    SdfPath const& id = GetId();
+    // The points of something round are not its own.
+    const bool isWanted = _hasFur && !_shape;
+    const std::array<TfToken, 3> names = {_tokens->furLength, _tokens->furDirection, _tokens->furLift};
+    const bool isDirty = HdChangeTracker::IsTopologyDirty(dirtyBits, id) ||
+                         HdChangeTracker::IsPrimvarDirty(dirtyBits, id, HdTokens->points) ||
+                         std::any_of(names.begin(), names.end(), [&](TfToken const& name) {
+                             return HdChangeTracker::IsPrimvarDirty(dirtyBits, id, name);
+                         });
+    if (isWanted == _isFurRead && !(isWanted && isDirty))
+        return false;
+    _isFurRead = isWanted;
+
+    usdcc_npr::FurValues fur;
+    const size_t pointCount = _input.points.size();
+    // One value for each point. Empty if the mesh does not say it, or not for all of them.
+    const auto read = [&](TfToken const& name, auto none) {
+        using T = decltype(none);
+        VtArray<T> each;
+        for (const HdInterpolation interpolation : {HdInterpolationVertex, HdInterpolationVarying, HdInterpolationFaceVarying,
+                                                    HdInterpolationUniform, HdInterpolationConstant})
+            for (HdPrimvarDescriptor const& primvar : sceneDelegate->GetPrimvarDescriptors(id, interpolation))
+            {
+                if (primvar.name != name)
+                    continue;
+                VtValue const value = sceneDelegate->Get(id, name);
+                VtArray<T> const said = value.CanCast<T>() ? VtArray<T>(1, VtValue::Cast<T>(value).template Get<T>())
+                                                           : VtValue::Cast<VtArray<T>>(value).template GetWithDefault<VtArray<T>>();
+                const bool isOfFaces = interpolation == HdInterpolationUniform;
+                if (interpolation == HdInterpolationConstant && !said.empty())
+                    each.assign(pointCount, said[0]);
+                else if ((interpolation == HdInterpolationVertex || interpolation == HdInterpolationVarying) &&
+                         said.size() >= pointCount)
+                    each.assign(said.cbegin(), said.cbegin() + std::ptrdiff_t(pointCount));
+                else if (said.size() >= (isOfFaces ? _polygons.counts.size() : _polygons.indices.size()) &&
+                         (isOfFaces || interpolation == HdInterpolationFaceVarying))
+                {
+                    // The mean of those that meet at a point.
+                    each.assign(pointCount, none);
+                    std::vector<int> counts(pointCount, 0);
+                    T* const sums = each.data();
+                    size_t corner = 0;
+                    for (size_t face = 0; face < _polygons.counts.size(); ++face)
+                        for (int i = 0; i < _polygons.counts.cdata()[face] && corner < _polygons.indices.size(); ++i, ++corner)
+                            if (const int point = _polygons.indices.cdata()[corner]; point >= 0 && size_t(point) < pointCount)
+                            {
+                                sums[point] += said.cdata()[isOfFaces ? face : corner];
+                                ++counts[size_t(point)];
+                            }
+                    for (size_t p = 0; p < pointCount; ++p)
+                        sums[p] /= float(std::max(counts[p], 1));
+                }
+                else
+                    TF_WARN("usdcc NPR: <%s> has not as many primvars:%s as it needs", id.GetText(), name.GetText());
+                return each;
+            }
+        return each;
+    };
+    if (isWanted && pointCount > 0)
+    {
+        fur.directions = read(_tokens->furDirection, GfVec3f(0.0f));
+        const VtFloatArray lengths = read(_tokens->furLength, 0.0f), lifts = read(_tokens->furLift, 0.0f);
+        fur.hasLength = !lengths.empty();
+        fur.hasLift = !lifts.empty();
+        if (fur.hasLength || fur.hasLift)
+        {
+            fur.shapes.resize(pointCount);
+            GfVec3f* const shapes = fur.shapes.data();
+            for (size_t p = 0; p < pointCount; ++p)
+                shapes[p] = GfVec3f(fur.hasLength ? lengths.cdata()[p] : 0.0f, fur.hasLift ? lifts.cdata()[p] : 0.0f, 0.0f);
+        }
+    }
+    if (fur == _input.fur)
+        return false;
+    _input.fur = std::move(fur);
     return true;
 }
 
@@ -703,6 +792,8 @@ void HdUsdccNprMesh::_SyncGeometry(HdSceneDelegate* sceneDelegate, HdRenderParam
     if (_SyncCoordinates(sceneDelegate, renderParam, dirtyBits))
         hasChanged = true;
     if (_SyncRest(sceneDelegate, dirtyBits))
+        hasChanged = true;
+    if (_SyncFur(sceneDelegate, dirtyBits))
         hasChanged = true;
     if (!hasChanged)
         return;
@@ -841,15 +932,17 @@ void HdUsdccNprMesh::Sync(HdSceneDelegate* sceneDelegate, HdRenderParam* renderP
                                     return binding.marks.marks.value_or(usdcc_npr::SurfaceMarks::kNone) !=
                                            usdcc_npr::SurfaceMarks::kNone;
                                 });
+        _hasFur = std::any_of(_placement.styles.begin(), _placement.styles.end(),
+                              [](usdcc_npr::StyleBinding const& binding) { return binding.fur.grows(); });
     }
     _SyncGeometry(sceneDelegate, renderParam, *dirtyBits);
     _SyncMirror(sceneDelegate, *dirtyBits);
     if (IsVisible() && (within || GetInstancerId().IsEmpty()))
         _placement.motion = _ReadMotion(sceneDelegate, renderParam, transform, within ? &*within : nullptr);
     // As the scene asks: a style for lines in mirrors or behind clear surfaces has them drawn, whatever the settings
-    // say. The light that marks go by falls through what is clear.
+    // say. The light that marks and fur go by falls through what is clear.
     for (usdcc_npr::StyleBinding const& binding : _placement.styles)
-        if (!binding.reflection.IsEmpty() || !binding.through.IsEmpty() ||
+        if (!binding.reflection.IsEmpty() || !binding.through.IsEmpty() || binding.fur.grows() ||
             binding.marks.marks.value_or(usdcc_npr::SurfaceMarks::kNone) != usdcc_npr::SurfaceMarks::kNone)
             static_cast<HdUsdccNprRenderParam*>(renderParam)->AskForMaterials();
     _placement.primId = GetPrimId();

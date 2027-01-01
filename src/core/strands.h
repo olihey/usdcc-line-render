@@ -98,8 +98,6 @@ struct StrandLook
 
 // With `kAuto`, prims with more strands than this have a choice drawn.
 inline constexpr size_t kMostWires = 2000;
-// How much of the spacing is wanted at the rim, and where the surface faces the camera in the light.
-inline constexpr double kStrandRim = 1.0, kStrandRest = 0.03;
 
 struct StrandPlacement
 {

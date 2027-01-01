@@ -555,6 +555,72 @@ class "LineStrandsAPI" (
     )
 }
 
+class "LineFurAPI" (
+    customData = {
+        string userDocBrief = "Fur on the surfaces of a prim and all below it that has no strands of its own: tufts that are made up where the surface turns away from the camera and where it is dark."
+    }
+    doc = "Fur on the surfaces of a prim and all below it that has no strands of its own: tufts that are made up where the surface turns away from the camera and where it is dark. They are fixed to the object. Primvars with the names of the length, the direction and the lift go before these, for each point of a mesh."
+)
+{
+    token npr:fur = "none" (
+        allowedTokens = ["none", "tufts"]
+        customData = {
+            string userDocBrief = "Whether tufts of fur are drawn."
+        }
+        displayName = "Fur"
+        doc = "Whether tufts of fur are drawn."
+    )
+    vector3f npr:fur:direction = (0, -1, 0) (
+        customData = {
+            string userDocBrief = "The way the fur is combed, in the space of the object."
+        }
+        displayName = "Fur Direction"
+        doc = "The way the fur is combed, in the space of the object. Tufts lie along the surface that way, and bend towards it."
+    )
+    float npr:fur:length = 0 (
+        customData = {
+            string userDocBrief = "How long the fur is, in the unit of the object."
+        }
+        displayName = "Fur Length"
+        doc = "How long the fur is, in the unit of the object. A tuft is never shorter than 9 pixels of a picture as high as the reference height, which is its length with 0. Where a primvar with this name is 0 the skin is bare."
+    )
+    float npr:fur:lift = 0.35 (
+        customData = {
+            string userDocBrief = "How much a tuft stands off the surface where it starts: 0 lies flat, and 1 stands straight up."
+        }
+        displayName = "Fur Lift"
+        doc = "How much a tuft stands off the surface where it starts: 0 lies flat, and 1 stands straight up."
+    )
+    float npr:fur:shadow = 0.8 (
+        customData = {
+            string userDocBrief = "How many tufts there are where it is dark, against those at the rim."
+        }
+        displayName = "Fur In Shadow"
+        doc = "How many tufts there are where it is dark, against those at the rim. With 0 there are only those at the rim."
+    )
+    bool npr:fur:skin = 0 (
+        customData = {
+            string userDocBrief = "Whether a surface with fur has its outline and its other lines as well."
+        }
+        displayName = "Skin Keeps Its Lines"
+        doc = "Whether a surface with fur has its outline and its other lines as well."
+    )
+    float npr:fur:spacing = 6 (
+        customData = {
+            string userDocBrief = "From one tuft to the next where all of them are wanted, in pixels of a picture as high as the reference height."
+        }
+        displayName = "Fur Spacing"
+        doc = "From one tuft to the next where all of them are wanted, in pixels of a picture as high as the reference height. Smaller is more tufts."
+    )
+    rel npr:fur:style (
+        customData = {
+            string userDocBrief = "The LineStyle of the tufts."
+        }
+        displayName = "Fur Style"
+        doc = "The LineStyle of the tufts. Its width is that where a tuft starts. What it leaves out is as for the other authored lines of the prim."
+    )
+}
+
 class "LineVolumeAPI" (
     customData = {
         string userDocBrief = "How the smoke of a Volume is painted, for itself and all volumes below it."

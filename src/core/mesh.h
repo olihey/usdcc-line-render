@@ -58,6 +58,21 @@ struct TextureCoordinates
     std::vector<pxr::GfVec2f> faceCorners;
 };
 
+// What a mesh says about the fur at each of its points. It goes before what a prim says for all of them, see FurEdits.
+// What nothing is said about is empty, or has no flag.
+struct FurValues
+{
+    pxr::VtVec3fArray directions;
+    pxr::VtVec3fArray shapes;  // the length, where 0 is bare skin, and the lift
+    bool hasLength = false, hasLift = false;
+
+    bool operator==(const FurValues& other) const
+    {
+        return hasLength == other.hasLength && hasLift == other.hasLift && directions == other.directions &&
+               shapes == other.shapes;
+    }
+};
+
 // What a mesh is built from. Pairs are point indices, two for each edge.
 struct MeshInput
 {
@@ -65,6 +80,7 @@ struct MeshInput
     // Where each point is while the mesh is at rest, for marks that stay in place while it bends. Empty if that is where
     // it is now.
     pxr::VtVec3fArray rest;
+    FurValues fur;  // one of each for each point
     pxr::VtVec3iArray triangles;
     std::vector<int> triangleFaces;  // the face of each triangle
     // The flat polygon each triangle is a part of, where a face has more than one; may be empty.
@@ -139,6 +155,8 @@ public:
     // Where the corners of the triangles are at rest, three for each, or empty as in MeshInput. Points that are at one
     // place now need not be at one then.
     const std::vector<pxr::GfVec3f>& restCorners() const { return _restCorners; }
+    // As in MeshInput, but three for each triangle, for its corners.
+    const FurValues& furCorners() const { return _furCorners; }
     bool lacksCoordinates(const pxr::TfToken& name) const;
     const std::vector<pxr::GfVec3d>& triangleNormals() const { return _triangleNormals; }
     // Which way the surface faces at the corners of its triangles, three for each: even over an edge where it bends
@@ -160,6 +178,7 @@ private:
     std::vector<int> _triangleFaces;
     std::vector<TextureCoordinates> _coordinates;
     std::vector<pxr::GfVec3f> _restCorners;
+    FurValues _furCorners;
     std::vector<pxr::TfToken> _absentCoordinates;
     std::vector<pxr::GfVec3d> _triangleNormals;  // unit length, by the winding
     std::vector<Edge> _edges;
@@ -205,6 +224,7 @@ public:
     const pxr::GfVec2f* findCoordinates(const pxr::TfToken& name) const { return _geometry->findCoordinates(name); }
     // See Geometry.
     const std::vector<pxr::GfVec3f>& restCorners() const { return _geometry->restCorners(); }
+    const FurValues& furCorners() const { return _geometry->furCorners(); }
     // Whether it was asked for them and has none at all: see MeshInput.
     bool lacksCoordinates(const pxr::TfToken& name) const { return _geometry->lacksCoordinates(name); }
     const std::vector<pxr::GfVec3d>& triangleNormals() const { return _geometry->triangleNormals(); }

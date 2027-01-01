@@ -50,7 +50,7 @@ bool findStrokes(Scene& scene, const Frame& frame, const std::function<bool()>& 
             mesh = instance.mesh;
             ofMesh.clear();
             for (const StyleBinding& binding : mesh->placement.styles)
-                ofMesh.push_back(styles.add(binding));
+                ofMesh.push_back(binding.fur.hidesLines() ? styles.addNone() : styles.add(binding));
         }
         styleBases.push_back(ofMesh[size_t(instance.styles)]);
     }
@@ -332,6 +332,8 @@ bool render(Scene& scene, const Frame& wanted, const std::function<bool()>& canc
     // So are curves.
     if (!addStrands(scene, frame, cancelled, &styles, &strokes, &stats->strands))
         return false;
+    if (!addTufts(scene, frame, cancelled, &styles, &strokes, &stats->tufts))
+        return false;
     stats->volumes = {};
     if (!addVolumes(scene, frame, cancelled, &styles, &strokes, &stats->volumes))
         return false;
@@ -389,6 +391,8 @@ bool renderSvg(Scene& scene, const Frame& frame, const std::function<bool()>& ca
         return false;
     // The coat of strands is as fine as the picture that is asked for.
     if (!addStrands(scene, clipped, cancelled, &styles, &strokes, &stats.strands))
+        return false;
+    if (!addTufts(scene, clipped, cancelled, &styles, &strokes, &stats.tufts))
         return false;
     addUnderlines(styles, &strokes);
     drawByHand(styles, pixelSize(frame), middleDistance(scene, frame), &strokes);
