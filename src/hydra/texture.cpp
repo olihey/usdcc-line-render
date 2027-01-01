@@ -24,6 +24,31 @@
 
 PXR_NAMESPACE_OPEN_SCOPE
 
+std::vector<float> HdUsdccNprNumbers(VtValue const& value)
+{
+    if (value.IsHolding<GfVec2f>())
+        return {value.UncheckedGet<GfVec2f>().data(), value.UncheckedGet<GfVec2f>().data() + 2};
+    if (value.IsHolding<GfVec3f>())
+        return {value.UncheckedGet<GfVec3f>().data(), value.UncheckedGet<GfVec3f>().data() + 3};
+    if (value.IsHolding<GfVec4f>())
+        return {value.UncheckedGet<GfVec4f>().data(), value.UncheckedGet<GfVec4f>().data() + 4};
+    VtValue const number = VtValue::Cast<float>(value);
+    return number.IsHolding<float>() ? std::vector<float>{number.UncheckedGet<float>()} : std::vector<float>();
+}
+
+std::string HdUsdccNprText(VtValue const& value)
+{
+    if (value.IsHolding<TfToken>())
+        return value.UncheckedGet<TfToken>().GetString();
+    return value.GetWithDefault<std::string>();
+}
+
+size_t HdUsdccNprCountOf(std::string const& type)
+{
+    return type == "float" ? 1 : type == "vector2" ? 2 : type == "color3" || type == "vector3" ? 3
+         : type == "color4" || type == "vector4" ? 4 : 0;
+}
+
 namespace {
 
 // A network may lead back to where it began.
@@ -38,33 +63,6 @@ HdUsdccNprValue NumbersOf(std::vector<float> const& numbers)
     for (const float number : numbers)
         value.parts.push_back(Sum{0.0f, 0.0f, 0.0f, 0.0f, number});
     return value;
-}
-
-std::vector<float> Numbers(VtValue const& value)
-{
-    if (value.IsHolding<GfVec2f>())
-        return {value.UncheckedGet<GfVec2f>().data(), value.UncheckedGet<GfVec2f>().data() + 2};
-    if (value.IsHolding<GfVec3f>())
-        return {value.UncheckedGet<GfVec3f>().data(), value.UncheckedGet<GfVec3f>().data() + 3};
-    if (value.IsHolding<GfVec4f>())
-        return {value.UncheckedGet<GfVec4f>().data(), value.UncheckedGet<GfVec4f>().data() + 4};
-    VtValue const number = VtValue::Cast<float>(value);
-    return number.IsHolding<float>() ? std::vector<float>{number.UncheckedGet<float>()} : std::vector<float>();
-}
-
-// Text may come as a token.
-std::string Text(VtValue const& value)
-{
-    if (value.IsHolding<TfToken>())
-        return value.UncheckedGet<TfToken>().GetString();
-    return value.GetWithDefault<std::string>();
-}
-
-// The numbers of one of the types in the names of MaterialX's nodes, or 0 for another one.
-size_t CountOf(std::string const& type)
-{
-    return type == "float" ? 1 : type == "vector2" ? 2 : type == "color3" || type == "vector3" ? 3
-         : type == "color4" || type == "vector4" ? 4 : 0;
 }
 
 // Follows a network from one of its nodes on.
@@ -133,7 +131,7 @@ private:
     {
         if (_isConnected(node, TfToken(name)))
             return connected(node, TfToken(name));
-        std::vector<float> const numbers = Numbers(_get(node, name));
+        std::vector<float> const numbers = HdUsdccNprNumbers(_get(node, name));
         return NumbersOf(numbers.empty() ? fallback : numbers);
     }
 
@@ -169,7 +167,7 @@ private:
         // Something with several numbers, and one for all of them.
         if (TfStringEndsWith(type, "FA"))
             type.resize(type.size() - 2);
-        const size_t count = CountOf(type);
+        const size_t count = HdUsdccNprCountOf(type);
         const std::vector<float> zeros(count, 0.0f), ones(count, 1.0f);
         if (count > 0 && (kind == "image" || kind == "tiledimage"))
             return _image(node, kind == "tiledimage", type);
@@ -225,7 +223,7 @@ private:
             value->parts = {value->parts[at]};
             return value;
         }
-        if (const size_t to = kind == "convert" && words.size() > 2 ? CountOf(words[2]) : 0; count > 0 && to > 0)
+        if (const size_t to = kind == "convert" && words.size() > 2 ? HdUsdccNprCountOf(words[2]) : 0; count > 0 && to > 0)
         {
             std::optional<HdUsdccNprValue> value = _input(node, "in", zeros);
             if (!value || value->parts.empty())
@@ -262,12 +260,12 @@ private:
         HdUsdccNprTexture texture;
         if (!_file(node, &texture))
             return std::nullopt;
-        if (std::string const space = Text(_get(node, "sourceColorSpace")); !space.empty() && space != "auto")
+        if (std::string const space = HdUsdccNprText(_get(node, "sourceColorSpace")); !space.empty() && space != "auto")
             texture.colorSpace = space;
         const char* const wraps[2] = {"wrapS", "wrapT"};
         for (int i = 0; i < 2; ++i)
         {
-            std::string const wrap = Text(_get(node, wraps[i]));
+            std::string const wrap = HdUsdccNprText(_get(node, wraps[i]));
             // Without one it is what the file says, and few do.
             texture.layout.wrap[i] = wrap == "repeat" || wrap == "periodic" ? Wrap::kRepeat
                                      : wrap == "mirror"                     ? Wrap::kMirror
@@ -305,20 +303,20 @@ private:
         HdUsdccNprTexture texture;
         if (!_file(node, &texture))
             return std::nullopt;
-        if (!Text(_get(node, "layer")).empty() || !Text(_get(node, "framerange")).empty())
+        if (!HdUsdccNprText(_get(node, "layer")).empty() || !HdUsdccNprText(_get(node, "framerange")).empty())
             return _fail("a texture with layers or frames");
         // Only colors are in a color space.
         texture.isColor = type == "color3" || type == "color4";
         const char* const modes[2] = {"uaddressmode", "vaddressmode"};
         for (int i = 0; i < 2 && !isTiled; ++i)
         {
-            std::string const mode = Text(_get(node, modes[i]));
+            std::string const mode = HdUsdccNprText(_get(node, modes[i]));
             texture.layout.wrap[i] = mode == "constant" ? Wrap::kOutside
                                      : mode == "clamp"  ? Wrap::kClamp
                                      : mode == "mirror" ? Wrap::kMirror
                                                         : Wrap::kRepeat;
         }
-        const size_t count = CountOf(type);
+        const size_t count = HdUsdccNprCountOf(type);
         std::optional<Coordinates> coordinates = _coordinates(node, "texcoord", true);
         std::optional<std::vector<float>> const outside = _numbers(node, "default", std::vector<float>(count, 0.0f));
         if (!coordinates || !outside)
@@ -374,11 +372,11 @@ private:
         if (isReader || name == "geompropvalue_vector2")
         {
             const char* const by = isReader ? "varname" : "geomprop";
-            std::string const primvar = Text(_get(above, by));
+            std::string const primvar = HdUsdccNprText(_get(above, by));
             if (primvar.empty() || _isConnected(above, TfToken(by)))
                 return _fail(whole + " without a name");
             Coordinates found{TfToken(primvar)};
-            if (std::vector<float> const fallback = Numbers(_get(above, isReader ? "fallback" : "default"));
+            if (std::vector<float> const fallback = HdUsdccNprNumbers(_get(above, isReader ? "fallback" : "default"));
                 fallback.size() == 2)
                 found.fallback = GfVec2f(fallback[0], fallback[1]);
             return found;

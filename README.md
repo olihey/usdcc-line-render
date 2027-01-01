@@ -1167,7 +1167,13 @@ hard on light hair there. Lines in [the color of the strands](#the-color-of-the-
   where its points are first in the file.
 - The light is that of marks, `npr:marks:light`. It shades hair by the way the strands go. Shadows that something throws on the
   hair add no lines.
+- A gap in the hair has a border unless it is small, less than about 100 pixels around.
+- A close-up shows fewer lines for its size, as there are no more than 2,000 strands to draw them on.
+- It takes about as long as `chosen`, up to twice as long where hair fills the picture: 0.14 s at 1920 by 1080 for 11,652 strands. The
+  strands to draw on are found once, in the first picture.
 - `auto` never takes `flow` or `locks`. It is worth a try for fur as well: the creatures above have it.
+
+[Another spike](spikes/hair/README.md) compares this look with one from whole locks.
 
 ### Locks
 
@@ -1191,8 +1197,8 @@ def BasisCurves "Hair"
 - It is about as steady as `flow`: of the ink on our test hair 1 to 4 % is gone in the next frame.
 - `npr:strands:spacing` is the room of the lines along locks, and with an `npr:strands:shadow` of 0 there are only outlines.
   The rest is as with `flow`: what the hair hides, [picking](#picking) and the light.
-- A lock that the wind tears apart becomes a wide tube, and a braid loses its weave, which `flow` shows. Over a render `flow` is often the better look, as its lines lie on the strands
-  that are seen there.
+- A lock that the wind tears apart becomes a wide tube, and a braid loses its weave, which `flow` shows. Over a render `flow` is often
+  the better look, as its lines lie on the strands that are seen there.
 - It takes more time than `flow`: for 11,652 strands some 0.3 s a picture at 1920×1080.
 
 ### The color of the strands
@@ -1213,19 +1219,17 @@ over "Grooms"
 
 The left side has a shade of 0.3, and the right side 1.
 
-- The color is what the material says, if that is a single one or a primvar with one for each strand. Hair of MaterialX
-  (`chiang_hair_bsdf`) says how much light it takes away instead, and the color is what it lets through.
-- Else it is the `displayColor` of the curves, which may change from strand to strand and along them. Without it a texture of the
-  material counts with its mean. If there is nothing, lines keep the color of their style.
+- The color is what the material says: that of its surface, or of a mix of surfaces. Hair of MaterialX (`chiang_hair_bsdf`) says how
+  much light it takes away instead, and the color is what it lets through.
+- A material may mix it from what the curves have for each strand, such as a random number or how far along the strand it is. It is
+  worked out for each strand then, also along it. That goes for the nodes of MaterialX that do math, change or mix colors, or read
+  primvars and textures. Noise is not among them.
+- Else, as with a node that is not known or where the curves have none of what the material asks for, it is the `displayColor` of the
+  curves, which may also change from strand to strand and along them. Without it a texture of the material counts with its mean. If
+  there is nothing, lines keep the color of their style.
 - A line of long hair changes its color on the way, as its strands do. So does the border. A line of the other looks has a single
   color, that of the middle of its strand.
 - The light of the scene changes nothing: it is the color of the hair, not of the render.
-- A gap in the hair has a border unless it is small, less than about 100 pixels around.
-- A close-up shows fewer lines for its size, as there are no more than 2,000 strands to draw them on.
-- It takes about as long as `chosen`, up to twice as long where hair fills the picture: 0.14 s at 1920 by 1080 for 11,652 strands. The
-  strands to draw on are found once, in the first picture.
-
-[Another spike](spikes/hair/README.md) compares this look with one from whole locks.
 
 ## Fur without a groom
 

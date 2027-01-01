@@ -133,6 +133,7 @@ add_library(hdUsdccNpr SHARED
     hydra/implicitSurfaceSceneIndexPlugin.cpp
     hydra/lineStyle.cpp
     hydra/points.cpp
+    hydra/strandColor.cpp
     hydra/lineStyleAdapter.cpp
     hydra/lineStyleSceneIndexPlugin.cpp
     hydra/texture.cpp

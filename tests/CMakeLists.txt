@@ -374,10 +374,10 @@ endforeach()
 
 # Curves from a stage.
 add_executable(strands_stage_test strands_stage_test.cpp)
-target_link_libraries(strands_stage_test PRIVATE usdImagingGL cameraUtil usdShade usdGeom usd hd)
+target_link_libraries(strands_stage_test PRIVATE usdImagingGL cameraUtil hio usdShade usdGeom usd hd)
 set_target_properties(strands_stage_test PROPERTIES BUILD_RPATH "${USDCC_NPR_PXR_ROOT}/lib")
 add_dependencies(strands_stage_test hdUsdccNpr)
-foreach(case wires curves fur instances flow locks colors)
+foreach(case wires curves fur instances flow locks colors mixed)
     add_test(NAME strands_stage.${case} COMMAND strands_stage_test ${case})
     usdcc_npr_test_env(strands_stage.${case})
 endforeach()
