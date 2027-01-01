@@ -1,6 +1,6 @@
 # Paint on surfaces
 
-A plan, after a trial. The first four of its [steps](#in-steps) are built, and the [README](../README.md#paint) says how to use them.
+A plan, after a trial. The first five of its [steps](#in-steps) are built, and the [README](../README.md#paint) says how to use them.
 
 Strokes of a brush that fill a surface, in the color of its material and in the light: a picture that is painted and not drawn. Smoke
 [has such strokes](../README.md#strokes-of-smoke), and [marks](marks-on-surfaces.md) have all that they need on a surface: a tone, places
@@ -33,8 +33,6 @@ done for the time yet.
 
 ## What is missing
 
-- **The border of an object** is torn when the brush is wide. Small strokes along it would hold it, more or less of them as one likes.
-- **Time.** The nine shapes take 0.33 s now, and the large scene 1 s. The tone is found on every second pixel and guessed between them.
 - **The grain of the paper** begins at the corner of each picture, for all media. So a tile of a picture has other paint than the whole.
 
 ## How to ask for it
@@ -63,7 +61,10 @@ Each is a pull request that can be used by itself.
 4. **Textures in full**, done. A stroke has the color of the texture where it begins, mixed from half the width of its brush. It ends where
    that changes much, and small brushes come there as they do where the tone changes. The ground has up to eight colors of each texture, and
    at each place the one that there is most of. The one most like the mixed color would put a third color between any two.
-5. **Borders and time.** Small strokes along the border, the tone only where it is needed, and a preview.
+5. **Borders and time**, done. The smallest brush goes along the border of an object, as far from it as it begins. Strokes that were all pulled to one
+   line moved with the outline and not with the object, which changed a third more as the camera turned. The tone is found on every fourth
+   pixel, and on every second one where it is not even. The ground below strokes is found on every second pixel. That takes a quarter less work for
+   a few plain textures, and 40 % less for noisy ones. A preview looks for paint on every second pixel and takes a third less again.
 6. **Looks.** Oil, gouache and a palette of few colors in a file of styles, and pictures for the README.
 
 Watercolor has the flat tones alone: where its strokes lie over each other they would get darker, so it needs washes for each tone as smoke has

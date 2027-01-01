@@ -994,7 +994,8 @@ def Xform "Still life"
 ![A ring, a bent tube, a twisted band, a vase, a cloth, an egg and a cube painted: in oil, with the widest brush alone, in chalk, and in flat paint with ink lines](docs/paint.jpg)
 
 There are three brushes. The smallest is as wide as `npr:marks:spacing`, and the others are twice and four times as wide. The widest covers
-all. The others work where the light changes, beside edges, and here and there: `npr:marks:detail` says how much.
+all. The others work where the light changes, beside edges, and here and there: `npr:marks:detail` says how much. The smallest goes along
+the border of an object, so that it is clean. With 0 there is only the widest brush, which leaves the border torn.
 
 - Without a style it is oil. `npr:marks:style` takes any other medium, with its numbers: `npr:oil:relief = 0` looks like gouache. Chalk
   and crayon leave some of the paper between strokes. In watercolor there are only flat tones, as strokes would get darker where they overlap.
@@ -1007,7 +1008,8 @@ all. The others work where the light changes, beside edges, and here and there: 
 - Lines lie over it. Objects that are painted without them need a style with `npr:show = false`.
 - The grain of the paper, which paint feels, begins at the corner of a picture. For one that is drawn in tiles use `npr:grain:anchor = "line"`.
 - It takes more time than other marks. The first picture above is drawn in 0.33 s at 1100 by 1100, and a scene of 283 meshes in 1 s at
-  1600 by 588. A [preview](#preview) takes a bit less.
+  1600 by 588. A [preview](#preview) takes about two
+  thirds of that, as it looks for strokes on every second pixel, unless there are other marks as well.
 
 #### Textures in paint
 
@@ -1021,7 +1023,7 @@ brushes becomes one color. The ground below, which is all there is in watercolor
   textures, paint does so at each place, if all of them lie on the object in the same way. Otherwise each counts with its mean.
 - A mesh without the texture coordinates has the color at the `fallback` of their reader, and a round `Sphere`, `Cylinder` or the like the mean.
 - Images are read with up to 1024 pixels along a side. Larger ones are made smaller.
-- It takes longer the busier a texture is: up to about twice as long as one color.
+- It takes longer the busier a texture is.
 
 [The plan for it](docs/paint-on-surfaces.md) says what is to come.
 

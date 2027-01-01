@@ -1792,6 +1792,62 @@ void testTexture()
     check(turning < 0.05 && nearing < 0.05, "little changes as the camera turns or gets closer: " + text(turning) + ", " + text(nearing));
 }
 
+// Small strokes go along the border of an object, whatever the way of its surface is.
+void testBorders()
+{
+    const SdfPath style("/Style");
+    const Frame frame = marksOnly(frameOf(400, 400), GfVec3d(0, 0, 1));
+    const auto drawn = [&](const MeshInput& input, float detail, bool isPreview) {
+        Things things;
+        StyleEdits edits;
+        edits.medium = Medium::kOil;
+        edits.relief = edits.bristles = edits.mix = edits.runOut = 0.0f;
+        things.scene.setStyle(style, edits);
+        MarkEdits marks = marked();
+        marks.style = style;
+        marks.detail = detail;
+        marks.axis = GfVec3f(0, 1, 0);
+        things.add(input, marks);
+        Frame own = frame;
+        own.settings.preview = isPreview;
+        return draw(&things.scene, own);
+    };
+    // How much the color changes from a pixel to the next one along the sides that strokes meet head-on, and how far they
+    // get over them, in pixels.
+    const auto seen = [](const Image& image) {
+        double changes = 0.0, over = 0.0;
+        for (int y = 70; y < 330; ++y)
+            for (const auto [side, out] : {std::pair(50, -1), std::pair(349, 1)})
+            {
+                for (int i = 2; i < 6; ++i)
+                {
+                    const size_t at = 4 * (size_t(y) * 400 + size_t(side - out * i));
+                    changes += std::abs(double(image.color[at] - image.color[at + 1600]));
+                }
+                for (int i = 1; i < 30; ++i)
+                    over += double(inkAt(image, side + out * i, y));
+            }
+        return GfVec2d(changes / (4.0 * 260.0 * 2.0), over / (260.0 * 2.0));
+    };
+    const MeshInput square = sheet(1.5f);
+    const Image whole = drawn(square, 0.5f, false), quick = drawn(square, 0.5f, true);
+    const GfVec2d torn = seen(drawn(square, 0.0f, false)), held = seen(whole), quickly = seen(quick);
+    check(held[0] < 0.007 && quickly[0] < 0.008,
+          "strokes go along a border that the way of the surface meets: " + text(held[0]) + ", and in a preview " + text(quickly[0]));
+    check(held[1] < 1.6 && quickly[1] < 1.6 && torn[1] > 2.0 * held[1],
+          "they do not get far over it, as the widest brush does alone: " + text(held[1]) + " and " + text(torn[1]));
+
+    // What is seen is the same for a preview, which looks at fewer pixels.
+    size_t others = 0;
+    for (size_t i = 0; i < whole.primId.size(); ++i)
+        others += whole.primId[i] != quick.primId[i] || whole.elementId[i] != quick.elementId[i];
+    check(others < whole.primId.size() / 50, "a preview has the same ids: " + std::to_string(others));
+
+    // Something thin has a border on both sides, and is painted all the same.
+    const Image thin = drawn(sheet(0.03f), 0.5f, false);
+    check(inkAt(thin, 199, 199) > 0.9f && inkAt(thin, 201, 201) > 0.9f, "what is thinner than a brush is painted");
+}
+
 void testPreview()
 {
     Things things;
@@ -1839,7 +1895,7 @@ int main(int argc, char** argv)
                                                      {"pattern", testPattern}, {"bend", testBend},
                                                      {"strokes", testStrokes}, {"fill", testFill}, {"gap", testGap},
                                                      {"paint", testPaint}, {"brushes", testBrushes}, {"calm", testCalm},
-                                                     {"texture", testTexture}};
+                                                     {"texture", testTexture},        {"borders", testBorders}};
     const auto found = argc > 1 ? cases.find(argv[1]) : cases.end();
     if (found == cases.end())
     {
@@ -1851,7 +1907,7 @@ int main(int argc, char** argv)
         kind = SurfaceMarks::kDots;
     if (of == "strokes")
         kind = SurfaceMarks::kHatching;
-    if (of == "paint" || of == "brushes" || of == "calm" || of == "texture")
+    if (of == "paint" || of == "brushes" || of == "calm" || of == "texture" || of == "borders")
         kind = SurfaceMarks::kPaint;
     found->second();
     return failures == 0 ? 0 : 1;
