@@ -251,11 +251,12 @@ private:
         const double lit = kSun * std::pow(sun, kSunFade) + kSky * _openAt(x, y, here, normal, flat, faces);
         const Instance& instance = _scene.instances()[size_t(place.instance)];
         double seen = 1.0;
-        if (instance.brightness)
+        if (instance.colors)
         {
             const MarkEdits& marks = instance.mesh->placement.styles[size_t(instance.styles)].marks;
-            const double much = double(marks.material.value_or(kUsualMarkMaterial));
-            seen = 1.0 - much * (1.0 - lightnessOf(double(brightnessOf(instance, place.triangle))));
+            // Paint has the color itself.
+            const double much = marks.marks == SurfaceMarks::kPaint ? 0.0 : double(marks.materialPart());
+            seen = 1.0 - much * (1.0 - lightnessOf(double(luminanceOf(colorOf(instance, place.triangle)))));
         }
         return float(1.0 - std::clamp(lit, 0.0, 1.0) * seen);
     }

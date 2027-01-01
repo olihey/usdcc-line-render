@@ -1,5 +1,7 @@
 #include "core/clearMap.h"
 
+#include "core/halve.h"
+
 #include <algorithm>
 #include <array>
 #include <cmath>
@@ -72,34 +74,6 @@ void simplify(const std::vector<GfVec2d>& points, size_t first, size_t last, dou
     }
 }
 
-// Of the same picture with half as many values each way, or one more if they are odd.
-std::vector<float> halve(const std::vector<float>& values, int width, int height, int newWidth, int newHeight)
-{
-    // The ways are looked at one after the other. A new value covers the same part of the way as the old ones it is
-    // made of, also where these do not go up evenly.
-    const auto along = [](const std::vector<float>& from, int count, int newCount, int lines, bool isRow) {
-        std::vector<float> to(size_t(newCount) * size_t(lines));
-        const double scale = double(count) / newCount;
-        const auto index = [&](int line, int i, int length) {
-            return isRow ? size_t(line) * size_t(length) + size_t(i) : size_t(i) * size_t(lines) + size_t(line);
-        };
-        for (int i = 0; i < newCount; ++i)
-        {
-            const double low = i * scale, high = (i + 1) * scale;
-            const int first = int(std::floor(low)), last = std::min(int(std::ceil(high)), count);
-            for (int line = 0; line < lines; ++line)
-            {
-                double sum = 0.0;
-                for (int k = first; k < last; ++k)
-                    sum += from[index(line, k, count)] * (std::min(high, k + 1.0) - std::max(low, double(k)));
-                to[index(line, i, newCount)] = float(sum / scale);
-            }
-        }
-        return to;
-    };
-    return along(along(values, width, newWidth, height, true), height, newHeight, newWidth, false);
-}
-
 // The places between two on an axis where a way goes from one value to the next, as parts of the way, in order.
 void addSteps(double from, double to, std::vector<double>* steps)
 {
@@ -169,7 +143,7 @@ ClearMap::ClearMap(int width, int height, std::vector<float> values, const Layou
     while (width > 1 || height > 1)
     {
         const int newWidth = (width + 1) / 2, newHeight = (height + 1) / 2;
-        last = halve(last, width, height, newWidth, newHeight);
+        last = halve<double>(last, width, height, newWidth, newHeight);
         width = newWidth;
         height = newHeight;
         _levels.push_back({width, height, last, 0.5f});

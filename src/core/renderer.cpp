@@ -327,7 +327,8 @@ bool render(Scene& scene, const Frame& wanted, const std::function<bool()>& canc
     if (!addMotion(scene, frame, styleBases, cancelled, &styles, &strokes, stats))
         return false;
     // Before the smoke, which hides them as it hides lines.
-    if (!addSurfaceMarks(scene, frame, 1.0, styleBases, cancelled, &styles, &strokes, &stats->surfaceMarks))
+    std::vector<SeenSurface> painted;
+    if (!addSurfaceMarks(scene, frame, 1.0, styleBases, cancelled, &styles, &strokes, &stats->surfaceMarks, &painted))
         return false;
     // So are curves.
     if (!addStrands(scene, frame, cancelled, &styles, &strokes, &stats->strands))
@@ -343,6 +344,16 @@ bool render(Scene& scene, const Frame& wanted, const std::function<bool()>& canc
     cutDashes(styles, &strokes);
     if (!drawLines(scene, frame, strokes, styles, cancelled, image))
         return false;
+    // Before the sheet of a blurred picture, which is everywhere.
+    for (size_t pixel = 0; pixel < painted.size(); ++pixel)
+        if (const SeenSurface& seen = painted[pixel];
+            seen.primId >= 0 && image->primId[pixel] < 0 && image->color[4 * pixel + 3] > 0.0f)
+        {
+            image->depth[pixel] = seen.depth;
+            image->primId[pixel] = seen.primId;
+            image->instanceId[pixel] = seen.instanceId;
+            image->elementId[pixel] = seen.elementId;
+        }
     if (frame.inParts)
     {
         const bool isWhole = !styles.paper().show;

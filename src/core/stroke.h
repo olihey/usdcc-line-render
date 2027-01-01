@@ -12,6 +12,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <optional>
 #include <vector>
 
 namespace usdcc_npr {
@@ -98,6 +99,11 @@ struct Stroke
     StrokeEnd ends[2] = {kEndPoint, kEndPoint};
     // Which brush of its medium draws it, if it is to have the same one in every frame. 0 for the next one of its prim.
     uint32_t brush = 0;
+    // Linear, in place of that of its style. One that follows another stroke with another color lies over it.
+    std::optional<pxr::GfVec3f> color = {};
+    std::optional<pxr::GfVec3f> mixColor = {};  // the same for the second color on a brush with oil paint
+    // Whether it is some of what fills surfaces, as paint does. It goes over borders, so a pixel has the ids of what is seen there.
+    bool isFilling = false;
 };
 
 struct Strokes

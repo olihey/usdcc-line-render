@@ -439,8 +439,8 @@ void testMaterial()
     Scene scene;
     place(&scene, std::nullopt, true, SurfaceMarks::kEngraving);
     are(&scene, open, open, "materials that nobody told are white");
-    scene.setColorMaterial(grey, {0.2f, nullptr, ""});
-    scene.setColorMaterial(black, {0.0f, nullptr, ""});
+    scene.setColorMaterial(grey, {GfVec3f(0.2f), nullptr, ""});
+    scene.setColorMaterial(black, {GfVec3f(0.0f), nullptr, ""});
     are(&scene, expected(0.5, 0.2), expected(0.5, 0.0), "usually it counts by half, and parts have their own");
     place(&scene, 1.0f, true, SurfaceMarks::kDots);
     are(&scene, expected(1.0, 0.2), 1.0, "with 1 black is as dark as can be in any light");
@@ -450,16 +450,34 @@ void testMaterial()
     are(&scene, expected(1.0, 0.2), expected(1.0, 0.2), "without parts all of it has one");
     for (const float odd : {std::numeric_limits<float>::quiet_NaN(), -1.0f, 7.0f})
     {
-        scene.setColorMaterial(grey, {odd, nullptr, ""});
-        are(&scene, open, open, "what is no brightness is white");
+        scene.setColorMaterial(grey, {GfVec3f(odd), nullptr, ""});
+        are(&scene, open, open, "what is no color is white");
     }
+    // Colors count as bright as they look, and each part keeps its own.
+    const GfVec3f red(0.9f, 0.1f, 0.05f), blue(0.1f, 0.2f, 0.8f);
+    place(&scene, 1.0f, true, SurfaceMarks::kEngraving);
+    scene.setColorMaterial(grey, {red, nullptr, ""});
+    scene.setColorMaterial(black, {blue, nullptr, ""});
+    are(&scene, expected(1.0, 0.26647), expected(1.0, 0.22206), "red and blue");
+    const Instance& colored = scene.instances().front();
+    check(colorOf(colored, 0) == red && colorOf(colored, 1) == blue, "each part has its color");
+    scene.setColorMaterial(grey, {GfVec3f(7.0f, 0.5f, 0.0f), nullptr, ""});
+    scene.applyEdits();
+    toneOf(&scene, frame, aside);
+    check(colorOf(scene.instances().front(), 0) == GfVec3f(1.0f, 0.5f, 0.0f), "no part of a color is more than white has");
+    scene.setColorMaterial(black, {GfVec3f(0.0f), nullptr, ""});
+    place(&scene, 1.0f, false, SurfaceMarks::kEngraving);
     scene.setColorMaterial(grey, {});
     are(&scene, open, open, "one that is taken away is white again");
 
     // One that has to be looked up is when a picture needs it, and once.
     int loads = 0;
     const auto loaded = [&](std::optional<float> value, const char* key) {
-        return ColorMaterial{1.0f, [&loads, value] { return ++loads, value; }, key};
+        const auto load = [&loads, value] {
+            ++loads;
+            return value ? std::optional<GfVec3f>(GfVec3f(*value)) : std::nullopt;
+        };
+        return ColorMaterial{GfVec3f(1.0f), load, key};
     };
     scene.setColorMaterial(grey, loaded(0.1f, "one"));
     place(&scene, 0.0f, true, SurfaceMarks::kEngraving);

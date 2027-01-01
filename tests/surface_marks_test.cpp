@@ -106,7 +106,10 @@ double inkOf(const Image& image, double part = 1.0)
 }
 
 // How much ink there is where the tone is 1.
-double mostInk() { return kind == SurfaceMarks::kDots ? 0.4 : kind == SurfaceMarks::kHatching ? 0.55 : 0.86; }
+double mostInk()
+{
+    return kind == SurfaceMarks::kDots ? 0.4 : kind == SurfaceMarks::kHatching ? 0.55 : kind == SurfaceMarks::kPaint ? 1.01 : 0.86;
+}
 
 // The light by which an open place that looks this way has a tone.
 GfVec3d lightFor(const GfVec3d& normal, double tone)
@@ -525,9 +528,10 @@ void testInside()
                 seen[i] = things.scene.instances()[size_t(tone.places[i].instance)].mesh->placement.primId;
         size_t inked = 0, wrong = 0, onBare = 0;
         std::map<int, size_t> ink;
-        constexpr int kReach = 2;
-        for (int y = kReach; y < 500 - kReach; ++y)
-            for (int x = kReach; x < 500 - kReach; ++x)
+        // Paint gets a bit farther, but a pixel has the id of what is there, or none on what is not painted.
+        const int reach = kind == SurfaceMarks::kPaint ? 4 : 2;
+        for (int y = reach; y < 500 - reach; ++y)
+            for (int x = reach; x < 500 - reach; ++x)
             {
                 if (inkAt(image, x, y) < 0.5f)
                     continue;
@@ -537,16 +541,31 @@ void testInside()
                 onBare += id == 2;
                 // As far as half the width of an outline, which lies over it.
                 bool isThere = false;
-                for (int dy = -kReach; dy <= kReach; ++dy)
-                    for (int dx = -kReach; dx <= kReach; ++dx)
-                        isThere = isThere || seen[size_t(y + dy) * 500 + size_t(x + dx)] == id;
-                wrong += !isThere;
+                for (int dy = -reach; dy <= reach; ++dy)
+                    for (int dx = -reach; dx <= reach; ++dx)
+                    {
+                        const int there = seen[size_t(y + dy) * 500 + size_t(x + dx)];
+                        isThere = isThere || (id < 0 ? kind == SurfaceMarks::kPaint && there >= 0 : there == id);
+                    }
+                wrong += !isThere || (kind == SurfaceMarks::kPaint && id >= 0 && seen[size_t(y) * 500 + size_t(x)] != id);
             }
         const size_t due = kind == SurfaceMarks::kEngraving ? 2 : 1;
         check(inked > 15000 * due && ink[0] > 5000 * due && ink[1] > 2500 * due, "both have marks: " + std::to_string(inked));
         check(wrong == 0, "none is beside its object or on what covers it: " + std::to_string(wrong));
         check(onBare == 0, "what asks for none has none");
     }
+}
+
+// Whether a pixel of one picture is ink and one of another is paper, or for paint, whether they have clearly other colors.
+bool isOther(const Image& a, int ax, int ay, const Image& b, int bx, int by)
+{
+    if (kind != SurfaceMarks::kPaint)
+        return (inkAt(a, ax, ay) > 0.5f) != (inkAt(b, bx, by) > 0.5f);
+    float most = 0.0f;
+    for (size_t c = 0; c < 3; ++c)
+        most = std::max(most, std::abs(a.color[4 * (size_t(ay) * size_t(a.width) + size_t(ax)) + c] -
+                                       b.color[4 * (size_t(by) * size_t(b.width) + size_t(bx)) + c]));
+    return most > 0.1f;
 }
 
 // How many places on the objects are ink in one picture and paper in the next, as a part of all.
@@ -572,7 +591,7 @@ double changedOf(Things* things, const Frame& from, const Frame& to)
                 (second.at(tx, ty).own - place.own).GetLength() > 0.05f)
                 continue;
             ++count;
-            changed += (inkAt(a, x, y) > 0.5f) != (inkAt(b, tx, ty) > 0.5f);
+            changed += isOther(a, x, y, b, tx, ty);
         }
     check(count > 10000, "places are seen in both: " + std::to_string(count));
     return double(changed) / double(count);
@@ -667,7 +686,7 @@ double changedBetween(Things* one, Things* two, const Frame& frame)
                 (GfVec3d(second.at(tx, ty).own) - there).GetLength() > 0.05)
                 continue;
             ++count;
-            changed += (inkAt(a, x, y) > 0.5f) != (inkAt(b, tx, ty) > 0.5f);
+            changed += isOther(a, x, y, b, tx, ty);
         }
     check(count > 10000, "places are seen in both: " + std::to_string(count));
     return double(changed) / double(count);
@@ -764,7 +783,9 @@ void testParts()
     MarkEdits crossed = marked(7.0f);
     crossed.isCrossed = true;
     things.add(sheet(3.0f, -1.0f), crossed);
-    const Frame whole = marksOnly(frameOf(300, 300, false));
+    Frame whole = marksOnly(frameOf(300, 300, false));
+    // Paint feels the paper, and a tile has its own.
+    whole.settings.styles.paper.isOnLines = true;
     const Image all = draw(&things.scene, whole), again = draw(&things.scene, whole);
     check(all.color == again.color && all.primId == again.primId, "every run is the same");
     Frame tile = whole;
@@ -777,8 +798,14 @@ void testParts()
         size_t off = 0;
         for (int y = 0; y < 90; ++y)
             for (int x = 0; x < 120; ++x)
-                off += std::abs(inkAt(part, x, y) - inkAt(all, x + left, y + below)) > 0.02f;
-        check(off < 20, "a tile has what the whole has there: " + std::to_string(off));
+                for (size_t c = 0; c < 4; ++c)
+                    if (std::abs(part.color[4 * (size_t(y) * 120 + size_t(x)) + c] -
+                                 all.color[4 * (size_t(y + below) * 300 + size_t(x + left)) + c]) > 0.02f)
+                    {
+                        ++off;
+                        break;
+                    }
+        check(off < (kind == SurfaceMarks::kPaint ? 300 : 20), "a tile has what the whole has there: " + std::to_string(off));
     }
 }
 
@@ -1346,7 +1373,541 @@ void testOdd()
     check(!render(stopped.scene, frame, [&] { return ++calls > 3; }, &image, &stats), "it stops when asked to");
 }
 
+// The mean color of the middle part of a picture, `part` of it to each side, from one part of its width to another.
+GfVec3f meanOf(const Image& image, double part, double from = 0.0, double to = 1.0)
+{
+    GfVec3d sum(0.0);
+    size_t count = 0;
+    for (int y = int(image.height * 0.5 * (1.0 - part)); y < int(image.height * 0.5 * (1.0 + part)); ++y)
+        for (int x = int(image.width * from); x < int(image.width * to); ++x, ++count)
+            for (int c = 0; c < 3; ++c)
+                sum[c] += double(image.color[4 * (size_t(y) * size_t(image.width) + size_t(x)) + size_t(c)]);
+    return GfVec3f(sum / double(count));
+}
+
+// How much a picture changes from pixel to pixel along its rows, and along its columns.
+GfVec2d changeIn(const Image& image)
+{
+    GfVec2d change(0.0);
+    const auto at = [&](int x, int y) { return double(image.color[4 * (size_t(y) * size_t(image.width) + size_t(x)) + 1]); };
+    for (int y = 40; y < image.height - 40; ++y)
+        for (int x = 40; x < image.width - 40; ++x)
+            change += GfVec2d(std::abs(at(x + 1, y) - at(x, y)), std::abs(at(x, y + 1) - at(x, y)));
+    return change;
+}
+
+// Strokes of a brush cover all of a surface in the color of its material, and in the light.
+void testPaint()
+{
+    const SdfPath red("/Red"), blue("/Blue"), style("/Style");
+    const auto colored = [&](Things* things, MeshInput input, const MarkEdits& marks, const std::vector<int>& faceParts = {}) {
+        const auto mesh = std::make_shared<Mesh>();
+        mesh->build(input);
+        Placement placement;
+        placement.instances = {GfMatrix4d(1.0)};
+        placement.styles = {{}};
+        placement.styles[0].marks = marks;
+        placement.instanceStyles = {0};
+        placement.mirror.material = red;
+        if (!faceParts.empty())
+        {
+            placement.mirror.faceParts = std::make_shared<const std::vector<int>>(faceParts);
+            placement.mirror.partMaterials = {red, blue};
+        }
+        things->scene.setColorMaterial(red, {GfVec3f(0.7f, 0.1f, 0.1f), nullptr, ""});
+        things->scene.setColorMaterial(blue, {GfVec3f(0.1f, 0.1f, 0.7f), nullptr, ""});
+        things->scene.setMesh(SdfPath("/Colored"), mesh, placement);
+        things->scene.applyEdits();
+    };
+    const Frame lit = marksOnly(frameOf(300, 300), GfVec3d(0, 0, 1)), dark = marksOnly(frameOf(300, 300), GfVec3d(1, 0, -1));
+
+    Things things;
+    colored(&things, sheet(30.0f), marked());
+    const Image bright = draw(&things.scene, lit), dim = draw(&things.scene, dark);
+    check(inkOf(bright) > 0.999 && inkOf(dim) > 0.999, "nothing is open: " + text(inkOf(bright)) + " and " + text(inkOf(dim)));
+    const GfVec3f inLight = meanOf(bright, 0.9), inShadow = meanOf(dim, 0.9);
+    check(inLight[0] > 0.35f && inLight[0] > 4.0f * inLight[1] && inLight[0] > 4.0f * inLight[2], "it has the color of the material");
+    check(inShadow[0] < 0.6f * inLight[0], "and is darker where no light falls");
+    check(inShadow[2] / inShadow[0] > 1.2f * inLight[2] / inLight[0], "and cooler");
+
+    MarkEdits plaster = marked();
+    plaster.material = 0.0f;
+    colored(&things, sheet(30.0f), plaster);
+    const GfVec3f white = meanOf(draw(&things.scene, lit), 0.9);
+    check(white[0] > 0.6f && white[1] > 0.6f, "with none of its material it is white");
+
+    // A style says the medium and the color. Its width does not count.
+    StyleEdits edits;
+    edits.color = GfVec3f(0.1f, 0.5f, 0.1f);
+    edits.width = 0.5f;
+    things.scene.setStyle(style, edits);
+    MarkEdits styled = marked();
+    styled.style = style;
+    colored(&things, sheet(30.0f), styled);
+    RenderStats stats, other;
+    const Image green = draw(&things.scene, lit, &stats);
+    const GfVec3f mean = meanOf(green, 0.9);
+    check(mean[1] > 3.0f * mean[0] && inkOf(green) > 0.999, "a color of the style takes the place of the material's");
+    edits.medium = Medium::kPastel;
+    things.scene.setStyle(style, edits);
+    things.scene.applyEdits();
+    const double chalk = inkOf(draw(&things.scene, lit, &other));
+    check(chalk > 0.5 && chalk < 0.97 && other.surfaceMarks > 100, "chalk leaves some paper: " + text(chalk));
+    edits.medium = Medium::kWatercolor;
+    things.scene.setStyle(style, edits);
+    things.scene.applyEdits();
+    const double washed = inkOf(draw(&things.scene, lit, &other));
+    check(washed > 0.999 && other.surfaceMarks < 200 && other.surfaceMarks < stats.surfaceMarks, "watercolor has flat tones alone");
+    // What is thin keeps its light beside something of the same color, and leaves no paper open.
+    Things strips;
+    strips.scene.setStyle(style, edits);
+    strips.add(sheet(30.0f, -1.0f), styled);
+    strips.add(quad({-0.02f, -1.0f, 0.02f}, {0.02f, -1.0f, -0.02f}, {0.02f, 1.0f, -0.02f}, {-0.02f, 1.0f, 0.02f}), styled);
+    const Frame aside = marksOnly(frameOf(300, 300), GfVec3d(-0.7, 0, 0.7));
+    const GfVec3f strip = meanOf(draw(&strips.scene, aside), 0.3, 0.498, 0.502), beside = meanOf(draw(&strips.scene, aside), 0.3, 0.6, 0.9);
+    check(std::abs(strip[1] - beside[1]) > 0.1f, "a strip of four pixels has its own tone: " + text(double(strip[1])) + " beside " +
+                                                     text(double(beside[1])));
+    Things wire;
+    wire.scene.setStyle(style, edits);
+    wire.add(quad({0.0f, -1.0f, 0}, {0.01f, -1.0f, 0}, {0.01f, 1.0f, 0}, {0.0f, 1.0f, 0}), styled);
+    const Image thin = draw(&wire.scene, lit);
+    size_t bare = 0;
+    for (int y = 80; y < 220; ++y)
+        bare += std::max(inkAt(thin, 149, y), inkAt(thin, 150, y)) < 0.5f;
+    check(bare == 0, "one of a pixel is painted: " + std::to_string(bare) + " are open");
+    edits.show = false;
+    things.scene.setStyle(style, edits);
+    things.scene.applyEdits();
+    check(inkOf(draw(&things.scene, lit)) == 0.0, "one that shows nothing paints nothing");
+
+    // Two materials side by side: no stroke takes its color along to the other.
+    MeshInput halves;
+    halves.points = {{-5, -5, 0}, {0, -5, 0}, {5, -5, 0}, {-5, 5, 0}, {0, 5, 0}, {5, 5, 0}};
+    halves.triangles = {{0, 1, 4}, {0, 4, 3}, {1, 2, 5}, {1, 5, 4}};
+    halves.triangleFaces = {0, 0, 1, 1};
+    colored(&things, halves, marked(), {0, 1});
+    const Image both = draw(&things.scene, lit);
+    size_t wrong = 0;
+    for (int y = 0; y < 300; ++y)
+        for (int x = 0; x < 300; ++x)
+            if (std::abs(x - 150) > 9)
+            {
+                const float* const color = &both.color[4 * (size_t(y) * 300 + size_t(x))];
+                wrong += (color[0] > color[2]) != (x < 150);
+            }
+    check(wrong == 0, "each part keeps its color: " + std::to_string(wrong));
+
+    // What is painted throws and gets shadows as all else.
+    Things shaded;
+    colored(&shaded, sheet(3.0f), marked());
+    const double open = double(meanOf(draw(&shaded.scene, marksOnly(frameOf(300, 300))), 0.3, 0.35, 0.65)[0]);
+    shaded.add(sheet(1.2f), {}, {GfMatrix4d().SetTranslate(GfVec3d(-4.0, 4.5, 5.0))});
+    const double shadow = double(meanOf(draw(&shaded.scene, marksOnly(frameOf(300, 300))), 0.3, 0.35, 0.65)[0]);
+    check(shadow < 0.7 * open, "a shadow falls on it: " + text(shadow) + " for " + text(open));
+}
+
+// How many strokes there are, and which way they go.
+void testBrushes()
+{
+    const Frame lit = marksOnly(frameOf(400, 400), GfVec3d(0, 0, 1));
+    const auto drawn = [&](const MeshInput& input, const MarkEdits& marks, RenderStats* stats) {
+        Things things;
+        things.add(input, marks);
+        return draw(&things.scene, lit, stats);
+    };
+    MarkEdits marks = marked();
+    marks.axis = GfVec3f(0, 1, 0);
+    RenderStats stats;
+    const GfVec2d level = changeIn(drawn(sheet(30.0f), marks, &stats));
+    check(level[1] > 1.4 * level[0], "strokes go along the planes: " + text(level[1] / level[0]));
+    marks.along = MarksAlong::kAcross;
+    const GfVec2d upright = changeIn(drawn(sheet(30.0f), marks, &stats));
+    check(upright[0] > 1.4 * upright[1], "or across them: " + text(upright[0] / upright[1]));
+
+    // A tube that lies along x: around it, and along it.
+    MeshInput tube;
+    constexpr int kAround = 48, kAlong = 24;
+    for (int i = 0; i <= kAlong; ++i)
+        for (int j = 0; j < kAround; ++j)
+            tube.points.push_back(GfVec3f(float(i) * 0.5f - 6.0f, 3.0f * float(std::cos(j * 2.0 * M_PI / kAround)),
+                                          3.0f * float(std::sin(j * 2.0 * M_PI / kAround))));
+    for (int i = 0; i < kAlong; ++i)
+        for (int j = 0; j < kAround; ++j)
+        {
+            const int a = i * kAround + j, b = i * kAround + (j + 1) % kAround;
+            tube.triangles.push_back(GfVec3i(a, b, b + kAround));
+            tube.triangles.push_back(GfVec3i(a, b + kAround, a + kAround));
+            tube.triangleFaces.insert(tube.triangleFaces.end(), 2, i * kAround + j);
+        }
+    MarkEdits form = marked();
+    form.along = MarksAlong::kCurvature;
+    const GfVec2d around = changeIn(drawn(tube, form, &stats));
+    form.along = MarksAlong::kAcross;
+    const GfVec2d lengthwise = changeIn(drawn(tube, form, &stats));
+    check(around[0] > 1.3 * around[1] && lengthwise[1] > 1.3 * lengthwise[0],
+          "around a tube and along it: " + text(around[0] / around[1]) + " and " + text(lengthwise[1] / lengthwise[0]));
+
+    // More detail is more strokes, all over at 1, and none of the smaller ones at 0.
+    std::vector<size_t> counts;
+    for (const float detail : {0.0f, 0.1f, 0.5f, 0.8f, 1.0f})
+    {
+        MarkEdits some = marked();
+        some.detail = detail;
+        drawn(sheet(30.0f), some, &stats);
+        counts.push_back(stats.surfaceMarks);
+    }
+    std::string all;
+    for (const size_t count : counts)
+        all += " " + std::to_string(count);
+    check(std::is_sorted(counts.begin(), counts.end()) && counts[0] > 60 && counts[4] > 10 * counts[0] && counts[1] < 2 * counts[0],
+          "the more detail the more strokes:" + all);
+    MarkEdits usual = marked();
+    drawn(sheet(30.0f), usual, &stats);
+    check(stats.surfaceMarks == counts[2], "0.5 is the usual one");
+
+    // A move by whole pixels moves all of it along.
+    Things things;
+    things.add(ball(60, 1.0), marked(), {GfMatrix4d().SetTranslate(GfVec3d(0.3, 0.2, 0.2))});
+    things.add(sheet(1.7f, -1.0f), marked());
+    Frame still = marksOnly(frameOf(400, 400));
+    still.settings.styles.paper.isOnLines = true;
+    Frame moved = still;
+    moved.view = GfMatrix4d().SetTranslate(GfVec3d(0.13, 0.05, 0.0)) * still.view;  // 13 and 5 pixels
+    const Image a = draw(&things.scene, still), b = draw(&things.scene, moved);
+    size_t off = 0;
+    for (int y = 20; y < 380; ++y)
+        for (int x = 20; x < 380; ++x)
+            for (size_t c = 0; c < 3; ++c)
+                if (std::abs(a.color[4 * (size_t(y) * 400 + size_t(x)) + c] -
+                             b.color[4 * (size_t(y + 5) * 400 + size_t(x + 13)) + c]) > 0.1f)
+                {
+                    ++off;
+                    break;
+                }
+    check(off < 360 * 360 / 100, "a move by whole pixels moves all of it: " + std::to_string(off));
+}
+
+// Strokes stay where they are on an object, and come and go bit by bit.
+void testCalm()
+{
+    const SdfPath style("/Style");
+    const auto flat = [&](Things* things) {
+        // The hairs and the relief of oil paint are as fine as a pixel.
+        StyleEdits edits;
+        edits.medium = Medium::kOil;
+        edits.relief = edits.bristles = edits.mix = edits.runOut = 0.0f;
+        things->scene.setStyle(style, edits);
+        MarkEdits marks = marked(7.0f);
+        marks.style = style;
+        return marks;
+    };
+    Things things;
+    const MarkEdits marks = flat(&things);
+    things.add(ball(60, 1.0), marks, {GfMatrix4d().SetTranslate(GfVec3d(0.3, 0.2, 0.2))});
+    things.add(sheet(2.2f, -1.0f), marks);
+    Frame frame = marksOnly(frameOf(400, 400, false));
+    frame.settings.markLight = GfVec3d(-1, 1, 1);
+    double turning = 0.0, nearing = 0.0;
+    for (int i = 0; i < 4; ++i)
+    {
+        turning = std::max(turning, changedOf(&things, turned(frame, i * 0.25), turned(frame, i * 0.25 + 0.25)));
+        const auto closer = [&](int step) {
+            Frame moved = frame;
+            moved.view = frame.view * GfMatrix4d().SetTranslate(GfVec3d(0.0, 0.0, 0.03 * step));
+            return moved;
+        };
+        nearing = std::max(nearing, changedOf(&things, closer(i), closer(i + 1)));
+    }
+    check(turning < 0.021 && nearing < 0.027, "little changes as the camera turns or gets closer: " + text(turning) + ", " + text(nearing));
+    Frame lit = frame;
+    lit.settings.markLight = GfVec3d(-0.98, 1, 1);
+    const double lighting = changedOf(&things, frame, lit);
+    check(lighting < 0.0075, "or as the light moves: " + text(lighting));
+
+    double most = 0.0, least = 1.0;
+    for (int i = 0; i < 4; ++i)
+        for (const bool hasRest : {false, true})
+        {
+            Things one, two;
+            one.add(bent(i * 12.0, hasRest), flat(&one));
+            two.add(bent(i * 12.0 + 2.0, hasRest), flat(&two));
+            const double changed = changedBetween(&one, &two, frame);
+            (hasRest ? most : least) = hasRest ? std::max(most, changed) : std::min(least, changed);
+        }
+    check(most < 0.04 && most < 0.5 * least,
+          "bending changes " + text(most) + " at most, and without a rest " + text(least) + " at least");
+}
+
 // A preview has the same lines, with a tone from fewer rays.
+// A square with the coordinates of a texture, once all over it.
+MeshInput textured(float half, const TfToken& name)
+{
+    MeshInput input = sheet(half);
+    const GfVec2f corners[4] = {{0, 0}, {1, 0}, {1, 1}, {0, 1}};
+    TextureCoordinates coordinates;
+    coordinates.name = name;
+    for (const GfVec3i& triangle : input.triangles)
+        for (int k = 0; k < 3; ++k)
+            coordinates.corners.push_back(corners[triangle[k]]);
+    input.coordinates = {coordinates};
+    return input;
+}
+
+// Paint has the colors of a texture where they are.
+void testTexture()
+{
+    const SdfPath material("/Textured"), style("/Style");
+    const TfToken st("st");
+    const GfVec3f red(0.7f, 0.05f, 0.05f), blue(0.05f, 0.05f, 0.7f);
+    int maps = 0, means = 0;
+    // Columns of red and blue, so many of each.
+    const auto columns = [&](int count) {
+        ColorMaterial color;
+        color.key = "columns " + std::to_string(count);
+        color.load = [&means, red, blue] {
+            ++means;
+            return std::optional<GfVec3f>((red + blue) * 0.5f);
+        };
+        color.loadMap = [&maps, red, blue, count] {
+            ++maps;
+            std::vector<GfVec3f> values;
+            for (int y = 0; y < 256; ++y)
+                for (int x = 0; x < 256; ++x)
+                    values.push_back(x * 2 * count / 256 % 2 ? blue : red);
+            return std::make_shared<const ColorMap>(256, 256, std::move(values), ClearMap::Layout(), GfVec3f(0.0f));
+        };
+        color.coordinates = TfToken("st");
+        color.fallback = GfVec2d(0.25, 0.5);
+        return color;
+    };
+    const auto place = [&](Things* things, const MeshInput& input, const MarkEdits& marks, const ColorMaterial& color) {
+        const auto mesh = std::make_shared<Mesh>();
+        mesh->build(input);
+        Placement placement;
+        placement.instances = {GfMatrix4d(1.0)};
+        placement.styles = {{}};
+        placement.styles[0].marks = marks;
+        placement.instanceStyles = {0};
+        placement.mirror.material = material;
+        things->scene.setColorMaterial(material, color);
+        things->scene.setMesh(SdfPath("/Textured"), mesh, placement);
+        things->scene.applyEdits();
+    };
+    // How many pixels have the color of the other column, farther from a border than so many.
+    const auto wrongIn = [](const Image& image, int count, double beside) {
+        size_t wrong = 0;
+        for (int y = 0; y < image.height; ++y)
+            for (int x = 0; x < image.width; ++x)
+            {
+                const double at = (x + 0.5) * 2 * count / image.width, off = std::abs(at - std::round(at)) * image.width / (2 * count);
+                const float* const color = &image.color[4 * (size_t(y) * size_t(image.width) + size_t(x))];
+                wrong += off > beside && (color[0] > color[2]) != (int(at) % 2 == 0);
+            }
+        return double(wrong) / double(image.width * image.height);
+    };
+    const Frame lit = marksOnly(frameOf(400, 400), GfVec3d(0, 0, 1));
+    Things things;
+    place(&things, textured(2.0f, st), marked(), columns(1));
+    RenderStats calm, busy;
+    const Image two = draw(&things.scene, lit, &calm);
+    check(wrongIn(two, 1, 9.0) < 0.001, "each half has its own color: " + text(wrongIn(two, 1, 9.0)));
+    check(inkOf(two) > 0.999, "nothing is open");
+    check(maps == 1 && means == 0, "the texture is read once, and no mean is asked for");
+    place(&things, textured(2.0f, st), marked(), columns(6));
+    const Image many = draw(&things.scene, lit, &busy);
+    check(wrongIn(many, 6, 9.0) < 0.01, "so have narrow ones: " + text(wrongIn(many, 6, 9.0)));
+    check(busy.surfaceMarks > calm.surfaceMarks * 5 / 4, "smaller brushes come to where the color changes: " +
+                                                             std::to_string(busy.surfaceMarks) + " for " + std::to_string(calm.surfaceMarks));
+
+    // Columns that are far smaller than a brush are one color, and no noise.
+    place(&things, textured(2.0f, st), marked(), columns(128));
+    const Image fine = draw(&things.scene, lit, &busy);
+    size_t own = 0;
+    for (size_t i = 0; i < fine.color.size(); i += 4)
+        own += fine.color[i] > 3.0f * fine.color[i + 2] || fine.color[i + 2] > 3.0f * fine.color[i];
+    check(own == 0, "what is smaller than a brush is mixed: " + std::to_string(own));
+    check(busy.surfaceMarks < calm.surfaceMarks * 5 / 4, "and calls for no small ones");
+
+    // Flat areas have the few colors of the texture.
+    StyleEdits edits;
+    edits.medium = Medium::kWatercolor;
+    things.scene.setStyle(style, edits);
+    MarkEdits washed = marked();
+    washed.style = style;
+    place(&things, textured(2.0f, st), washed, columns(6));
+    const Image flat = draw(&things.scene, lit);
+    check(wrongIn(flat, 6, 3.0) < 0.001 && inkOf(flat) > 0.999, "so has watercolor: " + text(wrongIn(flat, 6, 3.0)));
+
+    // Without what it takes to look a place up.
+    const auto isAll = [&](const Image& image, bool isRed) {
+        const GfVec3f mean = meanOf(image, 0.9);
+        return isRed ? mean[0] > 4.0f * mean[2] : std::abs(mean[0] - mean[2]) < 0.3f * mean[0];
+    };
+    MeshInput bare = sheet(2.0f);
+    place(&things, bare, marked(), columns(1));
+    check(isAll(draw(&things.scene, lit), false), "it has the mean color with coordinates that can't be read");
+    bare.absentCoordinates = {st};
+    place(&things, bare, marked(), columns(1));
+    check(isAll(draw(&things.scene, lit), true), "and that of the material's own place without any");
+    ColorMaterial lost = columns(1);
+    lost.key = "lost";
+    lost.loadMap = [] { return std::shared_ptr<const ColorMap>(); };
+    place(&things, textured(2.0f, st), marked(), lost);
+    const GfVec3f white = meanOf(draw(&things.scene, lit), 0.9);
+    check(white[0] > 0.6f && white[1] > 0.6f && white[2] > 0.5f, "one that can't be read is white");
+    ColorMaterial apart = columns(1);
+    apart.key = "apart";
+    apart.loadMap = nullptr;
+    place(&things, textured(2.0f, st), marked(), apart);
+    check(isAll(draw(&things.scene, lit), false) && means == 1, "one without a map has its mean");
+
+    // Some of it, and none.
+    MarkEdits some = marked();
+    some.material = 0.0f;
+    place(&things, textured(2.0f, st), some, columns(1));
+    const GfVec3f plaster = meanOf(draw(&things.scene, lit), 0.9);
+    check(plaster[1] > 0.6f, "none of it is white");
+
+    // It stays on the object as the camera moves, and as evenly as paint of one color.
+    Things moving;
+    edits.medium = Medium::kOil;
+    edits.relief = edits.bristles = edits.mix = edits.runOut = 0.0f;
+    moving.scene.setStyle(style, edits);
+    MarkEdits marks = marked(7.0f);
+    marks.style = style;
+    place(&moving, textured(1.8f, st), marks, columns(4));
+    Frame frame = marksOnly(frameOf(400, 400, false));
+    frame.settings.markLight = GfVec3d(-1, 1, 1);
+    double turning = 0.0, nearing = 0.0;
+    for (int i = 0; i < 4; ++i)
+    {
+        turning = std::max(turning, changedOf(&moving, turned(frame, i * 0.25), turned(frame, i * 0.25 + 0.25)));
+        const auto closer = [&](int step) {
+            Frame moved = frame;
+            moved.view = frame.view * GfMatrix4d().SetTranslate(GfVec3d(0.0, 0.0, 0.03 * step));
+            return moved;
+        };
+        nearing = std::max(nearing, changedOf(&moving, closer(i), closer(i + 1)));
+    }
+    check(turning < 0.05 && nearing < 0.05, "little changes as the camera turns or gets closer: " + text(turning) + ", " + text(nearing));
+}
+
+// Paint can have a few colors from shadow to light in place of those of the materials.
+void testColors()
+{
+    const SdfPath style("/Style");
+    const std::vector<GfVec3f> colors = {{0.0f, 0.0f, 0.6f}, {0.6f, 0.0f, 0.0f}, {0.0f, 0.6f, 0.0f}};
+    StyleEdits edits;
+    edits.medium = Medium::kOil;
+    edits.color = GfVec3f(1.0f);
+    edits.relief = edits.bristles = edits.mix = edits.runOut = 0.0f;
+    const auto drawn = [&](const MarkEdits& marks, const GfVec3d& light) {
+        Things things;
+        things.scene.setStyle(style, edits);
+        things.add(sheet(30.0f), marks);
+        return draw(&things.scene, marksOnly(frameOf(300, 300), light));
+    };
+    // How much of a picture each color has, if no other one is in it. Strokes are a bit lighter or darker than it.
+    const auto sharesOf = [](const Image& image, const std::vector<GfVec3f>& wanted) {
+        std::vector<double> shares(wanted.size() + 1, 0.0);
+        for (size_t i = 0; i < image.color.size(); i += 4)
+        {
+            const GfVec3f color(&image.color[i]);
+            size_t is = wanted.size();
+            for (size_t k = 0; k < wanted.size(); ++k)
+                if ((color - wanted[k]).GetLength() < 0.08f * wanted[k].GetLength())
+                    is = k;
+            shares[is] += 4.0 / double(image.color.size());
+        }
+        return shares;
+    };
+    MarkEdits marks = marked();
+    marks.style = style;
+    marks.colors = colors;
+    const std::vector<double> lit = sharesOf(drawn(marks, GfVec3d(0, 0, 1)), colors), dark = sharesOf(drawn(marks, GfVec3d(1, 0, -1)), colors);
+    check(lit[2] > 0.98, "the last one is that of the light, whatever the style says: " + text(lit[2]));
+    check(dark[0] > 0.2 && dark[0] + dark[1] > 0.9 && dark[2] == 0.0, "the shadow has the others: " + text(dark[0]) + ", " + text(dark[1]));
+
+    // In watercolor there are as many flat tones as colors.
+    edits.medium = Medium::kWatercolor;
+    Things round;
+    round.scene.setStyle(style, edits);
+    round.add(ball(60, 1.0), marks);
+    round.add(sheet(30.0f, -1.0f), marks);
+    const std::vector<double> flat = sharesOf(draw(&round.scene, marksOnly(frameOf(300, 300), GfVec3d(-1, 1, 0.4))), colors);
+    check(flat[0] > 0.01 && flat[1] > 0.05 && flat[2] > 0.05 && flat[3] < 0.05,
+          "a ball before a wall has each of them: " + text(flat[0]) + ", " + text(flat[1]) + ", " + text(flat[2]) + " and " + text(flat[3]) + " else");
+
+    // Eight are the most, and none is the material again, also below a prim with some.
+    MarkEdits many = marks;
+    many.colors->resize(kMostMarkColors, GfVec3f(0.5f, 0.5f, 0.0f));
+    check(inkOf(drawn(many, GfVec3d(0, 0, 1))) > 0.999, "as many as there can be");
+    MarkEdits none;
+    none.colors.emplace();
+    const MarkEdits own = none.over(marks), passed = MarkEdits().over(marks);
+    check(own.colors && own.colors->empty() && passed.colors == marks.colors, "a prim has those of the ones above, or none");
+    check(own < marks && !(marks < own) && !(marks < passed) && !(passed < marks), "other colors are other marks");
+    MarkEdits plain = marks;
+    plain.colors.reset();
+    check(drawn(own, GfVec3d(0, 0, 1)).color == drawn(plain, GfVec3d(0, 0, 1)).color, "none of them is the color there was");
+}
+
+// Small strokes go along the border of an object, whatever the way of its surface is.
+void testBorders()
+{
+    const SdfPath style("/Style");
+    const Frame frame = marksOnly(frameOf(400, 400), GfVec3d(0, 0, 1));
+    const auto drawn = [&](const MeshInput& input, float detail, bool isPreview) {
+        Things things;
+        StyleEdits edits;
+        edits.medium = Medium::kOil;
+        edits.relief = edits.bristles = edits.mix = edits.runOut = 0.0f;
+        things.scene.setStyle(style, edits);
+        MarkEdits marks = marked();
+        marks.style = style;
+        marks.detail = detail;
+        marks.axis = GfVec3f(0, 1, 0);
+        things.add(input, marks);
+        Frame own = frame;
+        own.settings.preview = isPreview;
+        return draw(&things.scene, own);
+    };
+    // How much the color changes from a pixel to the next one along the sides that strokes meet head-on, and how far they
+    // get over them, in pixels.
+    const auto seen = [](const Image& image) {
+        double changes = 0.0, over = 0.0;
+        for (int y = 70; y < 330; ++y)
+            for (const auto [side, out] : {std::pair(50, -1), std::pair(349, 1)})
+            {
+                for (int i = 2; i < 6; ++i)
+                {
+                    const size_t at = 4 * (size_t(y) * 400 + size_t(side - out * i));
+                    changes += std::abs(double(image.color[at] - image.color[at + 1600]));
+                }
+                for (int i = 1; i < 30; ++i)
+                    over += double(inkAt(image, side + out * i, y));
+            }
+        return GfVec2d(changes / (4.0 * 260.0 * 2.0), over / (260.0 * 2.0));
+    };
+    const MeshInput square = sheet(1.5f);
+    const Image whole = drawn(square, 0.5f, false), quick = drawn(square, 0.5f, true);
+    const GfVec2d torn = seen(drawn(square, 0.0f, false)), held = seen(whole), quickly = seen(quick);
+    check(held[0] < 0.007 && quickly[0] < 0.008,
+          "strokes go along a border that the way of the surface meets: " + text(held[0]) + ", and in a preview " + text(quickly[0]));
+    check(held[1] < 1.6 && quickly[1] < 1.6 && torn[1] > 2.0 * held[1],
+          "they do not get far over it, as the widest brush does alone: " + text(held[1]) + " and " + text(torn[1]));
+
+    // What is seen is the same for a preview, which looks at fewer pixels.
+    size_t others = 0;
+    for (size_t i = 0; i < whole.primId.size(); ++i)
+        others += whole.primId[i] != quick.primId[i] || whole.elementId[i] != quick.elementId[i];
+    check(others < whole.primId.size() / 50, "a preview has the same ids: " + std::to_string(others));
+
+    // Something thin has a border on both sides, and is painted all the same.
+    const Image thin = drawn(sheet(0.03f), 0.5f, false);
+    check(inkAt(thin, 199, 199) > 0.9f && inkAt(thin, 201, 201) > 0.9f, "what is thinner than a brush is painted");
+}
+
 void testPreview()
 {
     Things things;
@@ -1365,7 +1926,8 @@ void testPreview()
     double most = 0.0;
     for (int i = 0; i < 4; ++i)
         most = std::max(most, changedOf(&things, turned(quick, i * 1.0), turned(quick, i * 1.0 + 1.0)));
-    check(most < 0.1, "a turn of a degree changes little there, too: " + text(most));
+    // The hairs of oil paint are as fine as a pixel.
+    check(most < (kind == SurfaceMarks::kPaint ? 0.25 : 0.1), "a turn of a degree changes little there, too: " + text(most));
     check(fileOf(&things.scene, whole) == fileOf(&things.scene, quick), "a file is the same");
 
     // Wherever it is stopped, it says so, and the next picture is whole.
@@ -1391,11 +1953,14 @@ int main(int argc, char** argv)
                                                      {"odd", testOdd},     {"ends", testEnds},     {"fold", testFold},
                                                      {"preview", testPreview}, {"dots", testDots},
                                                      {"pattern", testPattern}, {"bend", testBend},
-                                                     {"strokes", testStrokes}, {"fill", testFill}, {"gap", testGap}};
+                                                     {"strokes", testStrokes}, {"fill", testFill}, {"gap", testGap},
+                                                     {"paint", testPaint}, {"brushes", testBrushes}, {"calm", testCalm},
+                                                     {"texture", testTexture},        {"borders", testBorders},
+                                                     {"colors", testColors}};
     const auto found = argc > 1 ? cases.find(argv[1]) : cases.end();
     if (found == cases.end())
     {
-        std::fprintf(stderr, "usage: surface_marks_test <case> [dots|strokes]\n");
+        std::fprintf(stderr, "usage: surface_marks_test <case> [dots|strokes|paint]\n");
         return 2;
     }
     const std::string name = argv[1], of = argc > 2 ? argv[2] : name;
@@ -1403,6 +1968,8 @@ int main(int argc, char** argv)
         kind = SurfaceMarks::kDots;
     if (of == "strokes")
         kind = SurfaceMarks::kHatching;
+    if (of == "paint" || of == "brushes" || of == "calm" || of == "texture" || of == "borders" || of == "colors")
+        kind = SurfaceMarks::kPaint;
     found->second();
     return failures == 0 ? 0 : 1;
 }
