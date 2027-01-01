@@ -180,7 +180,9 @@ TF_DECLARE_PUBLIC_TOKENS(HdUsdccNprMarksTokens, HDUSDCCNPR_MARKS_TOKENS);
     ((strandsShade, "strands:shade"))     \
     (all)                                 \
     (chosen)                              \
+    ((strandsLockSize, "strands:lockSize")) \
     (flow)                                \
+    (locks)                               \
     (own)
 
 TF_DECLARE_PUBLIC_TOKENS(HdUsdccNprStrandsTokens, HDUSDCCNPR_STRANDS_TOKENS);

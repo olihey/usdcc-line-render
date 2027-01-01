@@ -5,6 +5,8 @@
 #include "hydra/points.h"
 #include "hydra/renderParam.h"
 
+#include "core/locks.h"
+
 #include <pxr/imaging/hd/basisCurvesTopology.h>
 #include <pxr/imaging/hd/renderIndex.h>
 #include <pxr/imaging/hd/sceneDelegate.h>
@@ -133,12 +135,20 @@ void HdUsdccNprCurves::Sync(HdSceneDelegate* sceneDelegate, HdRenderParam* rende
     {
         _Read(sceneDelegate, _strands && !isTopologyDirty);
         if (isTopologyDirty)
+        {
             _placement.guides = nullptr;
+            _placement.locks = nullptr;
+        }
     }
-    if (_placement.look.draw != usdcc_npr::StrandLook::Draw::kFlow)
+    using Draw = usdcc_npr::StrandLook::Draw;
+    if (_placement.look.draw != Draw::kFlow)
         _placement.guides = nullptr;
-    else if (!_placement.guides || HdChangeTracker::IsAnyPrimvarDirty(*dirtyBits, id))
-        _FindGuides(sceneDelegate);
+    if (_placement.look.draw != Draw::kLocks || _placement.look.lockSize != _lockSize)
+        _placement.locks = nullptr;
+    const bool hasFound = _placement.guides || _placement.locks;
+    if (usdcc_npr::isLongHair(_placement.look.draw) &&
+        (!hasFound || HdChangeTracker::IsAnyPrimvarDirty(*dirtyBits, id)))
+        _FindLongHair(sceneDelegate);
     _SyncColors(sceneDelegate, renderParam, *dirtyBits);
 
     const GfMatrix4d transform = sceneDelegate->GetTransform(id);
@@ -224,19 +234,25 @@ void HdUsdccNprCurves::_Read(HdSceneDelegate* sceneDelegate, bool sameTopology)
                                                           sameTopology && _strands ? _strands->areas() : nullptr);
 }
 
-void HdUsdccNprCurves::_FindGuides(HdSceneDelegate* sceneDelegate)
+void HdUsdccNprCurves::_FindLongHair(HdSceneDelegate* sceneDelegate)
 {
     bool isMissed = false;
     VtVec3fArray rest = HdUsdccNprReadRest(sceneDelegate->GetRenderIndex(), GetId(), _points, &isMissed);
     if (rest.empty())
         rest = _points;
-    if (_placement.guides && rest == _rest)
+    if ((_placement.guides || _placement.locks) && rest == _rest)
         return;
     if (isMissed)
         TF_WARN("usdcc NPR: the lines of the hair <%s> do not stay on their strands while it moves: its curves change, and "
                 "it has no primvar Pref or rest with its points at rest", GetId().GetText());
-    _placement.guides =
-        usdcc_npr::findHairGuides(usdcc_npr::Strands(_Input(sceneDelegate, rest), _strands->areas()));
+    const usdcc_npr::Strands atRest(_Input(sceneDelegate, rest), _strands->areas());
+    if (_placement.look.draw == usdcc_npr::StrandLook::Draw::kLocks)
+    {
+        _lockSize = _placement.look.lockSize;
+        _placement.locks = usdcc_npr::findHairLocks(atRest, double(_lockSize));
+    }
+    else
+        _placement.guides = usdcc_npr::findHairGuides(atRest);
     _rest = std::move(rest);
 }
 

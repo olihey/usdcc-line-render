@@ -357,6 +357,56 @@ void testFlow()
     check(viewport.render().color == bare.color, "hair that cannot be seen hides nothing");
 }
 
+// Locks that swing before a ball: they are found where the hair is at rest.
+void testLocks()
+{
+    const UsdStageRefPtr stage = newStage();
+    const UsdPrim world = UsdGeomXform::Define(stage, SdfPath("/World")).GetPrim();
+    UsdGeomSphere::Define(stage, SdfPath("/World/Ball")).CreateRadiusAttr().Set(2.0);
+    UsdGeomBasisCurves hair = UsdGeomBasisCurves::Define(stage, SdfPath("/World/Hair"));
+    hair.CreateTypeAttr().Set(UsdGeomTokens->linear);
+    constexpr int kCount = 3000;
+    const auto pointsAt = [&](double swing) {
+        VtVec3fArray points;
+        // Three bundles.
+        for (int i = 0; i < kCount; ++i)
+            for (int k = 0; k < 4; ++k)
+                points.push_back(GfVec3f(float(-1.5 + 1.5 * (i % 3) + 0.5 * std::fmod(i * 0.618034, 1.0) + swing * k / 3.0),
+                                         float(3.0 - 2.0 * k), float(2.5 + 0.004 * (i % 50))));
+        return points;
+    };
+    hair.CreatePointsAttr().Set(pointsAt(0.0), 1.0);
+    hair.GetPointsAttr().Set(pointsAt(1.0), 10.0);
+    hair.CreateCurveVertexCountsAttr().Set(VtIntArray(size_t(kCount), 4));
+    sayStrands(world, "locks");
+    say(world, "npr:strands:lockSize", SdfValueTypeNames->Float, 0.06f);
+    Viewport viewport(stage, kCamera);
+    viewport.setFrame(1.0);
+    const Result first = viewport.render();
+    const int strokes = viewport.stat("strandStrokes"), drawn = viewport.stat("strandsDrawn");
+    check(viewport.stat("strands") == kCount && drawn >= 3 && drawn < 60 && strokes >= 6,
+          "a prim above can ask for it: " + std::to_string(drawn) + " locks in " + std::to_string(strokes) + " strokes");
+    viewport.setFrame(10.0);
+    const Result last = viewport.render();
+    Viewport fresh(stage, kCamera);
+    fresh.setFrame(10.0);
+    check(fresh.render().color == last.color && last.color != first.color, "a frame is the same whatever was drawn before it");
+    viewport.setFrame(1.0);
+    check(viewport.render().color == first.color, "and so is the first one again");
+
+    say(world, "npr:strands:lockSize", SdfValueTypeNames->Float, 0.01f);
+    viewport.render();
+    check(viewport.stat("strandsDrawn") > 2 * drawn, "smaller locks are more: " + std::to_string(viewport.stat("strandsDrawn")));
+    sayStrands(world, "flow");
+    check(viewport.render().color != first.color, "the flow is another look");
+    sayStrands(world, "none");
+    viewport.render();
+    check(viewport.stat("strandStrokes") == 0, "none has no lines");
+    sayStrands(world, "locks");
+    say(world, "npr:strands:lockSize", SdfValueTypeNames->Float, 0.06f);
+    check(viewport.render().color == first.color, "and it comes back as it was");
+}
+
 // Lines in the color of their strands: from the curves, or from their material.
 void testColors()
 {
@@ -479,7 +529,7 @@ int main(int argc, char** argv)
     method = argc > 2 ? argv[2] : "rounding";
     const std::map<std::string, void (*)()> cases = {
         {"wires", testWires}, {"curves", testCurves}, {"fur", testFur}, {"instances", testInstances},
-        {"flow", testFlow},   {"colors", testColors}};
+        {"flow", testFlow},   {"colors", testColors}, {"locks", testLocks}};
     const auto found = argc > 1 ? cases.find(argv[1]) : cases.end();
     if (found == cases.end())
     {

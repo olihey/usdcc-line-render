@@ -27,12 +27,15 @@ struct HairPixels
     std::vector<Pixel> all;  // row by row, from the lowest. None if there is no such hair
 };
 
-// Adds the strokes of the scene's curves that are long hair (StrandLook::Draw::kFlow), which has to be committed for the
+// Adds the strokes of the scene's curves that are long hair (see isLongHair()), which has to be committed for the
 // frame. They are authored lines in the style of their prim:
 //
 // - The border of the hair, where there is no body before it: that has its own lines.
 // - Lines on some of the strands, its guides, where they are not under others: at the edge of a lock, where the hair
 //   beside it is much deeper, and along the flow where the hair is dark. Where it shines there is none.
+//
+// With StrandLook::Draw::kLocks the last of these are others: the outlines of whole locks (see locks.h) where what is beside
+// them is deeper, and lines along them where the hair is dark. The border goes only where no such outline is near.
 //
 // Every guide has room around it that is always the same. It is drawn where that room is wide enough in the picture, and
 // gets thin before it goes. So what is drawn of one never depends on another, or on any other picture.

@@ -1,6 +1,7 @@
 // Long hair as lines, without Hydra: its border, the edges of its locks, lines along its flow, and what it hides.
 #include "core/hair.h"
 #include "core/hairFlow.h"
+#include "core/locks.h"
 #include "core/noise.h"
 #include "core/strands.h"
 #include "solids.h"
@@ -505,6 +506,179 @@ void testColors()
     check(isAll(chosen, blue * 0.5f), "chosen strands have it too");
 }
 
+// Strands that hang together, in four bundles with air between them.
+StrandsInput bundles(double z = 0.0)
+{
+    StrandsInput input;
+    for (const double x : {-1.2, -0.4, 0.4, 1.2})
+        hang(&input, 300, x - 0.12, x + 0.12, z);
+    return input;
+}
+
+void setLocks(Scene* scene, const StrandsInput& input, const std::shared_ptr<const HairLocks>& locks,
+              const std::vector<GfMatrix4d>& instances = {GfMatrix4d(1.0)}, float shadow = StrandLook().shadow)
+{
+    StrandPlacement placement;
+    placement.instances = instances;
+    placement.styles = {{}};
+    placement.instanceStyles.assign(instances.size(), 0);
+    placement.primId = 7;
+    placement.look.draw = StrandLook::Draw::kLocks;
+    placement.look.shadow = shadow;
+    placement.locks = locks;
+    scene->setStrands(SdfPath("/Hair"), std::make_shared<const Strands>(input), placement);
+}
+
+// Which strands are a lock.
+void testLocks()
+{
+    const Strands four(bundles());
+    const std::shared_ptr<const HairLocks> found = findHairLocks(four, 0.05);
+    bool isPure = true;
+    size_t all = 0;
+    for (const std::vector<uint32_t>& lock : found->strands)
+    {
+        all += lock.size();
+        for (const uint32_t strand : lock)
+            isPure = isPure && strand / 300 == lock.front() / 300;
+    }
+    check(isPure && found->strands.size() >= 4 && all == four.count(),
+          "bundles are not mixed: " + std::to_string(found->strands.size()) + " locks");
+    bool isIn = found->middle.size() == found->strands.size();
+    for (size_t m = 0; m < found->middle.size() && isIn; ++m)
+        isIn = std::count(found->strands[m].begin(), found->strands[m].end(), found->middle[m]) == 1;
+    check(isIn, "and one of its strands stands for each");
+    const size_t few = found->strands.size(), many = findHairLocks(four, 0.01)->strands.size();
+    check(many > 2 * few, "smaller locks are more: " + std::to_string(many));
+    check(findHairLocks(four, 0.05)->strands == found->strands, "the same ones every time");
+
+    // Short hair beside long hair.
+    StrandsInput mixed;
+    hang(&mixed, 1000, -0.5, 0.5, 0.0);
+    for (int i = 0; i < 60; ++i)
+    {
+        const float x = 0.1f * float(unitOf(uint32_t(i), 3u, 5u)) + 0.6f;
+        mixed.points.insert(mixed.points.end(), {GfVec3f(x, 1.2f, 0.0f), GfVec3f(x, 1.0f, 0.0f)});
+        mixed.counts.push_back(2);
+    }
+    bool isApart = true;
+    for (const std::vector<uint32_t>& lock : findHairLocks(Strands(mixed), 0.03)->strands)
+        isApart = isApart && (lock.front() >= 1000) == (lock.back() >= 1000);
+    check(isApart, "a short bundle is no part of a long one");
+
+    check(findHairLocks(Strands(StrandsInput()), 0.02)->strands.empty(), "no hair has none");
+    const std::vector<GfVec3d> tube = tubeOf(four, found->strands[0], GfMatrix4d(1.0));
+    GfRange3d root, tip;
+    for (int i = 0; i < kLockSides; ++i)
+    {
+        root.UnionWith(tube[size_t(5 * kLockSides + i)]);
+        tip.UnionWith(tube[size_t((kHairPoints - 1) * kLockSides + i)]);
+    }
+    check(tube.size() == size_t(kHairPoints * kLockSides) && tip.GetSize().GetLength() < 0.01 * root.GetSize().GetLength(),
+          "its form ends in a point");
+}
+
+// Their lines.
+void testLockLines()
+{
+    const StrandsInput input = bundles();
+    // So large that each bundle is one.
+    const std::shared_ptr<const HairLocks> locks = findHairLocks(Strands(input), 0.05);
+    for (const bool isParallel : {false, true})
+    {
+        const std::string name = isParallel ? "parallel: " : "";
+        Scene scene;
+        setLocks(&scene, input, locks);
+        const Drawn bright = draw(&scene, pictureOf(kBright, isParallel));
+        check(bright.isDone, name + "done");
+        for (const double x : {-1.2, -0.4, 0.4, 1.2})
+        {
+            const double left = bright.length(pixel(x - 0.25, -0.5), pixel(x, 0.8)), right = bright.length(pixel(x, -0.5), pixel(x + 0.25, 0.8));
+            check(left > 90 && right > 90 && left < 300 && right < 300,
+                  name + "an outline on each side of a lock: " + text(left) + ", " + text(right));
+        }
+        check(bright.length(pixel(-0.95, -0.9), pixel(-0.65, 1.0)) == 0.0, name + "and none between them");
+        bool isNear = true;
+        for (const StrokePoint& point : bright.strokes.points)
+            isNear = isNear && point.p[1] > pixel(0, -1.1)[1] && point.p[1] < pixel(0, 1.3)[1] && point.primId == 7;
+        check(isNear, name + "or beyond the hair");
+        const Drawn dark = draw(&scene, pictureOf(kDark, isParallel));
+        check(dark.length(pixel(-2, -2), pixel(2, 2)) > 1.2 * bright.length(pixel(-2, -2), pixel(2, 2)), name + "more where it is dark");
+        check(isSame(dark.strokes, draw(&scene, pictureOf(kDark, isParallel)).strokes), name + "the same again");
+    }
+
+    // A body before the two on the left, and lines behind those on the right.
+    Scene scene;
+    setLocks(&scene, input, locks);
+    MeshInput body;
+    body.points = {GfVec3f(-2.5f, -2.5f, 1), GfVec3f(0, -2.5f, 1), GfVec3f(0, 2.5f, 1), GfVec3f(-2.5f, 2.5f, 1)};
+    body.triangles = {GfVec3i(0, 1, 2), GfVec3i(0, 2, 3)};
+    body.triangleFaces = {0, 0};
+    addMesh(&scene, "/Body", body);
+    const Drawn half = draw(&scene, pictureOf(kDark));
+    check(half.length(pixel(-1.6, -1), pixel(-0.25, 1)) == 0.0 && half.length(pixel(0.2, -1), pixel(1.6, 1)) > 300.0,
+          "a body hides the locks behind it");
+
+    // Two instances, one of them moved down.
+    Scene twice;
+    GfMatrix4d below(1.0);
+    below.SetTranslate(GfVec3d(0.0, 0.0, -3.0));
+    setLocks(&twice, input, locks, {GfMatrix4d(1.0), below});
+    std::set<int> instances;
+    for (const StrokePoint& point : draw(&twice, pictureOf(kDark)).strokes.points)
+        instances.insert(point.instanceId);
+    check(instances == std::set<int>{0, 1}, "each instance has its own");
+
+    // Who has no locks yet has the border, as with the flow.
+    Scene bare;
+    setLocks(&bare, input, nullptr);
+    check(draw(&bare, pictureOf(kDark)).stats.strokes > 0, "only the border without locks");
+    setLocks(&bare, input, locks);
+    int asked = 0;
+    for (int stop = 1; stop < 6; ++stop)
+    {
+        asked = 0;
+        check(!draw(&bare, pictureOf(kDark), {}, [&] { return ++asked >= stop; }).isDone, "it can be stopped");
+    }
+
+    // In the color of the strands: that of the one in the middle.
+    const auto strands = std::make_shared<const Strands>(input);
+    StrandPlacement placement;
+    placement.instances = {GfMatrix4d(1.0)};
+    placement.styles = {{}};
+    placement.instanceStyles = {0};
+    placement.look.draw = StrandLook::Draw::kLocks;
+    placement.look.hasStrandColor = true;
+    placement.look.shade = 1.0f;
+    placement.locks = locks;
+    auto colors = std::make_shared<StrandColors>();
+    for (size_t i = 0; i < strands->count(); ++i)
+        colors->colors.push_back(i < 600 ? GfVec3f(1, 0, 0) : GfVec3f(0, 0, 1));
+    placement.colors = colors;
+    bare.setStrands(SdfPath("/Hair"), strands, placement);
+    bool isRight = true;
+    const Drawn colored = draw(&bare, pictureOf(kDark));
+    for (const Stroke& stroke : colored.strokes.strokes)
+        isRight = isRight && stroke.color &&
+                  (*stroke.color)[colored.strokes.points[stroke.begin].p[0] < pixel(0, 0)[0] ? 0 : 2] > 0.99f;
+    check(isRight && !colored.strokes.strokes.empty(), "each in its own color");
+
+    // Odd hair.
+    StrandsInput odd;
+    hang(&odd, 50, 0.0, 0.0, 0.0);
+    hang(&odd, 50, 0.5, 0.6, 30.0);
+    odd.points.insert(odd.points.end(), 20, GfVec3f(0.0f));
+    odd.counts.insert(odd.counts.end(), 10, 2);
+    odd.points[3] = GfVec3f(NAN);
+    Scene strange;
+    setLocks(&strange, odd, findHairLocks(Strands(odd), 0.02), {GfMatrix4d(1.0), GfMatrix4d(0.0)});
+    const Drawn drawn = draw(&strange, pictureOf(kDark));
+    bool isFine = drawn.isDone;
+    for (const StrokePoint& point : drawn.strokes.points)
+        isFine = isFine && std::isfinite(point.p[0]) && std::isfinite(point.p[1]) && std::isfinite(point.width);
+    check(isFine, "odd hair does no harm");
+}
+
 // What is no hair at all, or odd, does no harm.
 void testOdd()
 {
@@ -551,7 +725,7 @@ int main(int argc, char** argv)
         {"border", testBorder}, {"flow", testFlow},           {"edges", testEdges}, {"hides", testHides},
         {"steady", testSteady}, {"instances", testInstances}, {"odd", testOdd},
         {"holes", testHoles},   {"close", testClose},         {"pieces", testPieces},
-        {"colors", testColors}};
+        {"colors", testColors}, {"locks", testLocks},         {"locklines", testLockLines}};
     for (const auto& [name, run] : cases)
         if (name == which)
         {
