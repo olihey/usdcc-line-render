@@ -354,6 +354,15 @@ foreach(case all hidden chosen beside coat width stable cubic instances auto par
     usdcc_npr_test_env(strands.${case})
 endforeach()
 
+# Long hair, whose lines are found in a picture of all strands.
+add_executable(hair_flow_test hair_flow_test.cpp)
+target_link_libraries(hair_flow_test PRIVATE usdcc_npr_core)
+set_target_properties(hair_flow_test PROPERTIES BUILD_RPATH "${USDCC_NPR_PXR_ROOT}/lib")
+foreach(case border flow edges hides steady instances odd holes close pieces)
+    add_test(NAME hair_flow.${case} COMMAND hair_flow_test ${case})
+    usdcc_npr_test_env(hair_flow.${case})
+endforeach()
+
 # Fur on meshes without a groom.
 add_executable(tufts_test tufts_test.cpp)
 target_link_libraries(tufts_test PRIVATE usdcc_npr_core)
@@ -368,7 +377,7 @@ add_executable(strands_stage_test strands_stage_test.cpp)
 target_link_libraries(strands_stage_test PRIVATE usdImagingGL cameraUtil usdGeom usd hd)
 set_target_properties(strands_stage_test PROPERTIES BUILD_RPATH "${USDCC_NPR_PXR_ROOT}/lib")
 add_dependencies(strands_stage_test hdUsdccNpr)
-foreach(case wires curves fur instances)
+foreach(case wires curves fur instances flow)
     add_test(NAME strands_stage.${case} COMMAND strands_stage_test ${case})
     usdcc_npr_test_env(strands_stage.${case})
 endforeach()

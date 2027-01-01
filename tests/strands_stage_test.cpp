@@ -279,6 +279,80 @@ void testInstances()
           "each with its number");
 }
 
+// Long hair that hangs before a ball, 3 wide: its guides come from where it is at rest.
+void testFlow()
+{
+    const UsdStageRefPtr stage = newStage();
+    const UsdPrim world = UsdGeomXform::Define(stage, SdfPath("/World")).GetPrim();
+    UsdGeomSphere::Define(stage, SdfPath("/World/Ball")).CreateRadiusAttr().Set(2.0);
+    UsdGeomBasisCurves hair = UsdGeomBasisCurves::Define(stage, SdfPath("/World/Hair"));
+    hair.CreateTypeAttr().Set(UsdGeomTokens->linear);
+    constexpr int kCount = 3000;
+    // Swings to the right from the first frame to the last.
+    const auto pointsAt = [&](double swing) {
+        VtVec3fArray points;
+        for (int i = 0; i < kCount; ++i)
+            for (int k = 0; k < 4; ++k)
+                points.push_back(GfVec3f(float(-1.5 + 3.0 * std::fmod(i * 0.618034, 1.0) + swing * k / 3.0),
+                                         float(3.0 - 2.0 * k), float(2.5 + 0.001 * (i % 50))));
+        return points;
+    };
+    hair.CreatePointsAttr().Set(pointsAt(0.0), 1.0);
+    hair.GetPointsAttr().Set(pointsAt(1.0), 10.0);
+    hair.CreateCurveVertexCountsAttr().Set(VtIntArray(size_t(kCount), 4));
+    // Said above it, and dark: the light comes along the strands.
+    sayStrands(world, "flow");
+    say(world, "npr:strands:spacing", SdfValueTypeNames->Float, 2.0f);
+    Viewport viewport(stage, kCamera);
+    viewport.set("npr:marks:light", VtValue(GfVec3f(0, 1, 0)));
+    viewport.setFrame(1.0);
+    const Result first = viewport.render();
+    const int strokes = viewport.stat("strandStrokes"), drawn = viewport.stat("strandsDrawn");
+    check(viewport.stat("strands") == kCount && drawn > 5 && drawn < kCount / 10 && strokes > drawn,
+          "a prim above can ask for it: " + std::to_string(drawn) + " strands have lines, in " + std::to_string(strokes) + " strokes");
+    // The strands with a line within the hair: its border is on others in every frame.
+    const auto idsOf = [](const Result& result) {
+        std::set<int> ids;
+        for (int y = pixelOf(0.0); y < pixelOf(2.0); ++y)
+            for (int x = pixelOf(-1.0); x < pixelOf(1.3); ++x)
+                if (isInk(result, x, y))
+                    ids.insert(result.elementId[at(x, y)]);
+        return ids;
+    };
+
+    // In another frame most lines are on the same strands, and that frame is the same for who starts there.
+    viewport.setFrame(10.0);
+    const Result last = viewport.render();
+    const std::set<int> before = idsOf(first), after = idsOf(last);
+    size_t stay = 0;
+    for (const int id : before)
+        stay += after.count(id);
+    check(stay * 10 > before.size() * 6, "they stay on their strands: " + std::to_string(stay) + " of " + std::to_string(before.size()));
+    Viewport fresh(stage, kCamera);
+    fresh.set("npr:marks:light", VtValue(GfVec3f(0, 1, 0)));
+    fresh.setFrame(10.0);
+    check(fresh.render().color == last.color, "a frame is the same whatever was drawn before it");
+    viewport.setFrame(1.0);
+    check(viewport.render().color == first.color, "and so is the first one again");
+
+    // To and fro.
+    sayStrands(hair.GetPrim(), "none");
+    const Result bare = viewport.render();
+    check(viewport.stat("strandStrokes") == 0 && ink(bare) > 0, "without it the ball is left");
+    sayStrands(hair.GetPrim(), "chosen");
+    viewport.render();
+    check(viewport.stat("strandStrokes") > 0, "or a choice of its strands");
+    hair.GetPrim().GetAttribute(TfToken("npr:strands")).Clear();
+    check(viewport.render().color == first.color, "and it comes back as it was");
+    // The ball's outline is 2 from the middle. Beside the hair it is seen, and behind it there is none.
+    check(inkAt(bare, 1.9, -0.9, -0.4) > 0, "the top of the ball without the hair");
+    hair.GetPrim().GetAttribute(TfToken("npr:strands")).Clear();
+    say(hair.GetPrim(), "npr:strands:shadow", SdfValueTypeNames->Float, 0.0f);
+    check(inkAt(viewport.render(), 1.9, -0.9, -0.4) == 0, "is not there behind it");
+    UsdGeomImageable(hair).MakeInvisible();
+    check(viewport.render().color == bare.color, "hair that cannot be seen hides nothing");
+}
+
 // What the renderer says about the curves of a stage, and how long the second picture takes. Not a test:
 // `strands_stage_test file <stage> <camera>`.
 void tellAbout(const char* file, const char* camera)
@@ -310,7 +384,8 @@ int main(int argc, char** argv)
     }
     method = argc > 2 ? argv[2] : "rounding";
     const std::map<std::string, void (*)()> cases = {
-        {"wires", testWires}, {"curves", testCurves}, {"fur", testFur}, {"instances", testInstances}};
+        {"wires", testWires}, {"curves", testCurves}, {"fur", testFur}, {"instances", testInstances},
+        {"flow", testFlow}};
     const auto found = argc > 1 ? cases.find(argv[1]) : cases.end();
     if (found == cases.end())
     {

@@ -1,5 +1,6 @@
 #include "core/renderer.h"
 
+#include "core/hairFlow.h"
 #include "core/hand.h"
 #include "core/lens.h"
 #include "core/motionLines.h"
@@ -128,6 +129,26 @@ void liftLines(const Frame& frame, Image* image)
             image->depth[i] = std::clamp(float(lifted), 0.0f, image->depth[i]);
         }
     });
+}
+
+// The ids and the depth of the long hair that is seen at pixels without a line. It goes before surfaces.
+void fillHair(const HairPixels& hair, Image* image)
+{
+    for (size_t i = 0; i < hair.all.size(); ++i)
+    {
+        const HairPixels::Pixel& from = hair.all[i];
+        const int x = hair.window.GetMinX() + int(i % size_t(hair.window.GetWidth()));
+        const int y = hair.window.GetMinY() + int(i / size_t(hair.window.GetWidth()));
+        if (from.primId < 0 || x < 0 || y < 0 || x >= image->width || y >= image->height)
+            continue;
+        const size_t pixel = size_t(y) * size_t(image->width) + size_t(x);
+        if (image->primId[pixel] >= 0)
+            continue;
+        image->depth[pixel] = from.depth;
+        image->primId[pixel] = from.primId;
+        image->instanceId[pixel] = from.instanceId;
+        image->elementId[pixel] = from.elementId;
+    }
 }
 
 // The surfaces are looked at in squares of this many pixels, and closer only where a square has a line or its corners
@@ -335,6 +356,11 @@ bool render(Scene& scene, const Frame& wanted, const std::function<bool()>& canc
         return false;
     if (!addTufts(scene, frame, cancelled, &styles, &strokes, &stats->tufts))
         return false;
+    // Long hair hides all of these.
+    HairPixels hair;
+    if (!addHairFlow(scene, frame, cancelled, &styles, &strokes, &stats->strands,
+                     frame.settings.pickSurfaces ? &hair : nullptr))
+        return false;
     stats->volumes = {};
     if (!addVolumes(scene, frame, cancelled, &styles, &strokes, &stats->volumes))
         return false;
@@ -370,6 +396,7 @@ bool render(Scene& scene, const Frame& wanted, const std::function<bool()>& canc
     liftLines(frame, image);
     if (frame.settings.pickSurfaces)
     {
+        fillHair(hair, image);
         const bool isCoarse = frame.settings.preview && isOutdated && isOutdated();
         if (!fillSurfaces(scene, frame, isCoarse, cancelled, image))
             return false;
@@ -403,7 +430,8 @@ bool renderSvg(Scene& scene, const Frame& frame, const std::function<bool()>& ca
     // The coat of strands is as fine as the picture that is asked for.
     if (!addStrands(scene, clipped, cancelled, &styles, &strokes, &stats.strands))
         return false;
-    if (!addTufts(scene, clipped, cancelled, &styles, &strokes, &stats.tufts))
+    if (!addTufts(scene, clipped, cancelled, &styles, &strokes, &stats.tufts) ||
+        !addHairFlow(scene, clipped, cancelled, &styles, &strokes, &stats.strands, nullptr))
         return false;
     addUnderlines(styles, &strokes);
     drawByHand(styles, pixelSize(frame), middleDistance(scene, frame), &strokes);

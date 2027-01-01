@@ -27,14 +27,19 @@ protected:
     HdDirtyBits _PropagateDirtyBits(HdDirtyBits bits) const override { return bits; }
 
 private:
+    // What the curves are made of, with their points at these places.
+    usdcc_npr::StrandsInput _Input(HdSceneDelegate* sceneDelegate, VtVec3fArray const& points);
     // Reads the curves again. With the same topology each strand stands for as much of its surface as before.
     void _Read(HdSceneDelegate* sceneDelegate, bool sameTopology);
+    // Finds the guides of long hair where it is at rest, unless it has them.
+    void _FindGuides(HdSceneDelegate* sceneDelegate);
     // Hands the scene what it is and where, or takes it out if there is nothing.
     void _Place(HdRenderParam* renderParam);
 
     std::shared_ptr<const usdcc_npr::Strands> _strands;  // the scene's: only ever replaced
     usdcc_npr::StrandPlacement _placement;
     usdcc_npr::StyleBinding _styles;  // of this prim and those above it, not of its instances
+    VtVec3fArray _points, _rest;      // as read, and where they were at rest when the guides were found
     bool _isSynced = false;
 };
 

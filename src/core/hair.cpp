@@ -38,8 +38,8 @@ double smoothStep(double from, double to, double x)
 }  // namespace
 
 HairCamera::HairCamera(const Frame& frame)
-    : _window(frame.window), _view(frame.view), _toClip(frame.view * frame.projection), _fromClip(_toClip.GetInverse()),
-      _hasPerspective(frame.projection[3][3] == 0.0), _pixel(pixelSize(frame))
+    : _window(frame.window), _view(frame.view), _projection(frame.projection), _toClip(frame.view * frame.projection),
+      _fromClip(_toClip.GetInverse()), _hasPerspective(frame.projection[3][3] == 0.0), _pixel(pixelSize(frame))
 {
     const GfMatrix4d fromView = frame.view.GetInverse();
     _eye = fromView.ExtractTranslation();
@@ -60,6 +60,20 @@ HairCamera::Seen HairCamera::at(const GfVec3d& world) const
     seen.distance = -_view.Transform(world)[2];
     seen.isInside = std::abs(seen.clip[0]) <= kGuard && std::abs(seen.clip[1]) <= kGuard && std::abs(depth) <= 1.0;
     return seen;
+}
+
+double HairCamera::distanceOf(double depth) const
+{
+    const double clip = 2.0 * depth - 1.0;
+    return (_projection[3][2] - clip * _projection[3][3]) / (_projection[2][2] - clip * _projection[2][3]);
+}
+
+GfVec3d HairCamera::worldAt(const GfVec2f& p, double distance) const
+{
+    const double w = -distance * _projection[2][3] + _projection[3][3];
+    const double z = (-distance * _projection[2][2] + _projection[3][2]) / w;
+    return _fromClip.Transform(GfVec3d(2.0 * (double(p[0]) - _window.GetMinX()) / _window.GetWidth() - 1.0,
+                                       2.0 * (double(p[1]) - _window.GetMinY()) / _window.GetHeight() - 1.0, z));
 }
 
 HairDrawer::HairDrawer(const Scene& scene, const Frame& frame, double scale)

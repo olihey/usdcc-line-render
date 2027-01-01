@@ -50,6 +50,7 @@ seven have [marks on surfaces](#marks-on-surfaces), and four [paint](#paint) the
 - [Volumes](#volumes) from OpenVDB files: smoke as outlines, or painted in a few flat tones or with strokes that go with it.
 - [Marks on surfaces](#marks-on-surfaces): engraved lines, hatching, dots, and strokes of [paint](#paint), that show light and form, and stay on the object when the camera moves.
 - [Strands](#strands): curves as lines. Each wire is drawn, and of the many strands of hair or fur a few that stand for all.
+  [Long hair](#long-hair) gets a border, the edges of its locks and lines along its flow.
 - [Fur without a groom](#fur-without-a-groom): tufts that are made up on a mesh, at its rim and in its shadow.
 - [Paper](#paper) of five kinds, canvas among them, that pencil and paint feel, and that can be drawn too.
 - Hidden line removal with Embree, and anti-aliased lines from a deterministic CPU rasterizer.
@@ -1100,7 +1101,7 @@ What a prim says goes for all curves below it, unless one says otherwise.
 
 | Attribute | Default | |
 |---|---|---|
-| `npr:strands` | `auto` | `all` draws every curve, `chosen` a few of them, and `none` nothing. `auto` is `all` for a prim with 2,000 curves or fewer, and `chosen` for one with more |
+| `npr:strands` | `auto` | `all` draws every curve, `chosen` a few of them, `flow` is for [long hair](#long-hair), and `none` draws nothing. `auto` is `all` for a prim with 2,000 curves or fewer, and `chosen` for one with more |
 | `npr:strands:spacing` | 6 | Pixels from one chosen strand to the next where all of them are wanted, in a picture as high as the [reference height](#picture-size). Smaller is more strands |
 | `npr:strands:shadow` | 0.8 | How many strands are chosen where it is dark, against those at the rim. With 0 there are only those at the rim |
 | `npr:strands:coat` | 0.25 | How far behind the nearest strand the end of one from the far side still shows, as a part of its own length. With 0 only surfaces hide strands |
@@ -1128,8 +1129,56 @@ What a prim says goes for all curves below it, unless one says otherwise.
 - A picture of the animal at 1000 by 1000 takes 0.12 s with a choice, of 30,000 strands or of 300,000, and 0.53 s with every
   one of 300,000. Of that the choice and the coat are 0.06 s for 300,000 strands, and 0.19 s for a million.
 - The render stats have `strands`, `strandsDrawn` for those that were chosen, and `strandStrokes` for what is seen of them.
+- Some grooms are written as short pieces, one curve each. Of a prim with more than 2,000 curves these are strands again if at least
+  half of the curves start at a point of the curve before them. `elementId` is the number of a strand's first curve then.
 
 A mesh that has no groom can have [tufts](#fur-without-a-groom) instead. [The spike](spikes/fur/README.md) compares the two.
+
+### Long hair
+
+`chosen` goes by the skin below a strand, which suits short fur. Long hair hangs far from its skin. With `npr:strands = "flow"` its
+lines come from a picture of all strands: a border around the hair, a line where a lock hangs before deeper hair, and thin lines along
+the strands where it is dark:
+
+![Five tresses, from straight to ringlets, and three furry creatures: as lines alone, and with the lines over a render](docs/hair.jpg)
+
+```usda
+def BasisCurves "Hair"
+{
+    rel npr:style = </Styles/Hair>
+    token npr:strands = "flow"
+}
+```
+
+The lines lie on the strands that a render shows, so they go well over a picture of another renderer, as in the lower row. Black is
+hard on light hair there. A style of its own for the hair, a bit thinner and in a dark tone of it, looks better:
+
+```usda
+def LineStyle "Hair"
+{
+    float npr:width = 1.3
+    color3f npr:color = (0.11, 0.022, 0.004)
+}
+```
+
+- `npr:strands:spacing` is how much room lines have, and `npr:strands:shadow` how many there are along the flow where it is dark. With
+  0 there are only the border and the edges of locks. `npr:strands:coat` does nothing.
+- Hair hides the lines of what is behind it, such as the ears, the neck and [marks](#marks-on-surfaces). A click on hair
+  [picks](#picking) its prim also where there is no line.
+- Lines are drawn on up to 2,000 strands of a prim, which are spread over the hair by how it is at rest. They are the same ones in
+  every frame, and from far away the first few of them. So lines stay on the hair while it swings: of those on our test hair 1 to 5 % of
+  the ink is gone in the next frame. No frame depends on another, so a farm can draw them in any order.
+- Where hair is at rest is what the primvar `Pref` or `rest` says, or else the points that its skeleton starts from, or else
+  where its points are first in the file.
+- The light is that of marks, `npr:marks:light`. It shades hair by the way the strands go. Shadows that something throws on the
+  hair add no lines.
+- `auto` never takes `flow`. It is worth a try for fur as well: the creatures above have it.
+- A gap in the hair has a border unless it is small, less than about 100 pixels around.
+- A close-up shows fewer lines for its size, as there are no more than 2,000 strands to draw them on.
+- It takes about as long as `chosen`, up to twice as long where hair fills the picture: 0.14 s at 1920 by 1080 for 11,652 strands. The
+  strands to draw on are found once, in the first picture.
+
+[Another spike](spikes/hair/README.md) compares this look with one from whole locks.
 
 ## Fur without a groom
 

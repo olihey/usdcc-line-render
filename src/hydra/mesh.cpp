@@ -48,8 +48,6 @@ TF_DEFINE_PRIVATE_TOKENS(_tokens,
                          // Where the points are at rest, by the names that others have for it.
                          (Pref)
                          (rest)
-                         // The same for a computation that moves them.
-                         (restPoints)
                          // Whether its flat faces are mirrors, whatever its materials are.
                          ((mirror, "npr:mirror"))
                          // How much of what is behind it shows through, from 0 to 1, whatever its materials are.
@@ -175,71 +173,6 @@ PointSamples SamplePoints(HdSceneDelegate* sceneDelegate, SdfPath const& id, flo
     if (samples.count <= 1)
         samples.Resize(0);
     return samples;
-}
-
-// Before all samples, where a source has the value of the first one. That is the same one for every frame.
-constexpr HdSampledDataSource::Time kFirst = -1e9f;
-
-template <class T>
-T ReadAt(HdSampledDataSourceHandle const& source, HdSampledDataSource::Time time)
-{
-    VtValue value = source ? source->GetValue(time) : VtValue();
-    return value.IsHolding<T>() ? value.UncheckedRemove<T>() : VtValue::Cast<T>(value).template GetWithDefault<T>();
-}
-
-// The points that a computation starts from, or one that it has its inputs from. A skeleton and blend shapes have two.
-VtVec3fArray ReadComputedRest(HdSceneIndexBaseRefPtr const& scene, SdfPath const& computation, int depth = 0)
-{
-    constexpr int kMostSteps = 4;
-    HdExtComputationSchema const schema = HdExtComputationSchema::GetFromParent(scene->GetPrim(computation).dataSource);
-    if (!schema || depth >= kMostSteps)
-        return {};
-    if (HdSampledDataSourceContainerSchema const values = schema.GetInputValues())
-        if (VtVec3fArray points = ReadAt<VtVec3fArray>(values.Get(_tokens->restPoints), kFirst); !points.empty())
-            return points;
-    if (HdExtComputationInputComputationContainerSchema const inputs = schema.GetInputComputations())
-        for (TfToken const& name : inputs.GetNames())
-            if (HdPathDataSourceHandle const from = inputs.Get(name).GetSourceComputation())
-                if (VtVec3fArray points = ReadComputedRest(scene, from->GetTypedValue(0.0f), depth + 1); !points.empty())
-                    return points;
-    return {};
-}
-
-// Where the points of a mesh are at rest: what a primvar says, what its skeleton or its blend shapes start from, or else
-// where they are first. Empty if none of these has as many. `isMissed` then says that they do change.
-VtVec3fArray ReadRest(HdRenderIndex const& index, SdfPath const& id, VtVec3fArray const& points, bool* isMissed)
-{
-    *isMissed = false;
-    const HdSceneIndexBaseRefPtr scene = index.GetTerminalSceneIndex();
-    HdContainerDataSourceHandle const prim = scene ? scene->GetPrim(id).dataSource : nullptr;
-    HdPrimvarsSchema const primvars = HdPrimvarsSchema::GetFromParent(prim);
-    if (!prim || points.empty())
-        return {};
-    if (primvars)
-        for (TfToken const& name : {_tokens->Pref, _tokens->rest})
-            if (HdPrimvarSchema const primvar = primvars.GetPrimvar(name))
-                if (VtVec3fArray rest = ReadAt<VtVec3fArray>(primvar.GetPrimvarValue(), 0.0f); rest.size() == points.size())
-                    return rest;
-    if (HdExtComputationPrimvarsSchema const computed = HdExtComputationPrimvarsSchema::GetFromParent(prim))
-        if (HdExtComputationPrimvarSchema const primvar = computed.GetExtComputationPrimvar(HdTokens->points))
-            if (HdPathDataSourceHandle const from = primvar.GetSourceComputation())
-            {
-                VtVec3fArray rest = ReadComputedRest(scene, from->GetTypedValue(0.0f));
-                *isMissed = rest.size() != points.size();
-                return *isMissed ? VtVec3fArray() : rest;
-            }
-    HdPrimvarSchema const primvar = primvars ? primvars.GetPrimvar(HdTokens->points) : HdPrimvarSchema(nullptr);
-    VtVec3fArray rest = primvar ? ReadAt<VtVec3fArray>(primvar.GetPrimvarValue(), kFirst) : VtVec3fArray();
-    if (rest.empty() || rest == points)
-        return {};
-    // With other faces the points are others, too.
-    HdMeshTopologySchema const faces = HdMeshSchema::GetFromParent(prim).GetTopology();
-    const auto isSame = [](HdSampledDataSourceHandle const& source) {
-        return ReadAt<VtIntArray>(source, kFirst) == ReadAt<VtIntArray>(source, 0.0f);
-    };
-    *isMissed = rest.size() != points.size() ||
-                (faces && (!isSame(faces.GetFaceVertexCounts()) || !isSame(faces.GetFaceVertexIndices())));
-    return *isMissed ? VtVec3fArray() : rest;
 }
 
 // For each of the joints that are named and that the mesh follows: how much each of its points follows the
@@ -592,7 +525,7 @@ bool HdUsdccNprMesh::_SyncRest(HdSceneDelegate* sceneDelegate, HdDirtyBits dirty
     if (isWanted)
     {
         const bool wasMissed = _isRestMissed;
-        rest = ReadRest(sceneDelegate->GetRenderIndex(), id, _input.points, &_isRestMissed);
+        rest = HdUsdccNprReadRest(sceneDelegate->GetRenderIndex(), id, _input.points, &_isRestMissed);
         if (_isRestMissed && !wasMissed)
             TF_WARN("usdcc NPR: the marks or the fur on <%s> do not stay in place while it changes its shape: its faces "
                     "change, and it has no primvar Pref or rest with its points at rest", id.GetText());
