@@ -95,13 +95,19 @@ constexpr float kBrushTone[kBrushes] = {0.0f, 0.06f, 0.16f}, kBrushEnd[kBrushes]
 constexpr float kBrushChance[kBrushes] = {1.0f, 0.25f, 0.04f};
 // A stroke ends where the tone is so much off the one it began with, or where an edge is this sharp, by its cosine.
 constexpr float kStrokeTone = 0.16f, kStrokeEdge = 0.8f;
+// Strokes do not come and go at once. One grows while there gets to be this much more room than it needs, and while what calls
+// for its brush gets from this much less to as much more than it takes.
+constexpr float kStrokeGrows = 1.3f, kCallGrows = 0.6f;
+// How far from a border the middle of a wide stroke has to be, as parts of its width: where it starts to grow, and where it is whole.
+constexpr float kRoomFrom = 0.42f, kRoomTo = 0.8f;
 // From this cosine of the angle between two pixels beside each other on there is an edge.
 constexpr float kPaintEdge = 0.85f;
 // The widest stroke of the ground, in pixels of a setting.
 constexpr float kGroundBrush = 24.0f;
-// How far its light is smoothed, and the pixels of the smallest spot of a tone. A large place can have just the light where
-// one tone ends and the next begins.
-constexpr double kGroundSoft = 3.5, kGroundLeast = 150.0;
+// How far its light is smoothed, where that changes it by less than the other number. A large place can have just the light
+// where one tone ends and the next begins, and noise would make spots of it. What is thin keeps its own light.
+constexpr double kGroundSoft = 5.0;
+constexpr float kGroundNoise = 0.06f;
 // The most pixels that marks are looked for on, as a file of a large picture asks for many.
 constexpr double kMostPixels = 24e6;
 // Of what is filled, as parts of the setting for the spacing: the widest stroke, and the side of a square that is as large
@@ -1589,8 +1595,12 @@ private:
                 }
                 light = blur(light, kGroundSoft * _scale);
                 share = blur(share, kGroundSoft * _scale);
-                for (size_t at = 0; at < light.values.size(); ++at)
-                    light.values[at] /= std::max(share.values[at], 1e-6f);
+                for (const size_t pixel : each[size_t(i)]->pixels)
+                {
+                    const GfVec2i at = placeIn(pixel, box.first);
+                    const float own = 1.0f - tone.values[pixel], mean = light.at(at[0], at[1]) / share.at(at[0], at[1]);
+                    light.set(at[0], at[1]) = mean + (own - mean) * smoothly(0.5f * kGroundNoise, kGroundNoise, std::abs(own - mean));
+                }
                 lights[size_t(i)] = std::move(light);
             }))
             return false;
@@ -1600,7 +1610,9 @@ private:
                 const Field& light = lights[size_t(i) / kGroundTones];
                 const auto box = boxOf(*area.color);
                 const GfVec2i low = box.first;
-                Field shape(box.second[0], box.second[1], -1.0f);
+                // The lowest tone is all that keeps the paper from showing, so it goes a bit over the border, and nothing is
+                // too small for it.
+                Field shape(box.second[0], box.second[1], area.tone > 0 ? -1.0f : -0.15f);
                 bool isAny = false;
                 for (const size_t pixel : area.color->pixels)
                 {
@@ -1614,7 +1626,7 @@ private:
                 if (!isAny)
                     return;
                 area.layers = fillShape(blur(shape, 0.8 * _scale), edge, std::max(kGroundBrush * float(_scale), 4.0f),
-                                        float(2.0 * _scale), (area.tone > 0 ? kGroundLeast : 12.0) * _scale * _scale,
+                                        float(2.0 * _scale), (area.tone > 0 ? 12.0 : 0.0) * _scale * _scale,
                                         std::max(kFillSpacing * float(_scale), 1.0f));
                 for (FillLayer& layer : area.layers)
                     for (Border& border : layer.borders)
@@ -1696,8 +1708,9 @@ private:
         float width = whole * around(1u, kWidthVariety);
         if (isLast)
             width = std::min(width, std::max(2.2f * free, 0.45f * whole));
-        else if (free < 0.46f * width)
-            return stroke;
+        float grown = smoothly(1.0f, kStrokeGrows, spot.room);
+        if (!isLast)
+            grown *= smoothly(kRoomFrom, kRoomTo, free / width);
         if (brush > 0)
         {
             if (detail <= 0.0f)
@@ -1706,43 +1719,69 @@ private:
             // 1 for the usual one.
             const float more = detail / kUsualMarkDetail;
             const float chances = std::pow(detail, std::log(kBrushChance[brush]) / std::log(kUsualMarkDetail));
-            if (wide.most - wide.least < kBrushTone[brush] / more && free >= kBrushEnd[brush] * std::min(more, 1.0f) * whole &&
-                chance(2u) >= chances)
-                return stroke;
+            if (chance(2u) >= chances)
+            {
+                const auto called = [](float much) { return smoothly(1.0f - kCallGrows, 1.0f + kCallGrows, much); };
+                const float byTone = called((wide.most - wide.least) * more / kBrushTone[brush]);
+                const float byEnd = 1.0f - called(free / (kBrushEnd[brush] * std::min(more, 1.0f) * whole));
+                grown *= 1.0f - (1.0f - byTone) * (1.0f - byEnd);
+            }
         }
+        // In all directions, so that it starts as a dab.
+        width *= grown;
+        if (width < 0.12f * whole)
+            return stroke;
         const float light = _belowBrush(tone, spot, 0.25f * width).mean;
         GfVec2f first = _wayAt(spot.pixel);
         const float turn = kWayVariety * (2.0f * chance(3u) - 1.0f), c = std::cos(turn), s = std::sin(turn);
         first = GfVec2f(first[0] * c - first[1] * s, first[0] * s + first[1] * c) * (chance(4u) < 0.5f ? -1.0f : 1.0f);
         const float step = std::max(0.3f * width, 1.0f);
-        const int steps = std::max(int(0.5f * kBrushLength * width * around(5u, kLengthVariety) / step), 1);
-        const float least = (isLast ? 0.3f : 0.42f) * width;
+        const float steps = std::max(0.5f * kBrushLength * width * around(5u, kLengthVariety) / step, 1.0f);
+        const float least = (isLast ? 0.3f : kRoomFrom) * width;
         std::vector<GfVec2f> back;
         std::vector<size_t> backPixels;
         for (const bool isBack : {true, false})
         {
             GfVec2f here = spot.p, way = isBack ? -first : first;
             size_t at = spot.pixel;
-            for (int i = 0; i < steps; ++i)
+            // How far inside of where it may go it is.
+            const auto spare = [&](size_t pixel, bool isFirst) {
+                return std::min((room.values[pixel] - least) / least,
+                                isFirst ? 1.0f : (kStrokeTone - std::abs(1.0f - tone.values[pixel] - light)) / kStrokeTone);
+            };
+            float spareHere = spare(at, true);
+            for (int i = 0; float(i) < steps; ++i)
             {
                 GfVec2f along = _wayAt(at);
                 if (GfDot(along, way) < 0.0f)
                     along = -along;
                 // A hand does not follow at once.
                 way = (way * 0.65f + along * 0.35f).GetNormalized();
-                const GfVec2f next = here + way * step;
+                GfVec2f next = here + way * (step * std::min(steps - float(i), 1.0f));
                 if (!_isOnWith(here, next))
                     break;
-                const GfVec2i pixel = _pixelOf(next);
-                const size_t to = _indexOf(pixel[0], pixel[1]);
-                if (room.values[to] < least || GfDot(_tone.places[at].normal, _tone.places[to].normal) < kStrokeEdge ||
-                    !_isCloseAtRest(at, to, pixel - _pixelOf(here)) ||
-                    (i > 0 && std::abs(1.0f - tone.values[to] - light) > kStrokeTone))
+                GfVec2i pixel = _pixelOf(next);
+                size_t to = _indexOf(pixel[0], pixel[1]);
+                if (GfDot(_tone.places[at].normal, _tone.places[to].normal) < kStrokeEdge ||
+                    !_isCloseAtRest(at, to, pixel - _pixelOf(here)))
                     break;
+                const float spareThere = spare(to, i == 0);
+                if (spareThere < 0.0f)
+                {
+                    // It ends just where it may go no farther, so its length changes bit by bit.
+                    if (spareHere <= 0.0f)
+                        break;
+                    next = here + (next - here) * (spareHere / (spareHere - spareThere));
+                    pixel = _pixelOf(next);
+                    to = _indexOf(pixel[0], pixel[1]);
+                }
                 here = next;
                 at = to;
                 (isBack ? back : stroke.points).push_back(here);
                 (isBack ? backPixels : stroke.pixels).push_back(at);
+                if (spareThere < 0.0f)
+                    break;
+                spareHere = spare(at, false);
             }
             if (isBack)
             {
@@ -1771,7 +1810,8 @@ private:
             std::vector<Spot> spots;
             if (!_findSpots(cancelled, brush, &spots))
                 return false;
-            // By chance, and the same in every picture.
+            // By chance, and the same in every picture. Light over dark would be as painters do, but strokes that look alike
+            // would change places all the time.
             std::sort(spots.begin(), spots.end(), [](const Spot& a, const Spot& b) {
                 return std::tie(a.id, a.sheet, a.instance, a.pixel) < std::tie(b.id, b.sheet, b.instance, b.pixel);
             });
@@ -1782,15 +1822,9 @@ private:
                         dragged[i] = _drag(tone, room, spots[i], brush);
                 }))
                 return false;
-            std::vector<size_t> order;
             for (size_t i = 0; i < spots.size(); ++i)
                 if (dragged[i].points.size() > 1)
-                    order.push_back(i);
-            // Light over dark, as painters do. When the light changes, only those that look alike change places.
-            std::stable_sort(order.begin(), order.end(),
-                             [&](size_t a, size_t b) { return dragged[a].light < dragged[b].light; });
-            for (const size_t i : order)
-                _addStroke(spots[i], dragged[i], brush, (*line)++, strokes);
+                    _addStroke(spots[i], dragged[i], brush, (*line)++, strokes);
         }
         return true;
     }

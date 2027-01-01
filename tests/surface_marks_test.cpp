@@ -556,6 +556,18 @@ void testInside()
     }
 }
 
+// Whether a pixel of one picture is ink and one of another is paper, or for paint, whether they have clearly other colors.
+bool isOther(const Image& a, int ax, int ay, const Image& b, int bx, int by)
+{
+    if (kind != SurfaceMarks::kPaint)
+        return (inkAt(a, ax, ay) > 0.5f) != (inkAt(b, bx, by) > 0.5f);
+    float most = 0.0f;
+    for (size_t c = 0; c < 3; ++c)
+        most = std::max(most, std::abs(a.color[4 * (size_t(ay) * size_t(a.width) + size_t(ax)) + c] -
+                                       b.color[4 * (size_t(by) * size_t(b.width) + size_t(bx)) + c]));
+    return most > 0.1f;
+}
+
 // How many places on the objects are ink in one picture and paper in the next, as a part of all.
 double changedOf(Things* things, const Frame& from, const Frame& to)
 {
@@ -579,7 +591,7 @@ double changedOf(Things* things, const Frame& from, const Frame& to)
                 (second.at(tx, ty).own - place.own).GetLength() > 0.05f)
                 continue;
             ++count;
-            changed += (inkAt(a, x, y) > 0.5f) != (inkAt(b, tx, ty) > 0.5f);
+            changed += isOther(a, x, y, b, tx, ty);
         }
     check(count > 10000, "places are seen in both: " + std::to_string(count));
     return double(changed) / double(count);
@@ -674,7 +686,7 @@ double changedBetween(Things* one, Things* two, const Frame& frame)
                 (GfVec3d(second.at(tx, ty).own) - there).GetLength() > 0.05)
                 continue;
             ++count;
-            changed += (inkAt(a, x, y) > 0.5f) != (inkAt(b, tx, ty) > 0.5f);
+            changed += isOther(a, x, y, b, tx, ty);
         }
     check(count > 10000, "places are seen in both: " + std::to_string(count));
     return double(changed) / double(count);
@@ -1446,6 +1458,23 @@ void testPaint()
     things.scene.applyEdits();
     const double washed = inkOf(draw(&things.scene, lit, &other));
     check(washed > 0.999 && other.surfaceMarks < 200 && other.surfaceMarks < stats.surfaceMarks, "watercolor has flat tones alone");
+    // What is thin keeps its light beside something of the same color, and leaves no paper open.
+    Things strips;
+    strips.scene.setStyle(style, edits);
+    strips.add(sheet(30.0f, -1.0f), styled);
+    strips.add(quad({-0.02f, -1.0f, 0.02f}, {0.02f, -1.0f, -0.02f}, {0.02f, 1.0f, -0.02f}, {-0.02f, 1.0f, 0.02f}), styled);
+    const Frame aside = marksOnly(frameOf(300, 300), GfVec3d(-0.7, 0, 0.7));
+    const GfVec3f strip = meanOf(draw(&strips.scene, aside), 0.3, 0.498, 0.502), beside = meanOf(draw(&strips.scene, aside), 0.3, 0.6, 0.9);
+    check(std::abs(strip[1] - beside[1]) > 0.1f, "a strip of four pixels has its own tone: " + text(double(strip[1])) + " beside " +
+                                                     text(double(beside[1])));
+    Things wire;
+    wire.scene.setStyle(style, edits);
+    wire.add(quad({0.0f, -1.0f, 0}, {0.01f, -1.0f, 0}, {0.01f, 1.0f, 0}, {0.0f, 1.0f, 0}), styled);
+    const Image thin = draw(&wire.scene, lit);
+    size_t bare = 0;
+    for (int y = 80; y < 220; ++y)
+        bare += std::max(inkAt(thin, 149, y), inkAt(thin, 150, y)) < 0.5f;
+    check(bare == 0, "one of a pixel is painted: " + std::to_string(bare) + " are open");
     edits.show = false;
     things.scene.setStyle(style, edits);
     things.scene.applyEdits();
@@ -1558,6 +1587,57 @@ void testBrushes()
     check(off < 360 * 360 / 100, "a move by whole pixels moves all of it: " + std::to_string(off));
 }
 
+// Strokes stay where they are on an object, and come and go bit by bit.
+void testCalm()
+{
+    const SdfPath style("/Style");
+    const auto flat = [&](Things* things) {
+        // The hairs and the relief of oil paint are as fine as a pixel.
+        StyleEdits edits;
+        edits.medium = Medium::kOil;
+        edits.relief = edits.bristles = edits.mix = edits.runOut = 0.0f;
+        things->scene.setStyle(style, edits);
+        MarkEdits marks = marked(7.0f);
+        marks.style = style;
+        return marks;
+    };
+    Things things;
+    const MarkEdits marks = flat(&things);
+    things.add(ball(60, 1.0), marks, {GfMatrix4d().SetTranslate(GfVec3d(0.3, 0.2, 0.2))});
+    things.add(sheet(2.2f, -1.0f), marks);
+    Frame frame = marksOnly(frameOf(400, 400, false));
+    frame.settings.markLight = GfVec3d(-1, 1, 1);
+    double turning = 0.0, nearing = 0.0;
+    for (int i = 0; i < 4; ++i)
+    {
+        turning = std::max(turning, changedOf(&things, turned(frame, i * 0.25), turned(frame, i * 0.25 + 0.25)));
+        const auto closer = [&](int step) {
+            Frame moved = frame;
+            moved.view = frame.view * GfMatrix4d().SetTranslate(GfVec3d(0.0, 0.0, 0.03 * step));
+            return moved;
+        };
+        nearing = std::max(nearing, changedOf(&things, closer(i), closer(i + 1)));
+    }
+    check(turning < 0.021 && nearing < 0.027, "little changes as the camera turns or gets closer: " + text(turning) + ", " + text(nearing));
+    Frame lit = frame;
+    lit.settings.markLight = GfVec3d(-0.98, 1, 1);
+    const double lighting = changedOf(&things, frame, lit);
+    check(lighting < 0.0075, "or as the light moves: " + text(lighting));
+
+    double most = 0.0, least = 1.0;
+    for (int i = 0; i < 4; ++i)
+        for (const bool hasRest : {false, true})
+        {
+            Things one, two;
+            one.add(bent(i * 12.0, hasRest), flat(&one));
+            two.add(bent(i * 12.0 + 2.0, hasRest), flat(&two));
+            const double changed = changedBetween(&one, &two, frame);
+            (hasRest ? most : least) = hasRest ? std::max(most, changed) : std::min(least, changed);
+        }
+    check(most < 0.04 && most < 0.5 * least,
+          "bending changes " + text(most) + " at most, and without a rest " + text(least) + " at least");
+}
+
 // A preview has the same lines, with a tone from fewer rays.
 void testPreview()
 {
@@ -1577,7 +1657,8 @@ void testPreview()
     double most = 0.0;
     for (int i = 0; i < 4; ++i)
         most = std::max(most, changedOf(&things, turned(quick, i * 1.0), turned(quick, i * 1.0 + 1.0)));
-    check(most < 0.1, "a turn of a degree changes little there, too: " + text(most));
+    // The hairs of oil paint are as fine as a pixel.
+    check(most < (kind == SurfaceMarks::kPaint ? 0.25 : 0.1), "a turn of a degree changes little there, too: " + text(most));
     check(fileOf(&things.scene, whole) == fileOf(&things.scene, quick), "a file is the same");
 
     // Wherever it is stopped, it says so, and the next picture is whole.
@@ -1604,7 +1685,7 @@ int main(int argc, char** argv)
                                                      {"preview", testPreview}, {"dots", testDots},
                                                      {"pattern", testPattern}, {"bend", testBend},
                                                      {"strokes", testStrokes}, {"fill", testFill}, {"gap", testGap},
-                                                     {"paint", testPaint}, {"brushes", testBrushes}};
+                                                     {"paint", testPaint}, {"brushes", testBrushes}, {"calm", testCalm}};
     const auto found = argc > 1 ? cases.find(argv[1]) : cases.end();
     if (found == cases.end())
     {
@@ -1616,7 +1697,7 @@ int main(int argc, char** argv)
         kind = SurfaceMarks::kDots;
     if (of == "strokes")
         kind = SurfaceMarks::kHatching;
-    if (of == "paint" || of == "brushes")
+    if (of == "paint" || of == "brushes" || of == "calm")
         kind = SurfaceMarks::kPaint;
     found->second();
     return failures == 0 ? 0 : 1;

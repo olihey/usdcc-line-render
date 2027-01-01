@@ -1002,10 +1002,11 @@ all. The others work where the light changes, beside edges, and here and there: 
 - `npr:marks:pattern`, `tone`, `fill` and `gap` do nothing to paint. All else goes for it as for other marks: strokes are fixed to the
   object, bend with it, and go by the same light.
 - A texture counts with its mean color, so a pattern on it does not show yet.
-- While the camera moves strokes still come and go at once.
+- While the camera or the light moves, or a mesh bends, strokes stay in their places on the object. New ones grow from a dab, and others shrink
+  until they are gone. For a moving camera give the [light](#marks-on-surfaces) a direction with `npr:marks:light`, or all shadows move with it.
 - Lines lie over it. Objects that are painted without them need a style with `npr:show = false`.
 - The grain of the paper, which paint feels, begins at the corner of a picture. For one that is drawn in tiles use `npr:grain:anchor = "line"`.
-- It takes more time than other marks. The first picture above is drawn in 0.33 s at 1100 by 1100, and a scene of 283 meshes in 0.93 s at
+- It takes more time than other marks. The first picture above is drawn in 0.33 s at 1100 by 1100, and a scene of 283 meshes in 1 s at
   1600 by 588. A [preview](#preview) takes a bit less.
 
 [The plan for it](docs/paint-on-surfaces.md) says what is to come.

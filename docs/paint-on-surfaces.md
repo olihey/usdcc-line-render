@@ -1,6 +1,6 @@
 # Paint on surfaces
 
-A plan, after a trial. The first two of its [steps](#in-steps) are built, and the [README](../README.md#paint) says how to use them.
+A plan, after a trial. The first three of its [steps](#in-steps) are built, and the [README](../README.md#paint) says how to use them.
 
 Strokes of a brush that fill a surface, in the color of its material and in the light: a picture that is painted and not drawn. Smoke
 [has such strokes](../README.md#strokes-of-smoke), and [marks](marks-on-surfaces.md) have all that they need on a surface: a tone, places
@@ -34,9 +34,8 @@ done for the time yet.
 ## What is missing
 
 - **Textures in full.** A texture counts with its mean color, so a face has one color.
-- **Strokes come and go at once.** They have to grow as dots do, and keep their tone until it has clearly changed.
 - **The border of an object** is torn when the brush is wide. Small strokes along it would hold it, more or less of them as one likes.
-- **Time.** The nine shapes take 0.33 s now, and the large scene 0.93 s. The tone is found on every second pixel and guessed between them.
+- **Time.** The nine shapes take 0.33 s now, and the large scene 1 s. The tone is found on every second pixel and guessed between them.
 - **The grain of the paper** begins at the corner of each picture, for all media. So a tile of a picture has other paint than the whole.
 
 ## How to ask for it
@@ -57,9 +56,11 @@ Each is a pull request that can be used by itself.
 
 1. **Colors**, done. Materials say their color and not only how bright they are, and a stroke can have a color of its own. In the trial each
    color was a style, 3,000 of them in the large scene.
-2. **Strokes**, done. `npr:marks = "paint"` with the three brushes, the ground below, and oil without and with relief. Light strokes go over dark
-   ones, tones are continuous, and a pixel has the id of the surface that is seen there, not of the stroke that gets over its border.
-3. **Calm in motion.** Strokes that grow and hold their tone, meshes that change their shape, and a light that stays.
+2. **Strokes**, done. `npr:marks = "paint"` with the three brushes, the ground below, and oil without and with relief. Tones are
+   continuous, and a pixel has the id of the surface that is seen there, not of the stroke that gets over its border.
+3. **Calm in motion**, done. Strokes grow from a dab and shrink again, and their ends move bit by bit. Those of one brush lie over each other by
+   chance and not light over dark, as that changed all the time. Tones are continuous, so none has to be held. While a mesh bends half as many
+   places change their color as before, and a fifth to a third fewer as the camera or the light moves.
 4. **Textures in full**, looked up where each stroke begins.
 5. **Borders and time.** Small strokes along the border, the tone only where it is needed, and a preview.
 6. **Looks.** Oil, gouache and a palette of few colors in a file of styles, and pictures for the README.
