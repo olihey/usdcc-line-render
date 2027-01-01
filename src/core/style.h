@@ -244,6 +244,7 @@ struct MarkEdits
     std::optional<float> spacing;   // pixels from one to the next, as lengths of a style are
     // Across the planes that cut the lines out of the surface, in the object's own axes.
     std::optional<pxr::GfVec3f> axis;
+    std::optional<bool> isCurved;  // whether engraved lines go the way that a surface is bent, and not along those planes
     std::optional<bool> shades;  // whether it throws shadows, for whatever has marks
     std::optional<float> material;  // how much a dark material makes the tone darker, from 0 to 1
     std::optional<float> fill;  // how much of all tones is filled, from 0 to 1: with 0.4 the darkest four tenths

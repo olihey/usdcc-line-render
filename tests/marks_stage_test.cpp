@@ -5,6 +5,7 @@
 #include <pxr/imaging/hio/image.h>
 #include <pxr/usd/usd/references.h>
 #include <pxr/usd/usd/relationship.h>
+#include <pxr/usd/usdGeom/cylinder.h>
 #include <pxr/usd/usdGeom/pointInstancer.h>
 #include <pxr/usd/usdGeom/primvarsAPI.h>
 #include <pxr/usd/usdGeom/sphere.h>
@@ -230,6 +231,7 @@ void testEdits()
     };
     isIgnored(prim, "npr:marks:pattern", SdfValueTypeNames->Token, TfToken("knitted"), true);
     isIgnored(prim, "npr:marks:tone", SdfValueTypeNames->Token, TfToken("loud"), true);
+    isIgnored(prim, "npr:marks:along", SdfValueTypeNames->Token, TfToken("rails"), true);
     isIgnored(prim, "npr:marks:axis", SdfValueTypeNames->Vector3f, GfVec3f(0.0f), true);
     isIgnored(prim, "npr:marks:spacing", SdfValueTypeNames->Float, std::numeric_limits<float>::quiet_NaN(), false);
     isIgnored(prim, "npr:marks:fill", SdfValueTypeNames->Float, std::numeric_limits<float>::quiet_NaN(), false);
@@ -840,6 +842,61 @@ void testRest()
     check(text.empty(), "and none if it is said: " + text);
 }
 
+// Lines that follow the curvature, of a shape and of a mesh that is refined.
+void testCurved()
+{
+    const UsdStageRefPtr stage = newStage();
+    const UsdGeomXform world = UsdGeomXform::Define(stage, SdfPath("/World"));
+    const UsdGeomCylinder rod = UsdGeomCylinder::Define(stage, SdfPath("/World/Rod"));
+    rod.CreateAxisAttr().Set(UsdGeomTokens->x);
+    rod.CreateHeightAttr().Set(8.0);
+    rod.CreateRadiusAttr().Set(1.2);
+    UsdGeomXformCommonAPI(rod).SetTranslate(GfVec3d(0, 2, 0));
+    const UsdGeomMesh tube = UsdGeomMesh::Define(stage, SdfPath("/World/Tube"));
+    VtVec3fArray points;
+    VtIntArray counts, indices;
+    for (int j = 0; j <= 8; ++j)
+        for (int i = 0; i < 8; ++i)
+            points.push_back(GfVec3f(float(j - 4), 1.2f * float(std::cos(M_PI_4 * i)), 1.2f * float(std::sin(M_PI_4 * i))));
+    for (int j = 0; j < 8; ++j)
+        for (int i = 0; i < 8; ++i)
+        {
+            counts.push_back(4);
+            for (const int p : {8 * j + i, 8 * j + (i + 1) % 8, 8 * (j + 1) + (i + 1) % 8, 8 * (j + 1) + i})
+                indices.push_back(p);
+        }
+    tube.CreatePointsAttr().Set(points);
+    tube.CreateFaceVertexCountsAttr().Set(counts);
+    tube.CreateFaceVertexIndicesAttr().Set(indices);
+    UsdGeomXformCommonAPI(tube).SetTranslate(GfVec3d(0, -2, 0));
+    sayMarks(world.GetPrim(), "engraving");
+    Said said;
+    Viewport viewport(stage, kCamera);
+    darken(&viewport);
+    const TfToken along("npr:marks:along");
+    const Result planes = viewport.render();
+    for (UsdPrim prim : {rod.GetPrim(), tube.GetPrim()})
+    {
+        say(prim, along.GetText(), SdfValueTypeNames->Token, TfToken("curvature"));
+        const Result curved = viewport.render();
+        check(changedIn(planes, curved) > 1000, prim.GetName().GetString() + " has other lines: " + std::to_string(changedIn(planes, curved)));
+        say(prim, along.GetText(), SdfValueTypeNames->Token, TfToken("planes"));
+        check(viewport.render().color == planes.color, "and with planes the first ones again");
+        prim.RemoveProperty(along);
+    }
+    say(world.GetPrim(), along.GetText(), SdfValueTypeNames->Token, TfToken("curvature"));
+    for (const char* marks : {"hatching", "dots"})
+    {
+        sayMarks(world.GetPrim(), marks);
+        const Result curved = viewport.render();
+        world.GetPrim().RemoveProperty(along);
+        check(viewport.render().color == curved.color, std::string(marks) + " go by the planes");
+        say(world.GetPrim(), along.GetText(), SdfValueTypeNames->Token, TfToken("curvature"));
+    }
+    const std::string text = said.take();
+    check(text.empty(), "nothing was said: " + text);
+}
+
 }  // namespace
 
 int main(int argc, char** argv)
@@ -849,7 +906,7 @@ int main(int argc, char** argv)
                                                      {"instances", testInstances},     {"picking", testPicking},
                                                      {"glass", testGlass},             {"materials", testMaterials},
                                                      {"textures", testTextures},       {"rest", testRest},
-                                                     {"looks", testLooks}};
+                                                     {"looks", testLooks},             {"curved", testCurved}};
     const auto found = argc > 1 ? cases.find(argv[1]) : cases.end();
     if (found == cases.end())
     {

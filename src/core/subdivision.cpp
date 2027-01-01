@@ -716,10 +716,14 @@ void Subdivision::_measure() const
     _topology->_release();
 }
 
-MeshInput Subdivision::tessellate(int level, double tolerance) const
+MeshInput Subdivision::carry(const VtVec3fArray& values, int level, double tolerance) const
 {
     if (level == 0)
-        return _cage;
+    {
+        MeshInput result = _cage;
+        result.rest = values;
+        return result;
+    }
     if (_faceErrors.empty())
         _measure();
     const SubdivisionTopology::Level& refined = _topology->_refine(level);
@@ -770,9 +774,9 @@ MeshInput Subdivision::tessellate(int level, double tolerance) const
                        result.normals[i] = GfVec3f(0.0f);
                });
     // The surface at rest is one of its own, from the same faces.
-    if (!_cage.rest.empty() && _cage.rest.size() == _cage.points.size())
+    if (!values.empty() && values.size() == _cage.points.size())
     {
-        const std::unique_ptr<GfVec3d[]> rest = refinedPoints(refiner, level, _cage.rest);
+        const std::unique_ptr<GfVec3d[]> rest = refinedPoints(refiner, level, values);
         result.rest.resize(used.size());
         GfVec3f* const restPlaces = result.rest.data();
         findLimits(refiner, rest.get(), used.data(), used.size(),

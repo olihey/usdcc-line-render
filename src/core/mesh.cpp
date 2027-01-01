@@ -310,6 +310,23 @@ void Mesh::refine(int level, double tolerance)
     _geometry = std::make_shared<const Geometry>(_surface->tessellate(level, tolerance));
 }
 
+std::vector<float> Mesh::carried(const std::vector<float>& ofCage) const
+{
+    if (!_surface || !_surface->cage() || _level < 0)
+        return {};
+    VtVec3fArray values(ofCage.size());
+    GfVec3f* const places = values.data();
+    for (size_t i = 0; i < ofCage.size(); ++i)
+        places[i] = GfVec3f(ofCage[i], 0.0f, 0.0f);
+    // The same triangles are left out as in its own.
+    const Geometry geometry(_surface->carry(values, _level, _tolerance));
+    std::vector<float> result;
+    result.reserve(geometry.restCorners().size());
+    for (const GfVec3f& value : geometry.restCorners())
+        result.push_back(value[0]);
+    return result;
+}
+
 Geometry::Geometry(const MeshInput& input)
 {
     static std::atomic<uint64_t> versions{0};

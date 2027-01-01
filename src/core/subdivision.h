@@ -76,7 +76,9 @@ public:
     int finestLevel() const override { return _topology->_finestLevel; }
     // Level 0 is the cage itself. On all others the points lie on the surface.
     bool adapts() const override { return true; }
-    MeshInput tessellate(int level, double tolerance = 0.0) const override;
+    MeshInput tessellate(int level, double tolerance = 0.0) const override { return carry(_cage.rest, level, tolerance); }
+    const MeshInput* cage() const override { return &_cage; }
+    MeshInput carry(const pxr::VtVec3fArray& values, int level, double tolerance) const override;
     // Those that all faces around them are in one plane with: only then do they stay in it.
     MeshInput flatFaces() const override;
 

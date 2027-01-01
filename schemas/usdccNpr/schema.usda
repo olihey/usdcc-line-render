@@ -317,6 +317,11 @@ class "LineMarksAPI" (
         displayName = "Marks Axis"
         doc = "The direction across the planes that cut the lines out of a surface, in the space of the object."
     )
+    token npr:marks:along = "planes" (
+        displayName = "Marks Along"
+        allowedTokens = ["planes", "curvature"]
+        doc = "What engraved lines follow: planes that cut through the object, or the way that its surface is bent the most, as rings around a limb. Where nothing is bent they are the lines of the planes. Strokes and dots always go by the planes."
+    )
     bool npr:marks:shades = true (
         displayName = "Throws Shadows"
         doc = "Whether the prim throws shadows on what has marks. Turn it off for a sky."

@@ -307,6 +307,15 @@ foreach(case light shadow open round place odd sky parts some material)
     usdcc_npr_test_env(surface_tone.${case})
 endforeach()
 
+# Lines that follow the curvature of a surface.
+add_executable(curvature_test curvature_test.cpp)
+target_link_libraries(curvature_test PRIVATE usdcc_npr_core)
+set_target_properties(curvature_test PROPERTIES BUILD_RPATH "${USDCC_NPR_PXR_ROOT}/lib")
+foreach(case tube flat edges egg parts size odd cage cache picture)
+    add_test(NAME curvature.${case} COMMAND curvature_test ${case})
+    usdcc_npr_test_env(curvature.${case})
+endforeach()
+
 # Marks on surfaces that go by that.
 add_executable(surface_marks_test surface_marks_test.cpp)
 target_link_libraries(surface_marks_test PRIVATE usdcc_npr_core)
@@ -328,7 +337,7 @@ target_link_libraries(marks_stage_test PRIVATE usdImagingGL cameraUtil hio usdGe
 set_target_properties(marks_stage_test PROPERTIES BUILD_RPATH "${USDCC_NPR_PXR_ROOT}/lib")
 target_compile_definitions(marks_stage_test PRIVATE USDCC_NPR_STYLES_DIR="${PROJECT_SOURCE_DIR}/styles")
 add_dependencies(marks_stage_test hdUsdccNpr)
-foreach(case inheritance edits instances picking glass materials textures rest looks)
+foreach(case inheritance edits instances picking glass materials textures rest looks curved)
     add_test(NAME marks_stage.${case} COMMAND marks_stage_test ${case})
     usdcc_npr_test_env(marks_stage.${case})
 endforeach()

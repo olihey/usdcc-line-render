@@ -16,7 +16,7 @@ The first version has:
 - A tone from one light, its shadows, how open a place is, and the color of the material.
 
 It does not have marks in mirrors, behind clear surfaces or on hidden parts, lights of the stage, strokes of paint that fill a
-surface, or lines that follow the curvature. The last of these is [the step after it](#after-the-first-version).
+surface. Lines that [follow the curvature](#lines-along-the-curvature) came after it.
 
 ## What a user sees
 
@@ -54,6 +54,7 @@ In the schema `LineMarksAPI`, for any prim:
 | `npr:marks:tone` | `shadow` | With `light` marks are widest in the light: for a pale pen on a dark ground, as on a scratchboard |
 | `npr:marks:spacing` | 9 | Pixels at the [reference height](../README.md#picture-size) from one line to the next. Where it is darkest strokes are 0.62 times as far apart, and dots half as far |
 | `npr:marks:axis` | (0.28, 0.9, 0.33) | The direction across the planes that cut the lines, in the space of the object |
+| `npr:marks:along` | `planes` | `curvature` for engraved lines that [follow the form](#lines-along-the-curvature) |
 | `npr:marks:material` | 0.5 | How much a dark material makes the tone darker, from 0 for not at all to 1 |
 | `npr:marks:fill` | 0 | How much of all tones is [filled](#large-areas-of-black) with ink, from the darkest on |
 | `npr:marks:gap` | 0 | Pixels of [paper](#a-line-of-paper-between-dark-forms) around what is filled where it covers something else that is |
@@ -229,6 +230,33 @@ The large scene takes 0.70 s in place of 0.64 with it, measured one after the ot
 
 The one in front decides, so a figure can have a gap and the trees behind it none. A body has no gap in itself unless a part of it covers another one.
 
+### Lines along the curvature
+
+With `npr:marks:along = "curvature"` each corner of a triangle has a number, and a line is where that is a multiple of the step. It takes
+the place of the distance along the axis, and all that comes after is the same: the steps, how lines fade, and how wide they are.
+`src/core/curvature.cpp` finds the numbers, for each part of a mesh that hangs together and up to its sharp edges:
+
+1. How each point is bent, from how the normals change along the sides of the triangles around it. The direction in which it is bent the
+   most is that of the lines. It is sure where the two curvatures differ a lot, and not at all on a flat piece, a ball or a saddle.
+2. Directions are evened out over 0.12 of the size of the part, and the sure ones decide for the others.
+3. A line has two ends and no direction, but numbers grow to one side of it. Which side that is goes on from the surest place to its
+   neighbours, or it is the one of the axis. Both are tried and the better one stays. The first has no seams, but fails on a ring, where numbers
+   that grow all the way round would not fit together. The second has two places there where lines meet at an angle.
+4. The numbers whose slope is nearest to these directions, with a length of 1, so that lines are as far apart as planes would be.
+
+Crossed lines go the other way, by numbers of their own. Steps 2 to 4 are each a large system of equations, solved by conjugate
+gradients. Simpler ways, which go from neighbour to neighbour, get less far the finer a mesh is, and then the lines go by its triangles.
+
+Numbers go by where a mesh is at rest, and are kept for as long as it is drawn. Those of a subdivision surface come from its cage
+and are refined as its points are. So they are the same at all levels, and the head of a monkey takes 0.01 s and not 15. Cylinders, cones and
+capsules have exact rings.
+
+In steps:
+
+1. Engraved lines, the setting, and what is above. Done.
+2. Less time and a limit for very large meshes, small parts that follow what is around them, such as the balls of eyes, and a ring without seams.
+3. Hatching, a figure that moves, the row in the panel, and pictures for the README.
+
 ### What changes its shape
 
 A mesh that bends moves through the planes, and lines would swim over a figure that walks. The numbers therefore come from its
@@ -312,9 +340,7 @@ The code of the trial does not go in. It takes its settings from an environment 
 ### After the first version
 
 - **Lines that follow the curvature**, as in Hertzmann and Zorin's [Illustrating Smooth Surfaces](https://mrl.cs.nyu.edu/publications/illustrating-smooth/).
-  They follow a form better than planes do, on a face or a hand above all. It is a research step: directions have to be smoothed over the
-  mesh, and lines kept evenly apart along them. A trial comes first. If the pictures are not clearly
-  better it is not worth its price.
+  In a trial they were clearly better on limbs, cloth and the head of a monkey, and a little on a face. They are [in the works](#lines-along-the-curvature).
 - **Large areas of black.** Built, see [above](#large-areas-of-black), with a [line of paper](#a-line-of-paper-between-dark-forms) where a dark form
   lies before another one.
 - **Strokes of paint** that fill a surface, spread as the dots are.
