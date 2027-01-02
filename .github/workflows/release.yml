@@ -325,6 +325,43 @@ jobs:
           if [ "$RUNNER_OS" = Linux ]; then ulimit -c unlimited; fi
           ctest --test-dir build --output-on-failure -j 2
 
+      # Full-frame styles get their base picture from usdcc Render, and every test that needs it was skipped
+      # above. This is the one that looks for a crash. On one platform, as what it checks is the same on
+      # each, and on the CPU, which the runner has. The commit is the first that can read the scene ahead
+      # of a frame (ucr:readScene).
+      - name: Checkout usdcc-render (Linux x64)
+        if: matrix.platform == 'linux-x64'
+        uses: actions/checkout@v7
+        with:
+          repository: olihey/usdcc-render
+          ref: 7c8acaccecaafc8e997d038184072f1d0d412298
+          path: _usdcc-render
+
+      - name: Build usdcc Render (Linux x64)
+        if: matrix.platform == 'linux-x64'
+        run: |
+          cmake -S _usdcc-render -B "$RUNNER_TEMP/usdcc-render" \
+            -G Ninja \
+            -DCMAKE_BUILD_TYPE=Release \
+            -DCMAKE_PREFIX_PATH="$USD_INSTALL" \
+            -DPython3_ROOT_DIR="$PYTHON_ROOT" \
+            -DUCR_PXR_ROOT="$USD_INSTALL" \
+            -DUCR_ENABLE_OPTIX=OFF \
+            -DUCR_BUILD_CLI=OFF \
+            -DUCR_BUILD_BENCH=OFF \
+            -DBUILD_TESTING=OFF
+          cmake --build "$RUNNER_TEMP/usdcc-render" --parallel
+
+      # Not through CTest, which takes the test's "no usdcc Render" (77) for a skip: here it is a failure.
+      - name: Play a stage while usdcc Render reads it (Linux x64)
+        if: matrix.platform == 'linux-x64'
+        timeout-minutes: 5
+        env:
+          PXR_PLUGINPATH_NAME: ${{ github.workspace }}/build/plugin/usd:${{ runner.temp }}/usdcc-render/plugin/usd
+        run: |
+          ulimit -c unlimited
+          build/tests/scene_race_test --seconds 30
+
       - name: Print a backtrace of each test that crashed (Linux)
         if: failure() && runner.os == 'Linux'
         run: tools/ci/backtraces.sh /cores
