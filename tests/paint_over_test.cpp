@@ -121,12 +121,14 @@ void testSame()
     for (const int object : key.object)
         behind += object < 0;
     check(behind > 100 && behind < key.size() * 3 / 4, "and something behind them: " + std::to_string(behind));
-    const auto painting = paint(key, mottled);
+    // Kept, as the same sum may be another one in its last bit the next time.
+    std::vector<GfVec3f> painted;
+    const auto painting = paint(key, [&](int x, int y, int object) { return painted.emplace_back(mottled(x, y, object)); });
     const Image image = follow(&scene, frame, *painting);
     size_t wrong = 0;
     for (int y = 0; y < kSide; ++y)
         for (int x = 0; x < kSide; ++x)
-            wrong += at(image, x, y) != mottled(x, y, 0);
+            wrong += at(image, x, y) != painted[size_t(y) * kSide + size_t(x)];
     check(wrong == 0, "the painted frame comes back as it was painted: " + std::to_string(wrong));
     const size_t middle = size_t(kSide / 2) * kSide + kSide / 2;
     check(image.primId[middle] == 1 && image.depth[middle] < 1.0f, "a pixel has the id and the depth of what it shows");
@@ -134,6 +136,28 @@ void testSame()
     Frame preview = frame;
     preview.settings.preview = true;
     check(follow(&scene, preview, *painting).color == image.color, "a preview does, too");
+}
+
+// Beside shadows as well, whose borders go anywhere between the pixels.
+void testSameShadows()
+{
+    Scene scene;
+    place(&scene, kGround, board(5.0f, -0.6f), GfMatrix4d().SetRotate(GfRotation(GfVec3d(1, 0.3, 0), -35)));
+    place(&scene, kBall, ball(24, 0.35), movedBy(-0.13, 0.21, 0.3));
+    place(&scene, kOther, ball(16, 0.2), movedBy(0.47, -0.32, 0.1));
+    const Frame frame = frameFor(GfVec3d(0.37, 0.71, 0.9));
+    const PaintKey key = keyOf(&scene, frame);
+    std::vector<GfVec3f> painted;
+    const auto painting = paint(key, [&](int x, int y, int object) { return painted.emplace_back(mottled(x, y, object)); });
+    const Image image = follow(&scene, frame, *painting);
+    size_t wrong = 0, dark = 0;
+    for (size_t i = 0; i < key.size(); ++i)
+    {
+        wrong += at(image, int(i % kSide), int(i / kSide)) != painted[i];
+        dark += key.object[i] >= 0 && key.objects[size_t(key.object[i])].path == kGround.GetString() && key.lit[i] < 0.05f;
+    }
+    check(dark > 500, "there are shadows on the ground: " + std::to_string(dark));
+    check(wrong == 0, "what is beside them comes back as well: " + std::to_string(wrong));
 }
 
 void testFile()
@@ -341,7 +365,7 @@ void testUnknown()
 
 int main(int argc, char** argv)
 {
-    const std::map<std::string, void (*)()> tests = {{"same", testSame},       {"file", testFile},       {"follows", testFollows},
+    const std::map<std::string, void (*)()> tests = {{"same", testSame},       {"still_shadows", testSameShadows}, {"file", testFile},       {"follows", testFollows},
                                                      {"bends", testBends},     {"shadows", testShadows}, {"unknown", testUnknown}};
     const auto test = tests.find(argc > 1 ? argv[1] : "");
     if (test == tests.end())

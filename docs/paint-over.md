@@ -15,7 +15,8 @@ Someone paints over one frame of a shot, in any program, and the other frames fo
 4. **Borders.** The pixels where two objects meet show some of both, and lines and strokes go over the border. So no paint is taken from
    three pixels beside something that is before it. Close to such a gap the paint beside it goes on as in a mirror.
 5. **What the painted frame does not show** gets patches from elsewhere on the same object, with paint for the same light and a surface that faces
-   about the same way. They are fixed to the object, and their borders are torn. What is painted only once, such as a flower in a meadow, is avoided.
+   about the same way. They are fixed to the object, and their borders are torn. Where the painted frame
+   shows the object from closer by they are smaller, or there would not be enough paint for one. What is painted only once, such as a flower in a meadow, is avoided.
 6. **Light.** Where a shadow gets to there are patches from a shadow, and where one has been from the light. Strokes go over the border of a shadow,
    so the paint up to nine pixels beside one that is gone is replaced as well.
 7. **Behind everything** the painting goes by the direction from the camera. Where an object was before it, it goes on as in a mirror.

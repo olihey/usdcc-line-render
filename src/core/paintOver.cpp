@@ -51,10 +51,12 @@ constexpr int kLightReach = 2;
 // How far strokes go beyond the border of a shadow.
 constexpr int kBesideShadow = 9;
 // The size of a patch, how uneven its border is as a part of that, and how many places of an object it is chosen from.
-constexpr float kPatch = 26.0f, kTorn = 0.35f;
+constexpr float kPatch = 42.0f, kTorn = 0.35f;
 constexpr int kChoices = 1500;
 // How many places along each side of a patch say whether it shows something that is not all over the object.
-constexpr int kLooks = 9;
+constexpr int kLooks = 13;
+// From here on the color of a place is another one than that of the object, and not only another stroke.
+constexpr float kOdd = 0.3f;
 // Pixels of the picture that are drawn together, and how many places along each side of one are looked up.
 constexpr int kTile = 32, kFine = 3;
 
@@ -246,10 +248,10 @@ private:
 
     const GfVec3f& _placeOf(size_t i) const { return _key->place[size_t(_pixels[i])]; }
 
-    void _try(size_t i, const GfVec3f& place, const GfVec3f& normal, int* found, float* most) const
+    void _compare(size_t i, const GfVec3f& place, const GfVec3f& normal, int* found, float* most) const
     {
         const float distance = (_placeOf(i) - place).GetLengthSq();
-        if (distance < *most && GfDot(_key->normal[size_t(_pixels[i])], normal) > 0.2f)
+        if (distance < *most && (normal == GfVec3f(0.0f) || GfDot(_key->normal[size_t(_pixels[i])], normal) > 0.2f))
         {
             *most = distance;
             *found = _pixels[i];
@@ -261,7 +263,7 @@ private:
         if (end - begin <= kLeaf)
         {
             for (size_t i = begin; i < end; ++i)
-                _try(i, place, normal, found, most);
+                _compare(i, place, normal, found, most);
             return;
         }
         const size_t middle = begin + (end - begin) / 2;
@@ -269,7 +271,7 @@ private:
         const float off = place[axis] - _placeOf(middle)[axis];
         const bool isLow = off < 0.0f;
         _search(isLow ? begin : middle + 1, isLow ? middle : end, place, normal, found, most);
-        _try(middle, place, normal, found, most);
+        _compare(middle, place, normal, found, most);
         if (off * off < *most)
             _search(isLow ? middle + 1 : begin, isLow ? end : middle, place, normal, found, most);
     }
@@ -357,6 +359,9 @@ public:
         return border >= 0 && std::abs(litBeside(_key.place[size_t(border)] - spot.place) - _key.lit[size_t(border)]) > kOtherLight;
     }
 
+    // The pixel at the border of a shadow that one is beside, or -1.
+    int shadowBeside(size_t pixel) const { return _shadows[pixel]; }
+
     // The patches that have been chosen so far, by one thread.
     using Patches = std::unordered_map<uint64_t, int>;
 
@@ -372,7 +377,12 @@ public:
             const Steps there = _stepsAt(nearest);
             const float pixel = there.isSet ? there.longest() : own.usual;
             const bool isStretched = there.isSet && steps.isSet && there.stretch() > kMostStretched * steps.stretch();
-            if (!isStretched && distance <= kMirrored * pixel)
+            // The border of what goes on as in a mirror is uneven, too.
+            const auto reach = [&] {
+                const GfVec3d rough = GfVec3d(spot.place) / double(0.3f * kPatch * _stepFor(own, spot.place));
+                return kMirrored * std::clamp(0.65f + 0.7f * float(noise(rough, 29u)), 0.3f, 1.0f);
+            };
+            if (!isStretched && (distance <= kSamePlace * pixel || distance <= reach() * pixel))
             {
                 nearest = _inLight(nearest, spot);
                 if (nearest >= 0 && !isLeft(size_t(nearest), spot, litBeside))
@@ -421,6 +431,8 @@ private:
         float usual = 0.0f;        // how long a step to the next pixel is in most places
         std::vector<int> choices;  // for patches
         std::vector<float> odd;    // how much each of those shows that is not all over the object
+        std::vector<float> steps;  // how long a step to the next pixel is at each of them
+        PlaceTree rough;           // of them alone
         float size = 0.0f;
     };
 
@@ -557,6 +569,12 @@ private:
                 // One pixel says nothing of how large it is.
                 if (!(object.usual > 0.0f))
                     object.usual = std::max(object.size, 1e-6f);
+                for (const int pixel : object.choices)
+                {
+                    const Steps steps = _stepsAt(pixel);
+                    object.steps.push_back(steps.isSet ? std::max(steps.longest(), 1e-3f * object.usual) : object.usual);
+                }
+                object.rough.build(_key, object.choices);
                 _findOdd(&object);
                 object.tree.build(_key, std::move(own));
             }
@@ -719,11 +737,26 @@ private:
         return all > 1e-3f ? sum / all : this->at(size_t(pixel));
     }
 
+    // How long a step to the next pixel is for the patches at a place: shorter where the painted frame shows the object from
+    // close by, as there are more pixels to each part of it. It goes by halves, which do not depend on the frame that is drawn.
+    float _stepFor(const Object& own, const GfVec3f& place) const
+    {
+        float most = std::numeric_limits<float>::max();
+        const int nearest = own.rough.nearest(place, GfVec3f(0.0f), &most);
+        if (nearest < 0)
+            return own.usual;
+        const Steps steps = _stepsAt(nearest);
+        if (!steps.isSet)
+            return own.usual;
+        const float level = std::log2(std::max(steps.longest(), 1e-6f * own.usual) / own.usual);
+        return own.usual * std::exp2(std::clamp(std::round(level), -4.0f, 0.0f));
+    }
+
     // Paint from elsewhere on the object, in patches that stay where they are on it.
     GfVec4f _patchAt(int object, const Spot& spot, Patches* patches) const
     {
         const Object& own = _objects[size_t(object)];
-        const float cell = kPatch * own.usual;
+        const float step = _stepFor(own, spot.place), cell = kPatch * step;
         GfVec3d place = GfVec3d(spot.place) / double(cell);
         const GfVec3d rough = place * 3.0;
         for (int k = 0; k < 3; ++k)
@@ -738,7 +771,7 @@ private:
         for (int i = 0; i < 27; ++i)
         {
             const int64_t at[3] = {base[0] + i % 3 - 1, base[1] + i / 3 % 3 - 1, base[2] + i / 9 - 1};
-            uint32_t hash = 0x51ed270bu + uint32_t(object);
+            uint32_t hash = 0x51ed270bu + uint32_t(object) + 0x10001u * uint32_t(std::lround(std::log2(own.usual / step)));
             for (const int64_t one : at)
                 hash = scramble(hash ^ uint32_t(one)) + 0x9e3779b9u;
             const auto chance = [&](uint32_t what) { return double(scramble(hash + what) >> 8) / double(1 << 24); };
@@ -758,7 +791,7 @@ private:
                               part(spot.normal[1], 3) << 4 | part(spot.normal[2], 3) << 2 | uint64_t(light);
         const auto [chosen, isNew] = patches->emplace(name, -1);
         if (isNew)
-            chosen->second = _choose(own, GfVec3f(middle * double(cell)), spot.normal, float(light) / 3.0f, id);
+            chosen->second = _choose(own, GfVec3f(middle * double(cell)), spot.normal, float(light) / 3.0f, step, id);
         const int from = chosen->second;
         if (from < 0)
             return GfVec4f(0.0f);
@@ -784,19 +817,23 @@ private:
         return _sample(from, off, _key.object[size_t(from)]);
     }
 
-    int _choose(const Object& own, const GfVec3f& middle, const GfVec3f& normal, float light, uint32_t id) const
+    int _choose(const Object& own, const GfVec3f& middle, const GfVec3f& normal, float light, float step,
+                uint32_t id) const
     {
         int found = -1;
         float least = std::numeric_limits<float>::max();
         for (size_t i = 0; i < own.choices.size(); ++i)
         {
             const int pixel = own.choices[i];
-            const float room = float(_room[size_t(pixel)]) / (0.6f * kPatch);
-            const float cost = 3.0f * own.odd[i] + 8.0f * std::abs(_key.lit[size_t(pixel)] - light) +
-                               0.8f * (1.0f - GfDot(_key.normal[size_t(pixel)], normal)) + 1.2f * std::max(1.0f - room, 0.0f) +
+            // As a part of what a patch needs there, and how much larger its pixels would be than those around it.
+            const float room = float(_room[size_t(pixel)]) * own.steps[i] / (0.75f * kPatch * step);
+            const float coarse = std::max(std::log2(own.steps[i] / step), 0.0f);
+            const float cost = 3.0f * own.odd[i] + 12.0f * std::max(own.odd[i] - kOdd, 0.0f) + 8.0f * std::abs(_key.lit[size_t(pixel)] - light) +
+                               0.8f * (1.0f - GfDot(_key.normal[size_t(pixel)], normal)) + 1.6f * std::max(1.0f - room, 0.0f) +
+                               0.5f * coarse +
                                0.8f * (_key.place[size_t(pixel)] - middle).GetLength() / std::max(own.size, 1e-20f) +
                                // So that patches beside each other are not the same.
-                               0.35f * float(scramble(id ^ uint32_t(pixel) * 0x9e3779b9u) >> 8) / float(1 << 24);
+                               1.2f * float(scramble(id ^ uint32_t(pixel) * 0x9e3779b9u) >> 8) / float(1 << 24);
             if (cost < least)
             {
                 least = cost;
@@ -1103,6 +1140,16 @@ bool layPainting(const Scene& scene, const Frame& frame, const Painting& paintin
         const auto litFrom = [&](const GfVec2d& place, const Spot& spot) {
             return [&, place](const GfVec3f& way) { return eye.litBeside(place, spot, way, *scaleOf(spot.instance)); };
         };
+        // Whether the shadow beside a pixel is where it was. Its border is looked up at the very pixel the key has it from: a place
+        // that is worked out again is a bit off, which is enough to be on the other side.
+        const auto hasShadow = [&](size_t pixel, const Spot& spot, const GfVec2d& place) {
+            const int border = painting.shadowBeside(pixel);
+            if (border < 0)
+                return true;
+            const Spot there = eye.look(GfVec2d(border % frame.width + 0.5, border / frame.width + 0.5), scaleOf);
+            return (isKnown(there) && painting.isSame(size_t(border), numberOf(there), there)) ||
+                   !painting.isLeft(pixel, spot, litFrom(place, spot));
+        };
         // Of the pixels of the tile and those around it, whether they show what they did.
         const int across = right - left + 2;
         std::vector<char> isSame(size_t(across) * size_t(top - low + 2), 0);
@@ -1114,7 +1161,7 @@ bool layPainting(const Scene& scene, const Frame& frame, const Painting& paintin
                 const size_t pixel = isIn ? size_t(y) * size_t(frame.width) + size_t(x) : 0;
                 isSame[size_t(y - low + 1) * size_t(across) + size_t(x - left + 1)] =
                     !isIn || (isKnown(spot) && painting.isSame(pixel, numberOf(spot), spot) &&
-                              (spot.instance < 0 || !painting.isLeft(pixel, spot, litFrom(GfVec2d(x + 0.5, y + 0.5), spot))));
+                              (spot.instance < 0 || hasShadow(pixel, spot, GfVec2d(x + 0.5, y + 0.5))));
             }
         const auto isStill = [&](int x, int y) {
             for (int dy = 0; dy <= 2; ++dy)
