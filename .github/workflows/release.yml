@@ -260,6 +260,63 @@ jobs:
           if [ "$RUNNER_OS" = macOS ]; then ln -sf "$PYTHON_ROOT"/lib/libpython3.*.dylib "$RUNNER_TEMP/deps/usd/lib/"; fi
           echo "USD_INSTALL=$RUNNER_TEMP/deps/usd" >> "$GITHUB_ENV"
 
+      # Full-frame styles on NVIDIA GPUs need NVRTC and CUDA's headers to build. The plugin loads the driver itself
+      # when it runs, and there is none here: the tests on CUDA are skipped. NVIDIA's redistributable archives, checked
+      # against NVIDIA's manifest, without the static libraries; the same as in olihey/usdcc-render.
+      - name: Cache CUDA
+        if: matrix.platform == 'win64' || matrix.platform == 'linux-x64'
+        id: cuda-cache
+        uses: actions/cache@v6
+        with:
+          path: ${{ runner.temp }}/cuda
+          key: cuda-12.8.1-nvcc-cudart-nvrtc-cccl-${{ matrix.platform }}-1
+
+      - name: Fetch CUDA (Windows x64)
+        if: matrix.platform == 'win64' && steps.cuda-cache.outputs.cache-hit != 'true'
+        shell: pwsh
+        run: |
+          $base = 'https://developer.download.nvidia.com/compute/cuda/redist'
+          $manifest = Invoke-RestMethod "$base/redistrib_12.8.1.json"
+          $cuda = "$env:RUNNER_TEMP\cuda"
+          foreach ($name in 'cuda_nvcc', 'cuda_cudart', 'cuda_nvrtc', 'cuda_cccl') {
+            $entry = $manifest.$name.'windows-x86_64'
+            $zip = "$env:RUNNER_TEMP\$name.zip"
+            Invoke-WebRequest "$base/$($entry.relative_path)" -OutFile $zip
+            if ((Get-FileHash $zip -Algorithm SHA256).Hash -ne $entry.sha256) { throw "$name does not match NVIDIA's manifest" }
+            7z x $zip "-o$env:RUNNER_TEMP\$name" | Select-Object -Last 1
+            if ($LASTEXITCODE) { throw "unzipping $name failed" }
+            $root = (Get-ChildItem "$env:RUNNER_TEMP\$name" -Directory | Select-Object -First 1).FullName
+            New-Item -ItemType Directory -Force $cuda | Out-Null
+            Copy-Item "$root\*" $cuda -Recurse -Force
+            Remove-Item -Recurse -Force $zip, "$env:RUNNER_TEMP\$name"
+          }
+          Get-ChildItem "$cuda\lib\x64" -Filter '*static*' | Remove-Item -Force
+
+      - name: Fetch CUDA (Linux x64)
+        if: matrix.platform == 'linux-x64' && steps.cuda-cache.outputs.cache-hit != 'true'
+        run: |
+          base=https://developer.download.nvidia.com/compute/cuda/redist
+          curl -fsSL --retry 3 "$base/redistrib_12.8.1.json" -o "$RUNNER_TEMP/cuda.json"
+          mkdir -p "$RUNNER_TEMP/cuda"
+          for name in cuda_nvcc cuda_cudart cuda_nvrtc cuda_cccl; do
+            entry=$(jq -r --arg name "$name" '.[$name]["linux-x86_64"] | "\(.sha256) \(.relative_path)"' "$RUNNER_TEMP/cuda.json")
+            curl -fsSL --retry 3 "$base/${entry#* }" -o "$RUNNER_TEMP/$name.tar.xz"
+            echo "${entry%% *}  $RUNNER_TEMP/$name.tar.xz" | sha256sum -c -
+            tar -xJf "$RUNNER_TEMP/$name.tar.xz" -C "$RUNNER_TEMP/cuda" --strip-components=1
+            rm "$RUNNER_TEMP/$name.tar.xz"
+          done
+          rm -f "$RUNNER_TEMP"/cuda/lib/*static*
+
+      - name: Point the build at CUDA (Windows x64)
+        if: matrix.platform == 'win64'
+        shell: pwsh
+        run: '"CUDAToolkit_ROOT=$env:RUNNER_TEMP\cuda" | Add-Content $env:GITHUB_ENV'
+
+      - name: Point the build at CUDA (Linux x64)
+        if: matrix.platform == 'linux-x64'
+        run: echo "CUDAToolkit_ROOT=$RUNNER_TEMP/cuda" >> "$GITHUB_ENV"
+
+      # Where there has to be a CUDA backend, one that cannot be built is an error.
       - name: Configure and build
         if: runner.os != 'Windows'
         run: |
@@ -269,6 +326,7 @@ jobs:
             -DCMAKE_CXX_FLAGS="${{ runner.os == 'Linux' && '-g' || '' }}" \
             -DCMAKE_PREFIX_PATH="$USD_INSTALL" \
             -DPython3_ROOT_DIR="$PYTHON_ROOT" \
+            -DUSDCC_NPR_ENABLE_CUDA=${{ matrix.platform == 'linux-x64' && 'ON' || 'OFF' }} \
             -DUSDCC_NPR_PXR_ROOT="$USD_INSTALL"
           cmake --build build --parallel
           cmake --install build --prefix "$RUNNER_TEMP/install"
@@ -284,6 +342,7 @@ jobs:
             -DCMAKE_BUILD_TYPE=Release `
             "-DCMAKE_PREFIX_PATH=$env:USD_INSTALL" `
             "-DPython3_ROOT_DIR=$env:PYTHON_ROOT" `
+            -DUSDCC_NPR_ENABLE_CUDA=${{ matrix.platform == 'win64' && 'ON' || 'OFF' }} `
             "-DUSDCC_NPR_PXR_ROOT=$env:USD_INSTALL"
           if ($LASTEXITCODE) { throw 'configure failed' }
           # Past the first error: a run shows them all.
@@ -379,6 +438,9 @@ jobs:
           foreach ($file in 'hdUsdccNpr.dll', 'hdUsdccNpr\resources\plugInfo.json', 'hdUsdccNpr\resources\rendererHints.json', 'hdUsdccNpr\resources\styles\ink.usda', 'usdccNpr\resources\generatedSchema.usda', 'usdccSmear.dll', 'usdccSmear\resources\plugInfo.json') {
             if (-not (Test-Path "$plugin\$file")) { throw "The install has no $file" }
           }
+          if ('${{ matrix.platform }}' -eq 'win64' -and -not (Test-Path "$plugin\hdUsdccNpr\resources\usdcc_npr_style.ptx")) {
+            throw 'The install has no CUDA kernels'
+          }
           foreach ($file in 'usdcc-plugin.json', 'python\usdcc_line_styles\__init__.py') {
             if (-not (Test-Path "$env:RUNNER_TEMP\install\plugin\usdcc\line_styles\$file")) { throw "The install has no $file" }
           }
@@ -403,6 +465,9 @@ jobs:
           test -f "$RUNNER_TEMP/install/plugin/usd/hdUsdccNpr/resources/rendererHints.json"
           test -f "$RUNNER_TEMP/install/plugin/usd/hdUsdccNpr/resources/styles/ink.usda"
           test -f "$RUNNER_TEMP/install/plugin/usd/hdUsdccNpr/resources/styles/pencil.usda"
+          if [ "${{ matrix.platform }}" = linux-x64 ]; then
+            test -f "$RUNNER_TEMP/install/plugin/usd/hdUsdccNpr/resources/usdcc_npr_style.ptx"
+          fi
           test -f "$RUNNER_TEMP/install/plugin/usd/usdccNpr/resources/generatedSchema.usda"
           test -f "$RUNNER_TEMP/install/plugin/usdcc/line_styles/usdcc-plugin.json"
           test -f "$RUNNER_TEMP/install/plugin/usdcc/line_styles/python/usdcc_line_styles/__init__.py"

@@ -54,6 +54,8 @@ find_path(USDCC_NPR_EMBREE_INCLUDE embree4/rtcore.h HINTS "${USDCC_NPR_PXR_ROOT}
 find_library(USDCC_NPR_EMBREE_LIBRARY embree4 HINTS "${USDCC_NPR_PXR_ROOT}/lib" REQUIRED)
 message(STATUS "usdcc-npr-render: Embree from ${USDCC_NPR_EMBREE_LIBRARY}")
 
+include(cmake/UsdccNprCuda.cmake)
+
 include(CTest)
 
 # Plugins are laid out as USD expects, in the build tree and in the install tree alike:

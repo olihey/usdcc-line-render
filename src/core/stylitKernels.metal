@@ -1,7 +1,7 @@
 // Illumination-Guided Example-Based Stylization (StyLit / Fišer et al. SIGGRAPH 2016 +
 // EbSynth / Jamriška et al. SIGGRAPH 2019 GPU checkerboard PatchMatch with occurrence/uniformity
 // penalty, error-weighted 5x5 patch voting, and OKLab scene color preservation).
-// styleCpu.cpp compiles this file as C++, and has what it needs from metalOnCpu.h.
+// styleKernelsAsCpp.h makes this C++ for the CPU and for CUDA, with what it needs from metalAsCpp.h.
 #ifdef __METAL_VERSION__
 #include <metal_stdlib>
 using namespace metal;

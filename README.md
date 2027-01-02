@@ -44,7 +44,7 @@ seven have [marks on surfaces](#marks-on-surfaces), four [paint](#paint) them, a
 - [Watercolor](#watercolor) that flows before it dries: dark borders, pigment in the hollows of the paper, and
   colors that run into each other, with three styles, and two for ink washes and sumi-e.
 - [An airbrush and a spray can](#airbrush), with soft borders and drops.
-- [Full-frame styles](#full-frame-styles) (opt-in, on Metal or the CPU): 13 styles (`watercolor`, `painterly`, `comic`,
+- [Full-frame styles](#full-frame-styles) (opt-in, on Metal, CUDA or the CPU): 13 styles (`watercolor`, `painterly`, `comic`,
   `cel`, `ligneClaire`, `gouache`, `oil`, `sumie`, `hatching`, `woodblock`, `pastel`, `pixel`, `stylit`) driven at
   runtime by `usdcc Render` (`hdUcr`) G-buffers and Light Path Expressions, composited under usdcc NPR's lines.
 - [Volumes](#volumes) from OpenVDB files: smoke as outlines, or painted in a few flat tones or with strokes that go with it.
@@ -441,7 +441,7 @@ has the overhang of the render settings.
 
 - **Interactive viewport:** Renders a fast half-resolution 1-spp stylized preview first, then refines progressively to
   `npr:style:baseSamples`. Base buffers and lines are cached independently so adjusting look sliders re-runs only the
-  style: a few milliseconds on Metal, and longer on the CPU (see below).
+  style: a few milliseconds on a GPU, and longer on the CPU (see below).
 - **While something moves:** A viewport that plays an animation or turns the camera asks for the next frame before
   the last one is whole. That one then ends with what it has: the preview, or the samples so far, and its lines only
   if they are there already. So every frame that is begun is shown, and the whole picture comes when the viewport
@@ -458,12 +458,19 @@ has the overhang of the render settings.
   It has to be one that knows the command `ucr:readScene`, with which the scene is read on the application's thread
   before each frame. An older one reads it while it renders: that works, with a warning, but a scene that changes or
   plays meanwhile can crash the application.
-- **Where the styles are made:** On macOS with Metal, and everywhere else on the CPU, whatever `usdcc Render` itself
-  runs on. Both have the same kernels ([styleKernels.metal](src/core/styleKernels.metal) and
-  [stylitKernels.metal](src/core/stylitKernels.metal)), which the CPU has as C++, and the same order of them
-  ([styleProgram.cpp](src/core/styleProgram.cpp)). The environment variable `USDCC_NPR_STYLE_BACKEND` (`auto`, `metal`
-  or `cpu`) chooses one. At 1920x1080 a CPU with 32 threads takes 0.02 to 0.15 seconds for most styles, 0.8 for
-  `painterly`, 1.1 for `oil` and 1.9 for `stylit`.
+- **Where the styles are made:** With Metal on macOS, with CUDA on an NVIDIA GPU (Turing or newer, and a driver for the
+  CUDA version of the build or a later one), and everywhere else on the CPU, whatever `usdcc Render` itself runs on. All
+  have the same kernels ([styleKernels.metal](src/core/styleKernels.metal) and
+  [stylitKernels.metal](src/core/stylitKernels.metal)), which CUDA and the CPU have as C++, and the same order of them
+  ([styleProgram.cpp](src/core/styleProgram.cpp)). The environment variable `USDCC_NPR_STYLE_BACKEND` (`auto`, `metal`,
+  `cuda` or `cpu`) chooses one. Times for a new base render at 1920x1080:
+
+  | Style | RTX 4090 | CPU, 32 threads |
+  |---|---|---|
+  | Most | 11 to 21 ms | 20 to 150 ms |
+  | `painterly` | 24 ms | 0.8 s |
+  | `oil` | 26 ms | 1.1 s |
+  | `stylit` | 150 ms | 1.9 s |
 
 ## Coarse meshes
 
@@ -2035,6 +2042,9 @@ resolution or a small tolerance.
 Needs CMake 3.24, OpenUSD 26.11 or later with imaging, and Embree 4. `USDCC_NPR_PXR_ROOT` is the folder
 that holds `pxrConfig.cmake`. If that OpenUSD was built with `--openvdb`, the renderer draws [volumes](#volumes).
 
+On x64 Windows and Linux, full-frame styles are also built for NVIDIA GPUs where CMake finds the CUDA toolkit and Python 3.
+`USDCC_NPR_ENABLE_CUDA` says so by hand, and `CUDAToolkit_ROOT` is the toolkit's folder. Running them takes only the driver.
+
 ```bash
 cmake -S . -B build -G Ninja -DUSDCC_NPR_PXR_ROOT=$HOME/deps/usd-26.11
 ```
@@ -2049,7 +2059,8 @@ ctest --test-dir build -j 4 --output-on-failure
 
 [CI](.github/workflows/release.yml) builds and tests every pull request on macOS arm64, and on Windows
 and Linux on x64 and arm64, against the OpenUSD that [usdcc](https://github.com/olihey/usdcc) pins. Off
-macOS the tests run without a graphics device, and picking is not tested. The macOS build runs on
+macOS the tests run without a graphics device, and picking is not tested. On x64 the CUDA kernels are built too, but
+there is no GPU to test them on. The macOS build runs on
 `macos-26`, or on the runner the repository variable `MACOS_RUNNER` names, such as a self-hosted Mac,
 except for pull requests from forks.
 

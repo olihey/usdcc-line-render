@@ -7,6 +7,7 @@
 
 #include <algorithm>
 #include <array>
+#include <cstring>
 #include <fstream>
 #include <memory>
 #include <mutex>
@@ -81,7 +82,8 @@ class MetalBuffer : public DeviceBuffer
 {
 public:
     explicit MetalBuffer(id<MTLBuffer> buffer) : _buffer(buffer) {}
-    void* data() const override { return [_buffer contents]; }
+    void write(const void* from, size_t bytes) override { std::memcpy([_buffer contents], from, bytes); }
+    void read(void* to, size_t bytes) const override { std::memcpy(to, [_buffer contents], bytes); }
     id<MTLBuffer> get() const { return _buffer; }
 
 private:

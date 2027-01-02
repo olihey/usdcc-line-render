@@ -1,7 +1,7 @@
 #include "core/styleCpu.h"
 
-#include "core/metalOnCpu.h"
 #include "core/styleDevice.h"
+#include "core/styleKernelsAsCpp.h"
 #include "core/styleProgram.h"
 #include "core/styleUniforms.h"
 
@@ -13,27 +13,6 @@
 #include <memory>
 #include <tuple>
 #include <utility>
-
-// The kernels as C++. They are in the namespace of the functions in metalOnCpu.h, so that none of the C library's
-// takes the place of one.
-#define kernel static
-#define device
-#define constant const
-#define thread
-#define buffer(index)
-#define thread_position_in_grid
-namespace usdcc_npr {
-namespace kernels {
-#include "core/styleKernels.metal"
-#include "core/stylitKernels.metal"
-}  // namespace kernels
-}  // namespace usdcc_npr
-#undef kernel
-#undef device
-#undef constant
-#undef thread
-#undef buffer
-#undef thread_position_in_grid
 
 using namespace pxr;
 
@@ -52,7 +31,9 @@ class CpuBuffer : public DeviceBuffer
 {
 public:
     explicit CpuBuffer(size_t bytes) : _blocks(new Block[(bytes + sizeof(Block) - 1) / sizeof(Block)]()) {}
-    void* data() const override { return _blocks.get(); }
+    void* data() const { return _blocks.get(); }
+    void write(const void* from, size_t bytes) override { std::memcpy(data(), from, bytes); }
+    void read(void* to, size_t bytes) const override { std::memcpy(to, data(), bytes); }
 
 private:
     struct alignas(16) Block
@@ -64,7 +45,7 @@ private:
 
 void* addressOf(const KernelArgument& argument)
 {
-    return argument.buffer ? argument.buffer->data() : const_cast<void*>(argument.bytes);
+    return argument.buffer ? static_cast<const CpuBuffer*>(argument.buffer)->data() : const_cast<void*>(argument.bytes);
 }
 
 // An argument as the kernel has it: a pointer to a buffer, or a reference to a value.
@@ -159,7 +140,7 @@ public:
     {
         _cancelled = {};
         if (_isStopped)
-            *error = "Cancelled";
+            *error = kCancelled;
         return !_isStopped;
     }
 
