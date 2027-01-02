@@ -202,6 +202,13 @@ TF_DECLARE_PUBLIC_TOKENS(HdUsdccNprStrandsTokens, HDUSDCCNPR_STRANDS_TOKENS);
     ((furSpacing, "fur:spacing"))       \
     ((furShadow, "fur:shadow"))         \
     ((furSkin, "fur:skin"))             \
+    ((furCover, "fur:cover"))           \
+    ((furWidth, "fur:width"))           \
+    ((furWidest, "fur:widest"))         \
+    ((furVariety, "fur:variety"))       \
+    ((furShade, "fur:shade"))           \
+    ((furShadeSoft, "fur:shade:soft"))  \
+    ((furOverlap, "fur:overlap"))       \
     (tufts)
 
 TF_DECLARE_PUBLIC_TOKENS(HdUsdccNprFurTokens, HDUSDCCNPR_FUR_TOKENS);

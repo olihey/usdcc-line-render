@@ -2,6 +2,7 @@
 
 #include "core/hair.h"
 #include "core/noise.h"
+#include "core/paint.h"
 
 #include <pxr/base/gf/matrix3d.h>
 #include <pxr/base/gf/vec2d.h>
@@ -12,6 +13,7 @@
 #include <array>
 #include <atomic>
 #include <cmath>
+#include <map>
 #include <optional>
 
 using namespace pxr;
@@ -36,8 +38,32 @@ constexpr double kAlong = 0.3;
 constexpr double kOff = 0.02;
 // A grid that looks along a surface more than this has nearly no places on it.
 constexpr double kLeastShare = 1e-3;
+// Painted fur: how much of its length times its width a stroke covers, and how far to the side a skin still counts.
+constexpr double kLeaf = 0.7, kSide = 0.35;
+// A painted stroke is not narrower than this part of its length.
+constexpr double kNarrowest = 0.02;
+// How much lighter the lighter strokes are, which part of all they are, and how much the light of one differs from the
+// next.
+constexpr double kBrighter = 0.12, kBright = 0.1, kToneVariety = 0.08;
+// Pixels, as lengths of a style are. A painted stroke is at least this long, and the hairs of its brush are as fine as
+// those of one that is this wide.
+constexpr double kLeastPaint = 16.0, kBrush = 10.0;
+// A painted stroke has its full size where this part more of them are wanted than it needs.
+constexpr double kGrow = 0.35;
+// The pieces of a painted stroke, each of which is laid in its own turn, and the rays that look for what is around a
+// place, for its light.
+constexpr size_t kCuts = 3;
+constexpr int kSkyRays = 8;
+// Painted fur is an area over the marks of surfaces, whose orders are less than 0: see surfaceMarks.cpp.
+constexpr int kPaintOrder = 0;
 // The finest grid, for what is much too large or too close: its lines are 2 to the power of it to a unit.
 constexpr int kFinest = 40;
+
+double smoothStep(double from, double to, double x)
+{
+    const double t = std::clamp((x - from) / (to - from), 0.0, 1.0);
+    return t * t * (3.0 - 2.0 * t);
+}
 
 // Which way a place on a triangle is seen: numbers that change evenly over it, by two of the axes.
 struct Even
@@ -63,6 +89,18 @@ struct Skin
     GfMatrix4d normals{1.0}, fromWorld{1.0};
     uint32_t key = 0;  // its own, so that two of the same mesh do not look alike
     int coarsest = 0;  // the first grid, whose lines are about as far apart as the mesh is large
+    bool isPainted = false;
+    double least = 0.0;    // pixels of this picture: a painted stroke is at least this long
+    double cover = 0.0;    // how many painted strokes lie over a place
+    double wide = 0.0;     // how wide a painted stroke is, as a part of its length
+    double widest = 0.0;   // and at most, in the world, where that is more than the least one is
+    double densest = 0.0;  // no pixel of a painted skin has more places than this
+    std::optional<GfVec3f> pigment;  // the color of the paint, if it is not that of the skin
+    bool hasMixColor = false;        // whether its style says what else is on the brush
+    double variety = 1.0;  // how much the color of one painted stroke differs from the next, against what it does alone
+    double shade = 1.0;    // how dark the shadow is that something throws on painted fur
+    double soft = 1.0;     // and how many times the size of a stroke the skin is that says how dark it is
+    double clear = 0.0;    // the part of half its width that something in front of a painted stroke must leave free
 };
 
 // Where a tuft is, and what is known of the fur there. In the world.
@@ -75,6 +113,10 @@ struct Place
     double pixels = 1.0;  // how many a length of 1 is there
     int face = 0;
     uint32_t key = 0;
+    // Of painted fur: how much of its size it has, the color of the skin, and how light it is there.
+    double grown = 1.0;
+    GfVec3f color{1.0f};
+    double light = 1.0;
 };
 
 // Finds the places on one triangle of a skin.
@@ -206,6 +248,11 @@ private:
     // How many places a unit of the surface has at most, so far away.
     double _mostAt(double distance) const
     {
+        if (_skin.isPainted)
+        {
+            const double pixels = _hairs.camera().pixelsAt(std::max(distance, 1e-12));
+            return _stretch * pixels * pixels * _skin.densest;
+        }
         return _hairs.most(_stretch, std::max(distance, 1e-12), _skin.spacing) * HairDrawer::mostPart(_skin.shadow);
     }
 
@@ -283,7 +330,7 @@ private:
         if (!seen.isInside)
             return;
         const double most = _hairs.most(_stretch, seen.distance, _skin.spacing);
-        if (wanted >= most * HairDrawer::mostPart(_skin.shadow))
+        if (wanted >= (_skin.isPainted ? _mostAt(seen.distance) : most * HairDrawer::mostPart(_skin.shadow)))
             return;
         const Instance& instance = *_skin.instance;
         const Mesh& mesh = *instance.mesh;
@@ -298,11 +345,38 @@ private:
             return;
         place.normal = mixed(_normals).GetNormalized();
         double facing = 0.0;
+        GfVec2d size(0.0);  // of a painted stroke, in the world: how long and how wide
         const Faces faces{{_skin.number, _skin.number}, {int(_triangle), -1}};
-        if (!(wanted < most * _hairs.part(place.root, place.normal, faces, _skin.shadow, _skin.rest, &facing)))
+        place.length = (values.hasLength ? shape[0] : double(_skin.says->length.value_or(0.0f))) * _skin.scale;
+        place.pixels = _hairs.camera().pixelsAt(seen.distance);
+        if (_skin.isPainted)
+        {
+            // As many as cover the skin so many times, whatever their size: larger ones are fewer.
+            facing = GfDot(place.normal, _hairs.camera().toEye(place.root));
+            const double weight = smoothStep(HairDrawer::kFarthest, -0.15, facing) * std::max(std::abs(facing), kSide);
+            const double length = std::max(place.length * place.pixels, _skin.least);
+            const double width = std::min(_skin.wide * length, std::max(_skin.widest * place.pixels, _skin.wide * _skin.least));
+            const double all = _stretch * place.pixels * place.pixels * _skin.cover / (kLeaf * width * length) * weight;
+            if (!(wanted < all))
+                return;
+            // One that is only just wanted is small, so that none is there all at once.
+            place.grown = smoothStep(0.0, kGrow, all / wanted - 1.0);
+            place.color = _skin.pigment.value_or(colorOf(instance, int(_triangle)));
+            if (const ColorPart* const part = colorPartOf(instance, int(_triangle)); !_skin.pigment && part && part->map)
+            {
+                const GfVec2f* const at = part->coordinates + 3 * _triangle;
+                const GfVec2d first(at[0]), alongU = GfVec2d(at[1]) - first, alongV = GfVec2d(at[2]) - first;
+                // How many values of the map half the width of the stroke is.
+                const double onMap = std::abs(alongU[0] * alongV[1] - alongU[1] * alongV[0]) * part->map->density();
+                const double area = GfCross(_world[1] - _world[0], _world[2] - _world[0]).GetLength();
+                const double values = std::sqrt(onMap / area) * 0.5 * width / place.pixels;
+                place.color = part->map->at(first + alongU * parts[1] + alongV * parts[2], values);
+            }
+            size = GfVec2d(length, width) / place.pixels;
+        }
+        else if (!(wanted < most * _hairs.part(place.root, place.normal, faces, _skin.shadow, _skin.rest, &facing)))
             return;
 
-        place.length = (values.hasLength ? shape[0] : double(_skin.says->length.value_or(0.0f))) * _skin.scale;
         place.lift = std::clamp(values.hasLift ? shape[1] : double(_skin.says->lift.value_or(kUsualFurLift)), 0.0, 1.0);
         GfVec3d way(_skin.says->direction.value_or(kUsualFurDirection));
         if (!values.directions.empty())
@@ -313,7 +387,23 @@ private:
         if (out < 0.0)
             place.way = place.combed;
         place.combed /= std::max(place.combed.GetLength(), kAlong);
-        place.pixels = _hairs.camera().pixelsAt(seen.distance);
+        if (_skin.isPainted)
+        {
+            // A stroke is as dark as the skin under it, and not as the one place where it starts: so the border of a
+            // shadow is a few strokes wide, and something thin throws a pale one.
+            HairDrawer::Shadow shadow;
+            shadow.dark = _skin.shade;
+            if (_skin.soft > 0.0)
+            {
+                GfVec3d along = place.combed;
+                if (!(along.GetLength() > 1e-6))
+                    along = GfCross(place.normal, std::abs(place.normal[2]) < 0.9 ? GfVec3d(0, 0, 1) : GfVec3d(1, 0, 0));
+                along.Normalize();
+                shadow.along = along * (_skin.soft * size[0]);
+                shadow.aside = GfCross(place.normal, along) * (_skin.soft * size[1]);
+            }
+            place.light = _hairs.lightAt(place.root, place.normal, faces, key, kSkyRays, shadow);
+        }
         place.face = mesh.triangleFaces()[_triangle];
         place.key = key;
         _places.push_back(place);
@@ -366,7 +456,7 @@ private:
 void grow(const Skin& skin, const Place& place, double least, Hair* hair)
 {
     const auto number = [&](uint32_t of) { return unitOf(place.key, of, 0x6a09e667u); };
-    const double length = std::max(place.length * (1.0 + kUneven * (number(1) - 0.5)), least / place.pixels);
+    const double length = std::max(place.length * (1.0 + kUneven * (number(1) - 0.5)), least / place.pixels) * place.grown;
     const GfVec3d stray(number(2) - 0.5, number(3) - 0.5, number(4) - 0.5);
     GfVec3d p = place.root + place.normal * (kOff * length);
     GfVec3d way = place.normal * place.lift + place.combed * (1.0 - place.lift) + stray * kStray;
@@ -376,7 +466,13 @@ void grow(const Skin& skin, const Place& place, double least, Hair* hair)
     for (int k = 0; k <= kPieces; ++k)
     {
         const double part = double(k) / kPieces;
-        hair->points.push_back({p, skin.fromWorld.Transform(p) * skin.scale, skin.pen * (1.0 - (1.0 - kTip) * part) / place.pixels});
+        // A painted one is a leaf: it gets wide at once, and narrow towards its tip.
+        const double leaf = (0.5 + 0.5 * std::sin(std::min(part / 0.3, 1.0) * M_PI / 2.0)) *
+                            (1.0 - 0.75 * std::pow(std::max((part - 0.3) / 0.7, 0.0), 1.6));
+        const double widest = std::max(skin.widest, skin.wide * skin.least / place.pixels);
+        const double width = skin.isPainted ? std::min(skin.wide * length, widest) * leaf
+                                            : skin.pen * (1.0 - (1.0 - kTip) * part) / place.pixels;
+        hair->points.push_back({p, skin.fromWorld.Transform(p) * skin.scale, width});
         p += way * (length / kPieces);
         way = (way + place.way * kBend).GetNormalized();
     }
@@ -386,6 +482,107 @@ void grow(const Skin& skin, const Place& place, double least, Hair* hair)
     hair->instanceId = skin.instance->index;
     hair->elementId = place.face;
     hair->key = place.key;
+    hair->color = hair->mixColor = {};
+    hair->isFilling = skin.isPainted;
+    hair->usual = skin.isPainted ? skin.pen : 0.0;
+    hair->clear = skin.isPainted ? skin.clear : 0.0;
+    hair->skin = skin.number;
+    if (!skin.isPainted)
+        return;
+    // No two strokes are mixed quite alike, as those of paint on a surface: some are warmer and some cooler.
+    constexpr int kHues = 4;
+    const GfVec3f hues[kHues] = {GfVec3f(1.0f), GfVec3f(1.12f, 0.98f, 0.86f), GfVec3f(0.9f, 1.0f, 1.14f),
+                                 GfVec3f(1.08f, 1.06f, 1.02f)};
+    const GfVec3f hue = GfVec3f(1.0f) + (hues[std::min(int(number(5) * kHues), kHues - 1)] - GfVec3f(1.0f)) * float(skin.variety);
+    const double light = std::clamp(place.light + skin.variety * (kToneVariety * (number(6) - 0.5) +
+                                                                  (number(7) < kBright ? kBrighter : 0.0)), 0.0, 1.0);
+    const GfVec3f lit = GfCompMult(litPaint(place.color, float(light)), hue);
+    hair->color = GfVec3f(std::min(lit[0], 1.0f), std::min(lit[1], 1.0f), std::min(lit[2], 1.0f));
+    if (!skin.hasMixColor)
+        hair->mixColor = litPaint(place.color, float(std::min(light + 0.17, 1.0)));
+}
+
+// Cuts painted strokes into pieces and adds them, the farthest first.
+void lay(const Strokes& painted, Strokes* strokes)
+{
+    struct Piece
+    {
+        size_t stroke, begin, end;
+        float depth;
+        uint32_t chance;
+    };
+    std::vector<Piece> pieces;
+    for (size_t s = 0; s < painted.strokes.size(); ++s)
+    {
+        const Stroke& stroke = painted.strokes[s];
+        const size_t steps = stroke.end - stroke.begin - 1;
+        const size_t cuts = std::clamp(kCuts, size_t(1), steps);
+        for (size_t c = 0; c < cuts; ++c)
+        {
+            Piece piece{s, stroke.begin + c * steps / cuts, stroke.begin + (c + 1) * steps / cuts + 1, 0.0f, 0u};
+            for (size_t i = piece.begin; i < piece.end; ++i)
+                piece.depth += painted.points[i].depth / float(piece.end - piece.begin);
+            // Of two that are as far away, the same one is first in every picture.
+            piece.chance = scramble(stroke.brush);
+            pieces.push_back(piece);
+        }
+    }
+    std::stable_sort(pieces.begin(), pieces.end(), [&](const Piece& a, const Piece& b) {
+        return a.depth != b.depth ? a.depth > b.depth : a.chance < b.chance;
+    });
+    const size_t base = strokes->strokes.size();
+    for (const Piece& piece : pieces)
+    {
+        Stroke stroke = painted.strokes[piece.stroke];
+        if (piece.begin > stroke.begin)
+            stroke.ends[0] = kEndCut;
+        if (piece.end < stroke.end)
+            stroke.ends[1] = kEndCut;
+        stroke.begin = strokes->points.size();
+        strokes->points.insert(strokes->points.end(), painted.points.begin() + std::ptrdiff_t(piece.begin),
+                               painted.points.begin() + std::ptrdiff_t(piece.end));
+        stroke.end = strokes->points.size();
+        stroke.line = base + piece.stroke;
+        strokes->strokes.push_back(stroke);
+    }
+}
+
+// The styles of painted fur, by the path of what each prim says of its own: -1 shows nothing.
+using Brushes = std::map<SdfPath, int>;
+
+// What painted fur is drawn with. False if its style shows nothing.
+bool paint(const FurEdits& says, Brushes* brushes, StyleTable* styles, Skin* skin)
+{
+    // Flat paint that covers. A brush that runs out would do so on every piece of a stroke.
+    LineStyle pen;
+    pen.medium = Medium::kOil;
+    pen.oil.load = 1.6f;
+    pen.oil.bristles = 0.12f;
+    pen.oil.relief = pen.oil.gloss = pen.oil.runOut = pen.oil.mix = 0.0f;
+    pen = steady(styles->edited(pen, says.style));
+    // The strokes have their own widths.
+    pen.width = float(kBrush * styles->scale());
+    const auto [known, isNew] = brushes->emplace(says.style, -1);
+    if (isNew && pen.show && pen.opacity > 0.0f)
+        known->second = styles->addArea(pen, kPaintOrder);
+    if (known->second < 0)
+        return false;
+    skin->style = known->second;
+    skin->pen = double(pen.width);
+    if (styles->says(says.style, &StyleEdits::color))
+        skin->pigment = pen.color;
+    skin->hasMixColor = styles->says(says.style, &StyleEdits::mixColor);
+    skin->least = kLeastPaint * styles->scale();
+    skin->cover = std::max(double(says.cover.value_or(kUsualFurCover)), 0.0);
+    skin->wide = std::max(double(says.width.value_or(kUsualFurWidth)), kNarrowest);
+    const double widest = double(says.widest.value_or(0.0f));
+    skin->widest = widest > 0.0 ? widest * skin->scale : 1e30;
+    skin->densest = skin->cover / (kLeaf * skin->wide * skin->least * skin->least);
+    skin->variety = std::max(double(says.variety.value_or(kUsualFurVariety)), 0.0);
+    skin->shade = std::clamp(double(says.shade.value_or(kUsualFurShade)), 0.0, 1.0);
+    skin->soft = std::max(double(says.soft.value_or(kUsualFurSoft)), 0.0);
+    skin->clear = 1.0 - std::clamp(double(says.overlap.value_or(kUsualFurOverlap)), 0.0, 1.0);
+    return true;
 }
 
 }  // namespace
@@ -395,6 +592,7 @@ bool addTufts(const Scene& scene, const Frame& frame, const std::function<bool()
 {
     *stats = {};
     std::vector<Skin> skins;
+    Brushes brushes;
     for (size_t i = 0; i < scene.instances().size(); ++i)
     {
         const Instance& instance = scene.instances()[i];
@@ -410,15 +608,24 @@ bool addTufts(const Scene& scene, const Frame& frame, const std::function<bool()
         skin.instance = &instance;
         skin.number = int(i);
         skin.says = &binding.fur;
-        skin.style = styles->add(pen) + StyleTable::index(kLineAuthored, false);
-        if (!styles->draws(skin.style))
-            continue;
-        skin.pen = double(styles->styles()[size_t(skin.style)].width);
+        skin.scale = std::cbrt(size);
+        skin.isPainted = binding.fur.fur == SurfaceFur::kPaint;
+        if (skin.isPainted)
+        {
+            if (!paint(binding.fur, &brushes, styles, &skin))
+                continue;
+        }
+        else
+        {
+            skin.style = styles->add(pen) + StyleTable::index(kLineAuthored, false);
+            if (!styles->draws(skin.style))
+                continue;
+            skin.pen = double(styles->styles()[size_t(skin.style)].width);
+        }
         skin.spacing = binding.fur.spacing.value_or(kUsualFurSpacing);
         skin.shadow = binding.fur.shadow.value_or(kUsualFurShadow);
         // Without the shadow there is the rim and nothing else.
         skin.rest = HairDrawer::kRest * std::min(double(skin.shadow) / double(kUsualFurShadow), 1.0);
-        skin.scale = std::cbrt(size);
         skin.key = scramble((instance.id ? hairKeyOf(*instance.id) : 0u) + uint32_t(instance.index));
         skin.normals = instance.transform.GetInverse().GetTranspose();
         skin.fromWorld = instance.transform.GetInverse();
@@ -440,6 +647,7 @@ bool addTufts(const Scene& scene, const Frame& frame, const std::function<bool()
     stats->instances = skins.size();
 
     const HairDrawer hairs(scene, frame, styles->scale());
+    Strokes painted;  // of all skins, which are laid together
     for (const Skin& skin : skins)
     {
         const size_t count = skin.instance->mesh->triangles().size();
@@ -464,16 +672,17 @@ bool addTufts(const Scene& scene, const Frame& frame, const std::function<bool()
         for (const std::vector<Place>& some : found)
             places.insert(places.end(), some.begin(), some.end());
         stats->tufts += places.size();
-        const double least = kLeastLength * styles->scale();
+        const double least = skin.isPainted ? skin.least : kLeastLength * styles->scale();
         if (!drawHairs(places.size(),
                        [&](size_t i, HairStrokes* drawn) {
                            thread_local Hair hair;
                            grow(skin, places[i], least, &hair);
                            hairs.draw(hair, drawn);
                        },
-                       cancelled, strokes, &stats->strokes))
+                       cancelled, skin.isPainted ? &painted : strokes, &stats->strokes))
             return false;
     }
+    lay(painted, strokes);
     return !cancelled();
 }
 

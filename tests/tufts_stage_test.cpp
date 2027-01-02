@@ -5,6 +5,9 @@
 #include <pxr/usd/usdGeom/pointInstancer.h>
 #include <pxr/usd/usdGeom/sphere.h>
 #include <pxr/usd/usdGeom/xform.h>
+#include <pxr/usd/usdShade/material.h>
+#include <pxr/usd/usdShade/materialBindingAPI.h>
+#include <pxr/usd/usdShade/shader.h>
 
 #include <map>
 
@@ -385,6 +388,173 @@ void testInstances()
     check(wrong == 0 && counts[0] > 30 && counts[1] > counts[0], "each with its number: " + both(counts[0], counts[1]));
 }
 
+// Fur as paint: strokes of a brush all over a skin, in the color of its material.
+void testPaint()
+{
+    const UsdStageRefPtr stage = newStage();
+    const UsdPrim world = UsdGeomXform::Define(stage, SdfPath("/World")).GetPrim();
+    const UsdPrim ball = addBall(stage, "/World/Ball").GetPrim();
+    const UsdShadeMaterial coat = UsdShadeMaterial::Define(stage, SdfPath("/Coat"));
+    UsdShadeShader surface = UsdShadeShader::Define(stage, SdfPath("/Coat/Surface"));
+    surface.CreateIdAttr(VtValue(TfToken("UsdPreviewSurface")));
+    surface.CreateInput(TfToken("diffuseColor"), SdfValueTypeNames->Color3f).Set(GfVec3f(0.8f, 0.1f, 0.05f));
+    coat.CreateSurfaceOutput().ConnectToSource(surface.ConnectableAPI(), TfToken("surface"));
+    UsdShadeMaterialBindingAPI::Apply(ball).Bind(coat);
+    Viewport viewport(stage, kCamera);
+    const Result bare = viewport.render();
+
+    // The pixels of the ball that are not near its rim, and those of them with paint that is mostly of one color.
+    const auto inside = [](int x, int y) { return std::hypot(xOf(x), xOf(y)) < 2.5; };
+    const auto painted = [&](const Result& result, int channel) {
+        int count = 0;
+        for (int y = 0; y < kSize; ++y)
+            for (int x = 0; x < kSize; ++x)
+            {
+                const float* const color = &result.color[4 * at(x, y)];
+                count += inside(x, y) && color[3] >= 0.9f && color[channel] > color[(channel + 1) % 3] &&
+                         color[channel] > color[(channel + 2) % 3];
+            }
+        return count;
+    };
+    int all = 0;
+    for (int y = 0; y < kSize; ++y)
+        for (int x = 0; x < kSize; ++x)
+            all += inside(x, y);
+
+    sayFur(world, "paint");
+    sayNumber(world, "npr:fur:length", 0.6f);
+    const Result fur = viewport.render();
+    const int usual = viewport.stat("tuftStrokes");
+    check(usual > 100 && painted(fur, 0) > all * 85 / 100 && painted(bare, 0) == 0,
+          "strokes all over the skin, in the color of its material: " + both(usual, painted(fur, 0)) + " of " +
+              std::to_string(all) + " pixels");
+    check(fur.strokes == 0, "and the skin has no lines of its own");
+    say(world, "npr:fur:skin", SdfValueTypeNames->Bool, true);
+    const Result skin = viewport.render();
+    check(viewport.stat("tuftStrokes") == usual && skin.strokes == bare.strokes && painted(skin, 0) > all * 85 / 100,
+          "the skin keeps its lines if that is asked for");
+    world.GetAttribute(TfToken("npr:fur:skin")).Clear();
+
+    // How many strokes there are, and how wide they are.
+    sayNumber(world, "npr:fur:cover", 5.0f);
+    viewport.render();
+    const int more = viewport.stat("tuftStrokes");
+    check(more > usual * 16 / 10 && more < usual * 24 / 10, "twice the cover is twice as many: " + both(usual, more));
+    sayNumber(ball, "npr:fur:cover", 2.5f);
+    viewport.render();
+    check(viewport.stat("tuftStrokes") == usual, "and what the prim itself says goes before that");
+    world.GetAttribute(TfToken("npr:fur:cover")).Clear();
+    ball.GetAttribute(TfToken("npr:fur:cover")).Clear();
+    sayNumber(world, "npr:fur:width", 0.84f);
+    viewport.render();
+    const int fewer = viewport.stat("tuftStrokes");
+    check(fewer > usual * 4 / 10 && fewer < usual * 65 / 100, "wider ones are fewer: " + both(usual, fewer));
+    world.GetAttribute(TfToken("npr:fur:width")).Clear();
+    // Long fur is a few leaves, and more locks if they are to be no wider than half a unit.
+    sayNumber(world, "npr:fur:length", 3.0f);
+    viewport.render();
+    const int leaves = viewport.stat("tuftStrokes");
+    sayNumber(world, "npr:fur:widest", 0.5f);
+    viewport.render();
+    check(leaves > 0 && viewport.stat("tuftStrokes") > 2 * leaves, "long fur that is no wider than it may be: " +
+                                                                        both(leaves, viewport.stat("tuftStrokes")));
+    world.GetAttribute(TfToken("npr:fur:widest")).Clear();
+    sayNumber(world, "npr:fur:length", 0.6f);
+
+    // What cannot be meant changes nothing.
+    sayNumber(world, "npr:fur:cover", std::nanf(""));
+    sayNumber(world, "npr:fur:width", std::nanf(""));
+    viewport.render();
+    check(viewport.stat("tuftStrokes") == usual, "a number that is none counts for nothing");
+    world.GetAttribute(TfToken("npr:fur:cover")).Clear();
+    world.GetAttribute(TfToken("npr:fur:width")).Clear();
+
+    // The brush of a style has its own color.
+    const UsdPrim brush = stage->DefinePrim(SdfPath("/Brush"), TfToken("LineStyle"));
+    say(brush, "npr:color", SdfValueTypeNames->Color3f, GfVec3f(0.05f, 0.1f, 0.8f));
+    world.CreateRelationship(TfToken("npr:fur:style"), true).SetTargets({SdfPath("/Brush")});
+    const Result blue = viewport.render();
+    check(viewport.stat("tuftStrokes") == usual && painted(blue, 2) > all * 85 / 100 && painted(blue, 0) == 0,
+          "the color of its style in place of the material's: " + std::to_string(painted(blue, 2)));
+    world.GetRelationship(TfToken("npr:fur:style")).ClearTargets(true);
+
+    // How much one stroke differs from the next: how far the green of the pixels is from its mean, for their red.
+    const auto spread = [&](const Result& result) {
+        double sum = 0.0, squares = 0.0;
+        int count = 0;
+        for (int y = 0; y < kSize; ++y)
+            for (int x = 0; x < kSize; ++x)
+                if (const float* const color = &result.color[4 * at(x, y)]; inside(x, y) && color[3] >= 0.9f && color[0] > 0.05f)
+                {
+                    const double share = double(color[1]) / double(color[0]);
+                    sum += share;
+                    squares += share * share;
+                    ++count;
+                }
+        return count > 0 ? std::sqrt(std::max(squares / count - sum * sum / count / count, 0.0)) : 0.0;
+    };
+    const double some = spread(viewport.render());
+    sayNumber(world, "npr:fur:variety", 0.0f);
+    const double none = spread(viewport.render());
+    sayNumber(world, "npr:fur:variety", 2.0f);
+    const double much = spread(viewport.render());
+    check(viewport.stat("tuftStrokes") == usual && none < 0.9 * some && much > 1.2 * some,
+          "as much variety as asked: " + std::to_string(none) + ", " + std::to_string(some) + " and " + std::to_string(much));
+    world.GetAttribute(TfToken("npr:fur:variety")).Clear();
+
+    // A knob before the ball, on the side of the light: its shadow on the fur, and the strokes that lie over it.
+    const UsdGeomMesh knob = addBall(stage, "/World/Knob", 0.5);
+    knob.AddTranslateOp().Set(GfVec3d(-0.8, 0.0, 3.6));
+    sayFur(knob.GetPrim(), "none");
+    // How light the fur is where the knob is not, and how many pixels of the knob have paint.
+    const auto light = [&](const Result& result) {
+        double sum = 0.0;
+        for (int y = 0; y < kSize; ++y)
+            for (int x = 0; x < kSize; ++x)
+                if (const float* const color = &result.color[4 * at(x, y)];
+                    inside(x, y) && std::hypot(xOf(x) + 0.8, xOf(y)) > 0.7 && color[3] >= 0.9f)
+                    sum += double(color[0]);
+        return sum;
+    };
+    const auto onKnob = [&](const Result& result) {
+        int count = 0;
+        for (int y = 0; y < kSize; ++y)
+            for (int x = 0; x < kSize; ++x)
+                count += std::hypot(xOf(x) + 0.8, xOf(y)) < 0.4 && result.color[4 * at(x, y) + 3] >= 0.9f &&
+                         result.color[4 * at(x, y)] > 2.0f * result.color[4 * at(x, y) + 1];
+        return count;
+    };
+    const Result knobbed = viewport.render();
+    sayNumber(world, "npr:fur:shade", 0.0f);
+    const Result unshaded = viewport.render();
+    check(light(unshaded) > 1.002 * light(knobbed),
+          "no shadow on the fur if that is asked for: " + std::to_string(light(knobbed)) + " and " + std::to_string(light(unshaded)));
+    world.GetAttribute(TfToken("npr:fur:shade")).Clear();
+    sayNumber(world, "npr:fur:shade:soft", 0.0f);
+    const Result hard = viewport.render();
+    sayNumber(world, "npr:fur:shade:soft", 6.0f);
+    const Result soft = viewport.render();
+    int changed = 0;
+    for (size_t i = 0; i < hard.color.size(); ++i)
+        changed += std::abs(hard.color[i] - soft.color[i]) > 0.02f;
+    check(changed > 20 && viewport.stat("tuftStrokes") > 0, "a softer border of that shadow: " + std::to_string(changed) + " numbers differ");
+    world.GetAttribute(TfToken("npr:fur:shade:soft")).Clear();
+    // Wide strokes, which reach far over it.
+    sayNumber(world, "npr:fur:width", 1.2f);
+    sayNumber(world, "npr:fur:overlap", 1.0f);
+    const int over = onKnob(viewport.render());
+    sayNumber(world, "npr:fur:overlap", 0.0f);
+    const int off = onKnob(viewport.render());
+    check(over > 2 * off + 10, "no stroke lies over the knob if none may: " + both(over, off) + " pixels of it with paint");
+    world.GetAttribute(TfToken("npr:fur:overlap")).Clear();
+    world.GetAttribute(TfToken("npr:fur:width")).Clear();
+    stage->RemovePrim(SdfPath("/World/Knob"));
+
+    sayFur(world, "tufts");
+    const Result tufts = viewport.render();
+    check(viewport.stat("tuftStrokes") > 0 && painted(tufts, 0) == 0, "and tufts again, which are lines");
+}
+
 // What the renderer says about the fur of a stage, and how long the second picture takes. Not a test:
 // `tufts_stage_test file <stage> <camera>`.
 void tellAbout(const char* file, const char* camera)
@@ -414,7 +584,8 @@ int main(int argc, char** argv)
     method = argc > 2 ? argv[2] : "rounding";
     const std::map<std::string, void (*)()> cases = {{"inheritance", testInheritance}, {"primvars", testPrimvars},
                                                      {"shapes", testShapes},           {"edits", testEdits},
-                                                     {"picking", testPicking},         {"instances", testInstances}};
+                                                     {"picking", testPicking},         {"instances", testInstances},
+                                                     {"paint", testPaint}};
     const auto found = argc > 1 ? cases.find(argv[1]) : cases.end();
     if (found == cases.end())
     {

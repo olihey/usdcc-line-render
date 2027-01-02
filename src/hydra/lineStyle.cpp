@@ -46,6 +46,10 @@ constexpr float kMostBend = 4.0f;
 constexpr float kMostStrokes = 100.0f;
 // Units of the scene.
 constexpr float kFurthest = 1e30f;
+// Of painted fur: how many strokes lie over a place at most, and how wide one is as a part of its length.
+constexpr float kMostFurCover = 8.0f, kLeastFurWidth = 0.05f, kMostFurWidth = 2.0f;
+// And how much its strokes differ at most, and how many times its size the skin is that a stroke has its shadow from.
+constexpr float kMostFurVariety = 2.0f, kMostFurSoft = 8.0f;
 
 HdContainerDataSourceHandle ReadContainer(HdRenderIndex const& index, SdfPath const& id, TfToken const& name)
 {
@@ -209,7 +213,8 @@ usdcc_npr::FurEdits ReadFur(SdfPath const& id, std::function<VtValue(TfToken con
     const auto& tokens = *HdUsdccNprFurTokens;
     fur.fur = ReadWord<usdcc_npr::SurfaceFur>(id, tokens.fur, get(tokens.fur),
                                               {{HdUsdccNprLineTokens->none, usdcc_npr::SurfaceFur::kNone},
-                                               {tokens.tufts, usdcc_npr::SurfaceFur::kTufts}});
+                                               {tokens.tufts, usdcc_npr::SurfaceFur::kTufts},
+                                               {HdUsdccNprMarksTokens->paint, usdcc_npr::SurfaceFur::kPaint}});
     const auto number = [&](TfToken const& name, float least, float most) -> std::optional<float> {
         const std::optional<float> said = Read<float>(get(name));
         return said && std::isfinite(*said) ? std::optional<float>(std::clamp(*said, least, most)) : std::nullopt;
@@ -219,6 +224,13 @@ usdcc_npr::FurEdits ReadFur(SdfPath const& id, std::function<VtValue(TfToken con
     fur.spacing = number(tokens.furSpacing, kLeastPattern, kMostPattern);
     fur.shadow = number(tokens.furShadow, 0.0f, 4.0f);
     fur.hasSkin = Read<bool>(get(tokens.furSkin));
+    fur.cover = number(tokens.furCover, 0.0f, kMostFurCover);
+    fur.width = number(tokens.furWidth, kLeastFurWidth, kMostFurWidth);
+    fur.widest = number(tokens.furWidest, 0.0f, kFurthest);
+    fur.variety = number(tokens.furVariety, 0.0f, kMostFurVariety);
+    fur.shade = number(tokens.furShade, 0.0f, 1.0f);
+    fur.soft = number(tokens.furShadeSoft, 0.0f, kMostFurSoft);
+    fur.overlap = number(tokens.furOverlap, 0.0f, 1.0f);
     if (const std::optional<GfVec3f> direction = Read<GfVec3f>(get(tokens.furDirection)))
     {
         if (std::isfinite(direction->GetLength()) && direction->GetLength() > 0.0f)
