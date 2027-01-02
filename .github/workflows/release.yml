@@ -326,9 +326,9 @@ jobs:
           ctest --test-dir build --output-on-failure -j 2
 
       # Full-frame styles get their base picture from usdcc Render, and every test that needs it was skipped
-      # above. This is the one that looks for a crash. On one platform, as what it checks is the same on
-      # each, and on the CPU, which the runner has. The commit is the first that can read the scene ahead
-      # of a frame (ucr:readScene).
+      # above. They run here: how each style looks, and a stage that plays while it is read, which looks for
+      # a crash. On one platform, as what they check is the same on each, and on the CPU, which the runner
+      # has. The commit is the first that can read the scene ahead of a frame (ucr:readScene).
       - name: Checkout usdcc-render (Linux x64)
         if: matrix.platform == 'linux-x64'
         uses: actions/checkout@v7
@@ -352,15 +352,14 @@ jobs:
             -DBUILD_TESTING=OFF
           cmake --build "$RUNNER_TEMP/usdcc-render" --parallel
 
-      # Not through CTest, which takes the test's "no usdcc Render" (77) for a skip: here it is a failure.
-      - name: Play a stage while usdcc Render reads it (Linux x64)
+      # With USDCC_NPR_TEST_UCR a plugin that is not found is a failure and not a skip.
+      - name: Test full-frame styles with usdcc Render (Linux x64)
         if: matrix.platform == 'linux-x64'
-        timeout-minutes: 5
-        env:
-          PXR_PLUGINPATH_NAME: ${{ github.workspace }}/build/plugin/usd:${{ runner.temp }}/usdcc-render/plugin/usd
+        timeout-minutes: 15
         run: |
           ulimit -c unlimited
-          build/tests/scene_race_test --seconds 30
+          cmake -B build -DUSDCC_NPR_TEST_UCR="$RUNNER_TEMP/usdcc-render/plugin/usd"
+          ctest --test-dir build --output-on-failure -j 2 -R '^(scene_race$|style_frame\.hydra_)'
 
       - name: Print a backtrace of each test that crashed (Linux)
         if: failure() && runner.os == 'Linux'
