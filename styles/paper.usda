@@ -1,0 +1,74 @@
+#usda 1.0
+(
+    doc = """Looks that make surfaces sheets of cut paper, which lie on each other and throw shadows. Reference one on the prim that is
+to have them:
+
+    def Xform "World" (
+        prepend references = @paper.usda@</CutPaper>
+    )
+
+It goes for all meshes below, as those of marks.usda do. A small npr:marks:spacing cuts finer things, and a large one makes them simpler.
+
+For a moving camera set npr:marks:light on the RenderSettings, or the light goes with it. PaperTheatre has its own colors, in
+npr:marks:colors: say others on the prim, or on some of those below it."""
+)
+
+def "CutPaper" (
+    doc = "Sheets in the colors of the materials, three tones for each, with a soft shadow."
+)
+{
+    token npr:marks = "paper"
+    float npr:marks:spacing = 9
+    int npr:marks:sheets = 3
+    float npr:marks:shadow = 6
+    float npr:marks:curl = 0.3
+    rel npr:style = <LineStyles/NoLine>
+
+    def Scope "LineStyles"
+    {
+        def LineStyle "NoLine"
+        {
+            bool npr:show = 0
+        }
+    }
+}
+
+def "PaperCollage" (
+    doc = "One sheet for each color, cut with large scissors and glued loosely, so that the edges stand up."
+)
+{
+    token npr:marks = "paper"
+    float npr:marks:spacing = 14
+    int npr:marks:sheets = 1
+    float npr:marks:shadow = 9
+    float npr:marks:curl = 0.9
+    rel npr:style = <LineStyles/NoLine>
+
+    def Scope "LineStyles"
+    {
+        def LineStyle "NoLine"
+        {
+            bool npr:show = 0
+        }
+    }
+}
+
+def "PaperTheatre" (
+    doc = "Five sheets from a deep blue to a pale yellow in place of the colors of the materials, far apart, as in a box that is lit from behind."
+)
+{
+    token npr:marks = "paper"
+    float npr:marks:spacing = 11
+    float npr:marks:shadow = 12
+    float npr:marks:curl = 0.15
+    color3f[] npr:marks:colors = [(0.012, 0.03, 0.085), (0.03, 0.12, 0.21), (0.1, 0.31, 0.34), (0.46, 0.58, 0.42), (0.93, 0.82, 0.53)]
+    rel npr:style = <LineStyles/NoLine>
+
+    def Scope "LineStyles"
+    {
+        def LineStyle "NoLine"
+        {
+            bool npr:show = 0
+        }
+    }
+}

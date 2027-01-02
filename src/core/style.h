@@ -227,7 +227,11 @@ enum class SurfaceMarks
     kHatching,   // the same in strokes, and more of them where it is darker
     kDots,       // more and larger ones where it is darker
     kPaint,      // strokes of a brush all over it, in the color of its material
+    kPaper,      // sheets of cut paper, one for each tone, in the color of its material
 };
+
+// Whether marks cover a surface with the color of its material, and the light does not count that.
+inline bool isInColor(SurfaceMarks marks) { return marks == SurfaceMarks::kPaint || marks == SurfaceMarks::kPaper; }
 
 // What lines, strokes and paint on a surface follow.
 enum class MarksAlong
@@ -248,6 +252,9 @@ inline constexpr size_t kMostMarkColors = 8;
 
 // The widest gap between two things that are filled, as the time that takes goes with its square.
 inline constexpr float kMostMarkGap = 50.0f;
+// Of cut paper.
+inline constexpr int kUsualSheets = 3;
+inline constexpr float kUsualPaperShadow = 6.0f, kMostPaperShadow = 100.0f, kUsualCurl = 0.3f;
 
 // What a prim says about that. What it leaves out is up to the prims above.
 struct MarkEdits
@@ -266,14 +273,17 @@ struct MarkEdits
     std::optional<float> detail;  // how much the smaller brushes do, from 0 for nothing to 1 for all that they can
     // Of paint, from shadow to light, in place of those of the material. None in it is that of the material again.
     std::optional<std::vector<pxr::GfVec3f>> colors;
+    // Of cut paper: how many tones, how far a shadow falls in pixels, and how much edges bend up, from 0 to 1.
+    std::optional<int> sheets;
+    std::optional<float> shadow, curl;
     std::optional<float> gap;  // pixels of paper between what is filled and its outline, where it covers something filled
 
     MarkEdits over(const MarkEdits& above) const;
     bool operator<(const MarkEdits& other) const;
-    // How much of its material counts. Paint has all of its color if nobody says it.
+    // How much of its material counts. Paint and paper have all of its color if nobody says it.
     float materialPart() const
     {
-        return material.value_or(marks.value_or(SurfaceMarks::kNone) == SurfaceMarks::kPaint ? 1.0f : kUsualMarkMaterial);
+        return material.value_or(isInColor(marks.value_or(SurfaceMarks::kNone)) ? 1.0f : kUsualMarkMaterial);
     }
 };
 

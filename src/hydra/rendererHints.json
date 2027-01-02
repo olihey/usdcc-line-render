@@ -139,7 +139,7 @@
     },
     {
       "name": "SVG File",
-      "keys": ["npr:svgFile"]
+      "keys": ["npr:svg:cuts", "npr:svgFile"]
     }
   ],
   "settings": {
@@ -366,7 +366,7 @@
     },
     "npr:paint:roughAfter": {
       "label": "Rough Paint After",
-      "help": "Milliseconds. If a picture with painted surfaces takes longer, a viewport shows a rough one first, so that paint goes along with a camera that moves. 0: always. -1: never. Final renders have none.",
+      "help": "Milliseconds. If a picture with painted surfaces or cut paper takes longer, a viewport shows a rough one first, so that paint goes along with a camera that moves. 0: always. -1: never. Final renders have none.",
       "min": -1
     },
     "npr:pickSurfaces": {
@@ -386,6 +386,10 @@
       "label": "Round Coarse Meshes",
       "help": "Where lines are round that a coarse mesh stands for. svg: in SVG files only.",
       "choices": ["svg", "always", "never"]
+    },
+    "npr:svg:cuts": {
+      "label": "Cuts of Paper Alone",
+      "help": "SVG files have nothing but the lines along which sheets of cut paper are cut, for a plotter or a laser. Each sheet is a layer."
     },
     "npr:svgFile": {
       "label": "File",

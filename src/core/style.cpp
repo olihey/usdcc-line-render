@@ -200,6 +200,9 @@ MarkEdits MarkEdits::over(const MarkEdits& above) const
     complete(&result.detail, above.detail);
     complete(&result.gap, above.gap);
     complete(&result.colors, above.colors);
+    complete(&result.sheets, above.sheets);
+    complete(&result.shadow, above.shadow);
+    complete(&result.curl, above.curl);
     if (style.IsEmpty())
         result.style = above.style;
     return result;
@@ -219,7 +222,7 @@ bool MarkEdits::operator<(const MarkEdits& other) const
                 numbers->insert(numbers->end(), one.data(), one.data() + 3);
         }
         return std::make_tuple(m.marks, m.isCrossed, m.isOfLight, m.spacing, axis, m.along, m.shades, m.material, m.fill,
-                               m.detail, m.gap, numbers);
+                               m.detail, m.gap, m.sheets, m.shadow, m.curl, numbers);
     };
     if (style != other.style)
         return SdfPath::FastLessThan()(style, other.style);

@@ -364,14 +364,115 @@ private:
     std::string _round, _flat, _border;
 };
 
-}  // namespace
+// How dark the shadow of a sheet of paper is.
+constexpr double kPaperShadow = 0.35;
+// How wide a cut is, in units of the file.
+constexpr double kCutWidth = 0.25;
 
-std::string toSvg(const Strokes& strokes, const StyleTable& styles, const GfRect2i& window, double tolerance)
+std::string headOf(const GfRect2i& window, const std::string& more = {})
 {
     const std::string width = std::to_string(window.GetWidth()), height = std::to_string(window.GetHeight());
-    std::string text = "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<svg xmlns=\"http://www.w3.org/2000/svg\" width=\"" +
-                       width + "\" height=\"" + height + "\" viewBox=\"0 0 " + width + " " + height +
-                       "\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n";
+    return "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<svg xmlns=\"http://www.w3.org/2000/svg\"" + more + " width=\"" + width +
+           "\" height=\"" + height + "\" viewBox=\"0 0 " + width + " " + height +
+           "\" fill=\"none\" stroke-linecap=\"round\" stroke-linejoin=\"round\">\n";
+}
+
+// How far a border of paper may be off at least: it is cut by hand, and a file with all of its pixels would be large.
+constexpr double kPaperTolerance = 0.3;
+
+// Borders as one path. What goes around the other way is a hole.
+std::string pathOf(const std::vector<Border>& borders, const GfRect2i& window, double tolerance)
+{
+    std::string path;
+    const auto add = [&](const GfVec2d& p) {
+        append(p[0] - window.GetMinX(), &path);
+        path += ' ';
+        append(window.GetMaxY() + 1 - p[1], &path);
+    };
+    for (const Border& border : borders)
+    {
+        if (border.size() < 3)
+            continue;
+        std::vector<GfVec2d> points(border.begin(), border.end());
+        points.push_back(points.front());
+        std::vector<double> distances(1, 0.0);
+        for (size_t i = 1; i < points.size(); ++i)
+            distances.push_back(distances.back() + (points[i] - points[i - 1]).GetLength());
+        const SmoothLine line(std::move(points), std::move(distances), true, std::max(tolerance, kPaperTolerance));
+        bool isFirst = true;
+        for (const Bezier& piece : line.pieces())
+        {
+            if (isFirst)
+            {
+                path += 'M';
+                add(piece.p[0]);
+                isFirst = false;
+            }
+            path += piece.straight ? 'L' : 'C';
+            for (int p = piece.straight ? 3 : 1; p < 4; ++p)
+            {
+                add(piece.p[p]);
+                if (p < 3)
+                    path += ' ';
+            }
+        }
+        if (!isFirst)
+            path += 'Z';
+    }
+    return path;
+}
+
+// The paths of all sheets, and of their shadows.
+std::vector<std::pair<std::string, std::string>> pathsOf(const CutPaper& paper, const GfRect2i& window, double tolerance)
+{
+    std::vector<std::pair<std::string, std::string>> paths(paper.sheets.size());
+    WorkParallelForN(
+        paths.size(),
+        [&](size_t begin, size_t end) {
+            for (size_t i = begin; i < end; ++i)
+                paths[i] = {pathOf(paper.sheets[i].borders, window, tolerance), pathOf(paper.sheets[i].shadow, window, tolerance)};
+        },
+        1);
+    return paths;
+}
+
+}  // namespace
+
+std::string toCuts(const CutPaper& paper, const GfRect2i& window, double tolerance)
+{
+    std::string text = headOf(window, " xmlns:inkscape=\"http://www.inkscape.org/namespaces/inkscape\"");
+    const auto paths = pathsOf(paper, window, tolerance);
+    for (size_t i = 0; i < paths.size(); ++i)
+    {
+        if (paths[i].first.empty())
+            continue;
+        const PaperSheet& sheet = paper.sheets[i];
+        const std::string name = "sheet-" + std::to_string(sheet.piece + 1) + "-" + std::to_string(sheet.tone + 1);
+        text += "<g id=\"" + name + "\" inkscape:groupmode=\"layer\" inkscape:label=\"" + name + "\" stroke=\"" +
+                toHex(sheet.color) + "\" stroke-width=\"" + toText(kCutWidth) + "\">\n<path d=\"" + paths[i].first + "\"/>\n</g>\n";
+    }
+    return text + "</svg>\n";
+}
+
+std::string toSvg(const Strokes& strokes, const StyleTable& styles, const GfRect2i& window, double tolerance, const CutPaper* paper)
+{
+    std::string text = headOf(window);
+    if (paper && !paper->sheets.empty())
+    {
+        const auto paths = pathsOf(*paper, window, tolerance);
+        text += "<g id=\"paper\">\n";
+        for (size_t i = 0; i < paths.size(); ++i)
+        {
+            const PaperSheet& sheet = paper->sheets[i];
+            if (i == 0 || paper->sheets[i - 1].piece != sheet.piece)
+                text += std::string(i == 0 ? "" : "</g>\n") + "<g id=\"paper-" + std::to_string(sheet.piece + 1) + "\">\n";
+            if (!paths[i].second.empty())
+                text += "<path fill=\"#000000\" opacity=\"" + toText(kPaperShadow) + "\" d=\"" + paths[i].second + "\"/>\n";
+            if (!paths[i].first.empty())
+                text += "<path fill=\"" + toHex(sheet.color) + "\" d=\"" + paths[i].first + "\"/>\n";
+        }
+        text += "</g>\n</g>\n";
+    }
 
     // The strokes of each style, and its dashes.
     const std::vector<Stroke>& all = strokes.strokes;

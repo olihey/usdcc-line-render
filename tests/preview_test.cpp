@@ -182,6 +182,24 @@ UsdStageRefPtr waveStage()
     return stage;
 }
 
+// The picture that comes after one that looks different, with the depth and the ids. They are written after the color, and on
+// a busy machine much later.
+Result nextOf(Viewport& viewport, const Result& last)
+{
+    const auto since = std::chrono::steady_clock::now();
+    const auto isLate = [&] { return std::chrono::steady_clock::now() - since > std::chrono::seconds(30); };
+    while (viewport.color() == last.color && !isLate())
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    Result shown = viewport.shown(), before = last;
+    while ((shown.primId == last.primId || shown.depth == last.depth || !isSame(shown, before)) && !isLate())
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        before = std::move(shown);
+        shown = viewport.shown();
+    }
+    return shown;
+}
+
 // A frame that is outdated before it is done. Whether one is, is the machine's part: it is tried until one was.
 void testOutdated()
 {
@@ -204,7 +222,7 @@ void testOutdated()
         turn(0.0);
         Viewport viewport(stage, kCamera);
         start(viewport, isPreview);
-        const std::vector<float> rest = viewport.render().color;
+        const Result rest = viewport.render();
         int outdated = 0, coarse = 0, wrong = 0, off = 0;
         // A frame whose lines are done before the camera turns again is not outdated yet, and rightly fine.
         for (int i = 0; i < 40 && (isPreview ? coarse : outdated) < 5; ++i)
@@ -215,12 +233,7 @@ void testOutdated()
             viewport.step();
             turn(50.0);
             viewport.step();
-            const auto since = std::chrono::steady_clock::now();
-            while (viewport.color() == rest && std::chrono::steady_clock::now() - since < std::chrono::seconds(30))
-                std::this_thread::sleep_for(std::chrono::milliseconds(1));
-            // The ids are written after the color.
-            std::this_thread::sleep_for(std::chrono::milliseconds(20));
-            const Result shown = viewport.shown();
+            const Result shown = nextOf(viewport, rest);
             if (shown.color == at20.color)
             {
                 ++outdated;
@@ -252,13 +265,13 @@ void testOutdated()
 }
 
 // Paint that takes longer than it may: a rough picture first, and that one alone while the camera moves.
-void testRough()
+void testRoughOf(const char* marks)
 {
     UsdStageRefPtr stage = waveStage();
     for (const char* const path : {"/Front", "/Back"})
         stage->GetPrimAtPath(SdfPath(path))
             .CreateAttribute(TfToken("npr:marks"), SdfValueTypeNames->Token)
-            .Set(TfToken("paint"));
+            .Set(TfToken(marks));
     const UsdGeomXformCommonAPI camera(stage->GetPrimAtPath(kCamera));
     const auto turn = [&](double angle) { camera.SetRotate(GfVec3f(0, 0, float(angle))); };
     const auto start = [&](Viewport& viewport, float after) {
@@ -294,18 +307,7 @@ void testRough()
         viewport.step();
         turn(50.0);
         viewport.step();
-        const auto since = std::chrono::steady_clock::now();
-        const auto isLate = [&] { return std::chrono::steady_clock::now() - since > std::chrono::seconds(30); };
-        while (viewport.color() == rest.color && !isLate())
-            std::this_thread::sleep_for(std::chrono::milliseconds(1));
-        // The ids are written after the color, and on a busy machine much later.
-        Result shown = viewport.shown(), before = rest;
-        while ((shown.primId == rest.primId || !isSame(shown, before)) && !isLate())
-        {
-            std::this_thread::sleep_for(std::chrono::milliseconds(20));
-            before = std::move(shown);
-            shown = viewport.shown();
-        }
+        const Result shown = nextOf(viewport, rest);
         if (shown.color != at20.color)
         {
             ++seen;
@@ -359,6 +361,10 @@ void testRough()
     check(viewport.stat("roughFrames") == last, "nor for one without paint");
 }
 
+void testRough() { testRoughOf("paint"); }
+
+void testRoughPaper() { testRoughOf("paper"); }
+
 }  // namespace
 
 int main(int argc, char** argv)
@@ -369,7 +375,7 @@ int main(int argc, char** argv)
     const std::map<std::string, std::function<void()>> cases = {
         {"picture", testPicture}, {"tolerance", testTolerance}, {"stage", testStage}, {"files", testFiles},
         {"outdated", testOutdated},
-        {"rough", testRough}};
+        {"rough", testRough}, {"rough_paper", testRoughPaper}};
     const auto found = cases.find(name);
     if (found == cases.end())
     {

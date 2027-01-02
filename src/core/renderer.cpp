@@ -350,8 +350,13 @@ bool render(Scene& scene, const Frame& wanted, const std::function<bool()>& canc
         return false;
     // Before the smoke, which hides them as it hides lines.
     std::vector<SeenSurface> painted;
-    if (!addSurfaceMarks(scene, frame, 1.0, styleBases, cancelled, &styles, &strokes, &stats->surfaceMarks, &painted))
+    CutPaper paper;
+    if (!addSurfaceMarks(scene, frame, 1.0, styleBases, cancelled, &styles, &strokes, &stats->surfaceMarks, &painted, &paper))
         return false;
+    // Cut paper lies between the lines and the sheet of the picture.
+    const bool laysSheet = frame.settings.styles.paper.show && (isBlurred || !paper.isEmpty());
+    if (laysSheet)
+        styles.hideSheet();
     stats->isPainted = !painted.empty();
     // So are curves.
     if (!addStrands(scene, frame, cancelled, &styles, &strokes, &stats->strands))
@@ -372,7 +377,8 @@ bool render(Scene& scene, const Frame& wanted, const std::function<bool()>& canc
     cutDashes(styles, &strokes);
     if (!drawLines(scene, frame, strokes, styles, cancelled, image))
         return false;
-    // Before the sheet of a blurred picture, which is everywhere.
+    layUnder(paper, &image->color);
+    // Before the sheet of such a picture, which is everywhere.
     for (size_t pixel = 0; pixel < painted.size(); ++pixel)
         if (const SeenSurface& seen = painted[pixel];
             seen.primId >= 0 && image->primId[pixel] < 0 && image->color[4 * pixel + 3] > 0.0f)
@@ -384,12 +390,13 @@ bool render(Scene& scene, const Frame& wanted, const std::function<bool()>& canc
         }
     if (frame.inParts)
     {
-        const bool isWhole = !styles.paper().show;
+        const bool isWhole = !styles.paper().show && paper.isEmpty();
         styles.hideSheet();
         if (!drawParts(scene, frame, styles, isWhole, cancelled, &strokes, image))
             return false;
+        layUnder(paper, &image->direct);
     }
-    if (isBlurred && frame.settings.styles.paper.show)
+    if (laysSheet)
     {
         Paper sheet = styles.paper();
         sheet.show = true;
@@ -467,10 +474,16 @@ bool renderSvg(Scene& scene, const Frame& frame, const std::function<bool()>& ca
         roundLines(clipped.settings.curveTolerance, &strokes);
     if (!addMotion(scene, clipped, styleBases, cancelled, &styles, &strokes, &stats))
         return false;
+    CutPaper paper;
     // Always on as many pixels, so that a larger picture has the same file, larger.
     if (!addSurfaceMarks(scene, clipped, kSvgMarkPixels / styles.scale(), styleBases, cancelled, &styles, &strokes,
-                         &stats.surfaceMarks))
+                         &stats.surfaceMarks, nullptr, &paper, true))
         return false;
+    if (clipped.settings.svgCuts)
+    {
+        *svg = toCuts(paper, clipped.window, clipped.settings.curveTolerance);
+        return true;
+    }
     // The coat of strands is as fine as the picture that is asked for.
     if (!addStrands(scene, clipped, cancelled, &styles, &strokes, &stats.strands))
         return false;
@@ -479,7 +492,7 @@ bool renderSvg(Scene& scene, const Frame& frame, const std::function<bool()>& ca
         return false;
     addUnderlines(styles, &strokes);
     drawByHand(styles, pixelSize(frame), middleDistance(scene, frame), &strokes);
-    *svg = toSvg(strokes, styles, clipped.window, clipped.settings.curveTolerance);
+    *svg = toSvg(strokes, styles, clipped.window, clipped.settings.curveTolerance, &paper);
     return true;
 }
 

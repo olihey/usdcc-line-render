@@ -123,9 +123,11 @@ SURFACE_MARKS_MATERIAL, SURFACE_MARKS_SHADES = "npr:marks:material", "npr:marks:
 SURFACE_MARKS_FILL, SURFACE_MARKS_GAP = "npr:marks:fill", "npr:marks:gap"
 SURFACE_MARKS_ALONG, SURFACE_MARKS_DETAIL = "npr:marks:along", "npr:marks:detail"
 SURFACE_MARKS_COLORS = "npr:marks:colors"
+SURFACE_MARKS_SHEETS, SURFACE_MARKS_SHADOW = "npr:marks:sheets", "npr:marks:shadow"
+SURFACE_MARKS_CURL = "npr:marks:curl"
 SURFACE_WORDS = {
     SURFACE_MARKS: (("none", "None"), ("engraving", "Engraved lines"), ("hatching", "Hatching"), ("dots", "Dots"),
-                    ("paint", "Paint")),
+                    ("paint", "Paint"), ("paper", "Cut paper")),
     SURFACE_MARKS_PATTERN: (("plain", "Plain"), ("crossed", "Crossed")),
     SURFACE_MARKS_TONE: (("shadow", "The shadow"), ("light", "The light")),
     SURFACE_MARKS_ALONG: (("planes", "Planes"), ("curvature", "Around the form"), ("across", "Along the form")),
@@ -142,6 +144,9 @@ SURFACE_FIELDS = {
     SURFACE_MARKS_MATERIAL: (Sdf.ValueTypeNames.Float, 0.5),
     SURFACE_MARKS_DETAIL: (Sdf.ValueTypeNames.Float, 0.5),
     SURFACE_MARKS_COLORS: (Sdf.ValueTypeNames.Color3fArray, []),
+    SURFACE_MARKS_SHEETS: (Sdf.ValueTypeNames.Int, 3),
+    SURFACE_MARKS_SHADOW: (Sdf.ValueTypeNames.Float, 6.0),
+    SURFACE_MARKS_CURL: (Sdf.ValueTypeNames.Float, 0.3),
     SURFACE_MARKS_SHADES: (Sdf.ValueTypeNames.Bool, True),
 }
 # What is of the object and not of the look, so a preset leaves it.
@@ -153,7 +158,7 @@ _INHERITED = {**VOLUME_FIELDS, **SURFACE_FIELDS}
 _TYPES = {**FIELDS, **MOTION_FIELDS, MOTION: Sdf.ValueTypeNames.Token,
           **{name: kind for name, (kind, _) in _INHERITED.items()}}
 
-_GROUPS = {"drymedia": "Dry media", "linewash": "Line and wash", "marks": "Marks on surfaces", "painting": "Painted surfaces", "spray": "Airbrush", "volumes": "Smoke and fire"}
+_GROUPS = {"drymedia": "Dry media", "linewash": "Line and wash", "marks": "Marks on surfaces", "painting": "Painted surfaces", "paper": "Cut paper", "spray": "Airbrush", "volumes": "Smoke and fire"}
 
 
 @dataclass(frozen=True)
@@ -423,7 +428,8 @@ def is_animated(style, name: str) -> bool:
 
 
 def set_value(style, name: str, new) -> None:
-    style.CreateAttribute(name, _TYPES[name], custom=False).Set(new)
+    kind = _TYPES[name]
+    style.CreateAttribute(name, kind, custom=False).Set(round(new) if kind == Sdf.ValueTypeNames.Int else new)
 
 
 def clear_value(style, name: str) -> None:

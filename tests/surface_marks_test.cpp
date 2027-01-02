@@ -1,4 +1,5 @@
 // Marks on solid surfaces, without Hydra: how much ink there is, where it is, and what stays as it is.
+#include "core/cutPaper.h"
 #include "core/dotPattern.h"
 #include "core/renderer.h"
 #include "core/scene.h"
@@ -108,7 +109,7 @@ double inkOf(const Image& image, double part = 1.0)
 // How much ink there is where the tone is 1.
 double mostInk()
 {
-    return kind == SurfaceMarks::kDots ? 0.4 : kind == SurfaceMarks::kHatching ? 0.55 : kind == SurfaceMarks::kPaint ? 1.01 : 0.86;
+    return kind == SurfaceMarks::kDots ? 0.4 : kind == SurfaceMarks::kHatching ? 0.55 : kind == SurfaceMarks::kPaint || kind == SurfaceMarks::kPaper ? 1.01 : 0.86;
 }
 
 // The light by which an open place that looks this way has a tone.
@@ -1317,7 +1318,7 @@ void testOdd()
     check(stats.surfaceMarks == 0, "what is not there has no marks: " + std::to_string(stats.surfaceMarks));
     things.add(ball(60, 1.0), marked(), {GfMatrix4d().SetTranslate(GfVec3d(0, 0, -3))});
     draw(&things.scene, frame, &stats);
-    check(stats.surfaceMarks > 10, "but the ball beside it does");
+    check(stats.surfaceMarks > (kind == SurfaceMarks::kPaper ? 1 : 10), "but the ball beside it does");
 
     // Along one of the planes there is no line, whatever rounding says. Dots have no planes, and strokes go by another axis.
     const bool isLines = kind == SurfaceMarks::kEngraving;
@@ -1362,7 +1363,7 @@ void testOdd()
         draw(&sized.scene, at, &stats);
         counts.push_back(stats.surfaceMarks);
     }
-    check(counts[0] > 10 && counts[0] < 2 * counts[1] && counts[1] < 2 * counts[2] && counts[2] < 2 * counts[0],
+    check(counts[0] > (kind == SurfaceMarks::kPaper ? 1 : 10) && counts[0] < 2 * counts[1] && counts[1] < 2 * counts[2] && counts[2] < 2 * counts[0],
           "at any size: " + std::to_string(counts[0]) + ", " + std::to_string(counts[1]) + ", " + std::to_string(counts[2]));
 
     // A pen that draws nothing, and one that stops.
@@ -1978,6 +1979,187 @@ void testPreview()
     check(stops > 5 && draw(&things.scene, whole).color == a.color, "stopped anywhere, it starts again: " + std::to_string(stops));
 }
 
+size_t timesIn(const std::string& text, const std::string& what)
+{
+    size_t times = 0;
+    for (size_t at = text.find(what); at != std::string::npos; at = text.find(what, at + what.size()))
+        ++times;
+    return times;
+}
+
+GfVec3f colorAt(const Image& image, int x, int y)
+{
+    const float* const color = &image.color[4 * (size_t(y) * size_t(image.width) + size_t(x))];
+    return GfVec3f(color[0], color[1], color[2]);
+}
+
+// Sheets lie on each other as what they show does, and throw shadows to the lower right.
+void testPaper()
+{
+    const GfVec3f red(0.8f, 0.05f, 0.05f), blue(0.05f, 0.05f, 0.8f);
+    MarkEdits front = marked(), back = front;
+    front.sheets = back.sheets = 1;
+    front.curl = back.curl = 0.0f;
+    front.shadow = 12.0f;
+    front.colors = {red};
+    back.colors = {blue};
+    const Frame frame = marksOnly(frameOf(400, 400), GfVec3d(0, 0, 1));
+    for (const bool isFirst : {false, true})
+    {
+        Things things;
+        if (isFirst)
+            things.add(sheet(0.8f, 1.0f), front);
+        things.add(sheet(1.6f, -1.0f), back);
+        if (!isFirst)
+            things.add(sheet(0.8f, 1.0f), front);
+        RenderStats stats;
+        const Image image = draw(&things.scene, frame, &stats);
+        check(stats.surfaceMarks == 2, "two sheets: " + std::to_string(stats.surfaceMarks));
+        check(colorAt(image, 200, 200)[0] > 0.6f && colorAt(image, 200, 200)[2] < 0.1f, "the nearer one is on top");
+        check(colorAt(image, 60, 200)[2] > 0.6f && colorAt(image, 60, 200)[0] < 0.1f, "the other one around it");
+        check(image.primId[200 * 400 + 200] == (isFirst ? 0 : 1) && image.primId[200 * 400 + 60] == (isFirst ? 1 : 0), "each has its id");
+        // Its sides are at 120 and 280.
+        const float right = colorAt(image, 284, 200)[2], left = colorAt(image, 116, 200)[2], low = colorAt(image, 200, 116)[2],
+                    high = colorAt(image, 200, 284)[2];
+        check(right < 0.75f * left && low < 0.75f * high, "its shadow falls to the lower right: " + text(right) + " and " + text(left));
+        // That of the other one falls on nothing, and is seen.
+        check(inkAt(image, 363, 200) > 0.2f && inkAt(image, 363, 200) < 0.6f && inkAt(image, 30, 200) == 0.0f, "on nothing, too");
+        check(colorAt(image, 363, 200).GetLength() < 0.02f, "where it is dark and has no color");
+    }
+
+    // One with a hole in what is before it shows no gap between the two, also where scissors cut simpler than that.
+    Things things;
+    front.spacing = back.spacing = 30.0f;
+    front.shadow = back.shadow = 0.0f;
+    things.add(sheet(1.6f, -1.0f), back);
+    things.add(ball(40, 0.9), front);
+    const Image image = draw(&things.scene, frame);
+    float least = 1.0f;
+    for (int y = 60; y < 340; ++y)
+        for (int x = 60; x < 340; ++x)
+            least = std::min(least, inkAt(image, x, y));
+    check(least > 0.999f, "nothing is open between them: " + text(least));
+
+    // As many sheets as tones, each in its place.
+    MarkEdits lit = marked();
+    lit.colors = {GfVec3f(0.1f, 0, 0), GfVec3f(0, 0.4f, 0), GfVec3f(0, 0, 0.9f)};
+    Things round;
+    round.add(ball(60, 1.6), lit);
+    RenderStats stats;
+    const Image tones = draw(&round.scene, marksOnly(frameOf(400, 400), GfVec3d(-1, 0, 0.3)), &stats);
+    check(stats.surfaceMarks >= 2 && stats.surfaceMarks <= 3, "three tones are at most three sheets: " + std::to_string(stats.surfaceMarks));
+    check(colorAt(tones, 90, 200)[2] > 0.7f && colorAt(tones, 340, 200)[1] > 0.25f && colorAt(tones, 340, 200)[2] < 0.05f,
+          "the light is on the side of the light: " + text(colorAt(tones, 90, 200)[2]) + ", " + text(colorAt(tones, 340, 200)[1]));
+
+    // The same paper goes along with the object, by whole pixels.
+    const auto movedBy = [&](double pixels) {
+        Things moved;
+        moved.add(ball(60, 1.0), lit, {GfMatrix4d().SetTranslate(GfVec3d(pixels * 0.01, 0, 0))});
+        return draw(&moved.scene, marksOnly(frameOf(400, 400), GfVec3d(-1, 0, 0.3)));
+    };
+    const Image here = movedBy(0), there = movedBy(20);
+    double off = 0.0, most = 0.0;
+    for (int y = 0; y < 400; ++y)
+        for (int x = 0; x < 380; ++x)
+        {
+            const double one = double((colorAt(here, x, y) - colorAt(there, x + 20, y)).GetLength());
+            off += one / (400.0 * 380.0);
+            most += one > 0.05 ? 1.0 / (400.0 * 380.0) : 0.0;
+        }
+    check(off < 0.002 && most < 0.005, "its grain goes along: " + text(off) + ", " + text(most));
+}
+
+// A rough picture is made of larger pixels, which are not to be seen as steps in a border.
+void testSmooth()
+{
+    MarkEdits plain = marked();
+    plain.sheets = 1;
+    plain.shadow = plain.curl = 0.0f;
+    plain.colors = {GfVec3f(0.8f, 0.1f, 0.1f)};
+    Things things;
+    things.add(ball(120, 1.5), plain);
+    Image image;
+    RenderStats stats;
+    check(renderRough(things.scene, marksOnly(frameOf(800, 800)), [] { return false; }, &image, &stats), "it is drawn");
+    // How far the border is from the middle, in each direction.
+    constexpr int kWays = 720;
+    std::vector<double> away;
+    for (int i = 0; i < kWays; ++i)
+    {
+        const double angle = 2.0 * M_PI * i / kWays;
+        double at = 200.0;
+        while (at < 395.0 && inkAt(image, int(400.0 + at * std::cos(angle)), int(400.0 + at * std::sin(angle))) > 0.5f)
+            at += 0.25;
+        away.push_back(at);
+    }
+    // By hand it goes in and out slowly. A step is off from what is around it.
+    double off = 0.0;
+    constexpr int kAround = 4;
+    for (int i = 0; i < kWays; ++i)
+    {
+        double mean = 0.0;
+        for (int k = -kAround; k <= kAround; ++k)
+            mean += away[size_t((i + k + kWays) % kWays)] / (2 * kAround + 1);
+        off += (away[size_t(i)] - mean) * (away[size_t(i)] - mean) / kWays;
+    }
+    check(std::sqrt(off) < 0.45, "its border has no steps: " + text(std::sqrt(off)));
+}
+
+// Which one lies on which, and what becomes of specks.
+void testPile()
+{
+    using Pairs = std::map<std::pair<int, int>, float>;
+    const auto is = [](const std::vector<int>& order, const std::vector<int>& due) { return order == due; };
+    check(is(pileUp({1, 3, 2}, {}), {1, 2, 0}), "the farthest is the lowest");
+    check(is(pileUp({1, 3, 2}, Pairs{{{0, 1}, 5.0f}}), {2, 0, 1}), "but for what is seen to lie on another one");
+    check(is(pileUp({1, 3, 2}, Pairs{{{0, 1}, -5.0f}}), {1, 2, 0}), "or below it");
+    check(is(pileUp({3, 2, 1}, Pairs{{{0, 1}, 9.0f}, {{1, 2}, 9.0f}, {{0, 2}, -1.0f}}), {0, 1, 2}), "the least of a circle is given up");
+    check(pileUp({}, {}).empty(), "nothing is no pile");
+
+    std::vector<PaperPiece> pieces(3);
+    pieces[0].object = pieces[1].object = 4;
+    pieces[2].object = 5;
+    PaperView view;
+    view.width = view.height = 20;
+    view.pieces.assign(400, 0);
+    view.pieces[20 * 5 + 5] = 1;
+    view.pieces[20 * 5 + 15] = 2;
+    for (int y = 10; y < 16; ++y)
+        for (int x = 4; x < 10; ++x)
+            view.pieces[size_t(20 * y + x)] = 1;
+    joinSpecks(pieces, 9.0, &view);
+    check(view.pieces[20 * 5 + 5] == 0, "a speck goes to the color around it");
+    check(view.pieces[20 * 5 + 15] == 2, "but not to another object");
+    check(view.pieces[20 * 12 + 6] == 1, "what is larger stays");
+}
+
+// Files have sheets as shapes, or the cuts alone.
+void testCuts()
+{
+    MarkEdits front = marked(), back = front;
+    front.colors = {GfVec3f(1, 0, 0)};
+    back.colors = {GfVec3f(0, 0, 1)};
+    Things things;
+    things.add(sheet(1.6f, -1.0f), back);
+    things.add(sheet(0.8f, 1.0f), front);
+    Frame frame = marksOnly(frameOf(400, 400), GfVec3d(0, 0, 1));
+    const std::string file = fileOf(&things.scene, frame);
+    check(timesIn(file, "<g id=\"paper\">") == 1 && timesIn(file, "<g id=\"paper-") == 2, "a group for each piece");
+    check(timesIn(file, "fill=\"#ff0000\"") == 1 && timesIn(file, "fill=\"#0000ff\"") == 1, "with a shape in its color");
+    check(file.find("#0000ff") < file.find("#ff0000"), "from the lowest to the highest");
+    check(timesIn(file, "opacity=") == 2, "each has a shadow");
+
+    frame.settings.svgCuts = true;
+    const std::string cuts = fileOf(&things.scene, frame);
+    check(timesIn(cuts, "inkscape:groupmode=\"layer\"") == 2 && timesIn(cuts, "<path") == 2, "a layer with one path for each sheet");
+    check(timesIn(cuts, "fill=\"#") == 0 && timesIn(cuts, "opacity") == 0, "and no areas");
+    check(timesIn(cuts, "M") == 2, "nobody cuts a hole that nobody sees: " + std::to_string(timesIn(cuts, "M")));
+
+    Things none;
+    none.add(sheet(1.6f), MarkEdits());
+    check(timesIn(fileOf(&none.scene, frame), "<path") == 0, "without paper there is nothing to cut");
+}
+
 }  // namespace
 
 int main(int argc, char** argv)
@@ -1991,11 +2173,11 @@ int main(int argc, char** argv)
                                                      {"paint", testPaint}, {"brushes", testBrushes}, {"calm", testCalm},
                                                      {"texture", testTexture},        {"borders", testBorders},
                                                      {"colors", testColors},
-                                                     {"rough", testRough}};
+                                                     {"rough", testRough}, {"paper", testPaper}, {"smooth", testSmooth}, {"pile", testPile}, {"cuts", testCuts}};
     const auto found = argc > 1 ? cases.find(argv[1]) : cases.end();
     if (found == cases.end())
     {
-        std::fprintf(stderr, "usage: surface_marks_test <case> [dots|strokes|paint]\n");
+        std::fprintf(stderr, "usage: surface_marks_test <case> [dots|strokes|paint|paper]\n");
         return 2;
     }
     const std::string name = argv[1], of = argc > 2 ? argv[2] : name;
@@ -2005,6 +2187,8 @@ int main(int argc, char** argv)
         kind = SurfaceMarks::kHatching;
     if (of == "paint" || of == "brushes" || of == "calm" || of == "texture" || of == "borders" || of == "colors" || of == "rough")
         kind = SurfaceMarks::kPaint;
+    if (of == "paper" || of == "smooth" || of == "cuts")
+        kind = SurfaceMarks::kPaper;
     found->second();
     return failures == 0 ? 0 : 1;
 }

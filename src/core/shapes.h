@@ -77,7 +77,7 @@ std::vector<FillLayer> fillShape(const Field& shape, float edge, float brush, fl
                                  float spacing, float beyond = 1.0f);
 
 // For each pixel where the field is at the level or above it: how far it is to where it is not, in pixels. 0 for
-// the others, and beyond the picture it is not.
-Field depthInside(const Field& field, float level);
+// the others. Beyond the picture it is not, unless it `goesOn` there: then nobody knows, and that is no border.
+Field depthInside(const Field& field, float level, bool goesOn = false);
 
 }  // namespace usdcc_npr

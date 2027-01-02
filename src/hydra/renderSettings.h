@@ -29,6 +29,7 @@ PXR_NAMESPACE_OPEN_SCOPE
     ((throughFade, "npr:through:fade"))      \
     ((marksLight, "npr:marks:light"))        \
     ((svgFile, "npr:svgFile"))               \
+    ((svgCuts, "npr:svg:cuts"))              \
     ((grainSize, "npr:grain:size"))          \
     ((grainAnchor, "npr:grain:anchor"))      \
     ((grainSeed, "npr:grain:seed"))          \
