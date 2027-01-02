@@ -1,6 +1,8 @@
 // What prims need of the renderer while they sync.
 #pragma once
 
+#include "hydra/strandColor.h"
+
 #include "core/scene.h"
 
 #include <pxr/pxr.h>
@@ -12,6 +14,7 @@
 #include <cmath>
 #include <cstdint>
 #include <map>
+#include <memory>
 #include <mutex>
 #include <set>
 #include <utility>
@@ -88,12 +91,21 @@ public:
     }
     int GetFrameStyleVersion() const { return _frameStyleVersion.load(); }
 
-    // The names of the texture coordinates that a material asks its meshes for, empty for none.
+    // The names of the texture coordinates that a material asks its meshes for, and the like, empty for none.
     struct Coordinates
     {
         TfToken clear, color;  // for how clear it is, and for its color, which only painted meshes need
-        bool isEmpty() const { return clear.IsEmpty() && color.IsEmpty(); }
-        bool operator==(Coordinates const& other) const { return clear == other.clear && color == other.color; }
+        // Not coordinates but the color of each strand of hair, or null.
+        std::shared_ptr<const HdUsdccNprStrandColor> strands;
+        bool isEmpty() const { return clear.IsEmpty() && color.IsEmpty() && !strands; }
+        bool hasStrandsOf(Coordinates const& other) const
+        {
+            return strands && other.strands ? strands->Key() == other.strands->Key() : strands == other.strands;
+        }
+        bool operator==(Coordinates const& other) const
+        {
+            return clear == other.clear && color == other.color && hasStrandsOf(other);
+        }
     };
     void SetCoordinates(SdfPath const& material, Coordinates const& names)
     {
@@ -103,12 +115,13 @@ public:
         if (before == names)
             return;
         if (names.isEmpty())
-            _coordinates.erase(found);
+            _coordinates.erase(material);
         else
             _coordinates[material] = names;
         // Those that are there already do no harm.
         const bool isMore = (names.clear != before.clear && !names.clear.IsEmpty()) ||
-                            (names.color != before.color && !names.color.IsEmpty());
+                            (names.color != before.color && !names.color.IsEmpty()) ||
+                            !names.hasStrandsOf(before);
         if (!isMore || !_asked.count(material))
             return;
         _asked.clear();

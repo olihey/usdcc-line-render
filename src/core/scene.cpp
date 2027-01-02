@@ -506,7 +506,7 @@ void Scene::applyEdits()
     if (!_colorEdits.empty())
     {
         for (auto& [id, material] : _colorEdits)
-            if (material.load || material.color != GfVec3f(1.0f))
+            if (material.load || material.ofStrands || material.color != GfVec3f(1.0f))
                 _colorMaterials[id] = std::move(material);
             else
                 _colorMaterials.erase(id);
@@ -786,6 +786,40 @@ void Scene::_findClear(const std::vector<Entry*>& shown, const Frame& frame)
             entry->clear = parts;
         _hasClear = isAsked;
         entry->glass = std::move(parts);
+    }
+}
+
+std::optional<GfVec3f> StrandsInstance::lineColorAt(size_t strand, double along) const
+{
+    if (!placement->look.hasStrandColor)
+        return std::nullopt;
+    if (color)
+        return *color * placement->look.shade;
+    if (placement->colors && !placement->colors->colors.empty())
+        return placement->colors->at(strand, along) * placement->look.shade;
+    return std::nullopt;
+}
+
+void Scene::_findStrandColors()
+{
+    for (StrandsInstance& instance : _strandInstances)
+    {
+        instance.color.reset();
+        const StrandPlacement& placement = *instance.placement;
+        if (!placement.look.hasStrandColor || (placement.colors && placement.areColorsOfMaterial))
+            continue;
+        const auto found = _colorMaterials.find(placement.material);
+        if (found == _colorMaterials.end())
+            continue;
+        const ColorMaterial& material = found->second;
+        instance.color = material.ofStrands;
+        // A texture counts with its mean, and the colors of the strands are better than that.
+        if (instance.color || placement.colors || !material.hasMean)
+            continue;
+        const auto known = _colors.find(material.key);
+        instance.color = known != _colors.end() ? known->second : material.load();
+        if (instance.color)
+            _colors[material.key] = *instance.color;
     }
 }
 
@@ -1072,6 +1106,7 @@ bool Scene::commit(const Frame& frame, const std::function<bool()>& cancelled)
     }
     _findClear(shown, frame);
     _findColors(shown);
+    _findStrandColors();
 
     if (_top)
         rtcReleaseScene(_top);
@@ -1233,6 +1268,30 @@ double Scene::firstHit(const GfVec3d& from, const GfVec3d& to) const
     args.filter = ignoreClear;
     rtcIntersect1(_top, &ray, &args);
     return ray.hit.geomID == RTC_INVALID_GEOMETRY_ID ? 1.0 : double(ray.ray.tfar);
+}
+
+bool Scene::isHit(const GfVec3d& from, const GfVec3d& to, double until) const
+{
+    if (!_top)
+        return false;
+    RTCRay ray = rayBetween(from, to);
+    // What lies at `until` itself does not count.
+    ray.tfar = float(until);
+    if (double(ray.tfar) >= until)
+        ray.tfar = std::nextafter(ray.tfar, 0.0f);
+    OcclusionContext context;
+    rtcInitRayQueryContext(&context.base);
+    context.instances = &_instances;
+    RTCOccludedArguments args;
+    rtcInitOccludedArguments(&args);
+    args.context = &context.base;
+    if (_hasClear)
+    {
+        args.flags = RTC_RAY_QUERY_FLAG_INVOKE_ARGUMENT_FILTER;
+        args.filter = ignoreClear;
+    }
+    rtcOccluded1(_top, &ray, &args);
+    return ray.tfar < 0.0f;  // Embree's sign for a hit
 }
 
 Seen Scene::firstSeen(const GfVec3d& from, const GfVec3d& to) const

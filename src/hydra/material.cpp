@@ -20,6 +20,7 @@
 #include <pxr/imaging/hd/tokens.h>
 
 #include <algorithm>
+#include <cmath>
 #include <map>
 #include <optional>
 #include <string>
@@ -583,6 +584,7 @@ usdcc_npr::ColorMaterial readColor(HdMaterialNetworkSchema const& network, HdMat
     }
     color.key = texture.Key();
     color.load = [texture] { return texture.LoadMean(); };
+    color.hasMean = true;
     if (HdUsdccNprTexture const* const place = texture.Place())
     {
         color.loadMap = [texture] { return texture.LoadMap(); };
@@ -607,8 +609,20 @@ HdUsdccNprMaterial::Told ReadMaterial(HdSceneIndexBaseRefPtr const& scene, SdfPa
         look = lookOf(network);
     }
     usdcc_npr::ColorMaterial color;
+    std::shared_ptr<const HdUsdccNprStrandColor> strands;
     if (look)
+    {
         color = readColor(network, surfaceOf(network), id);
+        // A single color, or what has to be worked out for each strand.
+        std::string unused;
+        std::optional<ColorSum> const sum = colorOf(network, surfaceOf(network), 0, &unused);
+        const HdUsdccNprColorTexture texture{sum.value_or(ColorSum())};
+        if (sum && !texture.hasTexture())
+            color.ofStrands = texture.Color();
+        else if ((strands = HdUsdccNprStrandColor::Read(network, surfaceOf(network))))
+            if ((color.ofStrands = strands->Single()))
+                strands = nullptr;
+    }
     else
         look = Look();
     usdcc_npr::ClearMaterial clear;
@@ -631,7 +645,7 @@ HdUsdccNprMaterial::Told ReadMaterial(HdSceneIndexBaseRefPtr const& scene, SdfPa
             return texture ? texture->Load() : nullptr;
         };
     }
-    return {look->isMirror, std::move(clear), std::move(color)};
+    return {look->isMirror, std::move(clear), std::move(color), std::move(strands)};
 }
 
 }  // namespace
@@ -681,7 +695,7 @@ void HdUsdccNprMaterial::Sync(HdSceneDelegate* sceneDelegate, HdRenderParam* ren
     Told told = std::move(*_ahead);
     _ahead.reset();
     param->CountReadMaterial();
-    param->SetCoordinates(GetId(), {told.clear.coordinates, told.color.coordinates});
+    param->SetCoordinates(GetId(), {told.clear.coordinates, told.color.coordinates, told.strands});
     usdcc_npr::Scene* const edits = param->EditScene();
     edits->setMirrorMaterial(GetId(), told.isMirror);
     edits->setClearMaterial(GetId(), std::move(told.clear));

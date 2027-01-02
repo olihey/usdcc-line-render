@@ -370,8 +370,8 @@ class "LineStrandsAPI" (
 {
     token npr:strands = "auto" (
         displayName = "Strands"
-        allowedTokens = ["auto", "all", "chosen", "flow", "none"]
-        doc = "Which curves are drawn: every one, a choice with more of them where their surface turns away from the camera and where it is dark, none, or the flow of long hair: its border, the edges of its locks, and lines along them where it is dark. Auto draws every one of a prim that has 2000 or fewer, and a choice of one that has more."
+        allowedTokens = ["auto", "all", "chosen", "flow", "locks", "none"]
+        doc = "Which curves are drawn: every one, a choice with more of them where their surface turns away from the camera and where it is dark, none, or the flow of long hair: its border, the edges of its locks, and lines along them where it is dark. Locks is for long hair too, and draws the outlines of whole locks. Auto draws every one of a prim that has 2000 or fewer, and a choice of one that has more."
     )
     float npr:strands:spacing = 6 (
         displayName = "Strands Spacing"
@@ -384,6 +384,19 @@ class "LineStrandsAPI" (
     float npr:strands:coat = 0.25 (
         displayName = "Strands Coat"
         doc = "All strands together hide those that start on the far side, also where none is drawn. How far behind the nearest strand the end of such a one still shows, as a part of its own length. With 0 only surfaces hide strands. It does not count for the flow of long hair, which always hides what is behind it."
+    )
+    float npr:strands:lockSize = 0.018 (
+        displayName = "Strands Lock Size"
+        doc = "For locks, how far strands are from the middle of theirs, in the mean, as a part of their length. Smaller is more locks."
+    )
+    token npr:strands:color = "style" (
+        displayName = "Strands Color"
+        allowedTokens = ["style", "own"]
+        doc = "The color of the lines: that of their style, or that of the strands themselves. That is what their material says, also as the absorption of hair, or else their displayColor. Without any it is that of the style."
+    )
+    float npr:strands:shade = 0.3 (
+        displayName = "Strands Shade"
+        doc = "With the strands' own color, how much of its light lines have: with 1 they are as light as the strands, which hardly shows over a picture of them, and with 0 black."
     )
 }
 

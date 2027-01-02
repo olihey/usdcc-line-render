@@ -56,7 +56,11 @@ picture 1080 high:
   dense. Short hair needs smaller locks than long hair: the distance should count against the length of the strands.
 - **That was tried, and is not done.** A new lock starts at the strand that is farthest from all others against its own
   length, until none is farther than 0.09. That gives 76 locks by itself, and the fringe has its strands. But from the side 12 to
-  14 % of the ink then goes from one frame to the next, and it is not known why. The code here still has the 90 locks.
+  14 % of the ink then goes from one frame to the next. The code here still has the 90 locks.
+- **Why, was found later.** The farthest strands are those that stray. Half of the 81 locks had fewer than 54 strands, and one had 933:
+  a few wide locks flap. With locks that start at a strand by chance, more often where much hair is far from its lock, and a distance
+  that goes half by the strand's own length and half by that of all, 4.7 to 5.1 % goes from the side and 4.0 to 4.9 % from the front,
+  with some 105 locks. The renderer's [`npr:strands = "locks"`](../../README.md#locks) finds them like that.
 
 ## What it leaves out
 

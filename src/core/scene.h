@@ -57,6 +57,9 @@ struct ColorMaterial
     std::function<std::shared_ptr<const ColorMap>()> loadMap = nullptr;
     pxr::TfToken coordinates = {};  // the name of those by which the map lies on a mesh
     pxr::GfVec2d fallback{0.0};     // where on the map all of a mesh is that has none
+    // What it says to lines in the color of strands: a single color, or else whether `load` has the mean of a texture.
+    std::optional<pxr::GfVec3f> ofStrands = {};
+    bool hasMean = false;
 };
 
 // The color of a part of a mesh.
@@ -218,7 +221,14 @@ struct StrandsInstance
     const Strands* strands = nullptr;
     const StrandPlacement* placement = nullptr;
     int index = 0;  // among the instances of its curves
+    // For lines in the color of their strands: that of all of them, unless each has its own in the placement.
+    std::optional<pxr::GfVec3f> color = {};
+
+    // What a line on a strand is drawn with, or nothing for the color of its style.
+    std::optional<pxr::GfVec3f> lineColorAt(size_t strand, double along) const;
 };
+
+struct LockForms;
 
 class Scene
 {
@@ -274,6 +284,8 @@ public:
     PlaceBook& places() { return _places; }
     // Of the lines that follow the form of its meshes. Only for the thread that draws the scene.
     CurvatureCache& curvatures() const { return _curvatures; }
+    // The same of the locks of long hair, for hairFlow.cpp, which makes them. Null at first.
+    std::shared_ptr<LockForms>& lockForms() const { return _lockForms; }
     // Around all the instances of meshes, as of the same. Empty without any.
     pxr::GfRange3d bounds() const;
     // How many meshes the last commit() had to build.
@@ -308,6 +320,8 @@ public:
     Sight sight(const pxr::GfVec3d& from, const pxr::GfVec3d& to, const Faces& faces) const;
     // Which part of the way from one place to another is free of surfaces that are not clear. 1 is all of it.
     double firstHit(const pxr::GfVec3d& from, const pxr::GfVec3d& to) const;
+    // Whether that is less than `until`, which is faster to say than what it is.
+    bool isHit(const pxr::GfVec3d& from, const pxr::GfVec3d& to, double until = 1.0) const;
     // The surface that is seen first on the way from one place to another. What shows through a clear one is what
     // one sees there: the clear one itself only where nothing is behind it. Where a texture cuts a surface out, it is
     // not there.
@@ -369,6 +383,7 @@ private:
     void _findClear(const std::vector<Entry*>& shown, const Frame& frame);
     // Says which color the parts of those of these meshes have whose marks go by it.
     void _findColors(const std::vector<Entry*>& shown);
+    void _findStrandColors();
     // Finds the borders of what is cut out of these meshes, whose instances must be there.
     void _findCutLines(const std::vector<Entry*>& shown);
     // Makes the maps of these materials, unless they are there.
@@ -385,6 +400,7 @@ private:
     std::vector<StrandsInstance> _strandInstances;
     PlaceBook _places;
     mutable CurvatureCache _curvatures;
+    mutable std::shared_ptr<LockForms> _lockForms;
     std::map<pxr::SdfPath, Entry> _meshes;
     std::vector<Entry*> _sorted;  // the same ones
     std::vector<Entry> _extras;

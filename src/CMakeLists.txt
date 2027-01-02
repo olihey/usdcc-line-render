@@ -55,6 +55,7 @@ add_library(usdcc_npr_core STATIC
     core/toneMap.cpp
     core/hair.cpp
     core/hairFlow.cpp
+    core/locks.cpp
     core/hiding.cpp
     core/strandLines.cpp
     core/strands.cpp
@@ -133,6 +134,7 @@ add_library(hdUsdccNpr SHARED
     hydra/implicitSurfaceSceneIndexPlugin.cpp
     hydra/lineStyle.cpp
     hydra/points.cpp
+    hydra/strandColor.cpp
     hydra/lineStyleAdapter.cpp
     hydra/lineStyleSceneIndexPlugin.cpp
     hydra/texture.cpp

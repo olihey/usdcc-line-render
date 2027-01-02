@@ -2,13 +2,16 @@
 
 #include "core/hair.h"
 #include "core/hiding.h"
+#include "core/locks.h"
 #include "core/noise.h"
+#include "core/visibility.h"
 
 #include <pxr/base/gf/range2d.h>
 #include <pxr/base/gf/rect2i.h>
 #include <pxr/base/work/loops.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdint>
 #include <limits>
@@ -18,7 +21,38 @@ using namespace pxr;
 
 namespace usdcc_npr {
 
+// The forms of all locks of a scene. They stay for the next picture: they only change when the hair does, and not when
+// the camera moves.
+struct LockForms
+{
+    struct Tube
+    {
+        int job;          // the number of its curves among all long hair
+        uint32_t strand;  // that stands for it
+        uint32_t number;  // of the lock
+        std::vector<GfVec3d> points;  // in the world, see tubeOf()
+    };
+    // What they are made of, for each of the jobs.
+    struct Source
+    {
+        uint64_t strands = 0;  // the version. 0 without locks
+        std::shared_ptr<const HairLocks> locks;
+        GfMatrix4d toWorld{1.0};
+
+        bool operator==(const Source& other) const
+        {
+            return strands == other.strands && locks == other.locks && toWorld == other.toWorld;
+        }
+    };
+    std::vector<Source> sources;
+    std::vector<Tube> tubes;
+    // Tubes hide each other, and nothing else: they are in a scene of their own. Each is a prim with its number.
+    Scene scene;
+};
+
 namespace {
+
+using Tube = LockForms::Tube;
 
 constexpr float kFar = std::numeric_limits<float>::infinity();
 
@@ -62,6 +96,27 @@ constexpr double kShort = 27.0, kLong = 58.0;
 constexpr double kShortBorder = 22.0, kBorderTaper = 30.0;
 // A hole in the hair has a border if that is longer.
 constexpr double kShortHole = 100.0;
+// How many points to each side a color is evened over, and how much it changes before a stroke goes on in the next one:
+// the most of red, green and blue, as square roots of what they are.
+constexpr int kColorEvened = 8;
+constexpr float kColorStep = 0.05f;
+// Of locks. So many rings near the scalp have no outline: all locks start there, and that would be a knot.
+constexpr int kBareRings = 3;
+// An outline is drawn where what is this far beside it lies deeper by so many pixels, and where hair is this near.
+constexpr double kBesideOutline = 4.0, kDeeperOutline = 5.0, kNearHair = 3.0;
+// The border of the hair is left out this near to the outline of a lock, and what is left has to be this long: it is for
+// the crown, and not for the scraps beside the tips.
+constexpr double kNearOutline = 9.0, kShortRest = 70.0;
+// Lines on a lock are at every so many sides of it, and a part of the way before it that does not hide them.
+constexpr int kSideStep = 3;
+constexpr double kOnTube = 2e-3;
+// There is none where the hair is less dark than this.
+constexpr double kLeastDark = 0.3;
+// The part of the way to a place in which a surface hides it.
+constexpr double kUpTo = 1.0 - 1e-3;
+// How often it is looked at how far the farthest pixels are, while strands are put into a part of the picture, and after
+// how many pieces of them at least.
+constexpr size_t kLookedAgain = 24, kLeastLooked = 64;
 // How far around a border hair and the body are looked for.
 constexpr double kAround = 5.0;
 
@@ -73,9 +128,11 @@ double smooth(double from, double to, double x)
 // The curves of one instance.
 struct Job
 {
+    const StrandsInstance* instance = nullptr;
     const Strands* strands = nullptr;
     const StrandLook* look = nullptr;
     const HairGuides* guides = nullptr;
+    std::shared_ptr<const HairLocks> locks;
     GfMatrix4d toWorld{1.0}, fromWorld{1.0};
     double scale = 1.0;   // of lengths in the world against those of the curves
     double length = 0.0;  // of a strand in the middle of all, in the world
@@ -98,24 +155,17 @@ struct Strand
     Place places[kHairPoints];
 };
 
-enum Cover : char
-{
-    kNothing,
-    kBlocked,  // hair behind a surface
-    kHair,
-};
-
 // The nearest strand at every pixel of the frame's window.
 struct Picture
 {
     GfVec2i origin{0};
     int width = 0, height = 0;
     std::vector<float> distance;
-    std::vector<int> job, strand;
-    std::vector<char> cover;
+    std::vector<int> job, strand;  // -1 where there is none
     std::vector<float> even;   // how much hair there is around a pixel, from 0 to 1
     std::vector<float> front;  // the distance, evened over the hair around it
     std::vector<float> wider;  // by how much the strand is wider here than it is, to each side
+    std::vector<float> along;  // where on the strand it is, from 0 to 1
 
     void reset(const GfRect2i& window)
     {
@@ -126,8 +176,8 @@ struct Picture
         distance.assign(pixels, kFar);
         job.assign(pixels, -1);
         strand.assign(pixels, -1);
-        cover.assign(pixels, kNothing);
         wider.assign(pixels, 0.0f);
+        along.assign(pixels, 0.0f);
     }
     // The number of the pixel that a place is in, or -1 beside the picture.
     std::ptrdiff_t at(const GfVec2f& p) const
@@ -140,7 +190,7 @@ struct Picture
     std::ptrdiff_t hairAt(const GfVec2f& p) const
     {
         const std::ptrdiff_t i = at(p);
-        return i >= 0 && cover[size_t(i)] == kHair ? i : -1;
+        return i >= 0 && job[size_t(i)] >= 0 ? i : -1;
     }
 };
 
@@ -148,38 +198,139 @@ struct Picture
 void blur(std::vector<float>* values, int width, int height, int radius)
 {
     std::vector<float> other(values->size());
+    const auto countAt = [radius](int i, int length) { return std::min(i + radius, length - 1) - std::max(i - radius, 0) + 1; };
     for (int pass = 0; pass < 3; ++pass)
-        for (const bool isAcross : {true, false})
-        {
-            const int lines = isAcross ? height : width, length = isAcross ? width : height;
-            const size_t by = isAcross ? 1 : size_t(width), next = isAcross ? size_t(width) : 1;
-            WorkParallelForN(size_t(lines), [&](size_t begin, size_t end) {
-                for (size_t line = begin; line < end; ++line)
+    {
+        WorkParallelForN(size_t(height), [&](size_t begin, size_t end) {
+            for (size_t y = begin; y < end; ++y)
+            {
+                const float* const in = values->data() + y * size_t(width);
+                float* const out = other.data() + y * size_t(width);
+                double sum = 0.0;
+                for (int i = -radius; i < width; ++i)
                 {
-                    const float* const in = values->data() + line * next;
-                    float* const out = other.data() + line * next;
-                    double sum = 0.0;
-                    int count = 0;
-                    for (int i = -radius; i < length; ++i)
+                    if (i + radius < width)
+                        sum += double(in[i + radius]);
+                    if (i - radius - 1 >= 0)
+                        sum -= double(in[i - radius - 1]);
+                    if (i >= 0)
+                        out[i] = float(std::max(sum, 0.0) / countAt(i, width));
+                }
+            }
+        });
+        std::swap(*values, other);
+        // Many columns at a time, row by row, as they lie in memory. The blocks are the same for any number of threads.
+        constexpr size_t kColumns = 64;
+        WorkParallelForN(
+            (size_t(width) + kColumns - 1) / kColumns,
+            [&](size_t begin, size_t end) {
+                for (size_t block = begin; block < end; ++block)
+                {
+                    const size_t left = block * kColumns, columns = std::min(kColumns, size_t(width) - left);
+                    const auto rowOf = [&](int y) { return values->data() + size_t(y) * size_t(width) + left; };
+                    double sums[kColumns] = {};
+                    for (int i = -radius; i < height; ++i)
                     {
-                        if (i + radius < length)
-                        {
-                            sum += double(in[size_t(i + radius) * by]);
-                            ++count;
-                        }
+                        if (i + radius < height)
+                            for (size_t x = 0; x < columns; ++x)
+                                sums[x] += double(rowOf(i + radius)[x]);
                         if (i - radius - 1 >= 0)
-                        {
-                            sum -= double(in[size_t(i - radius - 1) * by]);
-                            --count;
-                        }
-                        if (i >= 0)
-                            out[size_t(i) * by] = float(std::max(sum, 0.0) / count);
+                            for (size_t x = 0; x < columns; ++x)
+                                sums[x] -= double(rowOf(i - radius - 1)[x]);
+                        if (i < 0)
+                            continue;
+                        float* const out = other.data() + size_t(i) * size_t(width) + left;
+                        const double count = countAt(i, height);
+                        for (size_t x = 0; x < columns; ++x)
+                            out[x] = float(std::max(sums[x], 0.0) / count);
                     }
                 }
-            });
-            std::swap(*values, other);
-        }
+            },
+            1);
+        std::swap(*values, other);
+    }
 }
+
+// Sorts things by their distance, but not those that are about as far as each other.
+template <class Thing>
+void sortRoughly(std::vector<Thing>* things)
+{
+    constexpr size_t kSteps = 256;
+    float nearest = kFar, most = -kFar;
+    for (const Thing& thing : *things)
+    {
+        nearest = std::min(nearest, thing.distance);
+        most = std::max(most, thing.distance);
+    }
+    if (!(nearest < most))
+        return;
+    const auto stepOf = [&](const Thing& thing) {
+        return std::min(size_t((thing.distance - nearest) / (most - nearest) * float(kSteps)), kSteps - 1);
+    };
+    size_t starts[kSteps + 1] = {};
+    for (const Thing& thing : *things)
+        ++starts[stepOf(thing) + 1];
+    for (size_t i = 0; i < kSteps; ++i)
+        starts[i + 1] += starts[i];
+    std::vector<Thing> sorted(things->size());
+    for (const Thing& thing : *things)
+        sorted[starts[stepOf(thing)]++] = thing;
+    *things = std::move(sorted);
+}
+
+// A part of the picture, from its first pixel to the one after its last.
+struct Square
+{
+    GfVec2i low, high;
+
+    bool isNear(int x, int y, int radius) const
+    {
+        return x + radius >= low[0] && y + radius >= low[1] && x - radius < high[0] && y - radius < high[1];
+    }
+};
+
+// How far the farthest pixel is in each of the tiles of a part of a picture, when it was last looked at. Pixels only get
+// nearer.
+class Farthest
+{
+public:
+    explicit Farthest(const Square& part) : _part(part), _count((part.high - part.low + GfVec2i(kTile - 1)) / kTile)
+    {
+        _tiles.assign(size_t(_count[0]) * size_t(_count[1]), kFar);
+    }
+    void look(const std::vector<float>& distance, int width)
+    {
+        for (int v = 0; v < _count[1]; ++v)
+            for (int u = 0; u < _count[0]; ++u)
+            {
+                const int left = _part.low[0] + u * kTile, low = _part.low[1] + v * kTile;
+                float most = 0.0f;
+                for (int y = low; y < std::min(low + kTile, _part.high[1]); ++y)
+                    for (int x = left; x < std::min(left + kTile, _part.high[0]); ++x)
+                        most = std::max(most, distance[size_t(y) * size_t(width) + size_t(x)]);
+                _tiles[size_t(v) * size_t(_count[0]) + size_t(u)] = most;
+            }
+    }
+    // Whether all pixels between two corners are nearer than that, as far as they are in this part.
+    bool isBefore(float distance, const GfVec2f& from, const GfVec2f& to) const
+    {
+        const auto tileOf = [&](float at, int axis) {
+            return int(std::clamp(at - float(_part.low[axis]), 0.0f, float(_count[axis] * kTile - 1))) / kTile;
+        };
+        const int last = tileOf(to[0], 0), high = tileOf(to[1], 1);
+        for (int v = tileOf(from[1], 1); v <= high; ++v)
+            for (int u = tileOf(from[0], 0); u <= last; ++u)
+                if (!(_tiles[size_t(v) * size_t(_count[0]) + size_t(u)] < distance))
+                    return false;
+        return true;
+    }
+
+private:
+    static constexpr int kTile = 8;
+    Square _part;
+    GfVec2i _count;
+    std::vector<float> _tiles;
+};
 
 // A point of a line that is being made.
 struct InkPoint
@@ -188,6 +339,7 @@ struct InkPoint
     float depth, distance, pen;  // the width, in pixels
     float part;                  // what is left of it
     int job, strand;
+    float along;  // on its strand, from 0 to 1
     GfVec3d world;
 };
 
@@ -209,31 +361,41 @@ public:
             job.length = _lengthOf(job);
             const std::vector<uint32_t> chosen = _inView(&job);
             std::vector<Strand> strands(chosen.size());
+            std::vector<GfVec3d> points(chosen.size() * size_t(kHairPoints));
             WorkParallelForN(strands.size(), [&](size_t begin, size_t end) {
                 for (size_t i = begin; i < end; ++i)
-                    _see(job, chosen[i], &strands[i]);
+                {
+                    GfVec3d* const own = &points[i * size_t(kHairPoints)];
+                    spreadStrand(*job.strands, chosen[i], job.toWorld, kHairPoints, own);
+                    for (int k = 0; k < kHairPoints; ++k)
+                        strands[i].places[k] = _placeOf(own[k]);
+                }
             });
             if (cancelled())
                 return false;
-            _cover(int(j), chosen, strands);
+            _cover(int(j), chosen, points, strands);
             if (cancelled())
                 return false;
         }
         const size_t pixels = _picture.distance.size();
         std::vector<float> weight(pixels);
         _picture.front.resize(pixels);
-        for (size_t i = 0; i < pixels; ++i)
-        {
-            weight[i] = _picture.cover[i] == kHair ? 1.0f : 0.0f;
-            _picture.front[i] = _picture.cover[i] == kHair ? _picture.distance[i] : 0.0f;
-        }
+        WorkParallelForN(pixels, [&](size_t begin, size_t end) {
+            for (size_t i = begin; i < end; ++i)
+            {
+                weight[i] = _picture.job[i] >= 0 ? 1.0f : 0.0f;
+                _picture.front[i] = _picture.job[i] >= 0 ? _picture.distance[i] : 0.0f;
+            }
+        });
         _picture.even = weight;
         const int w = _picture.width, h = _picture.height;
         blur(&_picture.even, w, h, std::max(1, int(std::lround(kEven * _scale))));
         blur(&_picture.front, w, h, 1);
         blur(&weight, w, h, 1);
-        for (size_t i = 0; i < pixels; ++i)
-            _picture.front[i] = weight[i] > 0.05f ? _picture.front[i] / weight[i] : kFar;
+        WorkParallelForN(pixels, [&](size_t begin, size_t end) {
+            for (size_t i = begin; i < end; ++i)
+                _picture.front[i] = weight[i] > 0.05f ? _picture.front[i] / weight[i] : kFar;
+        });
         return !cancelled();
     }
 
@@ -250,10 +412,10 @@ public:
     void tell(HairPixels* pixels) const
     {
         pixels->window = GfRect2i(_picture.origin, _picture.width, _picture.height);
-        pixels->all.assign(_picture.cover.size(), {});
+        pixels->all.assign(_picture.job.size(), {});
         WorkParallelForN(pixels->all.size(), [&](size_t begin, size_t end) {
             for (size_t i = begin; i < end; ++i)
-                if (_picture.cover[i] == kHair)
+                if (_picture.job[i] >= 0)
                 {
                     const Job& job = _jobs[size_t(_picture.job[i])];
                     const GfVec2f p(float(_picture.origin[0]) + float(i % size_t(_picture.width)) + 0.5f,
@@ -284,6 +446,54 @@ public:
         return made;
     }
 
+    // The outlines of locks, and lines along them. Before the border, which goes where those are not. False when
+    // `cancelled` stopped it.
+    bool addLocks(const std::function<bool()>& cancelled, Strokes* strokes, StrandStats* stats)
+    {
+        std::shared_ptr<LockForms>& forms = _scene.lockForms();
+        if (!_findForms(cancelled, &forms))
+            return false;
+        if (!forms)
+            return true;
+        const std::vector<Tube>& tubes = forms->tubes;
+        Scene& scene = forms->scene;
+        std::vector<Segment> segments;
+        StyleSettings plain;
+        plain.referenceHeight = 0.0f;
+        StyleTable styles(plain, [](const SdfPath&) { return nullptr; });
+        if (!_outlines(cancelled, &scene, &styles, &segments))
+            return false;
+        Strokes outlines;
+        joinSegments(segments, styles, &outlines);
+        std::vector<Runs> found(outlines.strokes.size());
+        WorkParallelForN(
+            found.size(),
+            [&](size_t begin, size_t end) {
+                for (size_t i = begin; i < end; ++i)
+                    _trace(scene, tubes, outlines, outlines.strokes[i], &found[i]);
+            },
+            1);
+        if (cancelled())
+            return false;
+        _outlined.assign(_picture.distance.size(), 0);
+        std::vector<char> isDrawn(tubes.size(), 0);
+        const auto add = [&](const std::vector<InkPoint>& run, size_t tube) {
+            const uint32_t key = scramble(tubes[tube].number * 64u + 17u) ^ _jobs[size_t(tubes[tube].job)].key;
+            stats->strokes += _add(run, scramble(key) | 1u, strokes);
+            isDrawn[tube] = 1;
+        };
+        for (size_t i = 0; i < found.size(); ++i)
+            for (const std::vector<InkPoint>& run : found[i])
+            {
+                add(run, size_t(outlines.points[outlines.strokes[i].begin].primId));
+                _mark(run, kNearOutline * _scale, &_outlined);
+            }
+        if (!_addAlong(scene, tubes, cancelled, add))
+            return false;
+        stats->drawn += size_t(std::count(isDrawn.begin(), isDrawn.end(), 1));
+        return true;
+    }
+
     // Lines on the guides. False when `cancelled` stopped it.
     bool addLines(const std::function<bool()>& cancelled, Strokes* strokes, StrandStats* stats) const
     {
@@ -311,6 +521,296 @@ public:
     }
 
 private:
+    using Runs = std::vector<std::vector<InkPoint>>;
+    // Makes the forms of the locks, unless they are there. None without any lock. False when `cancelled` stopped it.
+    bool _findForms(const std::function<bool()>& cancelled, std::shared_ptr<LockForms>* forms) const
+    {
+        std::vector<LockForms::Source> sources(_jobs.size());
+        std::vector<Tube> tubes;
+        for (size_t j = 0; j < _jobs.size(); ++j)
+            if (const Job& job = _jobs[j]; job.locks)
+            {
+                sources[j] = {job.strands->version(), job.locks, job.toWorld};
+                for (size_t m = 0; m < job.locks->strands.size(); ++m)
+                    tubes.push_back({int(j), job.locks->middle[m], uint32_t(m), {}});
+            }
+        if (tubes.empty())
+        {
+            forms->reset();
+            return true;
+        }
+        if (*forms && (*forms)->sources == sources)
+            return true;
+        std::vector<std::shared_ptr<Mesh>> meshes(tubes.size());
+        WorkParallelForN(
+            tubes.size(),
+            [&](size_t begin, size_t end) {
+                for (size_t i = begin; i < end; ++i)
+                {
+                    const Job& job = _jobs[size_t(tubes[i].job)];
+                    tubes[i].points = tubeOf(*job.strands, job.locks->strands[tubes[i].number], job.toWorld);
+                    if (tubes[i].points.empty())
+                        continue;
+                    meshes[i] = std::make_shared<Mesh>();
+                    meshes[i]->build(_meshOf(tubes[i].points));
+                }
+            },
+            1);
+        if (cancelled())
+            return false;
+        if (!*forms)
+            *forms = std::make_shared<LockForms>();
+        LockForms& made = **forms;
+        const auto idOf = [](size_t i) { return SdfPath("/Lock" + std::to_string(i)); };
+        for (size_t i = 0; i < std::max(tubes.size(), made.tubes.size()); ++i)
+        {
+            if (i >= tubes.size() || !meshes[i])
+            {
+                made.scene.removeMesh(idOf(i));
+                continue;
+            }
+            Placement placement;
+            placement.instances = {GfMatrix4d(1.0)};
+            placement.styles = {{}};
+            placement.instanceStyles = {0};
+            placement.primId = int(i);
+            made.scene.setMesh(idOf(i), meshes[i], placement);
+        }
+        made.scene.applyEdits();
+        made.sources = std::move(sources);
+        made.tubes = std::move(tubes);
+        return true;
+    }
+
+    // The outlines of tubes, as far as other tubes do not hide them.
+    bool _outlines(const std::function<bool()>& cancelled, Scene* scene, StyleTable* styles, std::vector<Segment>* segments) const
+    {
+        Frame frame = _frame;
+        frame.settings = {};
+        frame.renderTags.clear();
+        if (!scene->commit(frame, cancelled))
+            return false;
+        const std::vector<int> bases(scene->instances().size(), styles->add({}));
+        if (!scene->intersect(std::vector<char>(bases.size(), 0), cancelled) ||
+            !findSegments(*scene, frame, *styles, bases, cancelled, segments))
+            return false;
+        const int outline = (bases.empty() ? 0 : bases[0]) + StyleTable::index(kLineOutline, false);
+        segments->erase(std::remove_if(segments->begin(), segments->end(),
+                                       [&](const Segment& segment) {
+                                           return segment.style != outline || segment.elementId < 2 * kLockSides * kBareRings;
+                                       }),
+                        segments->end());
+        return !cancelled();
+    }
+
+    // With two faces for each side, from ring to ring, and a cap at both ends.
+    static MeshInput _meshOf(const std::vector<GfVec3d>& points)
+    {
+        MeshInput input;
+        for (const GfVec3d& p : points)
+            input.points.push_back(GfVec3f(p));
+        for (int k = 0; k + 1 < kHairPoints; ++k)
+            for (int i = 0; i < kLockSides; ++i)
+            {
+                const int p = k * kLockSides + i, q = k * kLockSides + (i + 1) % kLockSides;
+                input.triangles.push_back(GfVec3i(p, q, q + kLockSides));
+                input.triangles.push_back(GfVec3i(p, q + kLockSides, p + kLockSides));
+            }
+        const int last = (kHairPoints - 1) * kLockSides;
+        for (int i = 1; i + 1 < kLockSides; ++i)
+        {
+            input.triangles.push_back(GfVec3i(0, i + 1, i));
+            input.triangles.push_back(GfVec3i(last, last + i, last + i + 1));
+        }
+        input.smooth = true;
+        input.normals.assign(points.size(), GfVec3f(0.0f));
+        for (size_t t = 0; t < input.triangles.size(); ++t)
+        {
+            const GfVec3i& corners = input.triangles[t];
+            input.triangleFaces.push_back(int(t));
+            const GfVec3d a = points[size_t(corners[0])];
+            const GfVec3f facing(GfCross(points[size_t(corners[1])] - a, points[size_t(corners[2])] - a).GetNormalized());
+            for (int c = 0; c < 3; ++c)
+                input.normals[size_t(corners[c])] += facing;
+        }
+        for (GfVec3f& normal : input.normals)
+            normal.Normalize();
+        return input;
+    }
+
+    // Whether the body lets a place be seen, or nothing hides.
+    bool _isFree(const Scene& scene, const GfVec3d& world) const
+    {
+        if (!_frame.settings.hideOccluded)
+            return true;
+        const HairCamera::Seen seen = _hairs.camera().at(world);
+        return seen.isInside && !scene.isHit(_hairs.camera().start(seen), world, kUpTo);
+    }
+
+    // What is drawn of the outline of a tube.
+    void _trace(const Scene& tubes, const std::vector<Tube>& all, const Strokes& strokes, const Stroke& stroke, Runs* runs) const
+    {
+        const HairCamera& camera = _hairs.camera();
+        const int number = strokes.points[stroke.begin].primId;
+        const Tube& tube = all[size_t(number)];
+        const Job& job = _jobs[size_t(tube.job)];
+        std::vector<InkPoint> line;
+        std::vector<float> wanted;
+        // Places that are the same number of pixels apart, as _even() has them.
+        double rest = 0.0;
+        for (size_t i = stroke.begin; i + 1 < stroke.end; ++i)
+        {
+            const StrokePoint &a = strokes.points[i], &b = strokes.points[i + 1];
+            const GfVec2f way = b.p - a.p;
+            const double length = double(way.GetLength()), step = kStep * _scale;
+            if (!(length > 0.0))
+                continue;
+            const GfVec2f side = GfVec2f(-way[1], way[0]) / float(length);
+            const int ring = std::clamp(a.elementId / (2 * kLockSides), 0, kHairPoints - 2);
+            for (; rest < length; rest += step)
+            {
+                const float t = float(rest / length);
+                const double distance = camera.distanceOf(double(a.depth + (b.depth - a.depth) * t));
+                const GfVec2f p = a.p + way * t;
+                const GfVec3d world = camera.worldAt(p, distance);
+                line.push_back({p, a.depth + (b.depth - a.depth) * t, float(distance), float(job.pen * kEdgePen), 1.0f,
+                                tube.job, int(tube.strand), (float(ring) + 0.5f) / float(kHairPoints - 1), world});
+                const bool isHair = _picture.hairAt(p) >= 0 || _picture.hairAt(p + side * float(kNearHair * _scale)) >= 0 ||
+                                    _picture.hairAt(p - side * float(kNearHair * _scale)) >= 0;
+                wanted.push_back(isHair && _isStep(tubes, p, side, distance) && _isFree(_scene, world) ? 1.0f : 0.0f);
+            }
+            rest -= length;
+        }
+        _even(line, wanted, runs);
+    }
+
+    // Whether what is beside an outline lies far enough behind it: locks that lie on each other are one.
+    bool _isStep(const Scene& tubes, const GfVec2f& p, const GfVec2f& side, double distance) const
+    {
+        const HairCamera& camera = _hairs.camera();
+        double deepest = 0.0;
+        for (const float sign : {-1.0f, 1.0f})
+        {
+            const GfVec2f beside = p + side * (sign * float(kBesideOutline * _scale));
+            const GfVec3d any = camera.worldAt(beside, distance);
+            const GfVec3d start = camera.start(camera.at(any)), way = any - start;
+            const Seen seen = tubes.firstSeen(start, start + way * 1000.0);
+            if (seen.instance < 0)
+                return true;
+            deepest = std::max(deepest, camera.at(seen.place).distance);
+        }
+        return deepest - distance > kDeeperOutline * _scale / camera.pixelsAt(distance);
+    }
+
+    // Lines on the tubes, always at the same places of them: what is seen of them where the hair is dark, and where there
+    // is none yet.
+    bool _addAlong(const Scene& scene, const std::vector<Tube>& tubes, const std::function<bool()>& cancelled,
+                   const std::function<void(const std::vector<InkPoint>&, size_t)>& add) const
+    {
+        std::vector<char> taken(_picture.distance.size(), 0);
+        for (int first = 0; first < kSideStep; ++first)
+        {
+            constexpr size_t kEach = size_t(kLockSides / kSideStep);
+            std::vector<std::vector<InkPoint>> lines(tubes.size() * kEach);
+            std::vector<std::vector<float>> wanted(lines.size());
+            WorkParallelForN(lines.size(), [&](size_t begin, size_t end) {
+                for (size_t i = begin; i < end; ++i)
+                    _look(scene, tubes[i / kEach], first + int(i % kEach) * kSideStep, taken, &lines[i], &wanted[i]);
+            });
+            if (cancelled())
+                return false;
+            for (size_t i = 0; i < lines.size(); ++i)
+            {
+                for (size_t k = 0; k < lines[i].size(); ++k)
+                    if (const std::ptrdiff_t at = _picture.at(lines[i][k].p); at < 0 || taken[size_t(at)])
+                        wanted[i][k] = 0.0f;
+                Runs runs;
+                _even(lines[i], wanted[i], &runs);
+                const Job& job = _jobs[size_t(tubes[i / kEach].job)];
+                for (const std::vector<InkPoint>& run : runs)
+                {
+                    add(run, i / kEach);
+                    _mark(run, kFlowRoom * double(job.look->spacing) * _scale, &taken);
+                }
+            }
+        }
+        return true;
+    }
+
+    // A line along one side of a tube, and how much of it is wanted: nothing where the pixel is `taken`.
+    void _look(const Scene& scene, const Tube& tube, int side, const std::vector<char>& taken, std::vector<InkPoint>* line,
+               std::vector<float>* wanted) const
+    {
+        if (tube.points.empty())
+            return;
+        const HairCamera& camera = _hairs.camera();
+        const Job& job = _jobs[size_t(tube.job)];
+        double rest = 0.0;
+        for (int k = 2; k + 2 < kHairPoints; ++k)
+        {
+            const GfVec3d &first = tube.points[size_t(k * kLockSides + side)],
+                          &last = tube.points[size_t((k + 1) * kLockSides + side)];
+            const HairCamera::Seen a = camera.at(first), b = camera.at(last);
+            const double length = double((b.p - a.p).GetLength()), step = kStep * _scale;
+            // What is beyond the window is no place for a line, and may be far beyond it.
+            if (!a.isInside || !b.isInside || !(length > 0.0))
+            {
+                if (!line->empty())
+                {
+                    line->push_back(line->back());
+                    wanted->push_back(0.0f);
+                }
+                continue;
+            }
+            const GfVec3d along = (last - first).GetNormalized();
+            for (; rest < length; rest += step)
+            {
+                const double t = rest / length;
+                const GfVec3d world = first + (last - first) * t;
+                const HairCamera::Seen seen = camera.at(world);
+                line->push_back({seen.p, seen.depth, float(seen.distance), float(job.pen * kFlowPen), 1.0f, tube.job,
+                                 int(tube.strand), float((k + t) / (kHairPoints - 1)), world});
+                const std::ptrdiff_t at = _picture.hairAt(seen.p);
+                const GfVec3d start = camera.start(seen);
+                // What takes the longest to say is asked for last.
+                const bool isWanted = at >= 0 && !taken[size_t(at)] && _darkAt(job, world, along) > kLeastDark &&
+                                      !scene.isHit(start, world - (world - start) * kOnTube) && _isFree(_scene, world);
+                wanted->push_back(isWanted ? 1.0f : 0.0f);
+            }
+            rest -= length;
+        }
+    }
+
+    // How dark hair is that goes this way, from 0 to 1, and how much of a line that is worth.
+    double _darkAt(const Job& job, const GfVec3d& world, const GfVec3d& along) const
+    {
+        // Hair shines where it is square to what is half way between the light and the eye.
+        const GfVec3d half = (_hairs.light() + _hairs.camera().toEye(world)).GetNormalized();
+        const double to = GfDot(along, half), lit = GfDot(along, _hairs.light());
+        const double shine = std::pow(std::max(0.0, 1.0 - to * to), 12.0);
+        const double light = 0.9 * shine + 0.25 * std::sqrt(std::max(0.0, 1.0 - lit * lit));
+        return (1.0 - smooth(kDark, kBright, light)) * double(job.look->shadow) / kUsualShadow;
+    }
+
+    // Marks the pixels that are near to a line.
+    void _mark(const std::vector<InkPoint>& run, double radius, std::vector<char>* marks) const
+    {
+        const int r = std::max(1, int(std::lround(radius)));
+        for (const InkPoint& ink : run)
+        {
+            const int x = int(std::floor(ink.p[0])) - _picture.origin[0], y = int(std::floor(ink.p[1])) - _picture.origin[1];
+            for (int v = std::max(0, y - r); v <= std::min(_picture.height - 1, y + r); ++v)
+                for (int u = std::max(0, x - r); u <= std::min(_picture.width - 1, x + r); ++u)
+                    if ((u - x) * (u - x) + (v - y) * (v - y) <= r * r)
+                        (*marks)[size_t(v) * size_t(_picture.width) + size_t(u)] = 1;
+        }
+    }
+    bool _isNearOutline(const GfVec2f& p) const
+    {
+        const std::ptrdiff_t at = _outlined.empty() ? -1 : _picture.at(p);
+        return at >= 0 && _outlined[size_t(at)];
+    }
+
     // How long a strand in the middle of all is, in the world. The same from everywhere.
     static double _lengthOf(const Job& job)
     {
@@ -339,14 +839,17 @@ private:
             for (size_t s = begin; s < end; ++s)
             {
                 GfRange2d box;
-                for (size_t i = job->strands->firsts()[s]; i < job->strands->firsts()[s + 1]; ++i)
+                const double most = 1.0 + 2.0 * kBesideWindow;
+                // Most are, which a few of their points say.
+                for (size_t i = job->strands->firsts()[s]; i < job->strands->firsts()[s + 1] && !isSeen[s]; ++i)
                     if (const HairCamera::Seen seen =
                             _hairs.camera().at(job->toWorld.Transform(GfVec3d(job->strands->points()[i])));
                         seen.isInside)
+                    {
                         box.UnionWith(seen.clip);
-                const double most = 1.0 + 2.0 * kBesideWindow;
-                isSeen[s] = !box.IsEmpty() && box.GetMin()[0] < most && box.GetMin()[1] < most && box.GetMax()[0] > -most &&
-                            box.GetMax()[1] > -most;
+                        isSeen[s] = box.GetMin()[0] < most && box.GetMin()[1] < most && box.GetMax()[0] > -most &&
+                                    box.GetMax()[1] > -most;
+                    }
             }
         });
         const size_t seen = size_t(std::count(isSeen.begin(), isSeen.end(), 1));
@@ -359,24 +862,16 @@ private:
         return chosen;
     }
 
-    // Where a strand is in the picture.
-    void _see(const Job& job, size_t strand, Strand* seen) const
+    // Where a place is in the picture. Whether a surface hides it is not asked for here.
+    Place _placeOf(const GfVec3d& world) const
     {
-        GfVec3d points[kHairPoints];
-        spreadStrand(*job.strands, strand, job.toWorld, kHairPoints, points);
-        _see(points, kHairPoints, seen->places);
+        const HairCamera::Seen seen = _hairs.camera().at(world);
+        return {seen.p, seen.depth, float(seen.distance), seen.isInside, false};
     }
-    void _see(const GfVec3d* points, int count, Place* places) const
+    // Whether a surface hides a place that is there. Behind the near plane nothing is asked for.
+    bool _isHidden(const Place& place, const GfVec3d& world) const
     {
-        for (int k = 0; k < count; ++k)
-        {
-            const HairCamera::Seen at = _hairs.camera().at(points[k]);
-            Place& place = places[k];
-            place = {at.p, at.depth, float(at.distance), at.isInside, false};
-            // Behind the near plane nothing is asked for.
-            place.isHidden = at.isInside && _frame.settings.hideOccluded &&
-                             _scene.firstHit(_hairs.camera().start(at), points[k]) < 1.0 - 1e-3;
-        }
+        return place.isInside && !_isFree(_scene, world);
     }
 
     // How much hair there is around a place, between the middles of the pixels.
@@ -425,7 +920,8 @@ private:
         return place;
     }
 
-    void _cover(int number, const std::vector<uint32_t>& chosen, const std::vector<Strand>& strands)
+    void _cover(int number, const std::vector<uint32_t>& chosen, const std::vector<GfVec3d>& points,
+                const std::vector<Strand>& strands)
     {
         const Job& job = _jobs[size_t(number)];
         // Where strands are far apart they are wide enough to touch each other.
@@ -449,67 +945,214 @@ private:
             const size_t i = first + size_t(std::lround(along * double(last - first)));
             return 0.5 * double(widths[i]) * job.scale * _hairs.camera().pixelsAt(distance);
         };
-        const float margin = float(most + 1.0);
-        // Bands of rows, so that threads do not meet.
-        const size_t bands = std::min<size_t>(32, size_t(std::max(height, 1)));
+        // Which places surfaces hide, once somebody asked. Should two threads ask, they find the same.
+        enum : char
+        {
+            kUnknown,
+            kFree,
+            kHidden,
+        };
+        std::vector<std::atomic<char>> known(strands.size() * size_t(kHairPoints));
+        const auto isHidden = [&](size_t s, int k) {
+            const size_t at = s * size_t(kHairPoints) + size_t(k);
+            char answer = known[at].load(std::memory_order_relaxed);
+            if (answer == kUnknown)
+            {
+                answer = _isHidden(strands[s].places[k], points[at]) ? kHidden : kFree;
+                known[at].store(answer, std::memory_order_relaxed);
+            }
+            return answer == kHidden;
+        };
+        // Squares of the picture, so that threads do not meet. Small ones, as hair often fills only a part of it.
+        constexpr int kSquare = 32;
+        const int across = (width + kSquare - 1) / kSquare, up = (height + kSquare - 1) / kSquare;
+        const size_t squares = size_t(across) * size_t(up);
+        // For each of them the pieces of strands that may reach into it: as many lists as there are blocks of strands.
+        struct Piece
+        {
+            uint32_t strand;
+            int place;       // where it starts
+            float distance;  // of its nearer end
+            float reach;     // pixels: not less than how far it goes to each side
+        };
+        constexpr size_t kBlock = 1024;
+        const size_t blocks = (strands.size() + kBlock - 1) / kBlock;
+        std::vector<std::vector<Piece>> pieces(blocks * squares);
+        const GfVec2f origin(_picture.origin);
+        // The corners of a piece in the picture.
+        const auto boxOf = [&origin](const Place& a, const Place& b, float reach) {
+            return std::make_pair(GfVec2f(std::min(a.p[0], b.p[0]), std::min(a.p[1], b.p[1])) - GfVec2f(reach) - origin,
+                                  GfVec2f(std::max(a.p[0], b.p[0]), std::max(a.p[1], b.p[1])) + GfVec2f(reach) - origin);
+        };
         WorkParallelForN(
-            bands,
+            blocks,
             [&](size_t begin, size_t end) {
-                for (size_t band = begin; band < end; ++band)
-                {
-                    const int low = int(band * size_t(height) / bands), high = int((band + 1) * size_t(height) / bands);
-                    for (size_t s = 0; s < strands.size(); ++s)
+                for (size_t block = begin; block < end; ++block)
+                    for (size_t s = block * kBlock; s < std::min((block + 1) * kBlock, strands.size()); ++s)
                         for (int k = 0; k + 1 < kHairPoints; ++k)
                         {
                             const Place &a = strands[s].places[k], &b = strands[s].places[k + 1];
-                            if (!a.isInside || !b.isInside ||
-                                std::max(a.p[1], b.p[1]) + margin < float(low + _picture.origin[1]) ||
-                                std::min(a.p[1], b.p[1]) - margin >= float(high + _picture.origin[1]))
+                            if (!a.isInside || !b.isInside)
                                 continue;
-                            // Wide dots need not be at every pixel.
-                            const int least = std::min(radiusAt(s, double(k) / (kHairPoints - 1), double(a.distance)),
-                                                       radiusAt(s, double(k + 1) / (kHairPoints - 1), double(b.distance)));
-                            const int steps = std::max(1, int(std::ceil(double((b.p - a.p).GetLength()) / std::max(1.0, least / 3.0))));
-                            for (int i = 0; i <= steps; ++i)
-                            {
-                                const float t = float(i) / float(steps), distance = a.distance + (b.distance - a.distance) * t;
-                                const GfVec2f p = a.p + (b.p - a.p) * t;
-                                const bool isHidden = (t < 0.5f ? a : b).isHidden;
-                                const double along = (double(k) + double(t)) / (kHairPoints - 1);
-                                const int radius = radiusAt(s, along, double(distance));
-                                const double wider = std::max(0.0, double(radius) + 0.5 - ownAt(s, along, double(distance)));
-                                _dot(int(std::floor(p[0])) - _picture.origin[0], int(std::floor(p[1])) - _picture.origin[1],
-                                     radius, low, high, width, distance, float(wider), isHidden, number, int(chosen[s]));
-                            }
+                            // It is the widest where it starts, if it were all as near as its nearer end.
+                            const float distance = std::min(a.distance, b.distance);
+                            const float reach = float(radiusAt(s, double(k) / (kHairPoints - 1), double(distance)) + 2);
+                            const auto [from, to] = boxOf(a, b, reach);
+                            if (to[0] < 0.0f || to[1] < 0.0f || from[0] >= float(width) || from[1] >= float(height))
+                                continue;
+                            const auto squareOf = [](float at, int count) {
+                                return int(std::clamp(at, 0.0f, float(count * kSquare - 1))) / kSquare;
+                            };
+                            for (int v = squareOf(from[1], up); v <= squareOf(to[1], up); ++v)
+                                for (int u = squareOf(from[0], across); u <= squareOf(to[0], across); ++u)
+                                    pieces[block * squares + size_t(v * across + u)].push_back({uint32_t(s), k, distance, reach});
                         }
+            },
+            1);
+        WorkParallelForN(
+            squares,
+            [&](size_t begin, size_t end) {
+                Discs discs;
+                for (size_t square = begin; square < end; ++square)
+                {
+                    const GfVec2i low(int(square % size_t(across)) * kSquare, int(square / size_t(across)) * kSquare);
+                    const Square part{low, GfVec2i(std::min(low[0] + kSquare, width), std::min(low[1] + kSquare, height))};
+                    size_t many = 0;
+                    for (size_t block = 0; block < blocks; ++block)
+                        many += pieces[block * squares + square].size();
+                    if (many == 0)
+                        continue;
+                    // The nearest first, more or less: then most of the others are behind them, and nothing more has to be
+                    // known of those.
+                    std::vector<Piece> all;
+                    all.reserve(many);
+                    for (size_t block = 0; block < blocks; ++block)
+                        all.insert(all.end(), pieces[block * squares + square].begin(), pieces[block * squares + square].end());
+                    sortRoughly(&all);
+                    Farthest farthest(part);
+                    const size_t every = std::max(many / kLookedAgain, kLeastLooked);
+                    Dot last;
+                    for (size_t n = 0; n < many; ++n)
+                    {
+                        if (n > 0 && n % every == 0)
+                            farthest.look(_picture.distance, width);
+                        const size_t s = all[n].strand;
+                        const int k = all[n].place;
+                        const Place &a = strands[s].places[k], &b = strands[s].places[k + 1];
+                        const auto [from, to] = boxOf(a, b, all[n].reach);
+                        if (farthest.isBefore(all[n].distance, from, to))
+                            continue;
+                        // Wide dots need not be at every pixel.
+                        const int least = std::min(radiusAt(s, double(k) / (kHairPoints - 1), double(a.distance)),
+                                                   radiusAt(s, double(k + 1) / (kHairPoints - 1), double(b.distance)));
+                        const int steps = std::max(1, int(std::ceil(double((b.p - a.p).GetLength()) / std::max(1.0, least / 3.0))));
+                        bool isGone[2] = {false, false};  // a surface hides that end
+                        for (int i = 0; i <= steps; ++i)
+                        {
+                            const float t = float(i) / float(steps), distance = a.distance + (b.distance - a.distance) * t;
+                            const int nearer = t < 0.5f ? 0 : 1;
+                            if (isGone[nearer])
+                                continue;
+                            const GfVec2f p = a.p + (b.p - a.p) * t;
+                            const double along = (double(k) + double(t)) / (kHairPoints - 1);
+                            Dot dot;
+                            dot.x = int(std::floor(p[0])) - _picture.origin[0];
+                            dot.y = int(std::floor(p[1])) - _picture.origin[1];
+                            dot.radius = radiusAt(s, along, double(distance));
+                            dot.distance = distance;
+                            dot.strand = int(chosen[s]);
+                            dot.along = float(along);
+                            if (!part.isNear(dot.x, dot.y, dot.radius) || dot.addsNothingTo(last))
+                                continue;
+                            const bool isThere = _dot(
+                                dot, number, part, discs.of(dot.radius), [&] { return !isHidden(s, k + nearer); },
+                                [&] { return float(std::max(0.0, double(dot.radius) + 0.5 - ownAt(s, along, double(distance)))); });
+                            if (isThere)
+                                last = dot;
+                            else
+                                isGone[nearer] = true;
+                        }
+                    }
                 }
             },
             1);
     }
 
-    void _dot(int x, int y, int radius, int low, int high, int width, float distance, float wider, bool isHidden, int job,
-              int strand)
+    // A piece of a strand in the picture.
+    struct Dot
     {
-        for (int v = std::max(low, y - radius); v <= std::min(high - 1, y + radius); ++v)
-            for (int u = std::max(0, x - radius); u <= std::min(width - 1, x + radius); ++u)
+        int x = 0, y = 0, radius = -1, strand = -1;
+        float distance = 0.0f, along = 0.0f;
+
+        // Whether it is before something at the same distance. In whatever order they come, the picture is the same.
+        bool isSooner(int otherStrand, float otherAlong) const
+        {
+            return strand != otherStrand ? strand < otherStrand : along < otherAlong;
+        }
+        // Whether all its pixels are already as it would have them, `last` being in the picture.
+        bool addsNothingTo(const Dot& last) const
+        {
+            return x == last.x && y == last.y && radius == last.radius &&
+                   (distance > last.distance || (distance == last.distance && !isSooner(last.strand, last.along)));
+        }
+    };
+    // How far discs go to each side, for each of their rows.
+    class Discs
+    {
+    public:
+        const int* of(int radius)
+        {
+            if (size_t(radius) >= _discs.size())
+                _discs.resize(size_t(radius) + 1);
+            std::vector<int>& disc = _discs[size_t(radius)];
+            for (int v = -radius; disc.size() < size_t(2 * radius + 1); ++v)
             {
-                if ((u - x) * (u - x) + (v - y) * (v - y) > radius * radius)
-                    continue;
-                const size_t at = size_t(v) * size_t(width) + size_t(u);
-                if (isHidden)
-                {
-                    if (_picture.cover[at] == kNothing)
-                        _picture.cover[at] = kBlocked;
-                }
-                else if (distance < _picture.distance[at])
-                {
-                    _picture.distance[at] = distance;
-                    _picture.job[at] = job;
-                    _picture.strand[at] = strand;
-                    _picture.cover[at] = kHair;
-                    _picture.wider[at] = wider;
-                }
+                int u = 0;
+                while ((u + 1) * (u + 1) + v * v <= radius * radius)
+                    ++u;
+                disc.push_back(u);
             }
+            return disc.data();
+        }
+
+    private:
+        std::vector<std::vector<int>> _discs;
+    };
+
+    // Puts a dot into a square of the picture where nothing is nearer. False if it is not there, as `isFree` says, which is
+    // only asked if it matters.
+    template <class IsFree, class Wider>
+    bool _dot(const Dot& dot, int job, const Square& part, const int* disc, const IsFree& isFree, const Wider& wider)
+    {
+        bool isKnown = false;
+        float more = 0.0f;
+        for (int v = std::max(part.low[1], dot.y - dot.radius); v < std::min(part.high[1], dot.y + dot.radius + 1); ++v)
+        {
+            const int reach = disc[v - dot.y + dot.radius];
+            const size_t row = size_t(v) * size_t(_picture.width);
+            for (int u = std::max(part.low[0], dot.x - reach); u < std::min(part.high[0], dot.x + reach + 1); ++u)
+            {
+                const size_t at = row + size_t(u);
+                if (dot.distance > _picture.distance[at])
+                    continue;
+                if (dot.distance == _picture.distance[at] &&
+                    (_picture.job[at] != job || !dot.isSooner(_picture.strand[at], _picture.along[at])))
+                    continue;
+                if (!isKnown)
+                {
+                    if (!isFree())
+                        return false;
+                    isKnown = true;
+                    more = wider();
+                }
+                _picture.distance[at] = dot.distance;
+                _picture.job[at] = job;
+                _picture.strand[at] = dot.strand;
+                _picture.wider[at] = more;
+                _picture.along[at] = dot.along;
+            }
+        }
+        return true;
     }
 
     // Where there is hair to one side of a line and none to the other, as chains of points. One that goes around has its
@@ -612,7 +1255,7 @@ private:
                     if (const std::ptrdiff_t at = _picture.hairAt(p + GfVec2f(float(u), float(v)));
                         at >= 0 && (nearest < 0 || _picture.distance[size_t(at)] < _picture.distance[size_t(nearest)]))
                         nearest = at;
-            if (nearest < 0 || _isBlocked(p, double(_picture.distance[size_t(nearest)]), look))
+            if (nearest < 0 || _isNearOutline(p) || _isBlocked(p, double(_picture.distance[size_t(nearest)]), look))
             {
                 end();
                 continue;
@@ -623,7 +1266,7 @@ private:
             const float distance = _picture.distance[size_t(nearest)];
             const GfVec3d world = camera.worldAt(p, double(distance));
             run.push_back({p, camera.at(world).depth, distance, float(_jobs[size_t(job)].pen), 1.0f, job,
-                           _picture.strand[size_t(nearest)], world});
+                           _picture.strand[size_t(nearest)], _picture.along[size_t(nearest)], world});
         }
         end();
     }
@@ -651,7 +1294,7 @@ private:
         {
             const GfVec3d world = _hairs.camera().worldAt(p + by * float(look), distance);
             const HairCamera::Seen seen = _hairs.camera().at(world);
-            if (_scene.firstHit(_hairs.camera().start(seen), world) < 1.0 - 1e-3)
+            if (_scene.isHit(_hairs.camera().start(seen), world, kUpTo))
                 return true;
         }
         return false;
@@ -665,7 +1308,8 @@ private:
         std::vector<double> sums{0.0};
         for (size_t i = 1; i < run->size(); ++i)
             sums.push_back(sums.back() + double(((*run)[i].p - (*run)[i - 1].p).GetLength()));
-        if (sums.back() < kShortBorder * _scale)
+        const bool isRest = bool(_jobs[size_t(run->front().job)].locks);
+        if (sums.back() < (isRest ? kShortRest : kShortBorder) * _scale)
             return;
         if (run->front().p != run->back().p)
         {
@@ -699,7 +1343,11 @@ private:
         std::vector<GfVec3d> world(static_cast<size_t>(count));
         std::vector<Place> places(static_cast<size_t>(count));
         spreadStrand(*job.strands, strand, job.toWorld, count, world.data());
-        _see(world.data(), count, places.data());
+        for (int k = 0; k < count; ++k)
+        {
+            places[size_t(k)] = _placeOf(world[size_t(k)]);
+            places[size_t(k)].isHidden = _isHidden(places[size_t(k)], world[size_t(k)]);
+        }
         std::vector<InkPoint> line;
         std::vector<float> wanted;
         const auto end = [&] {
@@ -731,6 +1379,7 @@ private:
                                1.0f,
                                number,
                                int(strand),
+                               (float(n) + t) / float(count - 1),
                                world[k] + (world[k + 1] - world[k]) * double(t)};
                 double atEdge = 0.0;
                 const int c = n / finer;
@@ -757,12 +1406,7 @@ private:
         for (const float sign : {-1.0f, 1.0f})
             if (const std::ptrdiff_t beside = _picture.hairAt(point.p + side * (sign * float(kBeside * _scale))); beside >= 0)
                 edge = std::max(edge, smooth(0.6 * deeper, 1.4 * deeper, double(_picture.front[size_t(beside)]) - distance));
-        // Hair shines where it is square to what is half way between the light and the eye.
-        const GfVec3d half = (_hairs.light() + _hairs.camera().toEye(point.world)).GetNormalized();
-        const double to = GfDot(along, half), lit = GfDot(along, _hairs.light());
-        const double shine = std::pow(std::max(0.0, 1.0 - to * to), 12.0);
-        const double light = 0.9 * shine + 0.25 * std::sqrt(std::max(0.0, 1.0 - lit * lit));
-        const double dark = (1.0 - smooth(kDark, kBright, light)) * double(job.look->shadow) / kUsualShadow;
+        const double dark = _darkAt(job, point.world, along);
         // In the pixels of a style, and against what is asked for.
         const double wide = room * job.scale * _hairs.camera().pixelsAt(distance) / (_scale * double(job.look->spacing));
         *atEdge = edge * smooth(1.0, kFading, wide / kEdgeRoom);
@@ -826,8 +1470,61 @@ private:
         }
         stroke.end = strokes->points.size();
         stroke.brush = brush;
-        strokes->strokes.push_back(stroke);
+        _addColored(run, stroke, strokes);
         return 1;
+    }
+
+    // Adds a stroke as it is, or in pieces if its strands have colors that change on the way.
+    void _addColored(const std::vector<InkPoint>& run, Stroke stroke, Strokes* strokes) const
+    {
+        const size_t count = run.size();
+        std::vector<GfVec3f> colors;
+        for (const InkPoint& ink : run)
+            if (const std::optional<GfVec3f> color =
+                    _jobs[size_t(ink.job)].instance->lineColorAt(size_t(ink.strand), double(ink.along)))
+                colors.push_back(*color);
+        if (colors.size() != count)
+        {
+            strokes->strokes.push_back(stroke);
+            return;
+        }
+        // Sums up to each point: strands beside each other may have colors of their own.
+        std::vector<GfVec3d> sums(count + 1, GfVec3d(0.0));
+        for (size_t i = 0; i < count; ++i)
+            sums[i + 1] = sums[i] + GfVec3d(colors[i]);
+        const auto meanOf = [&](size_t from, size_t to) { return GfVec3f((sums[to] - sums[from]) / double(to - from)); };
+        for (size_t i = 0; i < count; ++i)
+            colors[i] = meanOf(i > size_t(kColorEvened) ? i - size_t(kColorEvened) : 0, std::min(i + size_t(kColorEvened) + 1, count));
+        const auto isOther = [](const GfVec3f& a, const GfVec3f& b) {
+            float most = 0.0f;
+            for (int c = 0; c < 3; ++c)
+                most = std::max(most, std::abs(std::sqrt(std::max(a[c], 0.0f)) - std::sqrt(std::max(b[c], 0.0f))));
+            return most > kColorStep;
+        };
+        std::vector<size_t> cuts{0};
+        for (size_t i = 1; i + 1 < count; ++i)
+            if (isOther(colors[i], colors[cuts.back()]))
+                cuts.push_back(i);
+        cuts.push_back(count - 1);
+        // Each has points of its own.
+        const std::vector<StrokePoint> points(strokes->points.begin() + std::ptrdiff_t(stroke.begin), strokes->points.end());
+        strokes->points.resize(stroke.begin);
+        for (size_t c = 0; c + 1 < cuts.size(); ++c)
+        {
+            Stroke piece = stroke;
+            piece.color = colors[(cuts[c] + cuts[c + 1]) / 2];
+            if (cuts.size() > 2)
+            {
+                piece.closed = false;
+                piece.ends[0] = c > 0 || stroke.closed ? kEndCut : stroke.ends[0];
+                piece.ends[1] = c + 2 < cuts.size() || stroke.closed ? kEndCut : stroke.ends[1];
+            }
+            piece.begin = strokes->points.size();
+            strokes->points.insert(strokes->points.end(), points.begin() + std::ptrdiff_t(cuts[c]),
+                                   points.begin() + std::ptrdiff_t(cuts[c + 1]) + 1);
+            piece.end = strokes->points.size();
+            strokes->strokes.push_back(piece);
+        }
     }
 
     const Scene& _scene;
@@ -836,6 +1533,7 @@ private:
     double _scale;
     std::vector<Job> _jobs;
     Picture _picture;
+    std::vector<char> _outlined;  // pixels near the outlines of locks. Empty without any
 };
 
 }  // namespace
@@ -847,7 +1545,7 @@ bool addHairFlow(const Scene& scene, const Frame& frame, const std::function<boo
     for (const StrandsInstance& instance : scene.strands())
     {
         const StrandPlacement& placement = *instance.placement;
-        if (placement.look.draw != StrandLook::Draw::kFlow)
+        if (!isLongHair(placement.look.draw))
             continue;
         const size_t count = instance.strands->count();
         const size_t binding = size_t(placement.instanceStyles[size_t(instance.index)]);
@@ -855,9 +1553,11 @@ bool addHairFlow(const Scene& scene, const Frame& frame, const std::function<boo
         if (!styles->draws(style))
             continue;
         Job job;
+        job.instance = &instance;
         job.strands = instance.strands;
         job.look = &placement.look;
-        job.guides = placement.guides.get();
+        job.guides = placement.look.draw == StrandLook::Draw::kFlow ? placement.guides.get() : nullptr;
+        job.locks = placement.look.draw == StrandLook::Draw::kLocks ? placement.locks : nullptr;
         job.toWorld = placement.instances[size_t(instance.index)];
         job.fromWorld = job.toWorld.GetInverse();
         job.scale = std::cbrt(std::abs(job.toWorld.GetDeterminant3()));
@@ -879,6 +1579,8 @@ bool addHairFlow(const Scene& scene, const Frame& frame, const std::function<boo
         hideWhere([&flow](const GfVec2f& p, double depth) { return flow.hides(p, depth); }, *styles, strokes);
     if (pixels)
         flow.tell(pixels);
+    if (!flow.addLocks(cancelled, strokes, stats))
+        return false;
     stats->strokes += flow.addBorder(strokes);
     return flow.addLines(cancelled, strokes, stats) && !cancelled();
 }

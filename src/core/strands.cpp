@@ -6,6 +6,7 @@
 #include <pxr/base/work/loops.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <limits>
 #include <unordered_map>
@@ -92,6 +93,15 @@ std::vector<float> areasOf(const std::vector<GfVec3f>& roots, const GfRange3d& b
 
 }  // namespace
 
+GfVec3f StrandColors::at(size_t strand, double along) const
+{
+    if (strand * each + each > colors.size())
+        return colors.front();
+    const double place = std::clamp(along, 0.0, 1.0) * double(each - 1);
+    const size_t low = std::min(size_t(place), each - 1), high = std::min(low + 1, each - 1);
+    return GfLerp(place - double(low), colors[strand * each + low], colors[strand * each + high]);
+}
+
 StrandsInput joinPieces(const StrandsInput& input, std::vector<int>* curves)
 {
     curves->clear();
@@ -148,6 +158,8 @@ StrandsInput joinPieces(const StrandsInput& input, std::vector<int>* curves)
 
 Strands::Strands(const StrandsInput& read, std::shared_ptr<const std::vector<float>> areas)
 {
+    static std::atomic<uint64_t> versions{0};
+    _version = ++versions;
     const StrandsInput made = joinPieces(read, &_curves);
     const StrandsInput& input = _curves.empty() ? read : made;
     const bool hasWidths = !input.widths.empty() && input.widths.size() == input.points.size();
@@ -261,24 +273,33 @@ double spreadStrand(const Strands& strands, size_t strand, const GfMatrix4d& pla
     const size_t first = strands.firsts()[strand], end = strands.firsts()[strand + 1];
     thread_local std::vector<GfVec3d> own;
     thread_local std::vector<double> sums;
-    own.clear();
-    sums.clear();
-    for (size_t i = first; i < end; ++i)
+    const size_t many = end - first;
+    if (own.size() < many)
     {
-        own.push_back(place.Transform(GfVec3d(strands.points()[i])));
-        sums.push_back(sums.empty() ? 0.0 : sums.back() + (own.back() - own[own.size() - 2]).GetLength());
+        own.resize(many);
+        sums.resize(many);
+    }
+    // This is asked for every strand of a picture.
+    const GfVec3f* const from = strands.points().data() + first;
+    GfVec3d* const placed = own.data();
+    double* const until = sums.data();
+    const bool isAffine = place.GetColumn(3) == GfVec4d(0, 0, 0, 1);
+    for (size_t i = 0; i < many; ++i)
+    {
+        placed[i] = isAffine ? place.TransformAffine(GfVec3d(from[i])) : place.Transform(GfVec3d(from[i]));
+        until[i] = i == 0 ? 0.0 : until[i - 1] + (placed[i] - placed[i - 1]).GetLength();
     }
     size_t piece = 0;
     for (int k = 0; k < count; ++k)
     {
-        const double wanted = sums.back() * k / (count - 1);
-        while (piece + 2 < sums.size() && sums[piece + 1] < wanted)
+        const double wanted = until[many - 1] * k / (count - 1);
+        while (piece + 2 < many && until[piece + 1] < wanted)
             ++piece;
-        const double size = sums[piece + 1] - sums[piece];
-        const double t = size > 0.0 ? std::clamp((wanted - sums[piece]) / size, 0.0, 1.0) : 0.0;
-        points[k] = own[piece] + (own[piece + 1] - own[piece]) * t;
+        const double size = until[piece + 1] - until[piece];
+        const double t = size > 0.0 ? std::clamp((wanted - until[piece]) / size, 0.0, 1.0) : 0.0;
+        points[k] = placed[piece] + (placed[piece + 1] - placed[piece]) * t;
     }
-    return sums.back();
+    return until[many - 1];
 }
 
 std::shared_ptr<const HairGuides> findHairGuides(const Strands& atRest)

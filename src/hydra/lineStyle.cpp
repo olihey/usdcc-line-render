@@ -398,6 +398,7 @@ usdcc_npr::StrandLook HdUsdccNprReadStrandLook(HdRenderIndex const& index, SdfPa
                                 {tokens.all, Draw::kAll},
                                 {tokens.chosen, Draw::kChosen},
                                 {tokens.flow, Draw::kFlow},
+                                {tokens.locks, Draw::kLocks},
                                 {HdUsdccNprLineTokens->none, Draw::kNone}})
                     .value_or(look.draw);
     // Numbers that are none would go on into every strand.
@@ -408,6 +409,11 @@ usdcc_npr::StrandLook HdUsdccNprReadStrandLook(HdRenderIndex const& index, SdfPa
     readNumber(tokens.strandsSpacing, 0.5f, kMostPattern, &look.spacing);
     readNumber(tokens.strandsShadow, 0.0f, 4.0f, &look.shadow);
     readNumber(tokens.strandsCoat, 0.0f, 100.0f, &look.coat);
+    readNumber(tokens.strandsLockSize, 0.001f, 1.0f, &look.lockSize);
+    look.hasStrandColor = ReadWord<bool>(id, tokens.strandsColor, read(tokens.strandsColor),
+                                         {{HdUsdccNprLineTokens->style, false}, {tokens.own, true}})
+                              .value_or(look.hasStrandColor);
+    readNumber(tokens.strandsShade, 0.0f, 1.0f, &look.shade);
     return look;
 }
 

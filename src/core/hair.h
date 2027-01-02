@@ -70,6 +70,7 @@ struct Hair
     double pen = 0.0;       // pixels: how wide it is, or where it has widths, how wide it is at least where it starts
     int style = 0, primId = -1, instanceId = 0, elementId = 0;
     uint32_t key = 0;  // its own number
+    std::optional<pxr::GfVec3f> color = {};  // in place of that of its style
     // If there is one, the far end of the hair is left out up to the first place for which this is true.
     std::function<bool(const pxr::GfVec3d& world)> reaches;
 };

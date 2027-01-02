@@ -3,12 +3,15 @@
 // while no frame draws any of these, a material is not read at all.
 #pragma once
 
+#include "hydra/strandColor.h"
+
 #include "core/clearMap.h"
 #include "core/scene.h"
 
 #include <pxr/pxr.h>
 #include <pxr/imaging/hd/material.h>
 
+#include <memory>
 #include <optional>
 
 PXR_NAMESPACE_OPEN_SCOPE
@@ -30,6 +33,8 @@ public:
         bool isMirror = false;
         usdcc_npr::ClearMaterial clear;
         usdcc_npr::ColorMaterial color;
+        // The color of each strand of hair, if they differ and it can be told.
+        std::shared_ptr<const HdUsdccNprStrandColor> strands;
     };
 
 private:

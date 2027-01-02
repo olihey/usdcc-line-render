@@ -8,6 +8,7 @@
 #include <pxr/base/gf/range3d.h>
 #include <pxr/base/gf/vec3f.h>
 #include <pxr/base/tf/token.h>
+#include <pxr/usd/sdf/path.h>
 
 #include <cstddef>
 #include <cstdint>
@@ -76,8 +77,11 @@ public:
     // strands that start there. From how close together they start, as nothing says which surface that is.
     const std::shared_ptr<const std::vector<float>>& areas() const { return _areas; }
     const pxr::GfRange3d& bounds() const { return _bounds; }
+    // Different for all strands that are made.
+    uint64_t version() const { return _version; }
 
 private:
+    uint64_t _version = 0;
     std::vector<size_t> _firsts;
     std::vector<pxr::GfVec3f> _points;
     std::vector<float> _widths;
@@ -106,6 +110,8 @@ std::shared_ptr<const HairGuides> findHairGuides(const Strands& atRest);
 // `count` points of one strand that are the same part of its length apart, each moved by `place`. Returns how long it is.
 double spreadStrand(const Strands& strands, size_t strand, const pxr::GfMatrix4d& place, int count, pxr::GfVec3d* points);
 
+struct HairLocks;  // see locks.h
+
 // Which strands are drawn, and how many of them.
 struct StrandLook
 {
@@ -115,6 +121,7 @@ struct StrandLook
         kAll,     // every one, as a wire
         kChosen,  // more where the surface turns away from the camera and in the shadow, and hardly any in the light
         kFlow,    // long hair: its border, the edges of its locks and lines along them. See hairFlow.h
+        kLocks,   // the same, with the outlines of whole locks
         kNone,
     };
     Draw draw = Draw::kAuto;
@@ -123,6 +130,23 @@ struct StrandLook
     // All strands together hide those of the far side, also where none is drawn: the end of such a strand still shows
     // this far behind the nearest strand, as a part of its own length. 0 lets everything show.
     float coat = 0.25f;
+    // How wide the locks of kLocks are, against the length of their strands: see findHairLocks().
+    float lockSize = 0.018f;
+    // Whether lines have the color of their strands in place of that of their style, and how much of its light: as light
+    // as the strands they would not be seen over a picture of them.
+    bool hasStrandColor = false;
+    float shade = 0.3f;
+};
+
+inline bool isLongHair(StrandLook::Draw draw) { return draw == StrandLook::Draw::kFlow || draw == StrandLook::Draw::kLocks; }
+
+// The colors of strands, linear: so many of each, evenly along its length, or a single one for all.
+struct StrandColors
+{
+    size_t each = 1;
+    std::vector<pxr::GfVec3f> colors;
+    // `along`: from 0 where the strand starts to 1. There has to be a color.
+    pxr::GfVec3f at(size_t strand, double along) const;
 };
 
 // With `kAuto`, prims with more strands than this have a choice drawn.
@@ -138,6 +162,12 @@ struct StrandPlacement
     pxr::TfToken renderTag;
     StrandLook look;
     std::shared_ptr<const HairGuides> guides;  // for kFlow. Without them it has its border only
+    std::shared_ptr<const HairLocks> locks;    // for kLocks, and the same without them
+    // For lines in the color of the strands: what the curves themselves say, or null, and whether that is what their
+    // material asks them for. Else the color of the material goes before it, if that is a single one.
+    std::shared_ptr<const StrandColors> colors;
+    bool areColorsOfMaterial = false;
+    pxr::SdfPath material;
 };
 
 }  // namespace usdcc_npr
