@@ -322,7 +322,14 @@ void testDefaults()
               fallback("LineFurAPI", "npr:fur:lift") == VtValue(usdcc_npr::kUsualFurLift) &&
               fallback("LineFurAPI", "npr:fur:spacing") == VtValue(usdcc_npr::kUsualFurSpacing) &&
               fallback("LineFurAPI", "npr:fur:shadow") == VtValue(usdcc_npr::kUsualFurShadow) &&
-              fallback("LineFurAPI", "npr:fur:skin") == VtValue(false),
+              fallback("LineFurAPI", "npr:fur:skin") == VtValue(false) &&
+              fallback("LineFurAPI", "npr:fur:cover") == VtValue(usdcc_npr::kUsualFurCover) &&
+              fallback("LineFurAPI", "npr:fur:width") == VtValue(usdcc_npr::kUsualFurWidth) &&
+              fallback("LineFurAPI", "npr:fur:widest") == VtValue(0.0f) &&
+              fallback("LineFurAPI", "npr:fur:variety") == VtValue(usdcc_npr::kUsualFurVariety) &&
+              fallback("LineFurAPI", "npr:fur:shade") == VtValue(usdcc_npr::kUsualFurShade) &&
+              fallback("LineFurAPI", "npr:fur:shade:soft") == VtValue(usdcc_npr::kUsualFurSoft) &&
+              fallback("LineFurAPI", "npr:fur:overlap") == VtValue(usdcc_npr::kUsualFurOverlap),
           "of fur");
 
     // What the renderer tells a host. Colors are a text there, and tokens too.

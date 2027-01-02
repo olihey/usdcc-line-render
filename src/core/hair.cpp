@@ -23,6 +23,8 @@ constexpr double kThinnest = 0.4, kShortest = 1.5;
 // Between two points of a hair a surface is looked for every so many pixels, but not more often than this.
 constexpr double kLook = 4.0;
 constexpr int kMostLooks = 64;
+// And from the middle of a wide one to its border, where it has to be free too, in so many directions around it.
+constexpr int kMostAcross = 3, kAround = 8;
 // The part of the way from the camera that a surface may be before a place without hiding it: a hair starts on one.
 constexpr double kOnSurface = 1e-4;
 // How dark a place in a shadow is at least, and how much of a surface's projected size counts at its rim.
@@ -116,6 +118,53 @@ double HairDrawer::part(const GfVec3d& root, const GfVec3d& normal, const Faces&
     return weight * std::max(std::abs(*facing), kLeastFacing);
 }
 
+double HairDrawer::lightAt(const GfVec3d& root, const GfVec3d& normal, const Faces& faces, uint32_t key, int rays,
+                           const Shadow& shadow) const
+{
+    // As the tone of marks: see Toner in surfaceTone.cpp.
+    constexpr double kSun = 0.78, kSky = 0.34, kSunFade = 0.8, kSkyReach = 0.18 / 2.0, kGoldenAngle = 2.39996322972865332;
+    // The places of a skin that are asked for the shadow on it, and how far off the skin one is for how far away it is,
+    // so that a skin that is hollow there does not shade it.
+    constexpr int kShadowLooks = 6;
+    constexpr double kOffSkin = 0.25;
+    double sun = std::max(GfDot(normal, _light), 0.0);
+    if (sun > 0.0 && _reach > 0.0 && shadow.dark > 0.0)
+    {
+        const bool isWide = shadow.along.GetLengthSq() > 0.0 || shadow.aside.GetLengthSq() > 0.0;
+        const int looks = isWide ? kShadowLooks : 1;
+        int dark = 0;
+        for (int i = 0; i < looks; ++i)
+        {
+            GfVec3d from = root;
+            // The first one is the place itself, and the others are spread evenly along the skin.
+            if (i > 0)
+            {
+                const double far = (double(i - 1) + unitOf(key, 20u + uint32_t(i), 0x51ed270bu)) / double(looks - 1);
+                const GfVec3d to = shadow.along * far + shadow.aside * (unitOf(key, 40u + uint32_t(i), 0x51ed270bu) - 0.5);
+                from += to + normal * (kOffSkin * to.GetLength());
+            }
+            dark += _scene.shaded(from, from + _light * _reach, faces) ? 1 : 0;
+        }
+        sun *= 1.0 - std::min(shadow.dark, 1.0) * double(dark) / double(looks);
+    }
+    double open = 1.0;
+    if (rays > 0 && _reach > 0.0)
+    {
+        const GfVec3d other = std::abs(normal[2]) < 0.9 ? GfVec3d(0.0, 0.0, 1.0) : GfVec3d(1.0, 0.0, 0.0);
+        const GfVec3d aside = GfCross(normal, other).GetNormalized(), across = GfCross(normal, aside);
+        const double turn = 2.0 * M_PI * unitOf(key, 11u, 0x51ed270bu);
+        int free = 0;
+        for (int i = 0; i < rays; ++i)
+        {
+            const double part = (i + 0.5) / rays, out = std::sqrt(part), angle = turn + kGoldenAngle * i;
+            const GfVec3d way = (aside * std::cos(angle) + across * std::sin(angle)) * out + normal * std::sqrt(1.0 - part);
+            free += _scene.shaded(root, root + way * (kSkyReach * _reach), faces) ? 0 : 1;
+        }
+        open = double(free) / rays;
+    }
+    return std::clamp(kSun * std::pow(sun, kSunFade) + kSky * open, 0.0, 1.0);
+}
+
 bool HairDrawer::_sees(const GfVec3d& world, StrokeEnd* why) const
 {
     const HairCamera::Seen seen = _camera.at(world);
@@ -128,6 +177,19 @@ bool HairDrawer::_sees(const GfVec3d& world, StrokeEnd* why) const
     return !_hides || _scene.firstHit(_camera.start(seen), world) >= 1.0 - kOnSurface;
 }
 
+bool HairDrawer::_covers(const GfVec3d& world, int skin) const
+{
+    const HairCamera::Seen seen = _camera.at(world);
+    if (!_hides || !seen.isInside)
+        return false;
+    const GfVec3d start = _camera.start(seen);
+    // Nearly none has anything before it, and that is fast to say.
+    if (!_scene.isHit(start, world, 1.0 - kOnSurface))
+        return false;
+    const int first = _scene.firstSeen(start, world).instance;
+    return first >= 0 && first != skin;
+}
+
 void HairDrawer::draw(const Hair& hair, HairStrokes* found) const
 {
     // A place on the hair: a point of it, or one between two that are far apart in the picture.
@@ -135,6 +197,13 @@ void HairDrawer::draw(const Hair& hair, HairStrokes* found) const
     {
         HairPoint on;
         bool isPoint = false;
+        // Of a wide one that asks for it: so far around its middle it has to be free as well, to its side and along it,
+        // as the brush is round. And at how many places on the way there it is asked, so that nothing small lies between.
+        GfVec3d side{0.0}, ahead{0.0};
+        int looks = 0;
+        // Whether it is asked all around the place, and not only to its two sides: where the stroke ends nearer than it
+        // is wide, so that the places before and after it do not ask for what lies along the stroke.
+        bool isRound = true;
     };
     const auto mixed = [](const HairPoint& a, const HairPoint& b, double t) {
         return HairPoint{a.world + (b.world - a.world) * t, a.own + (b.own - a.own) * t, a.width + (b.width - a.width) * t};
@@ -158,6 +227,52 @@ void HairDrawer::draw(const Hair& hair, HairStrokes* found) const
         places.push_back({point, true});
         before = seen;
     }
+    // A wide one is hidden also where something lies before the round of the brush around its middle.
+    const bool isWide = hair.hasWidths && hair.clear > 0.0 && _hides;
+    if (isWide)
+    {
+        thread_local std::vector<double> runs;
+        runs.assign(places.size(), 0.0);
+        for (size_t k = 1; k < places.size(); ++k)
+            runs[k] = runs[k - 1] + (places[k].on.world - places[k - 1].on.world).GetLength();
+        for (size_t k = 0; k < places.size(); ++k)
+        {
+            const GfVec3d& at = places[k].on.world;
+            const GfVec3d along = places[std::min(k + 1, places.size() - 1)].on.world - places[k > 0 ? k - 1 : 0].on.world;
+            const GfVec3d across = GfCross(_camera.toEye(at), along);
+            const double length = across.GetLength();
+            if (!(length > 0.0))
+                continue;
+            const double far = 0.5 * places[k].on.width * std::min(hair.clear, 1.0);
+            places[k].side = across * (far / length);
+            places[k].ahead = along.GetNormalized() * far;
+            const HairCamera::Seen seen = _camera.at(at);
+            const double pixels = seen.isInside ? far * _camera.pixelsAt(seen.distance) : 0.0;
+            places[k].looks = std::clamp(int(std::ceil(pixels / (kLook * _scale))), 1, kMostAcross);
+            places[k].isRound = far >= std::min(runs[k], runs.back() - runs[k]);
+        }
+    }
+    const auto sees = [&](const GfVec3d& world, const GfVec3d& side, const GfVec3d& ahead, int looks, bool isEnd, StrokeEnd* why) {
+        if (!_sees(world, why))
+        {
+            // Behind something else it ends flat: a round end would reach half its width over what hides it.
+            if (isWide && *why == kEndHidden && _covers(world, hair.skin))
+                *why = kEndCut;
+            return false;
+        }
+        for (int i = looks; i >= 1; --i)
+            for (int around = 0; around < kAround; around += isEnd ? 1 : kAround / 2)
+            {
+                const double angle = 2.0 * M_PI * (around + (isEnd ? 0.5 * (i % 2) : 0.0)) / kAround;
+                const GfVec3d to = (side * std::cos(angle) + ahead * std::sin(angle)) * (double(i) / double(looks));
+                if (_covers(world + to, hair.skin))
+                {
+                    *why = kEndCut;
+                    return false;
+                }
+            }
+        return true;
+    };
     size_t shown = places.size();
     if (hair.reaches)
         while (shown > 0 && !hair.reaches(places[shown - 1].on.world))
@@ -177,6 +292,8 @@ void HairDrawer::draw(const Hair& hair, HairStrokes* found) const
         point.depth = seen.depth;
         const double pixels = _camera.pixelsAt(seen.distance);
         point.width = float(std::max(hair.hasWidths ? on.width * std::max(pixels, pen) : hair.pen, kThinnest * _scale));
+        if (hair.usual > 0.0)
+            point.part = float(double(point.width) / hair.usual);
         const bool isFirst = found->points.size() == runStart;
         point.distance = isFirst ? 0.0f : found->points.back().distance + (seen.p - found->points.back().p).GetLength();
         point.primId = hair.primId;
@@ -194,6 +311,8 @@ void HairDrawer::draw(const Hair& hair, HairStrokes* found) const
             stroke.ends[1] = why;
             stroke.brush = scramble(hair.key) | 1u;
             stroke.color = hair.color;
+            stroke.mixColor = hair.mixColor;
+            stroke.isFilling = hair.isFilling;
             found->strokes.push_back(stroke);
         }
         else
@@ -206,12 +325,15 @@ void HairDrawer::draw(const Hair& hair, HairStrokes* found) const
     {
         StrokeEnd why = kEndHidden;
         // Beyond what is left out there is nothing, and up to there it is not asked again.
-        const bool isSeen = k < shown && _sees(places[k].on.world, &why);
+        const bool isSeen = k < shown && sees(places[k].on.world, places[k].side, places[k].ahead, places[k].looks,
+                                              places[k].isRound || k + 1 == shown, &why);
         if (k > 0 && isSeen != wasSeen)
         {
             // Where between the two places the hair comes into sight or leaves it.
-            const HairPoint& in = places[isSeen ? k : k - 1].on;
-            const HairPoint& out = places[isSeen ? k - 1 : k].on;
+            const Place& inside = places[isSeen ? k : k - 1];
+            const Place& outside = places[isSeen ? k - 1 : k];
+            const HairPoint& in = inside.on;
+            const HairPoint& out = outside.on;
             const bool isLeftOut = !isSeen && k == shown;
             double a = 0.0, b = 1.0;
             for (int i = 0; i < 5; ++i)
@@ -219,7 +341,10 @@ void HairDrawer::draw(const Hair& hair, HairStrokes* found) const
                 const double middle = 0.5 * (a + b);
                 const GfVec3d world = in.world + (out.world - in.world) * middle;
                 StrokeEnd unused = kEndHidden;
-                ((isLeftOut ? hair.reaches(world) : _sees(world, &unused)) ? a : b) = middle;
+                const GfVec3d side = inside.side + (outside.side - inside.side) * middle;
+                const GfVec3d ahead = inside.ahead + (outside.ahead - inside.ahead) * middle;
+                const int looks = std::max(inside.looks, outside.looks);
+                ((isLeftOut ? hair.reaches(world) : sees(world, side, ahead, looks, true, &unused)) ? a : b) = middle;
             }
             if (isSeen)
                 startEnd = whyNot;

@@ -515,7 +515,7 @@ std::string toSvg(const Strokes& strokes, const StyleTable& styles, const GfRect
                                          : StyleTable::isReflection(style) ? "reflection-"
                                          : StyleTable::isThrough(style)    ? "through-"
                                                                            : "";
-                // The only areas in a file are marks on surfaces, as it has no smoke.
+                // The only areas in a file are marks on surfaces and painted fur, as it has no smoke.
                 groups.push_back({isMarks ? "marks" : part + type, strokeWidth, {}});
             }
             std::vector<size_t>& lines = groups[found->second].lines;

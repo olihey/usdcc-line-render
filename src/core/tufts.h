@@ -28,6 +28,13 @@ struct TuftStats
 // triangles. There are grids of every fineness, each with four times as many lines as the one before. A place is drawn if
 // that many are wanted there, so those that are drawn stay while more are wanted.
 //
+// Painted fur (SurfaceFur::kPaint) is the same places with another look: strokes as wide as a brush, in the color of the
+// skin where they start and in the light there. There are as many as cover the skin a few times, all over it and not
+// only where the form needs them, and fewer of them where they are larger. They are cut into pieces, and the pieces
+// of all of them are laid the farthest first: a stroke rises off the skin, so its tip lies over the next one's start.
+// They are an area of paint, over the marks of surfaces and under all lines. Its look is oil paint that lies flat, with
+// what the style of the fur says over that, but for its width. A color of that style is in place of the skin's.
+//
 // False when `cancelled` stopped it. It is asked from more than one thread.
 bool addTufts(const Scene& scene, const Frame& frame, const std::function<bool()>& cancelled, StyleTable* styles,
               Strokes* strokes, TuftStats* stats);

@@ -14,6 +14,7 @@
 
 #include <cstdint>
 #include <functional>
+#include <optional>
 #include <vector>
 
 namespace usdcc_npr {
@@ -68,9 +69,19 @@ struct Hair
     bool hasWidths = false;
     bool isClosed = false;  // its last point is its first again
     double pen = 0.0;       // pixels: how wide it is, or where it has widths, how wide it is at least where it starts
+    // Pixels: how wide its style is. A style that is drawn by hand has the width of a line from it, and leaves a hair
+    // as wide as it is if it knows this. 0: it does not.
+    double usual = 0.0;
     int style = 0, primId = -1, instanceId = 0, elementId = 0;
     uint32_t key = 0;  // its own number
-    std::optional<pxr::GfVec3f> color = {};  // in place of that of its style
+    // Linear, in place of that of its style, and the second one on a brush with oil paint. See Stroke.
+    std::optional<pxr::GfVec3f> color = {}, mixColor = {};
+    bool isFilling = false;  // whether it is paint that fills a surface
+    // Of one with widths: so far around its middle, as a part of half its width, it must also be free of what is in
+    // front of it, or it is hidden there. Its own object, the instance `skin` of the scene, does not count. 0: only its
+    // middle is asked.
+    double clear = 0.0;
+    int skin = -1;
     // If there is one, the far end of the hair is left out up to the first place for which this is true.
     std::function<bool(const pxr::GfVec3d& world)> reaches;
 };
@@ -108,12 +119,27 @@ public:
     // The skin that faces the camera less than this has no part.
     static constexpr double kFarthest = -0.45;
 
+    // The shadow that something throws on a place of a skin.
+    struct Shadow
+    {
+        double dark = 1.0;  // how dark it is: 0 is none
+        // The skin that is asked whether it is in the shadow: from the place so far, and half as far as `aside` to each
+        // side. The place is as dark as the part of that which is. Both 0: the place alone is asked.
+        pxr::GfVec3d along{0.0}, aside{0.0};
+    };
+    // How light a place on a skin is, from 0 to 1, as the tone of marks has it: see surfaceTone.cpp. `rays` look for
+    // what is around it, each turned by `key`.
+    double lightAt(const pxr::GfVec3d& root, const pxr::GfVec3d& normal, const Faces& faces, uint32_t key, int rays,
+                   const Shadow& shadow) const;
+
     // What is seen of a hair, each run a stroke. Surfaces hide it, if the frame has them hide lines.
     void draw(const Hair& hair, HairStrokes* found) const;
 
 private:
     // Whether surfaces let a place of a hair be seen. `why` says why not.
     bool _sees(const pxr::GfVec3d& world, StrokeEnd* why) const;
+    // Whether something other than the instance `skin` lies before a place.
+    bool _covers(const pxr::GfVec3d& world, int skin) const;
 
     const Scene& _scene;
     HairCamera _camera;

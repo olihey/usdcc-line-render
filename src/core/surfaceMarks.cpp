@@ -2,6 +2,7 @@
 
 #include "core/dotPattern.h"
 #include "core/noise.h"
+#include "core/paint.h"
 #include "core/scene.h"
 #include "core/surfaceTone.h"
 #include "core/volumeMarks.h"
@@ -1614,18 +1615,8 @@ private:
         return a || b ? !a || !b || a->map != b->map : _colorAt(one, 0.0f) != _colorAt(other, 0.0f);
     }
 
-    // That in a light from 0 to 1, as painters mix it: shadows are cool, light is warm, and nothing is quite black.
-    static GfVec3f _lit(const GfVec3f& color, float light)
-    {
-        const GfVec3f cool(0.72f, 0.86f, 1.38f), warm(1.07f, 1.0f, 0.86f);
-        const float much = 0.06f + 0.87f * std::pow(light, 1.7f), warmth = std::min(1.3f * light, 1.0f);
-        GfVec3f lit;
-        for (int k = 0; k < 3; ++k)
-            lit[k] = std::clamp(std::max(color[k], 0.015f) * much * (cool[k] + (warm[k] - cool[k]) * warmth) +
-                                    0.01f * (1.0f - light) * cool[k],
-                                0.0f, 1.0f);
-        return lit;
-    }
+    // That in a light from 0 to 1: see litPaint().
+    static GfVec3f _lit(const GfVec3f& color, float light) { return litPaint(color, light); }
 
     // Which way a stroke goes at a pixel of the picture, to one side or the other.
     GfVec2f _wayAt(size_t pixel) const

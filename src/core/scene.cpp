@@ -852,6 +852,8 @@ void Scene::_findColors(const std::vector<Entry*>& shown)
         bool isPainted = false, isMarked = false;
         for (const StyleBinding& binding : placement.styles)
         {
+            // Painted fur has the colors of its skin.
+            isPainted = isPainted || binding.fur.fur.value_or(SurfaceFur::kNone) == SurfaceFur::kPaint;
             const SurfaceMarks marks = binding.marks.marks.value_or(SurfaceMarks::kNone);
             if (marks == SurfaceMarks::kNone || !(binding.marks.materialPart() > 0.0f))
                 continue;

@@ -52,7 +52,7 @@ seven have [marks on surfaces](#marks-on-surfaces), four [paint](#paint) them, a
 - [Cut paper](#cut-paper): each object and each tone is a sheet that throws a shadow on those below it, also as a file for a plotter or a laser.
 - [Strands](#strands): curves as lines. Each wire is drawn, and of the many strands of hair or fur a few that stand for all.
   [Long hair](#long-hair) gets a border, the edges of its locks and lines along its flow.
-- [Fur without a groom](#fur-without-a-groom): tufts that are made up on a mesh, at its rim and in its shadow.
+- [Fur without a groom](#fur-without-a-groom): tufts that are made up on a mesh, at its rim and in its shadow, or [painted fur](#painted-fur): strokes of a brush all over it, in its colors.
 - [Paper](#paper) of five kinds, canvas among them, that pencil and paint feel, and that can be drawn too.
 - Hidden line removal with Embree, and anti-aliased lines from a deterministic CPU rasterizer.
 - [Depth of field](#depth-of-field): lines as blurred as the camera's lens makes what they are on.
@@ -273,7 +273,7 @@ same with and without it.
 | `LineVolumeAPI` | any prim | `npr:volume:*` for the [volumes](#volumes) in it |
 | `LineMarksAPI` | any prim | `npr:marks` and `npr:marks:*` for [marks on surfaces](#marks-on-surfaces) |
 | `LineStrandsAPI` | any prim | `npr:strands` and `npr:strands:*` for the [curves](#strands) in it |
-| `LineFurAPI` | any prim | `npr:fur` and `npr:fur:*` for [fur](#fur-without-a-groom) on the surfaces in it |
+| `LineFurAPI` | any prim | `npr:fur` and `npr:fur:*` for [fur](#fur-without-a-groom) on the surfaces in it, as tufts or as [paint](#painted-fur) |
 | `LineSettingsAPI` | `RenderSettings` | Which lines there are, how wide each type is, and how they are found |
 | `LineLookAPI`, `LineHandAPI`, `LineDryMediaAPI`, `LinePaintAPI` | `RenderSettings` | The look of all lines. A `LineStyle` has these built in |
 | `LineTypeAPI:<type>` | `RenderSettings` | The look of one type: `outline`, `hidden`, `under` and so on |
@@ -1310,7 +1310,7 @@ What a prim says goes for all below it, unless one says otherwise.
 
 | Attribute | Default | |
 |---|---|---|
-| `npr:fur` | `none` | `tufts` draws them |
+| `npr:fur` | `none` | `tufts` draws them, and `paint` [paints the fur](#painted-fur) |
 | `npr:fur:style` | | A relationship to the [style](#line-styles) of the tufts. Its width is that where a tuft starts. Without it they are authored lines in the style of their mesh |
 | `npr:fur:length` | 0 | How long the fur is, in the units of the mesh. A tuft is never shorter than 9 pixels of a picture as high as the [reference height](#picture-size), so with 0 all are that short |
 | `npr:fur:direction` | (0, -1, 0) | The way the fur is combed, in the space of the mesh. It is laid along the surface at each place |
@@ -1340,6 +1340,66 @@ What a prim says goes for all below it, unless one says otherwise.
   strokes takes 13 ms if the ball has 10,000 triangles, and 60 ms if it has two million, which are 12 ms without fur. So a curved
   surface that is made very fine costs more with fur, and a [preview](#preview), which makes it coarser, helps there.
 - The render stats have `tufts` for those that were chosen, and `tuftStrokes` for what is seen of them.
+
+### Painted fur
+
+`npr:fur = "paint"` paints the fur: strokes of a brush all over the skin, each in the color that the skin has where the stroke starts,
+and in the light there. A stroke lies over the start of the next one, as the hairs of a coat do:
+
+![An animal as paint on its skin, then with painted fur on it, then its head from close by](docs/fur_paint.jpg)
+
+```usda
+def Xform "Raccoon"
+{
+    token npr:marks = "paint"
+    token npr:fur = "paint"
+    float npr:fur:length = 0.2
+    float npr:fur:widest = 0.09
+}
+```
+
+The length, the direction and the lift are as for tufts, also as primvars. `npr:fur:spacing` and `npr:fur:shadow` do not count. These
+are for paint alone:
+
+| Attribute | Default | |
+|---|---|---|
+| `npr:fur:cover` | 2.5 | How many strokes lie over a place of the skin, up to 8. More of them close the gaps between them |
+| `npr:fur:width` | 0.42 | How wide a stroke is, as a part of its length, from 0.05 to 2 |
+| `npr:fur:widest` | 0 | A stroke is at most this wide, in the units of the mesh, so that long fur is locks and not leaves. With 0 its length alone says how wide it is |
+| `npr:fur:variety` | 1 | How much one stroke differs from the next in its color and its tone, up to 2. With 0 each has just the color of the skin and the light at its place |
+| `npr:fur:shade` | 1 | How dark the shadow is that something throws on the fur. With 0 there is none, and the fur is dark only where it is turned away from the light |
+| `npr:fur:shade:soft` | 1 | How soft the border of such a shadow is, up to 8: a stroke has the shadow of so many times its own size of skin. With 0 it is that at its root, and a stroke is in the shadow or it is not |
+| `npr:fur:overlap` | 0.3 | How much of half its width a stroke may lie over something else that is in front of it. With 0 it stops where it touches that, and with 1 only its middle is asked |
+
+- Paint the skin as well, with [`npr:marks = "paint"`](#paint-1). The fur alone leaves small gaps, and the skin shows in them.
+- The color is that of the material, or of its texture at the place, as for paint on surfaces. The light is that of marks,
+  `npr:marks:light`. Shadows are cool and light is warm, and no two strokes are mixed quite alike. `npr:fur:variety = 0` mixes them all
+  alike, so that a coat of one color is smooth.
+- What is between the fur and the light throws a shadow on it, unless it has `npr:marks:shades = false`. A stroke is as dark as the skin
+  around it is in that shadow, so the border of the shadow is soft. `npr:fur:shade:soft` says how soft, and `npr:fur:shade` how dark the
+  shadow is.
+- There are as many strokes as cover the skin that often, so larger ones are fewer. The animal above has 2,308 on a skin of 2,139
+  strokes. A stroke is never shorter than 16 pixels of a picture as high as the [reference height](#picture-size): far away an animal has
+  fewer strokes, which are larger for its size, and it still looks like fur.
+- Long fur on a thin part, such as a tail, is a few large leaves. `npr:fur:widest` makes them narrower and more.
+- Painted fur lies over the marks and the paint on surfaces, and under all lines. With `npr:fur:skin` the skin keeps its outline.
+- `npr:fur:style` says the medium and its numbers, and a color in place of that of the skin. Its width does not count. Without a style it
+  is oil paint that lies flat, like gouache. A stroke is laid in three pieces: paint that stands up (`npr:oil:relief`) or a brush that runs
+  out shows them.
+- All skins with the same style are laid together, the farthest piece first, so that a head lies over the body behind it. Skins with
+  different styles are laid one after the other.
+- Places are those of tufts, so they stay on the object: of the strokes above 98.7 % are the same after a turn of 2 degrees, and those
+  that go are small.
+- A stroke stops where another object hides it, and also where it would lie over one with more of its width than
+  `npr:fur:overlap` lets it. So something small in front of the fur, such as an eye or a strap, stays free of it. The skin of the fur
+  itself does not count: strokes reach over its own rim as before. Fur that grows right beside such an object still starts there, and a
+  primvar `npr:fur:length` of 0 around it leaves the skin bare.
+- Strokes have clean borders, and the light is the one light of marks, not the lights of the scene.
+- An [SVG file](#svg-files) has them as filled shapes, each in its mean color.
+- Finding the 2,308 strokes takes 0.018 s on a Mac with 18 cores. Of that 0.007 s is asking what lies before their sides, which
+  `npr:fur:overlap = 1` leaves out. The picture above at 1200 by 900 takes 0.08 s, of which the paint on the skin is 0.06 s.
+
+[A spike](spikes/painted_fur/README.md) shows how this came about, and what the order of the strokes does.
 
 ## Volumes
 

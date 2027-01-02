@@ -485,6 +485,274 @@ void testThreads()
     check(isSame(many, draw(ball(200, 1.0), tufts(), frame)) && many.stats.tufts > 500, "the same picture from one thread");
 }
 
+// What is painted of a red ball, with the brush that `/Brush` is, if there is one.
+struct Painted
+{
+    Drawn drawn;
+    bool isArea = true;  // whether all of it is paint under the lines
+
+    size_t whole() const { return drawn.stats.strokes; }
+    // The widest place of a stroke, and the length of the longest, in pixels.
+    double widest() const
+    {
+        float most = 0.0f;
+        for (const StrokePoint& point : drawn.strokes.points)
+            most = std::max(most, point.width);
+        return double(most);
+    }
+    double longest() const
+    {
+        float most = 0.0f;
+        for (const StrokePoint& point : drawn.strokes.points)
+            most = std::max(most, point.distance);
+        return double(most);
+    }
+};
+
+const GfVec3f kCoat(0.6f, 0.1f, 0.05f);
+
+// `skin` is in place of the ball, and `more` adds what else there is.
+Painted paintOf(const FurEdits& fur, const Frame& frame, const StyleEdits* brush = nullptr,
+                const GfMatrix4d& place = GfMatrix4d(1.0), const MeshInput* skin = nullptr,
+                const std::function<void(Scene*)>& more = {})
+{
+    Scene scene;
+    ColorMaterial coat;
+    coat.color = kCoat;
+    coat.key = "coat";
+    scene.setColorMaterial(SdfPath("/Coat"), coat);
+    const auto mesh = std::make_shared<Mesh>();
+    mesh->build(skin ? *skin : ball(96, 1.0));
+    Placement placement = placementOf(fur, {place});
+    placement.mirror.material = SdfPath("/Coat");
+    scene.setMesh(SdfPath("/Skin"), mesh, placement);
+    scene.applyEdits();
+    if (more)
+        more(&scene);
+    Painted painted;
+    if (!scene.commit(frame, kGoOn))
+        return painted;
+    StyleTable styles(
+        frame.settings.styles, [&](const SdfPath& path) { return path == SdfPath("/Brush") ? brush : nullptr; },
+        double(frame.height));
+    painted.drawn.isDone = addTufts(scene, frame, kGoOn, &styles, &painted.drawn.strokes, &painted.drawn.stats);
+    for (const Stroke& stroke : painted.drawn.strokes.strokes)
+        painted.isArea = painted.isArea && styles.isArea(stroke.style) && stroke.isFilling;
+    return painted;
+}
+
+FurEdits paint(float length = 0.1f)
+{
+    FurEdits fur;
+    fur.fur = SurfaceFur::kPaint;
+    fur.length = length;
+    return fur;
+}
+
+// Painted fur: strokes of a brush all over the skin, in its color and its light, the farthest first.
+void testPaint()
+{
+    const Frame frame = pictureOf(800);
+    const Painted usual = paintOf(paint(), frame);
+    const Strokes& strokes = usual.drawn.strokes;
+    check(usual.drawn.isDone && usual.drawn.stats.instances == 1 && usual.whole() > 500 && usual.isArea &&
+              strokes.strokes.size() > 2 * usual.whole() && strokes.strokes.size() <= 3 * usual.whole(),
+          "paint under the lines, in pieces: " + counted(usual.whole()) + " strokes, " + counted(strokes.strokes.size()) +
+              " pieces");
+
+    // For each 1000 pixels of the picture, by where they start on the ball, which is 200 pixels large: at its rim, in
+    // its shadow and in its light.
+    double some[3] = {}, all[3] = {}, tone[3] = {};
+    const auto whereOf = [](double x, double y) {
+        const double across = x * x + y * y;
+        if (across >= 1.0)
+            return -1;
+        const GfVec3d normal(x, y, std::sqrt(1.0 - across));
+        const double lit = GfDot(normal, kLightFrom);
+        return normal[2] < 0.3 ? 0 : normal[2] > 0.55 && lit < -0.1 ? 1 : normal[2] > 0.55 && lit > 0.8 ? 2 : -1;
+    };
+    for (int y = 0; y < 800; ++y)
+        for (int x = 0; x < 800; ++x)
+            if (const int where = whereOf((x + 0.5 - 400) / 200, (y + 0.5 - 400) / 200); where >= 0)
+                all[where] += 0.001;
+    std::set<uint32_t> seen;
+    bool isRed = true, isFarFirst = true;
+    float before = 1e30f;
+    for (const Stroke& stroke : strokes.strokes)
+    {
+        float depth = 0.0f;
+        for (size_t i = stroke.begin; i < stroke.end; ++i)
+            depth += strokes.points[i].depth / float(stroke.end - stroke.begin);
+        isFarFirst = isFarFirst && depth <= before;
+        before = depth;
+        isRed = isRed && stroke.color && (*stroke.color)[0] > 2.0f * (*stroke.color)[1] && stroke.mixColor;
+        const GfVec2f& at = strokes.points[stroke.begin].p;
+        const int where = whereOf((double(at[0]) - 400) / 200, (double(at[1]) - 400) / 200);
+        if (where < 0 || !stroke.color || stroke.ends[0] == kEndCut || !seen.insert(stroke.brush).second)
+            continue;
+        ++some[where];
+        tone[where] += double((*stroke.color)[0]);
+    }
+    const double rim = some[0] / all[0], shadow = some[1] / all[1], light = some[2] / all[2];
+    check(light > 0.5 * shadow && shadow > 0.5 * light && rim > 0.0 && light > 2.0,
+          "as many in the light as in the shadow: " + text(rim) + ", " + text(shadow) + ", " + text(light));
+    check(isRed, "in the color of the skin");
+    check(tone[2] / some[2] > 2.0 * tone[1] / some[1],
+          "and in its light: " + text(tone[1] / some[1]) + " in the shadow, " + text(tone[2] / some[2]) + " in the light");
+    check(isFarFirst, "what is farther away is laid first");
+    check(isSame(usual.drawn, paintOf(paint(), frame).drawn), "the same picture twice");
+    const Painted turned = paintOf(paint(), frame, nullptr, GfMatrix4d().SetRotate(GfRotation(GfVec3d(0, 1, 0), 2.0)));
+    check(sameOf(usual.drawn, turned.drawn) > 0.95, "2 degrees on: " + percent(sameOf(usual.drawn, turned.drawn)));
+
+    // How many there are: so many that they cover the skin a few times, so wider ones are fewer.
+    FurEdits more = paint(), wider = paint();
+    more.cover = 2.0f * kUsualFurCover;
+    wider.width = 2.0f * kUsualFurWidth;
+    const double twice = double(paintOf(more, frame).whole()) / double(usual.whole());
+    const double half = double(paintOf(wider, frame).whole()) / double(usual.whole());
+    check(twice > 1.6 && twice < 2.4 && half > 0.4 && half < 0.65,
+          "twice the cover is " + text(twice) + " times as many, and twice the width " + text(half));
+    const double wide = usual.widest(), wideTwice = paintOf(wider, frame).widest();
+    check(wide > 7.0 && wide < 11.0 && wideTwice > 1.8 * wide, "as wide as asked: " + text(wide) + " and " + text(wideTwice));
+
+    // Long fur is leaves, unless something says how wide a stroke gets: 0.1 are 20 pixels here.
+    FurEdits longFur = paint(0.5f), locks = longFur;
+    locks.widest = 0.1f;
+    const Painted leaves = paintOf(longFur, frame), narrow = paintOf(locks, frame);
+    check(leaves.widest() > 35.0 && narrow.widest() > 15.0 && narrow.widest() <= 20.01 && narrow.whole() > 2 * leaves.whole(),
+          "no wider than that: " + text(leaves.widest()) + " and " + text(narrow.widest()) + " pixels, " +
+              counted(leaves.whole()) + " and " + counted(narrow.whole()) + " strokes");
+    // However short it is, a stroke is long enough for a brush.
+    const Painted bare = paintOf(paint(0.0f), frame);
+    check(bare.whole() > usual.whole() && bare.longest() > 12.0 && bare.longest() < 21.0,
+          "fur without a length is 16 pixels long: " + text(bare.longest()));
+
+    // The brush of a style: its medium and its color, in place of that of the skin, but not its width.
+    StyleEdits brush;
+    brush.color = GfVec3f(0.05f, 0.1f, 0.6f);
+    brush.width = 40.0f;
+    brush.medium = Medium::kPastel;
+    FurEdits own = paint();
+    own.style = SdfPath("/Brush");
+    const Painted blue = paintOf(own, frame, &brush);
+    bool isBlue = !blue.drawn.strokes.strokes.empty();
+    for (const Stroke& stroke : blue.drawn.strokes.strokes)
+        isBlue = isBlue && stroke.color && (*stroke.color)[2] > 2.0f * (*stroke.color)[0];
+    check(isBlue && blue.isArea && blue.whole() == usual.whole() && isNear(blue.widest(), wide, 1e-3),
+          "the color of its style, and not its width");
+    brush.show = false;
+    check(paintOf(own, frame, &brush).drawn.stats.instances == 0, "none if its style shows nothing");
+}
+
+// What an artist says about painted fur: how much its strokes differ, the shadows on it, and what lies before it.
+void testPaintLook()
+{
+    const Frame frame = pictureOf(800);
+    const MeshInput flat = sheet(1.0f);
+    const auto place = GfMatrix4d(1.0);
+    // The red of the strokes on a sheet, all of which has the same light: the least, the most and the mean of it.
+    struct Reds
+    {
+        double least = 1e30, most = 0.0, mean = 0.0;
+        std::vector<double> each;
+    };
+    const auto redsOf = [&](const FurEdits& fur, const MeshInput* cover = nullptr) {
+        const Painted painted = paintOf(fur, frame, nullptr, place, &flat, [&](Scene* scene) {
+            if (cover)
+                addMesh(scene, "/Cover", *cover);
+        });
+        Reds reds;
+        for (const Stroke& stroke : painted.drawn.strokes.strokes)
+            if (stroke.color)
+                reds.each.push_back(double((*stroke.color)[0]));
+        for (const double red : reds.each)
+        {
+            reds.least = std::min(reds.least, red);
+            reds.most = std::max(reds.most, red);
+            reds.mean += red / double(reds.each.size());
+        }
+        return reds;
+    };
+    const auto with = [](std::optional<float> FurEdits::* what, float value, FurEdits fur = paint()) {
+        fur.*what = value;
+        return fur;
+    };
+
+    // How much one differs from the next.
+    const Reds same = redsOf(with(&FurEdits::variety, 0.0f)), usual = redsOf(paint()), varied = redsOf(with(&FurEdits::variety, 2.0f));
+    const double none = same.most - same.least, some = usual.most - usual.least, much = varied.most - varied.least;
+    check(same.each.size() > 500 && none < 1e-5 && some > 0.02 && much > 1.5 * some,
+          "as much variety as asked: " + text(none) + ", " + text(some) + " and " + text(much));
+
+    // Something that throws a shadow on all of the sheet, and how dark that is.
+    const FurEdits plain = with(&FurEdits::variety, 0.0f);
+    MeshInput cover = sheet(4.0f);
+    for (GfVec3f& p : cover.points)
+        p += GfVec3f(kLightFrom * 12.0);
+    const double lit = same.mean, dark = redsOf(plain, &cover).mean, free = redsOf(with(&FurEdits::shade, 0.0f, plain), &cover).mean,
+                 pale = redsOf(with(&FurEdits::shade, 0.5f, plain), &cover).mean;
+    check(dark < 0.6 * lit && isNear(free, lit, 0.01 * lit) && pale > 1.1 * dark && pale < 0.95 * lit,
+          "as dark as asked in the shadow of something: " + text(lit) + " in the light, then " + text(dark) + ", " + text(pale) +
+              " and " + text(free));
+
+    // The same over half of the sheet: the strokes at its border are between the two, and more of them if it is softer.
+    MeshInput half = cover;
+    for (GfVec3f& p : half.points)
+        p += GfVec3f(4.0f, 0.0f, 0.0f);
+    const auto between = [&](float soft) {
+        const Reds reds = redsOf(with(&FurEdits::soft, soft, plain), &half);
+        size_t count = 0;
+        for (const double red : reds.each)
+            count += red > dark + 0.1 * (lit - dark) && red < lit - 0.1 * (lit - dark);
+        return count;
+    };
+    const size_t hard = between(0.0f), soft = between(1.0f), softer = between(4.0f);
+    check(hard == 0 && soft > 10 && softer > 2 * soft,
+          "a soft border of that shadow: " + counted(hard) + ", " + counted(soft) + " and " + counted(softer) + " strokes in between");
+
+    // Something small before the ball: a stroke does not lie over it with more of its width than it may. The square is
+    // 60 pixels large, in the middle of the picture.
+    size_t whole = 0;
+    const auto over = [&](std::optional<float> overlap, float width = kUsualFurWidth) {
+        FurEdits fur = paint();
+        fur.overlap = overlap;
+        fur.width = width;
+        const Painted painted =
+            paintOf(fur, frame, nullptr, place, nullptr, [](Scene* scene) { addMesh(scene, "/Patch", sheet(0.15f, 1.5f)); });
+        whole = painted.whole();
+        const Strokes& strokes = painted.drawn.strokes;
+        size_t inside = 0;
+        for (const Stroke& stroke : strokes.strokes)
+            for (size_t i = stroke.begin; i < stroke.end; ++i)
+            {
+                const GfVec2f along = strokes.points[std::min(i + 1, stroke.end - 1)].p - strokes.points[std::max(i, stroke.begin + 1) - 1].p;
+                const float length = along.GetLength();
+                if (!(length > 0.0f))
+                    continue;
+                const GfVec2f side = GfVec2f(-along[1], along[0]) * (0.5f * strokes.points[i].width / length);
+                // Across all of its width, as a wide one has room for the square between its middle and its border.
+                for (int part = -4; part <= 4; ++part)
+                {
+                    const GfVec2f border = strokes.points[i].p + side * (float(part) / 4.0f);
+                    // Two pixels in, as a stroke is asked only every few pixels.
+                    inside += part != 0 && std::abs(border[0] - 400.0f) < 28.0f && std::abs(border[1] - 400.0f) < 28.0f;
+                }
+            }
+        return inside;
+    };
+    const size_t middle = over(1.0f), all = whole, stopped = over(0.0f), fewer = whole, byItself = over(std::nullopt);
+    check(middle > 10 && stopped == 0 && byItself == 0 && fewer > all * 9 / 10,
+          "none lies over something small before it: " + counted(middle) + " places of strokes on it if only the middle is asked, " +
+              counted(stopped) + " if all of the width is, and " + counted(byItself) + " by itself");
+    // Strokes that are wider than the square is.
+    const size_t wideOver = over(1.0f, 2.0f), wideStopped = over(0.0f, 2.0f);
+    check(wideOver > 10 && wideStopped == 0,
+          "nor does a wide one: " + counted(wideOver) + " places on it, and " + counted(wideStopped) + " if none may be");
+    // Its own skin is not in its way.
+    check(isSame(paintOf(with(&FurEdits::overlap, 0.0f), frame).drawn, paintOf(with(&FurEdits::overlap, 1.0f), frame).drawn),
+          "and a skin alone is painted as before");
+}
+
 // How long it takes on a ball in a picture 1000 high. Not a test: `tufts_test time 400`.
 void tellTime(int around)
 {
@@ -505,7 +773,8 @@ int main(int argc, char** argv)
     const std::string which = argc > 1 ? argv[1] : "";
     const std::map<std::string, void (*)()> cases = {
         {"chosen", testChosen}, {"count", testCount},         {"stable", testStable}, {"bend", testBend},      {"shape", testShape},
-        {"refined", testRefined}, {"skin", testSkin}, {"instances", testInstances}, {"threads", testThreads}};
+        {"refined", testRefined}, {"skin", testSkin}, {"instances", testInstances}, {"threads", testThreads}, {"paint", testPaint},
+        {"paint_look", testPaintLook}};
     if (which == "time")
     {
         tellTime(argc > 2 ? std::atoi(argv[2]) : 400);
