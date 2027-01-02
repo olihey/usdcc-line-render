@@ -379,6 +379,7 @@ HdRenderSettingDescriptorList HdUsdccNprSettingDescriptors()
         {"Motion Lines Replace the Rear Outline", HdUsdccNprSettingsTokens->motionReplace, VtValue(motion.replace)});
     list.push_back({"Motion of Whole Figures", HdUsdccNprSettingsTokens->motionWhole, VtValue(motion.whole)});
     list.push_back({"Multiples", HdUsdccNprSettingsTokens->motionCount, VtValue(motion.count)});
+    list.push_back({"SVG Files Have Cuts Alone", HdUsdccNprSettingsTokens->svgCuts, VtValue(defaults.svgCuts)});
     list.push_back({"File for Write SVG", HdUsdccNprSettingsTokens->svgFile, VtValue(std::string())});
 
     // Full-frame stylization (opt-in; powered by usdcc Render / hdUcr at runtime).
@@ -545,6 +546,7 @@ usdcc_npr::Settings HdUsdccNprReadSettings(HdRenderDelegate const& delegate, VtD
     settings.preview = finder.find(HdUsdccNprSettingsTokens->preview, settings.preview);
     settings.previewTolerance =
         std::max(finder.find(HdUsdccNprSettingsTokens->previewTolerance, settings.previewTolerance), 0.001f);
+    settings.svgCuts = finder.find(HdUsdccNprSettingsTokens->svgCuts, settings.svgCuts);
     settings.roughAfter = finder.find(HdUsdccNprSettingsTokens->roughAfter, settings.roughAfter);
     settings.pickSurfaces = finder.find(HdUsdccNprSettingsTokens->pickSurfaces, true);
     const TfToken method = finder.find(HdUsdccNprSettingsTokens->visibility, HdUsdccNprSettingsTokens->rounding);

@@ -178,13 +178,18 @@ struct Look
     bool isFilled() const { return filledFrom <= 1.0f; }
     // Paint has a style for each of its brushes, and a color in place of that of its material if its style says one.
     bool isOfPaint = false;
+    // Of cut paper: how many sheets each piece has, and the numbers of its edges in pixels of the picture that is drawn.
+    bool isOfPaper = false;
+    int sheets = 0;
+    float shadow = 0.0f, curl = 0.0f;
+    bool isInColor() const { return isOfPaint || isOfPaper; }
     int brushes[kBrushes] = {-1, -1, -1};
     bool hasStrokes = false, hasGround = false, hasMixColor = false;
     std::optional<GfVec3f> pigment;
     int palette = -1;  // the colors from shadow to light that it has in place of any other, by their number
     float detail = 0.0f, material = 1.0f;
     // Whether the tone is wanted for all of it, and not only beside lines.
-    bool needsTone() const { return isFilled() || isOfPaint; }
+    bool needsTone() const { return isFilled() || isInColor(); }
     bool isAcross = false;  // whether the first two axes, and the numbers that go with them, have changed places
     // How far something filled behind it stays away from its end: half of its outline, and the paper beside that.
     float gap = 0.0f;
@@ -348,7 +353,8 @@ public:
         _scale = styles->scale() * _finer[1];
     }
 
-    bool run(const std::function<bool()>& cancelled, Strokes* strokes, size_t* count, std::vector<SeenSurface>* seen)
+    bool run(const std::function<bool()>& cancelled, Strokes* strokes, size_t* count, std::vector<SeenSurface>* seen, CutPaper* paper,
+             bool wantsShapes)
     {
         const std::vector<char> wanted = _findLooks();
         if (_looks.empty() || _fine.width <= 0 || _fine.height <= 0 || _fine.window.IsEmpty())
@@ -422,14 +428,14 @@ public:
         if (needsTone && !_forRows(_tone.height, cancelled, [&](int y) {
                 for (int x = 0; x < _tone.width; ++x)
                     if (const Look* const look = _lookOf(x, y);
-                        look && look->needsTone() && _isOnGrid(x, y, look->isOfPaint ? kCoarse : kFine))
+                        look && look->needsTone() && _isOnGrid(x, y, look->isInColor() ? kCoarse : kFine))
                         isBeside[_indexOf(x, y)] = 1;
             }))
             return false;
         if (!findTone(isBeside))
             return false;
         // No brush is so fine that it shows more than every second pixel, and most of those are in even light.
-        if (hasAny([](const Look& look) { return look.isOfPaint; }))
+        if (hasAny([](const Look& look) { return look.isInColor(); }))
         {
             std::vector<char> isOpen(isBeside.size(), 0), isGuessed = isOpen;
             if (!_forRows(_tone.height, cancelled, [&](int y) { _guessEven(y, isBeside, &isOpen, &isGuessed); }) ||
@@ -450,6 +456,8 @@ public:
         if (needsTone && !_smoothed(cancelled, &tone))
             return false;
         if (needsTone && !_paint(tone, cancelled, &line, strokes))
+            return false;
+        if (paper && needsTone && !_cutPaper(wantsShapes, cancelled, paper))
             return false;
         if (seen)
             _findSeen(seen);
@@ -472,7 +480,7 @@ public:
         }
         if (!_addDots(spots, cancelled, &line, strokes))
             return false;
-        *count = strokes->strokes.size() - before;
+        *count = strokes->strokes.size() - before + (paper ? paper->count : 0);
         return true;
     }
 
@@ -517,6 +525,15 @@ private:
                 Look look;
                 if (!_findBrushes(says, spacing, &look))
                     continue;
+                _place(instance, says, &look);
+                _looks.emplace(int(i), look);
+                wanted[i] = 1;
+                continue;
+            }
+            if (*says.marks == SurfaceMarks::kPaper)
+            {
+                Look look;
+                _findPaper(says, spacing, &look);
                 _place(instance, says, &look);
                 _looks.emplace(int(i), look);
                 wanted[i] = 1;
@@ -612,6 +629,32 @@ private:
         }
     }
 
+    // The colors that it has in place of those of the material.
+    void _findPalette(const MarkEdits& says, Look* look)
+    {
+        if (!says.colors || says.colors->empty())
+            return;
+        look->palette = int(std::find(_palettes.begin(), _palettes.end(), *says.colors) - _palettes.begin());
+        if (size_t(look->palette) == _palettes.size())
+            _palettes.push_back(*says.colors);
+    }
+
+    // How paper is cut.
+    void _findPaper(const MarkEdits& says, float spacing, Look* look)
+    {
+        look->isOfPaper = true;
+        look->spacing = float(double(spacing) * _scale);
+        look->material = says.materialPart();
+        _findPalette(says, look);
+        look->sheets = look->palette >= 0 ? int(_palettes[size_t(look->palette)].size()) : says.sheets.value_or(kUsualSheets);
+        look->shadow = says.shadow.value_or(kUsualPaperShadow) * float(_styles.scale());
+        look->curl = says.curl.value_or(kUsualCurl);
+        if (_styles.says(says.style, &StyleEdits::color))
+            look->pigment = _styles.edited({}, says.style).color;
+        // Shadows and the borders of pieces begin beyond the picture.
+        _beyond = std::max(_beyond, double(look->shadow) * _finer[1] * 2.0 + 2.0 * double(look->spacing));
+    }
+
     // What paint is drawn with. False if its style shows nothing.
     bool _findBrushes(const MarkEdits& says, float spacing, Look* look)
     {
@@ -641,12 +684,7 @@ private:
         look->width = look->spacing;
         look->material = says.materialPart();
         look->detail = says.detail.value_or(kUsualMarkDetail);
-        if (says.colors && !says.colors->empty())
-        {
-            look->palette = int(std::find(_palettes.begin(), _palettes.end(), *says.colors) - _palettes.begin());
-            if (size_t(look->palette) == _palettes.size())
-                _palettes.push_back(*says.colors);
-        }
+        _findPalette(says, look);
         look->hasMixColor = _styles.says(says.style, &StyleEdits::mixColor);
         if (_styles.says(says.style, &StyleEdits::color))
             look->pigment = pen.color;
@@ -1805,6 +1843,196 @@ private:
         return true;
     }
 
+    // For each pixel with cut paper the number of the part of its object that it is on, or -1. Two parts are where one covers
+    // another and nothing that is seen joins them: two legs, or the trees of a wood that is one mesh.
+    std::vector<int> _findParts() const
+    {
+        std::vector<int> parts(_tone.places.size(), -1);
+        const auto rootOf = [&](int i) {
+            while (parts[size_t(i)] != i)
+                i = parts[size_t(i)] = parts[size_t(parts[size_t(i)])];
+            return i;
+        };
+        for (int y = 0; y < _tone.height; ++y)
+            for (int x = 0; x < _tone.width; ++x)
+            {
+                const Look* const look = _lookOf(x, y);
+                if (!look || !look->isOfPaper)
+                    continue;
+                const int i = int(_indexOf(x, y));
+                parts[size_t(i)] = i;
+                for (const GfVec2i& way : {GfVec2i(1, 0), GfVec2i(0, 1)})
+                    if (_goesOn(x, y, x - way[0], y - way[1]))
+                    {
+                        const int a = rootOf(i), b = rootOf(i - way[0] - way[1] * _tone.width);
+                        parts[size_t(std::max(a, b))] = std::min(a, b);
+                    }
+            }
+        for (size_t i = 0; i < parts.size(); ++i)
+            if (parts[i] >= 0)
+                parts[i] = rootOf(int(i));
+        return parts;
+    }
+
+    // Finds the pieces of paper that surfaces are, and how they lie on each other, and cuts them.
+    bool _cutPaper(bool wantsShapes, const std::function<bool()>& cancelled, CutPaper* paper)
+    {
+        if (std::none_of(_looks.begin(), _looks.end(), [](const auto& one) { return one.second.isOfPaper; }))
+            return true;
+        PaperView view;
+        view.width = _tone.width;
+        view.height = _tone.height;
+        view.finer = _finer;
+        view.start = GfVec2d(_margin) - GfCompMult(_origin, _finer);
+        view.pieces.assign(_tone.places.size(), -1);
+        view.light.assign(_tone.places.size(), 0.0f);
+        std::vector<GfVec3f> colors(_tone.places.size());
+        if (!_forRows(_tone.height, cancelled, [&](int y) {
+                for (int x = 0; x < _tone.width; ++x)
+                    if (const Look* const look = _lookOf(x, y); look && look->isOfPaper)
+                    {
+                        colors[_indexOf(x, y)] = _groundColorAt(_indexOf(x, y));
+                        view.light[_indexOf(x, y)] = 1.0f - _tone.dark.values[_indexOf(x, y)];
+                    }
+            }))
+            return false;
+        const std::vector<int> parts = _findParts();
+
+        struct Piece
+        {
+            int instance, part;
+            GfVec3f color;
+            size_t pixels = 0;
+        };
+        // A part of an object that is seen by itself: the rest does not go on beside it.
+        struct Thing
+        {
+            int instance;
+            double away = 0.0;
+            size_t pixels = 0;
+            std::vector<int> pieces;
+        };
+        std::vector<Piece> pieces;
+        std::vector<Thing> things;
+        std::map<int, int> thingOf;
+        std::map<std::tuple<int, float, float, float>, int> known;
+        double least = 0.0;
+        for (size_t i = 0, last = 0; i < view.pieces.size(); ++i)
+        {
+            const int instance = _tone.places[i].instance;
+            if (instance < 0 || !_lookOfInstance[size_t(instance)] || !_lookOfInstance[size_t(instance)]->isOfPaper)
+                continue;
+            const int before = view.pieces[last];
+            int piece = before;
+            if (before < 0 || pieces[size_t(before)].part != parts[i] || pieces[size_t(before)].color != colors[i])
+            {
+                const auto [found, isNew] =
+                    known.emplace(std::make_tuple(parts[i], colors[i][0], colors[i][1], colors[i][2]), int(pieces.size()));
+                piece = found->second;
+                if (isNew)
+                {
+                    pieces.push_back({instance, parts[i], colors[i]});
+                    const auto [thing, isFirst] = thingOf.emplace(parts[i], int(things.size()));
+                    if (isFirst)
+                        things.push_back({instance, {}});
+                    things[size_t(thing->second)].pieces.push_back(piece);
+                    least = std::max(least, double(_lookOfInstance[size_t(instance)]->spacing));
+                }
+            }
+            view.pieces[i] = piece;
+            last = i;
+            ++pieces[size_t(piece)].pixels;
+            Thing& thing = things[size_t(thingOf[parts[i]])];
+            thing.away += double(std::abs(_slopes[i].z));
+            ++thing.pixels;
+        }
+        if (pieces.empty())
+            return true;
+
+        // Where two objects meet one of them mostly covers the other: then one is nearer by more than either of them gets
+        // nearer there. Where they only touch nothing is said.
+        std::map<std::pair<int, int>, float> over;
+        for (int y = 0; y < _tone.height; ++y)
+            for (int x = 0; x < _tone.width; ++x)
+                for (const GfVec2i& way : {GfVec2i(1, 0), GfVec2i(0, 1)})
+                {
+                    const int toX = x + way[0], toY = y + way[1];
+                    if (toX >= _tone.width || toY >= _tone.height)
+                        continue;
+                    const int a = view.pieces[_indexOf(x, y)], b = view.pieces[_indexOf(toX, toY)];
+                    if (a < 0 || b < 0 || pieces[size_t(a)].part == pieces[size_t(b)].part)
+                        continue;
+                    const Slope &one = _slopes[_indexOf(x, y)], &other = _slopes[_indexOf(toX, toY)];
+                    const float up = one.x * float(way[0]) + one.y * float(way[1]), otherUp = other.x * float(way[0]) + other.y * float(way[1]);
+                    const float size = float(_pixel) * (_isParallel ? 1.0f : std::max(std::abs(one.z), std::abs(other.z)));
+                    const float slack = 2.0f * size + 0.5f * (std::abs(up) + std::abs(otherUp)), change = other.z - one.z;
+                    const float much = change > std::max(up, otherUp) + slack   ? 1.0f
+                                       : change < std::min(up, otherUp) - slack ? -1.0f
+                                                                                : 0.0f;
+                    const int first = thingOf[pieces[size_t(a)].part], second = thingOf[pieces[size_t(b)].part];
+                    if (much != 0.0f)
+                        over[{std::min(first, second), std::max(first, second)}] += first < second ? much : -much;
+                }
+        std::vector<float> away;
+        for (const Thing& thing : things)
+            away.push_back(float(thing.away / double(std::max(thing.pixels, size_t(1)))));
+        std::vector<PaperPiece> cut;
+        std::vector<int> placeOf(pieces.size(), -1);
+        const float unit = float(1.0 / _finer[1]);
+        for (const int which : pileUp(away, over))
+        {
+            Thing& thing = things[size_t(which)];
+            const Instance& instance = _scene.instances()[size_t(thing.instance)];
+            const Look& look = *_lookOfInstance[size_t(thing.instance)];
+            // The largest first: what is small lies on it.
+            std::sort(thing.pieces.begin(), thing.pieces.end(), [&](int a, int b) {
+                return std::make_pair(pieces[size_t(b)].pixels, a) < std::make_pair(pieces[size_t(a)].pixels, b);
+            });
+            const GfVec3d middle = instance.transform.Transform(instance.mesh->bounds().GetMidpoint());
+            const GfVec4d clip = GfVec4d(middle[0], middle[1], middle[2], 1.0) * (_frame.view * _frame.projection);
+            GfVec2f anchor(0.0f);
+            if (clip[3] > 0.0)
+                for (int k = 0; k < 2; ++k)
+                    anchor[k] = float(std::clamp((clip[k] / clip[3] * 0.5 + 0.5) * double(_frame.window.GetSize()[k]), -1e6, 1e6)) +
+                                float(_frame.window.GetMin()[k]);
+            for (const int piece : thing.pieces)
+            {
+                placeOf[size_t(piece)] = int(cut.size());
+                PaperPiece one;
+                one.object = thing.instance;
+                one.spacing = look.spacing * unit;
+                one.shadow = look.shadow;
+                one.curl = look.curl;
+                one.scale = float(_styles.scale());
+                one.anchor = anchor;
+                // The same however many pieces there are, or the grain would change.
+                one.key = scramble(uint32_t(instance.mesh->placement.primId)) + uint32_t(instance.index);
+                for (int k = 0; k < 3; ++k)
+                    one.key = scramble(one.key + uint32_t(std::lround(std::clamp(pieces[size_t(piece)].color[k], 0.0f, 1.0f) * 255.0f)));
+                for (int sheet = 0; sheet < look.sheets; ++sheet)
+                    one.colors.push_back(look.palette >= 0 ? _palettes[size_t(look.palette)][size_t(sheet)]
+                                                           : _onPaper(pieces[size_t(piece)].color, sheet, look.sheets));
+                cut.push_back(std::move(one));
+            }
+        }
+        for (int& piece : view.pieces)
+            piece = piece < 0 ? -1 : placeOf[size_t(piece)];
+        if (pieces.size() > 1)
+            joinSpecks(cut, least * least, &view);
+        return cutPaper(view, cut, _styles.paper(), _frame.width, _frame.height, _frame.window, wantsShapes, cancelled, paper);
+    }
+
+    // The color of the paper for one of so many tones of a color, from the darkest on. Dyed paper is never as dark as paint in a shadow.
+    static GfVec3f _onPaper(const GfVec3f& color, int sheet, int sheets)
+    {
+        const float light = sheets > 1 ? float(sheet) / float(sheets - 1) : 1.0f;
+        const GfVec3f cool(0.27f, 0.3f, 0.4f), warm(1.0f, 0.98f, 0.94f);
+        GfVec3f out;
+        for (int k = 0; k < 3; ++k)
+            out[k] = std::clamp(std::max(color[k], 0.012f) * (cool[k] + (warm[k] - cool[k]) * std::pow(light, 1.3f)), 0.0f, 0.93f);
+        return out;
+    }
+
     // A stroke of a brush, in pixels that are looked at.
     struct Dragged
     {
@@ -2090,7 +2318,7 @@ private:
     // What there is to see of painted surfaces, for the ids of a picture.
     void _findSeen(std::vector<SeenSurface>* seen) const
     {
-        if (std::none_of(_looks.begin(), _looks.end(), [](const auto& one) { return one.second.isOfPaint; }))
+        if (std::none_of(_looks.begin(), _looks.end(), [](const auto& one) { return one.second.isInColor(); }))
             return;
         seen->assign(size_t(_frame.width) * size_t(_frame.height), {});
         _forRows(_frame.height, nullptr, [&](int y) {
@@ -2100,7 +2328,7 @@ private:
                 const int atX = int(std::floor(at[0])), atY = int(std::floor(at[1]));
                 const bool isThere = atX >= 0 && atY >= 0 && atX < _tone.width && atY < _tone.height;
                 const Look* const look = isThere ? _lookOf(atX, atY) : nullptr;
-                if (!look || !look->isOfPaint)
+                if (!look || !look->isInColor())
                     continue;
                 const SurfaceTone::Place& place = _tone.at(atX, atY);
                 const Instance& instance = _scene.instances()[size_t(place.instance)];
@@ -2133,7 +2361,7 @@ private:
         {
             const size_t at = _indexOf(x, y);
             const Look* const look = _lookOf(x, y);
-            if (!look || !look->isOfPaint || isKnown[at] || !_isOnGrid(x, y, kFine))
+            if (!look || !look->isInColor() || isKnown[at] || !_isOnGrid(x, y, kFine))
                 continue;
             const GfVec2i off = _offGrid(x, y, kCoarse);
             float sum = 0.0f, least = 1.0f, most = 0.0f;
@@ -2180,7 +2408,7 @@ private:
                     darker += over > kFillSure ? 1 : 0;
                     lighter += over < -kFillSure ? 1 : 0;
                 }
-            if (look->isOfPaint ? known > 0 : darker == 4 || lighter == 4)
+            if (look->isInColor() ? known > 0 : darker == 4 || lighter == 4)
                 _tone.dark.set(x, y) = sum / float(known);
             else
                 (*isOpen)[at] = 1;
@@ -2776,13 +3004,13 @@ private:
 
 namespace {
 
-// Whether no marks but paint are in a scene. Lines are too thin to be found on fewer pixels than there are.
+// Whether no marks but paint and paper are in a scene. Lines are too thin to be found on fewer pixels than there are.
 bool isAllPaint(const Scene& scene)
 {
     const std::vector<Instance>& instances = scene.instances();
     return std::all_of(instances.begin(), instances.end(), [](const Instance& instance) {
         const MarkEdits& says = instance.mesh->placement.styles[size_t(instance.styles)].marks;
-        return !says.marks || *says.marks == SurfaceMarks::kNone || *says.marks == SurfaceMarks::kPaint;
+        return !says.marks || *says.marks == SurfaceMarks::kNone || isInColor(*says.marks);
     });
 }
 
@@ -2790,12 +3018,12 @@ bool isAllPaint(const Scene& scene)
 
 bool addSurfaceMarks(const Scene& scene, const Frame& frame, double fineness, const std::vector<int>& styleBases,
                      const std::function<bool()>& cancelled, StyleTable* styles, Strokes* strokes, size_t* count,
-                     std::vector<SeenSurface>* seen)
+                     std::vector<SeenSurface>* seen, CutPaper* paper, bool wantsShapes)
 {
     *count = 0;
     if ((frame.settings.preview || frame.isRough) && isAllPaint(scene))
         fineness *= kPreviewFineness;
-    if (!Marker(scene, frame, fineness, styleBases, styles).run(cancelled, strokes, count, seen))
+    if (!Marker(scene, frame, fineness, styleBases, styles).run(cancelled, strokes, count, seen, paper, wantsShapes))
         return false;
     scene.curvatures().endPicture();
     return true;

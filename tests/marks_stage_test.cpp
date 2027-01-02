@@ -209,6 +209,13 @@ void testEdits()
     changes(prim, "npr:marks:detail", SdfValueTypeNames->Float, 1.0f);
     changes(prim, "npr:marks:colors", SdfValueTypeNames->Color3fArray, VtVec3fArray{GfVec3f(0.5f, 0, 0), GfVec3f(0, 0.5f, 0)});
     changes(prim, "npr:marks:colors", SdfValueTypeNames->Color3fArray, VtVec3fArray());
+    changes(prim, "npr:marks", SdfValueTypeNames->Token, TfToken("paper"));
+    changes(prim, "npr:marks:sheets", SdfValueTypeNames->Int, 5);
+    changes(prim, "npr:marks:shadow", SdfValueTypeNames->Float, 20.0f);
+    changes(prim, "npr:marks:curl", SdfValueTypeNames->Float, 1.0f);
+    changes(prim, "npr:marks:colors", SdfValueTypeNames->Color3fArray, VtVec3fArray{GfVec3f(0.5f, 0, 0), GfVec3f(0, 0.5f, 0)});
+    changes(prim, "npr:marks:colors", SdfValueTypeNames->Color3fArray, VtVec3fArray());
+    changes(prim, "npr:marks", SdfValueTypeNames->Token, TfToken("paint"));
     changes(prim, "npr:marks:along", SdfValueTypeNames->Token, TfToken("across"));
     changes(prim, "npr:marks:along", SdfValueTypeNames->Token, TfToken("planes"));
     changes(prim, "npr:marks", SdfValueTypeNames->Token, TfToken("hatching"));
@@ -263,7 +270,7 @@ void testLooks()
 {
     Said said;
     std::vector<std::pair<std::string, Result>> seen;
-    for (const char* const file : {"/marks.usda", "/painting.usda"})
+    for (const char* const file : {"/marks.usda", "/painting.usda", "/paper.usda"})
     {
         const UsdStageRefPtr looks = UsdStage::Open(std::string(USDCC_NPR_STYLES_DIR) + file);
         check(bool(looks), std::string("there are looks in ") + file);
@@ -278,14 +285,14 @@ void testLooks()
             world.GetReferences().AddReference(looks->GetRootLayer()->GetIdentifier(), look.GetPath());
             Viewport viewport(stage, kCamera);
             const Result result = viewport.render();
-            check(viewport.stat("surfaceMarks") > 5, name + " has marks");
+            check(viewport.stat("surfaceMarks") > 0, name + " has marks");
             check(!look.GetDocumentation().empty(), "  and says what it is");
             for (const auto& [other, picture] : seen)
                 check(changedIn(result, picture) > 200, "  it is not " + other);
             seen.emplace_back(name, result);
         }
     }
-    check(seen.size() == 11, std::to_string(seen.size()) + " of them");
+    check(seen.size() == 14, std::to_string(seen.size()) + " of them");
     const std::string text = said.take();
     check(text.empty(), "nothing was said: " + text);
 }

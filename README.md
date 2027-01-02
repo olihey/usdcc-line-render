@@ -17,7 +17,7 @@ These come with the renderer, in [styles](styles), and an object asks for one by
 [Wax crayon](#wax-crayon), [Paint](#paint), [Watercolor](#watercolor), [Line and wash](#line-and-wash) and
 [Airbrush](#airbrush) for the others, with the [paper](#paper) that suits them. The picture shows
 [tests/scenes/ink.usda](tests/scenes/ink.usda) with `npr:paper:show`. Seventeen more are for smoke, see [Volumes](#volumes),
-seven have [marks on surfaces](#marks-on-surfaces), and four [paint](#paint) them.
+seven have [marks on surfaces](#marks-on-surfaces), four [paint](#paint) them, and three make them [cut paper](#cut-paper).
 
 ## What works
 
@@ -49,6 +49,7 @@ seven have [marks on surfaces](#marks-on-surfaces), and four [paint](#paint) the
   runtime by `usdcc Render` (`hdUcr`) G-buffers and Light Path Expressions, composited under usdcc NPR's lines.
 - [Volumes](#volumes) from OpenVDB files: smoke as outlines, or painted in a few flat tones or with strokes that go with it.
 - [Marks on surfaces](#marks-on-surfaces): engraved lines, hatching, dots, and strokes of [paint](#paint), that show light and form, and stay on the object when the camera moves.
+- [Cut paper](#cut-paper): each object and each tone is a sheet that throws a shadow on those below it, also as a file for a plotter or a laser.
 - [Strands](#strands): curves as lines. Each wire is drawn, and of the many strands of hair or fur a few that stand for all.
   [Long hair](#long-hair) gets a border, the edges of its locks and lines along its flow.
 - [Fur without a groom](#fur-without-a-groom): tufts that are made up on a mesh, at its rim and in its shadow.
@@ -121,13 +122,14 @@ a host has changed from the default wins over the prim. Styles of objects win ov
 | `npr:depthOfField` | false | Blurs lines as the camera's lens does. See [Depth of field](#depth-of-field) |
 | `npr:preview` | false | Draws faster, with coarser curves and no depth of field. See [Preview](#preview) |
 | `npr:preview:curveTolerance` | 3 | Pixels that a curved surface may be off in a preview, if `npr:curveTolerance` does not allow more |
-| `npr:paint:roughAfter` | 80 | Milliseconds that a picture with [paint](#paint) may take before a viewport shows a rough one first. 0 is always, and -1 never |
+| `npr:paint:roughAfter` | 80 | Milliseconds that a picture with [paint](#paint) or [cut paper](#cut-paper) may take before a viewport shows a rough one first. 0 is always, and -1 never |
 | `npr:pickSurfaces` | true | In a viewport, the depth and the ids are those of the surfaces where there is no line. See [Picking](#picking) |
 | `npr:motion` | `none` | What shows that something moves: `none`, `lines` or `multiples`, and on a prim also `smear`. See [Motion](#motion) |
 | `npr:motion:length`, `:subframes`, `:threshold` and others | | See [Motion](#motion) |
 | `npr:marks:light` | | The direction towards the light of [marks on surfaces](#marks-on-surfaces), in the world. Without it the light comes from the upper left of the picture |
 | `npr:style:mode` | `off` | Full-frame stylization mode (`off`, `watercolor`, `painterly`, `comic`, `cel`, `ligneClaire`, `gouache`, `oil`, `sumie`, `hatching`, `woodblock`, `pastel`, `pixel`). See [Full-frame styles](#full-frame-styles) |
 | `npr:style:baseSamples`, `:baseDenoise`, `:lineMix`, `:pixel:*`, `:hatching:*` and others | | See [Full-frame styles](#full-frame-styles) |
+| `npr:svg:cuts` | false | [SVG files](#svg-files) have nothing but the lines along which [cut paper](#cut-paper) is cut |
 | `npr:svgFile` | | Where the command `writeSvg` writes to |
 
 A color, an opacity or dashes for one type only have a setting once a host sets it: they are not in the
@@ -600,7 +602,7 @@ in the layer that is edited.
   what the prims above ask for, and sets a style of the stage, a new one, or no style.
 - **Marks on Surfaces** has the [marks](#marks-on-surfaces) of the selection and what is below it. A value that is off is left to the
   prims above, and shows what they say. Where there are no marks, only whether something throws shadows is left to set. The presets
-  under Marks on surfaces and Painted surfaces replace the marks that are there, but for their axis and shadows, which are of the object. One for lines
+  under Marks on surfaces, Painted surfaces and Cut paper replace the marks that are there, but for their axis and shadows, which are of the object. One for lines
   alone leaves all marks. The direction of the light is an attribute of the `RenderSettings`, for the Attribute Editor.
 - **Motion** says what shows that the selection moves: [lines, multiples](#motion) or a [smear](#smear-frames), none,
   or what the prims above say. Joints, and the length, lead and threshold of a smear, are there on the prim that
@@ -907,7 +909,7 @@ A style of your own:
 
 `npr:marks = "engraving"` on a prim draws parallel lines on it that get wider in the shadow, as on a copper plate. With `"hatching"`
 there are short strokes, and more of them in the shadow, as in a drawing with a pen. With `"dots"` there are dots, and more and larger
-ones in the shadow, as in a stippled drawing. With `"paint"` strokes of a brush [fill the surface](#paint). It goes for all meshes below the prim, unless one says otherwise:
+ones in the shadow, as in a stippled drawing. With `"paint"` strokes of a brush [fill the surface](#paint), and with `"paper"` it is [cut out of paper](#cut-paper). It goes for all meshes below the prim, unless one says otherwise:
 
 ```usda
 def Xform "Statue"
@@ -959,18 +961,21 @@ def Xform "Statue" (
 
 | Attribute | Default | |
 |---|---|---|
-| `npr:marks` | `none` | `none`, `engraving`, `hatching`, `dots` or `paint` |
+| `npr:marks` | `none` | `none`, `engraving`, `hatching`, `dots`, `paint` or `paper` |
 | `npr:marks:style` | | A relationship to the `LineStyle` of the pen, in any medium. Its width is that of a mark at its widest. Without a style it is dark ink, as wide as suits the spacing |
 | `npr:marks:pattern` | `plain` | `crossed` adds a second layer of lines or strokes in the shadow |
 | `npr:marks:tone` | `shadow` | With `light` marks are widest in the light: for a pale pen on a dark ground |
 | `npr:marks:spacing` | 9 | Pixels at the [reference height](#picture-size) from one line to the next. Where it is darkest strokes are 0.62 times as far apart, and dots half as far |
 | `npr:marks:axis` | (0.28, 0.9, 0.33) | The direction across the lines, in the space of the object: each is where a plane cuts through it |
 | `npr:marks:along` | `planes` | With `curvature` engraved lines and strokes go the way that a surface is bent the most, as rings around a limb. With `across` they go at a right angle to that, along the limb. Dots always go by the planes |
-| `npr:marks:material` | 0.5 | How much a dark material makes the tone darker: from 0, where all objects look like plaster, to 1. For paint it is how much of its color there is, and all if nobody says it |
+| `npr:marks:material` | 0.5 | How much a dark material makes the tone darker: from 0, where all objects look like plaster, to 1. For paint and paper it is how much of its color there is, and all if nobody says it |
 | `npr:marks:fill` | 0 | How much of all tones is filled, from 0 for none to 1 for all. With 0.4 what is darker than 0.6 is solid ink, or what is as light as that if `npr:marks:tone` is `light` |
 | `npr:marks:gap` | 0 | Where something filled covers something else that is filled: pixels at the reference height that stay paper beside its outline, 50 at most |
 | `npr:marks:detail` | 0.5 | For [paint](#paint): how much the smaller brushes do, from 0 to 1 |
-| `npr:marks:colors` | | For [paint](#paint): its colors from shadow to light in place of that of the material, 8 at most. With an empty list it is the material's again |
+| `npr:marks:sheets` | 3 | For [cut paper](#cut-paper): how many tones there are, 1 to 8, if there are no colors for them |
+| `npr:marks:shadow` | 6 | For cut paper: how far a shadow falls, in pixels at the reference height. 0 for none |
+| `npr:marks:curl` | 0.3 | For cut paper: how much edges bend up, from 0 to 1 |
+| `npr:marks:colors` | | For [paint](#paint) and [cut paper](#cut-paper): the colors from shadow to light in place of that of the material, 8 at most. With an empty list it is the material's again |
 | `npr:marks:shades` | true | Whether the prim throws shadows on what has marks. Turn it off for the dome of a sky |
 
 - Marks are fixed to the object, so they stay where they are when the camera moves. When it gets closer, others come in between.
@@ -1081,6 +1086,43 @@ brushes becomes one color. The ground below, which is all there is in watercolor
 - It takes longer the busier a texture is.
 
 [The plan for it](docs/paint-on-surfaces.md) says how strokes are found.
+
+### Cut paper
+
+`npr:marks = "paper"` cuts what is seen out of colored paper. Each object is a sheet, and each tone of its light another one on top of that. They
+throw shadows on what is below, show the white core of the paper where they are cut, and bend up a little at their edges:
+
+```usda
+def Xform "Still life"
+{
+    token npr:marks = "paper"
+    float npr:marks:spacing = 9
+    int npr:marks:sheets = 3
+}
+```
+
+![A vase, a picture of hills, a face on a ball, a checkered floor and a cloth out of paper: in three tones, in one with large shadows, in five blues and yellows, and as the lines along which it is cut](docs/cut-paper.jpg)
+
+Three looks come with the renderer, in [styles/paper.usda](styles/paper.usda): `CutPaper`, `PaperCollage` and `PaperTheatre`.
+
+- `npr:marks:spacing` is the smallest thing that the scissors cut. Borders get simpler the larger it is, but what is thin as a whole, such as a
+  pole, stays.
+- The nearer one of two objects lies over the other as a whole, as most of the places where they meet have it. A part of an object that is seen by itself,
+  such as a leg before the other one, is a sheet of its own. An arm that is joined to what it covers is not: an outline shows it.
+- Each color of a [texture](#textures-in-paint) is a sheet, too, with up to eight of them, and specks go to the color around them.
+- `npr:marks:colors` takes the place of the materials' colors, with one sheet for each. Objects of the same colors only stand apart by their shadows, so
+  give some of them others.
+- A color that `npr:marks:style` says is that of the paper. The [paper](#paper) of the picture is the one that sheets are cut from, with its grain.
+- There are no lines unless a style has them. They lie on the paper. `npr:marks:pattern`, `tone`, `along`, `axis`, `detail`, `fill` and `gap` do nothing.
+- The lowest sheets throw their shadows on what the picture is laid on, which is clear without `npr:paper:show`.
+- Sheets are calm in motion. Give the [light](#marks-on-surfaces) a direction with `npr:marks:light`, or their tones move with the camera.
+- A picture that is drawn in tiles can have another order of sheets in each, and no lens blurs them.
+
+In an [SVG file](#svg-files) every sheet is a filled shape, in a group for its object and color. With `npr:svg:cuts` on the `RenderSettings` the file is for a
+plotter or a laser. It has a layer for each sheet, from the lowest to the highest, with one thin path in its color and nothing else. Sheets go on below those
+over them, to be glued there, and have no hole that nobody would see.
+
+[The plan for it](docs/cut-paper.md) says how sheets are found.
 
 ## Strands
 
@@ -1811,7 +1853,7 @@ Round lines are smooth: the file has Bézier curves in place of the straight pie
 outlines and for edges alike. Corners stay sharp and straight lines straight.
 
 In the file every type of line has a group with a name, such as `outline`, `hidden-crease`,
-`reflection-outline` or `through-outline`, and `marks` for those on surfaces, and is split
+`reflection-outline` or `through-outline`, and `marks` for those on surfaces, and [cut paper](#cut-paper) is in `paper`. It is split
 further only where colors or widths differ. A line is one path. If its width changes it is a filled path
 along its border, as SVG has no other way, and its middle is not in the file. A dashed one has a second path
 for its round ends and its dots.

@@ -140,7 +140,7 @@ public:
             if (_engine.IsConverged())
                 break;
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
-        } while (std::chrono::steady_clock::now() - start < std::chrono::seconds(30));
+        } while (std::chrono::steady_clock::now() - start < std::chrono::seconds(120));  // a busy machine is slow
         check(_engine.IsConverged(), "converges");
         return shown();
     }

@@ -1,6 +1,7 @@
 // Strokes as an SVG document.
 #pragma once
 
+#include "core/cutPaper.h"
 #include "core/stroke.h"
 
 #include <pxr/pxr.h>
@@ -22,7 +23,14 @@ namespace usdcc_npr {
 // dashes it has. A second path has the round ends of a dashed line, and its dots: a path has one kind
 // of end only. A line whose width changes is a filled path along its border. A line by a pencil has the
 // pencil's mean tone, and no grain.
+//
+// Cut paper lies below all of that, in a group `paper`. Each piece has a group in it, from the lowest to the highest, with a
+// filled path for each of its sheets, before which there is one for its shadow.
 std::string toSvg(const Strokes& strokes, const StyleTable& styles, const pxr::GfRect2i& window,
-                  double tolerance);
+                  double tolerance, const CutPaper* paper = nullptr);
+
+// Cut paper alone, for a plotter or a laser: each sheet is a layer with nothing but the lines where it is cut, in its color.
+// They are thin, and below other sheets they go on as the paper does.
+std::string toCuts(const CutPaper& paper, const pxr::GfRect2i& window, double tolerance);
 
 }  // namespace usdcc_npr

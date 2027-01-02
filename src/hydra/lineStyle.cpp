@@ -150,7 +150,8 @@ usdcc_npr::MarkEdits ReadMarks(SdfPath const& id, std::function<VtValue(TfToken 
                                                      {tokens.engraving, usdcc_npr::SurfaceMarks::kEngraving},
                                                      {tokens.hatching, usdcc_npr::SurfaceMarks::kHatching},
                                                      {tokens.dots, usdcc_npr::SurfaceMarks::kDots},
-                                                     {HdUsdccNprMarksTokens->paint, usdcc_npr::SurfaceMarks::kPaint}});
+                                                     {HdUsdccNprMarksTokens->paint, usdcc_npr::SurfaceMarks::kPaint},
+                                                     {HdUsdccNprMarksTokens->paper, usdcc_npr::SurfaceMarks::kPaper}});
     marks.isCrossed = ReadWord<bool>(id, HdUsdccNprMarksTokens->marksPattern, get(HdUsdccNprMarksTokens->marksPattern),
                                      {{tokens.plain, false}, {tokens.crossed, true}});
     marks.isOfLight =
@@ -181,6 +182,13 @@ usdcc_npr::MarkEdits ReadMarks(SdfPath const& id, std::function<VtValue(TfToken 
         marks.detail = std::clamp(*detail, 0.0f, 1.0f);
     if (const std::optional<float> gap = Read<float>(get(HdUsdccNprMarksTokens->marksGap)); gap && std::isfinite(*gap))
         marks.gap = std::clamp(*gap, 0.0f, usdcc_npr::kMostMarkGap);
+    if (const std::optional<int> sheets = Read<int>(get(HdUsdccNprMarksTokens->marksSheets)))
+        marks.sheets = std::clamp(*sheets, 1, int(usdcc_npr::kMostMarkColors));
+    if (const std::optional<float> shadow = Read<float>(get(HdUsdccNprMarksTokens->marksShadow));
+        shadow && std::isfinite(*shadow))
+        marks.shadow = std::clamp(*shadow, 0.0f, usdcc_npr::kMostPaperShadow);
+    if (const std::optional<float> curl = Read<float>(get(HdUsdccNprMarksTokens->marksCurl)); curl && std::isfinite(*curl))
+        marks.curl = std::clamp(*curl, 0.0f, 1.0f);
     if (const std::optional<VtVec3fArray> colors = Read<VtVec3fArray>(get(HdUsdccNprMarksTokens->marksColors)))
     {
         if (colors->size() > usdcc_npr::kMostMarkColors)

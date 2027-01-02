@@ -502,7 +502,10 @@ float lightOn(const GfVec2f& slope, float* shine)
     return 1.0f + kDirect * (std::max(GfDot(normal, kLight), 0.0f) / kLight[2] - 1.0f);
 }
 
-// How bright the sheet is at a pixel, lit as paint is.
+}  // namespace
+
+float sheetDepth(const Paper& paper) { return kSheetDepth * float(paper.bump()); }
+
 float sheetLight(const Sheet& sheet, float depth, int x, int y)
 {
     const GfVec2f slope(0.5f * depth * float(sheet.at(x + 1, y).height - sheet.at(x - 1, y).height),
@@ -510,12 +513,14 @@ float sheetLight(const Sheet& sheet, float depth, int x, int y)
     return lightOn(slope, nullptr);
 }
 
+namespace {
+
 // Lays the dry wash under a picture, and under that the sheet if it is to be seen. Watercolor filters the light
 // that the paper sends back, each color by itself. Without the sheet there is only one number for what is behind
 // a pixel: the wash then has the colors it would have on the paper, and covers what it would darken most.
 void layWash(const Wash& wash, const Paper& paper, const Sheet& sheet, const Bounds& all, Image* image)
 {
-    const float depth = kSheetDepth * float(paper.bump());
+    const float depth = sheetDepth(paper);
     WorkParallelForN(size_t(all.maxY - all.minY + 1), [&](size_t begin, size_t end) {
         for (int y = all.minY + int(begin); y < all.minY + int(end); ++y)
             for (int x = all.minX; x <= all.maxX; ++x)
@@ -556,7 +561,7 @@ void layWash(const Wash& wash, const Paper& paper, const Sheet& sheet, const Bou
 void light(const Relief& relief, const Ground& ground, const Bounds& all, Image* image)
 {
     const size_t width = size_t(image->width);
-    const float depth = kSheetDepth * float(ground.paper->bump());
+    const float depth = sheetDepth(*ground.paper);
     WorkParallelForN(size_t(all.maxY - all.minY + 1), [&](size_t begin, size_t end) {
         for (int y = all.minY + int(begin); y < all.minY + int(end); ++y)
             for (int x = all.minX; x <= all.maxX; ++x)
@@ -882,7 +887,7 @@ void laySheet(const Paper& paper, const GfRect2i& window, Image* image)
     if (all.minX > all.maxX || all.minY > all.maxY)
         return;
     const std::shared_ptr<const Sheet> sheet = findSheet(paper);
-    const float depth = kSheetDepth * float(paper.bump());
+    const float depth = sheetDepth(paper);
     WorkParallelForN(size_t(all.maxY - all.minY + 1), [&](size_t begin, size_t end) {
         for (int y = all.minY + int(begin); y < all.minY + int(end); ++y)
             for (int x = all.minX; x <= all.maxX; ++x)

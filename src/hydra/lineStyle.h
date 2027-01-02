@@ -166,7 +166,11 @@ TF_DECLARE_PUBLIC_TOKENS(HdUsdccNprLineTokens, HDUSDCCNPR_LINE_TOKENS);
     (planes)                          \
     (curvature)                       \
     (across)                          \
-    (paint)
+    (paint)                           \
+    (paper)                           \
+    ((marksSheets, "marks:sheets"))   \
+    ((marksShadow, "marks:shadow"))   \
+    ((marksCurl, "marks:curl"))
 
 TF_DECLARE_PUBLIC_TOKENS(HdUsdccNprMarksTokens, HDUSDCCNPR_MARKS_TOKENS);
 

@@ -252,13 +252,13 @@ void testOutdated()
 }
 
 // Paint that takes longer than it may: a rough picture first, and that one alone while the camera moves.
-void testRough()
+void testRoughOf(const char* marks)
 {
     UsdStageRefPtr stage = waveStage();
     for (const char* const path : {"/Front", "/Back"})
         stage->GetPrimAtPath(SdfPath(path))
             .CreateAttribute(TfToken("npr:marks"), SdfValueTypeNames->Token)
-            .Set(TfToken("paint"));
+            .Set(TfToken(marks));
     const UsdGeomXformCommonAPI camera(stage->GetPrimAtPath(kCamera));
     const auto turn = [&](double angle) { camera.SetRotate(GfVec3f(0, 0, float(angle))); };
     const auto start = [&](Viewport& viewport, float after) {
@@ -289,17 +289,23 @@ void testRough()
     for (int i = 0; i < 40 && seen < 5; ++i)
     {
         turn(0.0);
-        const std::vector<float> rest = viewport.render().color;
+        const Result rest = viewport.render();
         turn(20.0);
         viewport.step();
         turn(50.0);
         viewport.step();
         const auto since = std::chrono::steady_clock::now();
-        while (viewport.color() == rest && std::chrono::steady_clock::now() - since < std::chrono::seconds(30))
+        const auto isLate = [&] { return std::chrono::steady_clock::now() - since > std::chrono::seconds(30); };
+        while (viewport.color() == rest.color && !isLate())
             std::this_thread::sleep_for(std::chrono::milliseconds(1));
-        // The ids are written after the color.
-        std::this_thread::sleep_for(std::chrono::milliseconds(20));
-        const Result shown = viewport.shown();
+        // The ids are written after the color, and on a busy machine much later.
+        Result shown = viewport.shown(), before = rest;
+        while ((shown.primId == rest.primId || !isSame(shown, before)) && !isLate())
+        {
+            std::this_thread::sleep_for(std::chrono::milliseconds(20));
+            before = std::move(shown);
+            shown = viewport.shown();
+        }
         if (shown.color != at20.color)
         {
             ++seen;
@@ -353,6 +359,10 @@ void testRough()
     check(viewport.stat("roughFrames") == last, "nor for one without paint");
 }
 
+void testRough() { testRoughOf("paint"); }
+
+void testRoughPaper() { testRoughOf("paper"); }
+
 }  // namespace
 
 int main(int argc, char** argv)
@@ -363,7 +373,7 @@ int main(int argc, char** argv)
     const std::map<std::string, std::function<void()>> cases = {
         {"picture", testPicture}, {"tolerance", testTolerance}, {"stage", testStage}, {"files", testFiles},
         {"outdated", testOutdated},
-        {"rough", testRough}};
+        {"rough", testRough}, {"rough_paper", testRoughPaper}};
     const auto found = cases.find(name);
     if (found == cases.end())
     {

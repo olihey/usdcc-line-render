@@ -281,16 +281,15 @@ std::vector<Border> findBorders(const Field& field, float level, double leastAre
     return borders;
 }
 
-Field depthInside(const Field& field, float level)
+Field depthInside(const Field& field, float level, bool goesOn)
 {
-    // With a row of pixels around the picture that are not inside.
+    // With a row of pixels around the picture that are not inside, or that are.
     const int width = field.width + 2, height = field.height + 2;
-    std::vector<float> squares(size_t(width) * size_t(height), 0.0f);
+    std::vector<float> squares(size_t(width) * size_t(height), goesOn ? 1e12f : 0.0f);
     const auto at = [&](int x, int y) -> float& { return squares[size_t(y) * size_t(width) + size_t(x)]; };
     for (int y = 0; y < field.height; ++y)
         for (int x = 0; x < field.width; ++x)
-            if (field.at(x, y) >= level)
-                at(x + 1, y + 1) = 1e12f;
+            at(x + 1, y + 1) = field.at(x, y) >= level ? 1e12f : 0.0f;
     // Where nothing in a column or a row is inside, all of it stays 0.
     WorkParallelForN(size_t(width), [&](size_t begin, size_t end) {
         std::vector<float> from(static_cast<size_t>(height)), to(from.size()), starts(from.size() + 1);
