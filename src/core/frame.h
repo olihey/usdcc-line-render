@@ -177,6 +177,8 @@ struct Settings
     std::optional<pxr::GfVec3d> markLight;
     // The most mirrors that show lines: the largest ones.
     int mirrors = 8;
+    // Whether SVG files have nothing but the lines along which cut paper is cut.
+    bool svgCuts = false;
     // Whether the ids and the depth are those of the surfaces where there is no line. Then a click between the lines
     // of something finds it, and what a host draws behind it is hidden.
     bool pickSurfaces = false;

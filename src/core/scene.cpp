@@ -855,7 +855,7 @@ void Scene::_findColors(const std::vector<Entry*>& shown)
             const SurfaceMarks marks = binding.marks.marks.value_or(SurfaceMarks::kNone);
             if (marks == SurfaceMarks::kNone || !(binding.marks.materialPart() > 0.0f))
                 continue;
-            (marks == SurfaceMarks::kPaint ? isPainted : isMarked) = true;
+            (isInColor(marks) ? isPainted : isMarked) = true;
         }
         if (_colorMaterials.empty() || (!isPainted && !isMarked))
             continue;

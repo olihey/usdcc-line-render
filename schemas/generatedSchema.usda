@@ -435,12 +435,12 @@ class "LineMarksAPI" (
 )
 {
     token npr:marks = "none" (
-        allowedTokens = ["none", "engraving", "hatching", "dots", "paint"]
+        allowedTokens = ["none", "engraving", "hatching", "dots", "paint", "paper"]
         customData = {
             string userDocBrief = "What the pen draws: nothing, parallel lines that get wider in the shadow, strokes along such lines, or dots."
         }
         displayName = "Marks"
-        doc = "What the pen draws: nothing, parallel lines that get wider in the shadow, strokes along such lines, or dots. Of strokes and dots there are more in the shadow. Paint fills the surface with strokes of a brush, in the color of its material."
+        doc = "What the pen draws: nothing, parallel lines that get wider in the shadow, strokes along such lines, or dots. Of strokes and dots there are more in the shadow. Paint fills the surface with strokes of a brush, in the color of its material. Paper makes sheets of cut paper of it in that color, one for each tone, which lie on each other and throw shadows."
     )
     token npr:marks:along = "planes" (
         allowedTokens = ["planes", "curvature", "across"]
@@ -459,10 +459,17 @@ class "LineMarksAPI" (
     )
     color3f[] npr:marks:colors = [] (
         customData = {
-            string userDocBrief = "Of paint: its colors from shadow to light, in place of that of the material, at most 8."
+            string userDocBrief = "Of paint and paper: the colors from shadow to light, in place of that of the material, at most 8."
         }
         displayName = "Marks Colors"
-        doc = "Of paint: its colors from shadow to light, in place of that of the material, at most 8. Each has as much of the light as the others. With none of them it is the material's."
+        doc = "Of paint and paper: the colors from shadow to light, in place of that of the material, at most 8. Each has as much of the light as the others. With none of them it is the material's. Paper has as many sheets as colors."
+    )
+    float npr:marks:curl = 0.3 (
+        customData = {
+            string userDocBrief = "Of paper: how much the edges of sheets bend up, from 0 to 1."
+        }
+        displayName = "Marks Curl"
+        doc = "Of paper: how much the edges of sheets bend up, from 0 to 1."
     )
     float npr:marks:detail = 0.5 (
         customData = {
@@ -490,7 +497,7 @@ class "LineMarksAPI" (
             string userDocBrief = "How much a dark material makes the tone darker, from 0 for not at all to 1 for all of it."
         }
         displayName = "Marks Material"
-        doc = "How much a dark material makes the tone darker, from 0 for not at all to 1 for all of it. With 0 all objects look like plaster. For paint it is how much of the material's color there is, which is all if nothing is said."
+        doc = "How much a dark material makes the tone darker, from 0 for not at all to 1 for all of it. With 0 all objects look like plaster. For paint and paper it is how much of the material's color there is, which is all if nothing is said."
     )
     token npr:marks:pattern = "plain" (
         allowedTokens = ["plain", "crossed"]
@@ -507,19 +514,33 @@ class "LineMarksAPI" (
         displayName = "Throws Shadows"
         doc = "Whether the prim throws shadows on what has marks. Turn it off for a sky."
     )
+    float npr:marks:shadow = 6 (
+        customData = {
+            string userDocBrief = "Of paper: how far the shadow of a sheet falls, in pixels of a picture as high as the reference height."
+        }
+        displayName = "Marks Shadow"
+        doc = "Of paper: how far the shadow of a sheet falls, in pixels of a picture as high as the reference height. 0 is none."
+    )
+    int npr:marks:sheets = 3 (
+        customData = {
+            string userDocBrief = "Of paper: how many tones an object has, and so how many sheets lie on each other, from 1 to 8."
+        }
+        displayName = "Marks Sheets"
+        doc = "Of paper: how many tones an object has, and so how many sheets lie on each other, from 1 to 8. npr:marks:colors has its own number of them."
+    )
     float npr:marks:spacing = 9 (
         customData = {
             string userDocBrief = "From one line to the next, in pixels of a picture as high as the reference height."
         }
         displayName = "Marks Spacing"
-        doc = "From one line to the next, in pixels of a picture as high as the reference height. Dots are half as far apart. For paint it is the width of the smallest brush, and the others are twice and four times as wide."
+        doc = "From one line to the next, in pixels of a picture as high as the reference height. Dots are half as far apart. For paint it is the width of the smallest brush, and the others are twice and four times as wide. For paper it is the smallest thing that the scissors cut."
     )
     rel npr:marks:style (
         customData = {
             string userDocBrief = "The LineStyle of the marks."
         }
         displayName = "Marks Style"
-        doc = "The LineStyle of the marks. Its width is that of the widest ones. Without one they are dark ink, as wide as suits the spacing. For paint it says the medium, which is oil without one, and a color in place of that of the material, but not the width. In watercolor there are only flat tones."
+        doc = "The LineStyle of the marks. Its width is that of the widest ones. Without one they are dark ink, as wide as suits the spacing. For paint it says the medium, which is oil without one, and a color in place of that of the material, but not the width. In watercolor there are only flat tones. Cut paper takes only the color."
     )
     token npr:marks:tone = "shadow" (
         allowedTokens = ["shadow", "light"]
@@ -1077,6 +1098,13 @@ class "LineSettingsAPI" (
             string userDocBrief = "Where lines are round that a coarse mesh stands for: in SVG files only, always or never."
         }
         doc = "Where lines are round that a coarse mesh stands for: in SVG files only, always or never."
+    )
+    bool npr:svg:cuts = 0 (
+        customData = {
+            string userDocBrief = "SVG files have nothing but the lines along which sheets of cut paper are cut, for a plotter or a laser: see npr:marks."
+        }
+        displayName = "Cuts of Paper Alone"
+        doc = "SVG files have nothing but the lines along which sheets of cut paper are cut, for a plotter or a laser: see npr:marks. Each sheet is a layer with one path in its color."
     )
     float npr:through:fade = 1 (
         customData = {

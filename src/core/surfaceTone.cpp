@@ -254,8 +254,8 @@ private:
         if (instance.colors)
         {
             const MarkEdits& marks = instance.mesh->placement.styles[size_t(instance.styles)].marks;
-            // Paint has the color itself.
-            const double much = marks.marks == SurfaceMarks::kPaint ? 0.0 : double(marks.materialPart());
+            // Paint and paper have the color themselves.
+            const double much = isInColor(marks.marks.value_or(SurfaceMarks::kNone)) ? 0.0 : double(marks.materialPart());
             seen = 1.0 - much * (1.0 - lightnessOf(double(luminanceOf(colorOf(instance, place.triangle)))));
         }
         return float(1.0 - std::clamp(lit, 0.0, 1.0) * seen);

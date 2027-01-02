@@ -51,6 +51,7 @@ add_library(usdcc_npr_core STATIC
     core/surfaceMarks.cpp
     core/dotPattern.cpp
     core/surfaceTone.cpp
+    core/cutPaper.cpp
     core/toneMap.cpp
     core/hair.cpp
     core/hairFlow.cpp
