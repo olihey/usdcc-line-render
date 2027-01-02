@@ -139,8 +139,8 @@ double HairDrawer::lightAt(const GfVec3d& root, const GfVec3d& normal, const Fac
             // The first one is the place itself, and the others are spread evenly along the skin.
             if (i > 0)
             {
-                const double far = (double(i - 1) + unitOf(key, 20u + uint32_t(i), 0x51ed270bu)) / double(looks - 1);
-                const GfVec3d to = shadow.along * far + shadow.aside * (unitOf(key, 40u + uint32_t(i), 0x51ed270bu) - 0.5);
+                const double part = (double(i - 1) + unitOf(key, 20u + uint32_t(i), 0x51ed270bu)) / double(looks - 1);
+                const GfVec3d to = shadow.along * part + shadow.aside * (unitOf(key, 40u + uint32_t(i), 0x51ed270bu) - 0.5);
                 from += to + normal * (kOffSkin * to.GetLength());
             }
             dark += _scene.shaded(from, from + _light * _reach, faces) ? 1 : 0;
@@ -243,13 +243,13 @@ void HairDrawer::draw(const Hair& hair, HairStrokes* found) const
             const double length = across.GetLength();
             if (!(length > 0.0))
                 continue;
-            const double far = 0.5 * places[k].on.width * std::min(hair.clear, 1.0);
-            places[k].side = across * (far / length);
-            places[k].ahead = along.GetNormalized() * far;
+            const double away = 0.5 * places[k].on.width * std::min(hair.clear, 1.0);
+            places[k].side = across * (away / length);
+            places[k].ahead = along.GetNormalized() * away;
             const HairCamera::Seen seen = _camera.at(at);
-            const double pixels = seen.isInside ? far * _camera.pixelsAt(seen.distance) : 0.0;
+            const double pixels = seen.isInside ? away * _camera.pixelsAt(seen.distance) : 0.0;
             places[k].looks = std::clamp(int(std::ceil(pixels / (kLook * _scale))), 1, kMostAcross);
-            places[k].isRound = far >= std::min(runs[k], runs.back() - runs[k]);
+            places[k].isRound = away >= std::min(runs[k], runs.back() - runs[k]);
         }
     }
     const auto sees = [&](const GfVec3d& world, const GfVec3d& side, const GfVec3d& ahead, int looks, bool isEnd, StrokeEnd* why) {
