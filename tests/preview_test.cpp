@@ -182,6 +182,24 @@ UsdStageRefPtr waveStage()
     return stage;
 }
 
+// The picture that comes after one that looks different, with the depth and the ids. They are written after the color, and on
+// a busy machine much later.
+Result nextOf(Viewport& viewport, const Result& last)
+{
+    const auto since = std::chrono::steady_clock::now();
+    const auto isLate = [&] { return std::chrono::steady_clock::now() - since > std::chrono::seconds(30); };
+    while (viewport.color() == last.color && !isLate())
+        std::this_thread::sleep_for(std::chrono::milliseconds(1));
+    Result shown = viewport.shown(), before = last;
+    while ((shown.primId == last.primId || shown.depth == last.depth || !isSame(shown, before)) && !isLate())
+    {
+        std::this_thread::sleep_for(std::chrono::milliseconds(20));
+        before = std::move(shown);
+        shown = viewport.shown();
+    }
+    return shown;
+}
+
 // A frame that is outdated before it is done. Whether one is, is the machine's part: it is tried until one was.
 void testOutdated()
 {
@@ -204,7 +222,7 @@ void testOutdated()
         turn(0.0);
         Viewport viewport(stage, kCamera);
         start(viewport, isPreview);
-        const std::vector<float> rest = viewport.render().color;
+        const Result rest = viewport.render();
         int outdated = 0, coarse = 0, wrong = 0, off = 0;
         // A frame whose lines are done before the camera turns again is not outdated yet, and rightly fine.
         for (int i = 0; i < 40 && (isPreview ? coarse : outdated) < 5; ++i)
@@ -215,12 +233,7 @@ void testOutdated()
             viewport.step();
             turn(50.0);
             viewport.step();
-            const auto since = std::chrono::steady_clock::now();
-            while (viewport.color() == rest && std::chrono::steady_clock::now() - since < std::chrono::seconds(30))
-                std::this_thread::sleep_for(std::chrono::milliseconds(1));
-            // The ids are written after the color.
-            std::this_thread::sleep_for(std::chrono::milliseconds(20));
-            const Result shown = viewport.shown();
+            const Result shown = nextOf(viewport, rest);
             if (shown.color == at20.color)
             {
                 ++outdated;
@@ -294,18 +307,7 @@ void testRoughOf(const char* marks)
         viewport.step();
         turn(50.0);
         viewport.step();
-        const auto since = std::chrono::steady_clock::now();
-        const auto isLate = [&] { return std::chrono::steady_clock::now() - since > std::chrono::seconds(30); };
-        while (viewport.color() == rest.color && !isLate())
-            std::this_thread::sleep_for(std::chrono::milliseconds(1));
-        // The ids are written after the color, and on a busy machine much later.
-        Result shown = viewport.shown(), before = rest;
-        while ((shown.primId == rest.primId || !isSame(shown, before)) && !isLate())
-        {
-            std::this_thread::sleep_for(std::chrono::milliseconds(20));
-            before = std::move(shown);
-            shown = viewport.shown();
-        }
+        const Result shown = nextOf(viewport, rest);
         if (shown.color != at20.color)
         {
             ++seen;

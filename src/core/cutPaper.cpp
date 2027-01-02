@@ -484,7 +484,7 @@ std::vector<int> pileUp(const std::vector<float>& away, const std::map<std::pair
         }
         else
         {
-            for (const auto& [far, i] : others)
+            for (const auto& [toward, i] : others)
                 if (next < 0 || wanted[size_t(i)] < wanted[size_t(next)])
                     next = i;
             others.erase({-away[size_t(next)], next});
