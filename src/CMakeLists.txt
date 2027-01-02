@@ -1,16 +1,16 @@
 # The line pipeline: edges, visibility, rasterizing. No Hydra headers here.
 set(_usdcc_npr_style_sources
+    core/styleBackend.cpp
+    core/styleCpu.cpp
     core/styleEdge.cpp
     core/styleFrame.cpp
+    core/styleImage.cpp
     core/styleMix.cpp
+    core/styleProgram.cpp
 )
 if(APPLE)
     list(APPEND _usdcc_npr_style_sources
         core/styleMetal.mm
-    )
-else()
-    list(APPEND _usdcc_npr_style_sources
-        core/styleMetalStub.cpp
     )
 endif()
 
@@ -72,16 +72,20 @@ add_library(usdcc_npr_core STATIC
 )
 target_include_directories(usdcc_npr_core PUBLIC "${CMAKE_CURRENT_SOURCE_DIR}")
 target_include_directories(usdcc_npr_core SYSTEM PUBLIC "${USDCC_NPR_EMBREE_INCLUDE}")
-target_link_libraries(usdcc_npr_core PUBLIC gf vt sdf tf work pxOsd "${USDCC_NPR_EMBREE_LIBRARY}")
+target_link_libraries(usdcc_npr_core PUBLIC gf vt sdf tf work pxOsd hio "${USDCC_NPR_EMBREE_LIBRARY}")
 set_target_properties(usdcc_npr_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
+target_compile_definitions(usdcc_npr_core PRIVATE USDCC_NPR_EXEMPLARS_DIR="${PROJECT_SOURCE_DIR}/exemplars")
+# The kernels of the full-frame styles are C++ here. A multiplication and an addition made one would round differently,
+# and metalOnCpu.h has to know how they round.
+if(NOT MSVC)
+    set_property(SOURCE core/styleCpu.cpp APPEND PROPERTY COMPILE_OPTIONS -ffp-contract=off)
+endif()
 
 if(APPLE)
     set_source_files_properties(core/styleMetal.mm PROPERTIES COMPILE_FLAGS "-fobjc-arc")
     target_link_libraries(usdcc_npr_core PUBLIC
         "-framework Metal"
         "-framework Foundation"
-        "-framework ImageIO"
-        "-framework CoreGraphics"
     )
     set(_usdcc_npr_metal_src "${CMAKE_CURRENT_SOURCE_DIR}/core/styleKernels.metal")
     set(_usdcc_npr_stylit_metal_src "${CMAKE_CURRENT_SOURCE_DIR}/core/stylitKernels.metal")
@@ -89,7 +93,6 @@ if(APPLE)
     target_compile_definitions(usdcc_npr_core PRIVATE
         USDCC_NPR_STYLE_METAL_SOURCE_PATH="${_usdcc_npr_metal_src}"
         USDCC_NPR_STYLE_METALLIB_PATH="${_usdcc_npr_metallib}"
-        USDCC_NPR_EXEMPLARS_DIR="${PROJECT_SOURCE_DIR}/exemplars"
     )
 
     execute_process(COMMAND xcrun --no-cache -sdk macosx -f metal OUTPUT_VARIABLE USDCC_NPR_METAL

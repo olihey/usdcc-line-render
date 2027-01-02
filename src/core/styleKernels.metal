@@ -4,8 +4,11 @@
 // 2. Painterly (Arcane-inspired): GPU joint-bilateral LPE pre-filtering + relighting with noise-broken
 //    light steps and warm/cool shadow tinting, structure-tensor flow, register-lean 8-sector
 //    Anisotropic Kuwahara brushwork, canvas/bristle grain, and optional fused line compositing.
+// styleCpu.cpp compiles this file as C++, and has what it needs from metalOnCpu.h.
+#ifdef __METAL_VERSION__
 #include <metal_stdlib>
 using namespace metal;
+#endif
 
 struct StyleUniforms
 {

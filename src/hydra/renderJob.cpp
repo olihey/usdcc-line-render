@@ -247,7 +247,8 @@ void HdUsdccNprRenderJob::Run(HdRenderThread* renderThread)
                         if (scale < 0.99f)
                             for (usdcc_npr::FrameStyleSettings& style : progStyles)
                                 style = ScaleStyle(style, scale);
-                        const usdcc_npr::MixedResult res = usdcc_npr::stylizeFrame(progBuf, progStyles, resDir);
+                        const usdcc_npr::MixedResult res =
+                            usdcc_npr::stylizeFrame(progBuf, progStyles, resDir, false, cancelled);
                         if (!res.ok || cancelled())
                             return;
                         std::vector<float> displayColor;
@@ -328,7 +329,10 @@ void HdUsdccNprRenderJob::Run(HdRenderThread* renderThread)
                 _styleBuffers.linesColor = hasLines ? _image.color : std::vector<float>();
                 _styleBuffers.linesDepth = hasLines ? _image.depth : std::vector<float>();
 
-                usdcc_npr::MixedResult res = usdcc_npr::stylizeFrame(_styleBuffers, frameStyles, resDir, hasLines);
+                usdcc_npr::MixedResult res =
+                    usdcc_npr::stylizeFrame(_styleBuffers, frameStyles, resDir, hasLines, cancelled);
+                if (cancelled())
+                    return false;
                 if (!res.ok)
                     TF_WARN("usdcc NPR: stylizer failed: %s", res.error.c_str());
 

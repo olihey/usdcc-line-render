@@ -6,6 +6,7 @@
 #include <pxr/base/gf/frustum.h>
 #include <pxr/base/gf/half.h>
 #include <pxr/base/gf/vec4d.h>
+#include <pxr/base/tf/diagnosticMgr.h>
 #include <pxr/base/vt/dictionary.h>
 #include <pxr/imaging/cameraUtil/conformWindow.h>
 #include <pxr/imaging/cameraUtil/framing.h>
@@ -19,9 +20,11 @@
 #include <pxr/usdImaging/usdImagingGL/engine.h>
 
 #include <algorithm>
+#include <atomic>
 #include <chrono>
 #include <cmath>
 #include <cstdio>
+#include <cstdlib>
 #include <string>
 #include <thread>
 #include <vector>
@@ -56,6 +59,37 @@ struct Result
     double seconds = 0.0;
 
     int linePixels() const { return int(std::count_if(primId.begin(), primId.end(), [](int id) { return id >= 0; })); }
+};
+
+// Whether the plugin has said that a style could not be drawn. The picture is the plain base render then, which most of
+// what is tested here takes for one.
+class StyleWarnings : public TfDiagnosticMgr::Delegate
+{
+public:
+    StyleWarnings() { TfDiagnosticMgr::GetInstance().AddDelegate(this); }
+    ~StyleWarnings() override { TfDiagnosticMgr::GetInstance().RemoveDelegate(this); }
+
+    void IssueError(const TfError& error) override { _issue(error); }
+    void IssueFatalError(const TfCallContext&, const std::string& text) override
+    {
+        std::fprintf(stderr, "%s\n", text.c_str());
+        std::abort();
+    }
+    void IssueStatus(const TfStatus& status) override { _issue(status); }
+    void IssueWarning(const TfWarning& warning) override { _issue(warning); }
+
+    int count() const { return _count; }
+
+private:
+    // Another thread may draw.
+    void _issue(const TfDiagnosticBase& issue)
+    {
+        if (issue.GetCommentary().find("stylizer failed") != std::string::npos)
+            ++_count;
+        std::fprintf(stderr, "%s\n", issue.GetCommentary().c_str());
+    }
+
+    std::atomic<int> _count{0};
 };
 
 class Viewport

@@ -1,20 +1,20 @@
-// Classical full-frame stylization on Metal (Watercolor + LPE Painterly / Anisotropic Kuwahara).
-// On non-Apple platforms, returns an informative error cleanly.
+// The full-frame styles on Metal. Only on Apple's platforms.
 #pragma once
 
 #include "core/styleFrame.h"
 
+#include <functional>
 #include <string>
 
 namespace usdcc_npr {
 
-// Whether Metal classical stylization is available on this machine.
+// Whether this machine has a GPU for it.
 bool metalStyleAvailable();
 
-// Runs the classical Metal stylizer (`kWatercolor` or `kPainterly`) on `buffers`.
-// `resourceDir` is the directory containing `usdcc_npr_style.metallib` (optional; falls back to embedded source).
-// When `compositeLines` is true and `buffers.linesColor` is populated, lines are composited on GPU in the final pass.
+// As stylizeWhole() in styleBackend.h. The kernels come from usdcc_npr_style.metallib in `resourceDir`, or from where
+// it was built.
 StylizedResult stylizeFrameMetal(const StyleBuffers& buffers, const FrameStyleSettings& settings,
-                                 const std::string& resourceDir = {}, bool compositeLines = false);
+                                 const std::string& resourceDir, bool compositeLines,
+                                 const std::function<bool()>& cancelled);
 
 }  // namespace usdcc_npr

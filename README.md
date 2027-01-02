@@ -44,8 +44,8 @@ seven have [marks on surfaces](#marks-on-surfaces), four [paint](#paint) them, a
 - [Watercolor](#watercolor) that flows before it dries: dark borders, pigment in the hollows of the paper, and
   colors that run into each other, with three styles, and two for ink washes and sumi-e.
 - [An airbrush and a spray can](#airbrush), with soft borders and drops.
-- [Full-frame styles](#full-frame-styles) (opt-in, macOS Metal): 12 GPU-accelerated styles (`watercolor`, `painterly`,
-  `comic`, `cel`, `ligneClaire`, `gouache`, `oil`, `sumie`, `hatching`, `woodblock`, `pastel`, `pixel`) driven at
+- [Full-frame styles](#full-frame-styles) (opt-in, on Metal or the CPU): 13 styles (`watercolor`, `painterly`, `comic`,
+  `cel`, `ligneClaire`, `gouache`, `oil`, `sumie`, `hatching`, `woodblock`, `pastel`, `pixel`, `stylit`) driven at
   runtime by `usdcc Render` (`hdUcr`) G-buffers and Light Path Expressions, composited under usdcc NPR's lines.
 - [Volumes](#volumes) from OpenVDB files: smoke as outlines, or painted in a few flat tones or with strokes that go with it.
 - [Marks on surfaces](#marks-on-surfaces): engraved lines, hatching, dots, and strokes of [paint](#paint), that show light and form, and stay on the object when the camera moves.
@@ -303,7 +303,7 @@ PYTHONPATH=$HOME/deps/usd-26.11/lib/python3.13/site-packages python3 tools/gener
 By default `npr:style:mode` is `off` and `usdcc NPR` draws only lines over a transparent background. Turning on any
 other mode attaches `usdcc Render` (`hdUcr`) lazily at runtime via OpenUSD's Hydra plugin registry — with zero
 compile-time dependency on `hdUcr` — renders the shaded base frame, G-buffers (`albedo`, `Neye`, `depth`, `primId`),
-and Light Path Expressions (`lpe:C<RD>L`, `lpe:C<RD>.+L`, `lpe:C<RS>.*L`), stylizes the frame on Metal, and composites
+and Light Path Expressions (`lpe:C<RD>L`, `lpe:C<RD>.+L`, `lpe:C<RS>.*L`), stylizes the frame, and composites
 `usdcc NPR`'s geometric lines on top.
 
 | Mode | Look |
@@ -441,7 +441,7 @@ has the overhang of the render settings.
 
 - **Interactive viewport:** Renders a fast half-resolution 1-spp stylized preview first, then refines progressively to
   `npr:style:baseSamples`. Base buffers and lines are cached independently so adjusting look sliders re-runs only the
-  Metal pass in a few milliseconds.
+  style: a few milliseconds on Metal, and longer on the CPU (see below).
 - **While something moves:** A viewport that plays an animation or turns the camera asks for the next frame before
   the last one is whole. That one then ends with what it has: the preview, or the samples so far, and its lines only
   if they are there already. So every frame that is begun is shown, and the whole picture comes when the viewport
@@ -458,8 +458,12 @@ has the overhang of the render settings.
   It has to be one that knows the command `ucr:readScene`, with which the scene is read on the application's thread
   before each frame. An older one reads it while it renders: that works, with a warning, but a scene that changes or
   plays meanwhile can crash the application.
-  The GPU stylization kernels currently target **macOS Metal**; on Linux and Windows the delegate builds cleanly and
-  warns if a full-frame style mode is enabled.
+- **Where the styles are made:** On macOS with Metal, and everywhere else on the CPU, whatever `usdcc Render` itself
+  runs on. Both have the same kernels ([styleKernels.metal](src/core/styleKernels.metal) and
+  [stylitKernels.metal](src/core/stylitKernels.metal)), which the CPU has as C++, and the same order of them
+  ([styleProgram.cpp](src/core/styleProgram.cpp)). The environment variable `USDCC_NPR_STYLE_BACKEND` (`auto`, `metal`
+  or `cpu`) chooses one. At 1920x1080 a CPU with 32 threads takes 0.02 to 0.15 seconds for most styles, 0.8 for
+  `painterly`, 1.1 for `oil` and 1.9 for `stylit`.
 
 ## Coarse meshes
 
@@ -2049,12 +2053,16 @@ macOS the tests run without a graphics device, and picking is not tested. The ma
 `macos-26`, or on the runner the repository variable `MACOS_RUNNER` names, such as a self-hosted Mac,
 except for pull requests from forks.
 
-The tests of [usdcc Render](https://github.com/olihey/usdcc-render)'s part in full-frame styles are skipped where there
-is none. On Linux x64, CI builds one for the CPU and runs `scene_race_test` with it, which plays a stage while usdcc
-Render reads it, and looks for a crash. With a build of usdcc Render beside this one:
+The tests of full-frame styles that need [usdcc Render](https://github.com/olihey/usdcc-render) are skipped where there
+is none. On Linux x64, CI builds one for the CPU and runs them with it, among them `scene_race`, which plays a stage
+while usdcc Render reads it, and looks for a crash. `USDCC_NPR_TEST_UCR` is the full path of its plugin folder:
 
 ```bash
-PXR_PLUGINPATH_NAME=build/plugin/usd:../usdcc-render/build/plugin/usd build/tests/scene_race_test --seconds 30
+cmake -B build -DUSDCC_NPR_TEST_UCR=$HOME/usdcc-render/build/plugin/usd
+```
+
+```bash
+ctest --test-dir build --output-on-failure -R 'scene_race|style_frame.hydra_'
 ```
 
 ### Speed
