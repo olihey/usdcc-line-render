@@ -11,7 +11,6 @@
 #include <algorithm>
 #include <chrono>
 #include <cmath>
-#include <cstring>
 #include <thread>
 #include <utility>
 #include <vector>
@@ -86,9 +85,9 @@ template <class T>
 void upload(const DeviceBufferPtr& buffer, const std::vector<T>& values, size_t count)
 {
     if (values.size() == count)
-        std::memcpy(buffer->data(), values.data(), count * sizeof(T));
+        buffer->write(values.data(), count * sizeof(T));
     else
-        std::memset(buffer->data(), 0, count * sizeof(T));
+        buffer->write(std::vector<T>(count).data(), count * sizeof(T));
 }
 
 bool hasNonZeroEnergy(const std::vector<float>& v)
@@ -207,12 +206,12 @@ DeviceBufferPtr StyleProgram::_LoadHalf4(const std::string& path, int size, std:
     }
     const DeviceBufferPtr buffer = _device->allocate(rgba.size() / 4 * _device->half4Size(), true);
     if (_device->half4Size() == 4 * sizeof(float))
-        std::memcpy(buffer->data(), rgba.data(), rgba.size() * sizeof(float));
+        buffer->write(rgba.data(), rgba.size() * sizeof(float));
     else
     {
         static_assert(sizeof(pxr::GfHalf) == 2);
         const std::vector<pxr::GfHalf> halves(rgba.begin(), rgba.end());
-        std::memcpy(buffer->data(), halves.data(), halves.size() * sizeof(pxr::GfHalf));
+        buffer->write(halves.data(), halves.size() * sizeof(pxr::GfHalf));
     }
     return buffer;
 }
@@ -310,7 +309,7 @@ StylizedResult StyleProgram::stylize(const StyleBuffers& buffers, const FrameSty
     {
         if (cancelled && cancelled())
         {
-            result.error = "Cancelled";
+            result.error = StyleDevice::kCancelled;
             return result;
         }
         std::this_thread::sleep_for(std::chrono::milliseconds(1));
@@ -342,8 +341,16 @@ StylizedResult StyleProgram::stylize(const StyleBuffers& buffers, const FrameSty
     u.lineMix = useLines ? std::clamp(settings.lineMix, 0.0f, 1.0f) : 0.0f;
     u.hasLines = useLines ? 1 : 0;
 
+    // What a device could not take in has to go there again.
+    const auto forget = [&] {
+        _uploadedGeneration = 0;
+        _source = {};
+    };
     if (!_device->begin(cancelled, &result.error))
+    {
+        forget();
         return result;
+    }
     const auto run = [&](Kernel kernel, std::initializer_list<KernelArgument> arguments) {
         _device->run(kernel, u.width, u.height, arguments);
     };
@@ -400,7 +407,7 @@ StylizedResult StyleProgram::stylize(const StyleBuffers& buffers, const FrameSty
         const std::vector<PixelColor> colors = paletteColors(palette);
         // A GPU wants something there even if there is no palette.
         const DeviceBufferPtr paletteBuffer = _device->allocate(colors.size() * sizeof(PixelColor), true);
-        std::memcpy(paletteBuffer->data(), colors.data(), colors.size() * sizeof(PixelColor));
+        paletteBuffer->write(colors.data(), colors.size() * sizeof(PixelColor));
         run(Kernel::pixel_dither,
             {_color, _depth, _primId, _lines, _out, u, pixelUniforms(settings.pixel, palette), paletteBuffer});
         break;
@@ -540,12 +547,16 @@ StylizedResult StyleProgram::stylize(const StyleBuffers& buffers, const FrameSty
         break;
     }
     if (!_device->finish(&result.error))
+    {
+        if (result.error != StyleDevice::kCancelled)
+            forget();
         return result;
+    }
     // Not before: one that was cut short has to be made again.
     _source.isBuilt = _source.isBuilt || isStylit;
 
-    const float* const out = static_cast<const float*>(_out->data());
-    result.color.assign(out, out + pixels * 4);
+    result.color.resize(pixels * 4);
+    _out->read(result.color.data(), result.color.size() * sizeof(float));
     result.ok = true;
     return result;
 }

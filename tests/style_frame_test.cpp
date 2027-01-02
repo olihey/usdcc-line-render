@@ -947,6 +947,38 @@ int testKernelsCancel()
     return again.ok && again.color == whole.color ? 0 : fail("what was left of a frame gets into the next one");
 }
 
+// How far a backend's pictures are from those of the CPU, which has the same kernels: nearly all pixels are the same but
+// for the last digits of a sine or a power. Where such a digit decides between two colors a pixel may be another one.
+int testKernelsLikeCpu()
+{
+    using Mode = usdcc_npr::FrameStyleMode;
+    const usdcc_npr::StyleBuffers b = makeSyntheticBuffers(320, 240);
+    for (int mode = int(Mode::kOff) + 1; mode <= int(Mode::kStylit); ++mode)
+    {
+        usdcc_npr::FrameStyleSettings s;
+        s.mode = Mode(mode);
+        const usdcc_npr::StylizedResult cpu = usdcc_npr::stylizeWholeOn(usdcc_npr::StyleBackend::kCpu, b, s);
+        const usdcc_npr::StylizedResult other = usdcc_npr::stylizeWhole(b, s);
+        if (!cpu.ok || !other.ok || cpu.color.size() != other.color.size())
+            return fail((cpu.error + other.error).c_str());
+        size_t different = 0;
+        double sum = 0.0;
+        for (size_t i = 0; i < cpu.color.size(); i += 4)
+        {
+            float most = 0.0f;
+            for (size_t c = 0; c < 4; ++c)
+                most = std::max(most, std::abs(cpu.color[i + c] - other.color[i + c]));
+            different += !(most <= 1.0f / 255.0f);
+            sum += most;
+        }
+        const double pixels = double(cpu.color.size() / 4);
+        std::cout << "mode " << mode << ": " << 100.0 * double(different) / pixels
+                  << "% of the pixels are others, and the mean difference is " << sum / pixels << "\n";
+        check(double(different) <= 0.01 * pixels, "mode " + std::to_string(mode) + " is as on the CPU");
+    }
+    return failures > 0;
+}
+
 // The examples of StyLit: right side up, in the size that is asked for, and as bright as the file.
 int testImage()
 {
@@ -1406,7 +1438,7 @@ const Case kKernelCases[] = {
     {"watercolor", testKernelsWatercolor}, {"painterly", testKernelsPainterly}, {"all_styles", testKernelsAllStyles},
     {"stylit", testKernelsStylit},         {"smoke", testKernelsSmoke},         {"pixel", testKernelsPixel},
     {"hatching", testKernelsHatching},     {"objects", testKernelsObjects},     {"edges", testKernelsEdges},
-    {"cancel", testKernelsCancel},
+    {"cancel", testKernelsCancel},         {"like_cpu", testKernelsLikeCpu},
 };
 const Case kCases[] = {
     {"palette", testPalette},
@@ -1436,7 +1468,7 @@ int main(int argc, char** argv)
             TfSetenv("USDCC_NPR_STYLE_BACKEND", with.c_str());
             // A machine that has none of them has another one in its place.
             if (with != usdcc_npr::styleBackendName(usdcc_npr::styleBackend()))
-                return with == "metal" ? kSkipped : fail("there is no such backend");
+                return with == "cpu" ? fail("there is no such backend") : kSkipped;
             return each.run();
         }
     for (const Case& each : kCases)
@@ -1447,7 +1479,7 @@ int main(int argc, char** argv)
             return runHydra(each.run);
     if (which == "hydra_mode" && !with.empty())
         return runHydra([&] { return testHydraUcr(with); });
-    std::cerr << "usage: style_frame_test <case>, or <case> <metal|cpu> for:";
+    std::cerr << "usage: style_frame_test <case>, or <case> <metal|cuda|cpu> for:";
     for (const Case& each : kKernelCases)
         std::cerr << " " << each.name;
     std::cerr << "\nor hydra_mode <mode>\n";

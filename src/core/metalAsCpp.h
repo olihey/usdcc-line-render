@@ -1,13 +1,16 @@
-// As much of the Metal Shading Language as styleKernels.metal and stylitKernels.metal use, in C++ for the CPU. Without
-// instructions of one processor, so that it is the same everywhere. For styleCpu.cpp alone.
+// As much of the Metal Shading Language as styleKernels.metal and stylitKernels.metal use, in C++ for the CPU and for
+// CUDA. Without instructions of one processor, so that it is the same everywhere. For styleKernelsAsCpp.h alone.
 #pragma once
 
+// NVRTC has no headers of the C++ library, and declares CUDA's functions by itself.
+#ifndef __CUDACC_RTC__
 #include <atomic>
 #include <cmath>
 #include <cstddef>
 #include <cstdint>
 #include <cstring>
 #include <limits>
+#endif
 
 #ifdef _MSC_VER
 // A suffix without an underscore is the standard library's. Metal writes numbers as 0.5h.
@@ -18,7 +21,10 @@
 #pragma GCC diagnostic ignored "-Wliteral-suffix"
 #endif
 
-#ifndef INFINITY
+#ifdef __CUDACC_RTC__
+#undef INFINITY
+#define INFINITY __int_as_float(0x7f800000)
+#elif !defined(INFINITY)
 #define INFINITY (std::numeric_limits<float>::infinity())
 #endif
 #define M_PI_F 3.14159265358979323846f
@@ -27,6 +33,14 @@ namespace usdcc_npr {
 namespace kernels {
 
 using uint = unsigned int;
+#ifdef __CUDACC_RTC__
+using atomic_uint = uint;
+enum memory_order
+{
+    memory_order_relaxed
+};
+inline void atomic_fetch_add_explicit(atomic_uint* value, uint more, memory_order) { atomicAdd(value, more); }
+#else
 using atomic_uint = std::atomic<uint32_t>;
 using std::memory_order_relaxed;
 static_assert(sizeof(atomic_uint) == 4);
@@ -35,13 +49,14 @@ inline void atomic_fetch_add_explicit(atomic_uint* value, uint more, std::memory
 {
     value->fetch_add(more, order);
 }
+#endif
 
 template <class To, class From>
 inline To as_type(From from)
 {
     static_assert(sizeof(To) == sizeof(From));
     To to;
-    std::memcpy(&to, &from, sizeof(to));
+    memcpy(&to, &from, sizeof(to));
     return to;
 }
 
@@ -53,7 +68,7 @@ inline float roundToHalf(float value)
     const float scaled = value * 8193.0f;
     const float excess = scaled - value;
     const float rounded = scaled - excess;
-    return std::abs(value) < 1e30f ? rounded : value;
+    return ::fabsf(value) < 1e30f ? rounded : value;
 }
 
 struct half
@@ -255,18 +270,18 @@ inline uint max(uint a, uint b) { return a > b ? a : b; }
 inline float clamp(float v, float a, float b) { return min(max(v, a), b); }
 inline int clamp(int v, int a, int b) { return min(max(v, a), b); }
 
-inline float abs(float v) { return std::fabs(v); }
-inline float sqrt(float v) { return std::sqrt(v); }
-inline float floor(float v) { return std::floor(v); }
-inline float ceil(float v) { return std::ceil(v); }
-inline float round(float v) { return std::round(v); }
-inline float sin(float v) { return std::sin(v); }
-inline float cos(float v) { return std::cos(v); }
-inline float atan2(float y, float x) { return std::atan2(y, x); }
-inline float exp(float v) { return std::exp(v); }
-inline float pow(float a, float b) { return std::pow(a, b); }
+inline float abs(float v) { return ::fabsf(v); }
+inline float sqrt(float v) { return ::sqrtf(v); }
+inline float floor(float v) { return ::floorf(v); }
+inline float ceil(float v) { return ::ceilf(v); }
+inline float round(float v) { return ::roundf(v); }
+inline float sin(float v) { return ::sinf(v); }
+inline float cos(float v) { return ::cosf(v); }
+inline float atan2(float y, float x) { return ::atan2f(y, x); }
+inline float exp(float v) { return ::expf(v); }
+inline float pow(float a, float b) { return ::powf(a, b); }
 inline float sign(float v) { return v > 0.0f ? 1.0f : v < 0.0f ? -1.0f : 0.0f; }
-inline float fract(float v) { return min(v - std::floor(v), 0.99999994f); }
+inline float fract(float v) { return min(v - ::floorf(v), 0.99999994f); }
 inline float mix(float a, float b, float t) { return a + (b - a) * t; }
 // Also for a larger edge first, which the kernels use to turn it around.
 inline float smoothstep(float a, float b, float v)
@@ -280,7 +295,7 @@ inline float2 round(float2 v) { return {round(v.x), round(v.y)}; }
 inline float2 fract(float2 v) { return {fract(v.x), fract(v.y)}; }
 inline float2 mix(float2 a, float2 b, float t) { return a + (b - a) * t; }
 inline float dot(float2 a, float2 b) { return a.x * b.x + a.y * b.y; }
-inline float length(float2 v) { return std::sqrt(dot(v, v)); }
+inline float length(float2 v) { return ::sqrtf(dot(v, v)); }
 inline float2 normalize(float2 v) { return v / length(v); }
 
 inline float3 min(float3 a, float3 b) { return {min(a.x, b.x), min(a.y, b.y), min(a.z, b.z)}; }
@@ -293,16 +308,16 @@ inline float3 fract(float3 v) { return {fract(v.x), fract(v.y), fract(v.z)}; }
 inline float3 mix(float3 a, float3 b, float t) { return a + (b - a) * t; }
 inline float3 mix(float3 a, float3 b, float3 t) { return a + (b - a) * t; }
 inline float dot(float3 a, float3 b) { return a.x * b.x + a.y * b.y + a.z * b.z; }
-inline float length(float3 v) { return std::sqrt(dot(v, v)); }
+inline float length(float3 v) { return ::sqrtf(dot(v, v)); }
 inline float3 normalize(float3 v) { return v / length(v); }
 
 inline float4 mix(float4 a, float4 b, float t) { return a + (b - a) * t; }
 inline float dot(float4 a, float4 b) { return a.x * b.x + a.y * b.y + a.z * b.z + a.w * b.w; }
 
 namespace fast {
-inline float exp(float v) { return std::exp(v); }
-inline float powr(float a, float b) { return std::pow(a, b); }
-inline float3 powr(float3 a, float3 b) { return {std::pow(a.x, b.x), std::pow(a.y, b.y), std::pow(a.z, b.z)}; }
+inline float exp(float v) { return ::expf(v); }
+inline float powr(float a, float b) { return ::powf(a, b); }
+inline float3 powr(float3 a, float3 b) { return {::powf(a.x, b.x), ::powf(a.y, b.y), ::powf(a.z, b.z)}; }
 }  // namespace fast
 
 }  // namespace kernels

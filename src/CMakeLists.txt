@@ -13,6 +13,9 @@ if(APPLE)
         core/styleMetal.mm
     )
 endif()
+if(USDCC_NPR_ENABLE_CUDA)
+    list(APPEND _usdcc_npr_style_sources core/styleCuda.cpp)
+endif()
 
 add_library(usdcc_npr_core STATIC
     core/boxtree.cpp
@@ -76,7 +79,7 @@ target_link_libraries(usdcc_npr_core PUBLIC gf vt sdf tf work pxOsd hio "${USDCC
 set_target_properties(usdcc_npr_core PROPERTIES POSITION_INDEPENDENT_CODE ON)
 target_compile_definitions(usdcc_npr_core PRIVATE USDCC_NPR_EXEMPLARS_DIR="${PROJECT_SOURCE_DIR}/exemplars")
 # The kernels of the full-frame styles are C++ here. A multiplication and an addition made one would round differently,
-# and metalOnCpu.h has to know how they round.
+# and metalAsCpp.h has to know how they round.
 if(NOT MSVC)
     set_property(SOURCE core/styleCpu.cpp APPEND PROPERTY COMPILE_OPTIONS -ffp-contract=off)
 endif()
@@ -117,6 +120,20 @@ if(APPLE)
         install(FILES "${_usdcc_npr_metallib}" DESTINATION plugin/usd/hdUsdccNpr/resources)
     endif()
     install(FILES "${_usdcc_npr_metal_src}" "${_usdcc_npr_stylit_metal_src}" DESTINATION plugin/usd/hdUsdccNpr/resources)
+endif()
+
+if(USDCC_NPR_ENABLE_CUDA)
+    # The same kernels as PTX, where Metal has its metallib. The driver is not linked but loaded where there is one.
+    set(_usdcc_npr_ptx "${USDCC_NPR_PLUGIN_DIR}/hdUsdccNpr/resources/usdcc_npr_style.ptx")
+    usdcc_npr_cuda_compile("${CMAKE_CURRENT_SOURCE_DIR}/core/styleKernels.cu" "${_usdcc_npr_ptx}")
+    add_custom_target(usdcc_npr_style_ptx ALL DEPENDS "${_usdcc_npr_ptx}")
+    add_dependencies(usdcc_npr_core usdcc_npr_style_ptx)
+    target_include_directories(usdcc_npr_core SYSTEM PRIVATE ${CUDAToolkit_INCLUDE_DIRS})
+    target_link_libraries(usdcc_npr_core PUBLIC ${CMAKE_DL_LIBS})
+    string(REPLACE "compute_" "" _usdcc_npr_cuda_arch "${USDCC_NPR_CUDA_ARCH}")
+    target_compile_definitions(usdcc_npr_core PRIVATE USDCC_NPR_WITH_CUDA
+        USDCC_NPR_CUDA_ARCH=${_usdcc_npr_cuda_arch} USDCC_NPR_STYLE_PTX_PATH="${_usdcc_npr_ptx}")
+    install(FILES "${_usdcc_npr_ptx}" DESTINATION plugin/usd/hdUsdccNpr/resources)
 endif()
 
 # The Hydra render delegate, a USD plugin.
