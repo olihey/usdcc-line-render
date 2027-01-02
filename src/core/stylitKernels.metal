@@ -578,7 +578,10 @@ kernel void stylit_init_nnf(
 
     // Candidate 0: LitSphere normal-guided projection with tiny jitter
     float3 N = float3(tg1.xyz) * 2.0f - 1.0f;
-    float2 jitter = float2(sl_rand01(rng) - 0.5f, sl_rand01(rng) - 0.5f) * 0.08f;
+    // One after the other: which of two arguments comes first is up to the compiler.
+    float2 jitter;
+    jitter.x = (sl_rand01(rng) - 0.5f) * 0.08f;
+    jitter.y = (sl_rand01(rng) - 0.5f) * 0.08f;
     int2 bestQ = int2(round((N.xy * 0.40f + 0.5f + jitter) * float2(float(u.srcW), float(u.srcH))));
     bestQ = sl_projectToValidSource(bestQ, u.srcW, u.srcH, srcG1);
     float bestErr = sl_patchCost(int2(gid), bestQ, tgtG0, tgtG1, srcStyle, srcG0, srcG1, srcStyle,
