@@ -1989,6 +1989,14 @@ macOS the tests run without a graphics device, and picking is not tested. The ma
 `macos-26`, or on the runner the repository variable `MACOS_RUNNER` names, such as a self-hosted Mac,
 except for pull requests from forks.
 
+The tests of [usdcc Render](https://github.com/olihey/usdcc-render)'s part in full-frame styles are skipped where there
+is none. On Linux x64, CI builds one for the CPU and runs `scene_race_test` with it, which plays a stage while usdcc
+Render reads it, and looks for a crash. With a build of usdcc Render beside this one:
+
+```bash
+PXR_PLUGINPATH_NAME=build/plugin/usd:../usdcc-render/build/plugin/usd build/tests/scene_race_test --seconds 30
+```
+
 ### Speed
 
 `tools/compare_speed.py` compares how long builds of the renderer take to draw, and whether their pictures are the same.
