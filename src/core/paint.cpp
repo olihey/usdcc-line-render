@@ -24,6 +24,18 @@ constexpr double kReliefWidth = 22.0;
 
 }  // namespace
 
+GfVec3f litPaint(const GfVec3f& color, float light)
+{
+    const GfVec3f cool(0.72f, 0.86f, 1.38f), warm(1.07f, 1.0f, 0.86f);
+    const float much = 0.06f + 0.87f * std::pow(light, 1.7f), warmth = std::min(1.3f * light, 1.0f);
+    GfVec3f lit;
+    for (int k = 0; k < 3; ++k)
+        lit[k] = std::clamp(std::max(color[k], 0.015f) * much * (cool[k] + (warm[k] - cool[k]) * warmth) +
+                                0.01f * (1.0f - light) * cool[k],
+                            0.0f, 1.0f);
+    return lit;
+}
+
 Dab oilAt(const Oil& oil, const BrushPlace& place, const Height& ground, double coverage)
 {
     const double usual = std::max(place.usual, 1e-3), half = std::max(place.half, 1e-3);

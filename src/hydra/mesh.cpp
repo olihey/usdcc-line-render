@@ -850,7 +850,9 @@ void HdUsdccNprMesh::Sync(HdSceneDelegate* sceneDelegate, HdRenderParam* renderP
         {
             const usdcc_npr::SurfaceMarks marks = binding.marks.marks.value_or(usdcc_npr::SurfaceMarks::kNone);
             _hasMarks = _hasMarks || marks != usdcc_npr::SurfaceMarks::kNone;
-            _hasPaint = _hasPaint || usdcc_npr::isInColor(marks);
+            // Painted fur has the colors of its skin too.
+            _hasPaint = _hasPaint || usdcc_npr::isInColor(marks) ||
+                        binding.fur.fur.value_or(usdcc_npr::SurfaceFur::kNone) == usdcc_npr::SurfaceFur::kPaint;
         }
         _hasFur = std::any_of(_placement.styles.begin(), _placement.styles.end(),
                               [](usdcc_npr::StyleBinding const& binding) { return binding.fur.grows(); });

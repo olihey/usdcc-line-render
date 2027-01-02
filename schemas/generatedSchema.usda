@@ -614,18 +614,25 @@ class "LineStrandsAPI" (
 
 class "LineFurAPI" (
     customData = {
-        string userDocBrief = "Fur on the surfaces of a prim and all below it that has no strands of its own: tufts that are made up where the surface turns away from the camera and where it is dark."
+        string userDocBrief = "Fur on the surfaces of a prim and all below it that has no strands of its own: tufts that are made up where the surface turns away from the camera and where it is dark, or strokes of a brush all over it."
     }
-    doc = "Fur on the surfaces of a prim and all below it that has no strands of its own: tufts that are made up where the surface turns away from the camera and where it is dark. They are fixed to the object. Primvars with the names of the length, the direction and the lift go before these, for each point of a mesh."
+    doc = "Fur on the surfaces of a prim and all below it that has no strands of its own: tufts that are made up where the surface turns away from the camera and where it is dark, or strokes of a brush all over it. They are fixed to the object. Primvars with the names of the length, the direction and the lift go before these, for each point of a mesh."
 )
 {
     token npr:fur = "none" (
-        allowedTokens = ["none", "tufts"]
+        allowedTokens = ["none", "tufts", "paint"]
         customData = {
-            string userDocBrief = "Whether tufts of fur are drawn."
+            string userDocBrief = "What is drawn of the fur: tufts of a pen where the form needs them, or paint, which is strokes of a brush all over the skin, in its color and its light."
         }
         displayName = "Fur"
-        doc = "Whether tufts of fur are drawn."
+        doc = "What is drawn of the fur: tufts of a pen where the form needs them, or paint, which is strokes of a brush all over the skin, in its color and its light. Paint lies over the marks of surfaces and under all lines."
+    )
+    float npr:fur:cover = 2.5 (
+        customData = {
+            string userDocBrief = "Of paint: how many strokes lie over a place of the skin, up to 8."
+        }
+        displayName = "Fur Paint Cover"
+        doc = "Of paint: how many strokes lie over a place of the skin, up to 8. Larger strokes are fewer."
     )
     vector3f npr:fur:direction = (0, -1, 0) (
         customData = {
@@ -639,7 +646,7 @@ class "LineFurAPI" (
             string userDocBrief = "How long the fur is, in the unit of the object."
         }
         displayName = "Fur Length"
-        doc = "How long the fur is, in the unit of the object. A tuft is never shorter than 9 pixels of a picture as high as the reference height, which is its length with 0. Where a primvar with this name is 0 the skin is bare."
+        doc = "How long the fur is, in the unit of the object. A tuft is never shorter than 9 pixels of a picture as high as the reference height, which is its length with 0, and a stroke of paint never shorter than 16. Where a primvar with this name is 0 the skin is bare."
     )
     float npr:fur:lift = 0.35 (
         customData = {
@@ -648,12 +655,33 @@ class "LineFurAPI" (
         displayName = "Fur Lift"
         doc = "How much a tuft stands off the surface where it starts: 0 lies flat, and 1 stands straight up."
     )
+    float npr:fur:overlap = 0.3 (
+        customData = {
+            string userDocBrief = "Of paint: which part of half its width a stroke may lie over something else that is in front of it, such as an eye or a strap."
+        }
+        displayName = "Fur Paint Overlap"
+        doc = "Of paint: which part of half its width a stroke may lie over something else that is in front of it, such as an eye or a strap. With 0 it stops where its border meets that, and with 1 only its middle is asked whether it is hidden."
+    )
+    float npr:fur:shade = 1 (
+        customData = {
+            string userDocBrief = "Of paint: how dark the shadow is that something throws on the fur, from 0 for none to 1."
+        }
+        displayName = "Fur Paint Shade"
+        doc = "Of paint: how dark the shadow is that something throws on the fur, from 0 for none to 1."
+    )
+    float npr:fur:shade:soft = 1 (
+        customData = {
+            string userDocBrief = "Of paint: how soft the border of such a shadow is, up to 8."
+        }
+        displayName = "Fur Paint Shade Softness"
+        doc = "Of paint: how soft the border of such a shadow is, up to 8. A stroke is as dark as so many times its own size of the skin is, so the shadow of something thin is pale. With 0 a stroke is as dark as the place where it starts."
+    )
     float npr:fur:shadow = 0.8 (
         customData = {
             string userDocBrief = "How many tufts there are where it is dark, against those at the rim."
         }
         displayName = "Fur In Shadow"
-        doc = "How many tufts there are where it is dark, against those at the rim. With 0 there are only those at the rim."
+        doc = "How many tufts there are where it is dark, against those at the rim. With 0 there are only those at the rim. Not for paint."
     )
     bool npr:fur:skin = 0 (
         customData = {
@@ -667,14 +695,35 @@ class "LineFurAPI" (
             string userDocBrief = "From one tuft to the next where all of them are wanted, in pixels of a picture as high as the reference height."
         }
         displayName = "Fur Spacing"
-        doc = "From one tuft to the next where all of them are wanted, in pixels of a picture as high as the reference height. Smaller is more tufts."
+        doc = "From one tuft to the next where all of them are wanted, in pixels of a picture as high as the reference height. Smaller is more tufts. Not for paint."
     )
     rel npr:fur:style (
         customData = {
             string userDocBrief = "The LineStyle of the tufts."
         }
         displayName = "Fur Style"
-        doc = "The LineStyle of the tufts. Its width is that where a tuft starts. What it leaves out is as for the other authored lines of the prim."
+        doc = "The LineStyle of the tufts. Its width is that where a tuft starts. What it leaves out is as for the other authored lines of the prim. For paint it says the medium, which is oil that lies flat without one, and a color in place of that of the skin, but not the width."
+    )
+    float npr:fur:variety = 1 (
+        customData = {
+            string userDocBrief = "Of paint: how much the color of one stroke differs from that of the next, from 0 to 2."
+        }
+        displayName = "Fur Paint Variety"
+        doc = "Of paint: how much the color of one stroke differs from that of the next, from 0 to 2. With 0 every stroke has the color of the skin in its light, and 1 is as it is by itself."
+    )
+    float npr:fur:widest = 0 (
+        customData = {
+            string userDocBrief = "Of paint: a stroke is at most this wide, in the unit of the object, so that long fur is locks and not leaves."
+        }
+        displayName = "Fur Paint Widest"
+        doc = "Of paint: a stroke is at most this wide, in the unit of the object, so that long fur is locks and not leaves. With 0 its length alone says how wide it is."
+    )
+    float npr:fur:width = 0.42 (
+        customData = {
+            string userDocBrief = "Of paint: how wide a stroke is, as a part of its length, from 0.05 to 2."
+        }
+        displayName = "Fur Paint Width"
+        doc = "Of paint: how wide a stroke is, as a part of its length, from 0.05 to 2."
     )
 }
 

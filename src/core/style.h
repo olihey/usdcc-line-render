@@ -292,9 +292,14 @@ enum class SurfaceFur
 {
     kNone,
     kTufts,  // strokes that are made up where the form needs them: see tufts.h
+    kPaint,  // strokes of a brush all over the skin, in its colors: see tufts.h
 };
 
 inline constexpr float kUsualFurSpacing = 6.0f, kUsualFurShadow = 0.8f, kUsualFurLift = 0.35f;
+inline constexpr float kUsualFurCover = 2.5f, kUsualFurWidth = 0.42f;  // of paint
+// Of paint too: how much one stroke differs from the next in its color, how dark the shadow is that something throws on
+// the fur, how soft the border of that shadow is, and which part of its width a stroke may lie over what is in front.
+inline constexpr float kUsualFurVariety = 1.0f, kUsualFurShade = 1.0f, kUsualFurSoft = 1.0f, kUsualFurOverlap = 0.3f;
 inline const pxr::GfVec3f kUsualFurDirection(0.0f, -1.0f, 0.0f);
 
 // What a prim says about that. What it leaves out is up to the prims above.
@@ -308,6 +313,14 @@ struct FurEdits
     std::optional<float> spacing;  // pixels from one to the next where all are wanted, as lengths of a style are
     std::optional<float> shadow;   // how much of that is wanted where it is dark. 0 leaves the rim
     std::optional<bool> hasSkin;   // whether the surface keeps its own lines
+    // Of paint: how many strokes lie over a place of the skin, how wide a stroke is as a part of its length, and how wide
+    // it is at most, in the object's own unit. With 0 its length alone says that.
+    std::optional<float> cover, width, widest;
+    // Of paint: how much the color of one stroke differs from that of the next, where 1 is as it is by itself. How dark
+    // the shadow is that something throws on the fur, from 0 to 1, and how soft its border is: a stroke is as dark as so
+    // many times its own size of the skin is. Which part of half its width a stroke may lie over something else that
+    // is in front of it: with 1 only its middle is asked whether it is hidden.
+    std::optional<float> variety, shade, soft, overlap;
 
     bool grows() const { return fur.value_or(SurfaceFur::kNone) != SurfaceFur::kNone; }
     // Whether the surface below has no lines.

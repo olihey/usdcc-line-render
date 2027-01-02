@@ -243,6 +243,13 @@ FurEdits FurEdits::over(const FurEdits& above) const
     complete(&result.spacing, above.spacing);
     complete(&result.shadow, above.shadow);
     complete(&result.hasSkin, above.hasSkin);
+    complete(&result.cover, above.cover);
+    complete(&result.width, above.width);
+    complete(&result.widest, above.widest);
+    complete(&result.variety, above.variety);
+    complete(&result.shade, above.shade);
+    complete(&result.soft, above.soft);
+    complete(&result.overlap, above.overlap);
     if (style.IsEmpty())
         result.style = above.style;
     return result;
@@ -254,7 +261,8 @@ bool FurEdits::operator<(const FurEdits& other) const
         std::optional<std::array<float, 3>> direction;
         if (f.direction)
             direction = {(*f.direction)[0], (*f.direction)[1], (*f.direction)[2]};
-        return std::make_tuple(f.fur, f.length, direction, f.lift, f.spacing, f.shadow, f.hasSkin);
+        return std::make_tuple(f.fur, f.length, direction, f.lift, f.spacing, f.shadow, f.hasSkin, f.cover, f.width, f.widest,
+                               f.variety, f.shade, f.soft, f.overlap);
     };
     if (style != other.style)
         return SdfPath::FastLessThan()(style, other.style);

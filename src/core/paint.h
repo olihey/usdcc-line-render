@@ -14,6 +14,9 @@ namespace usdcc_npr {
 // Where the light comes from that falls on paint: the upper left, in front of the picture. Rows count from the bottom.
 inline const pxr::GfVec3f kLight = pxr::GfVec3f(-0.55f, 0.62f, 0.56f).GetNormalized();
 
+// A color in a light from 0 to 1, as painters mix it: shadows are cool, light is warm, and nothing is quite black.
+pxr::GfVec3f litPaint(const pxr::GfVec3f& color, float light);
+
 // Where a pixel is on a stroke.
 struct BrushPlace
 {
