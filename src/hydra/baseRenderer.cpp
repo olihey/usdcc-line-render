@@ -738,6 +738,8 @@ HdUsdccNprBaseRenderer::Result HdUsdccNprBaseRenderer::Render(
     static const int kMilestones[] = {4, 12, 32, 64, 128};
     size_t nextMilestoneIdx = 0;
     auto lastEmit = std::chrono::steady_clock::now();
+    // A style can take seconds on a CPU. Previews have no more than half of the time then.
+    double emitMs = 0.0;
 
     bool isPartial = false;
     for (int iter = 0; iter < 10000; ++iter)
@@ -768,11 +770,13 @@ HdUsdccNprBaseRenderer::Result HdUsdccNprBaseRenderer::Render(
                 hitMilestone = true;
                 ++nextMilestoneIdx;
             }
-            if ((hitMilestone || (curSamples > 0 && elapsedMs >= 250.0)) && curSamples < samples)
+            if ((hitMilestone || (curSamples > 0 && elapsedMs >= 250.0)) && elapsedMs >= emitMs &&
+                curSamples < samples)
             {
                 _CopyPoolToBuffers(_fullPool, outBuffers);
                 onProgress(*outBuffers, curSamples, false);
                 lastEmit = std::chrono::steady_clock::now();
+                emitMs = std::chrono::duration<double, std::milli>(lastEmit - now).count();
             }
         }
     }

@@ -94,6 +94,7 @@ int main(int argc, char** argv)
 
     // A crash must not take the lines before it along.
     std::setvbuf(stdout, nullptr, _IONBF, 0);
+    const StyleWarnings warnings;
     const UsdStageRefPtr stage = makePlayingStage(meshes);
     const auto open = [&](Viewport& viewport) {
         viewport.set("npr:style:mode", VtValue(TfToken("comic")));
@@ -137,5 +138,6 @@ int main(int argc, char** argv)
     }
     check(pictures == round, "every round has a base render: " + std::to_string(pictures) + " of " +
                                  std::to_string(round));
+    check(warnings.count() == 0, "every style is drawn");
     return failures > 0;
 }

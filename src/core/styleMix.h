@@ -4,6 +4,7 @@
 #include "core/styleFrame.h"
 
 #include <cstdint>
+#include <functional>
 #include <string>
 #include <vector>
 
@@ -24,8 +25,10 @@ struct MixedResult : StylizedResult
 // goes on beyond their edges as styleEdge() says. Where a style is `off` nothing is drawn but the lines. With `compositeLines` those
 // lie over all of it, as strong as the first style says.
 //
-// Where a style can't be drawn the base render shows instead, and `ok` is false.
+// Where a style can't be drawn the base render shows instead, and `ok` is false. So it is once `cancelled`
+// says that the frame is not wanted any more, and then the picture is of no use.
 MixedResult stylizeFrame(const StyleBuffers& buffers, const std::vector<FrameStyleSettings>& styles,
-                         const std::string& resourceDir = {}, bool compositeLines = false);
+                         const std::string& resourceDir = {}, bool compositeLines = false,
+                         const std::function<bool()>& cancelled = {});
 
 }  // namespace usdcc_npr

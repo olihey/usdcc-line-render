@@ -1,13 +1,16 @@
-// Tests for full-frame stylization: classical Metal styles and optional end-to-end Hydra
-// integration with hdUcr (when hdUcr is on PXR_PLUGINPATH_NAME).
+// Tests for full-frame stylization: the styles on each backend of this machine, and end to end through Hydra when hdUcr
+// is on PXR_PLUGINPATH_NAME.
 #include "core/pixelPalette.h"
+#include "core/styleBackend.h"
 #include "core/styleEdge.h"
 #include "core/styleFrame.h"
-#include "core/styleMetal.h"
+#include "core/styleImage.h"
 #include "core/styleMix.h"
 #include "viewport.h"
 
+#include <pxr/base/gf/vec4f.h>
 #include <pxr/base/tf/hash.h>
+#include <pxr/base/tf/setenv.h>
 #include <pxr/imaging/hd/rendererPluginRegistry.h>
 #include <pxr/usd/usdGeom/cube.h>
 #include <pxr/usd/usdGeom/xform.h>
@@ -16,8 +19,10 @@
 #include <pxr/usd/usdRender/settings.h>
 
 #include <algorithm>
+#include <atomic>
 #include <cmath>
 #include <cstdio>
+#include <functional>
 #include <iostream>
 #include <random>
 #include <set>
@@ -93,10 +98,8 @@ usdcc_npr::StyleBuffers makeSyntheticBuffers(int w, int h)
     return b;
 }
 
-int testMetalWatercolor()
+int testKernelsWatercolor()
 {
-    if (!usdcc_npr::metalStyleAvailable())
-        return kSkipped;
     const int w = 128, h = 96;
     const usdcc_npr::StyleBuffers b = makeSyntheticBuffers(w, h);
     usdcc_npr::FrameStyleSettings s;
@@ -107,12 +110,12 @@ int testMetalWatercolor()
     s.wetness = 0.35f;
     s.seed = 7;
 
-    const usdcc_npr::StylizedResult r1 = usdcc_npr::stylizeFrameMetal(b, s);
+    const usdcc_npr::StylizedResult r1 = usdcc_npr::stylizeWhole(b, s);
     if (!r1.ok)
         return fail(r1.error.c_str());
-    const usdcc_npr::StylizedResult r2 = usdcc_npr::stylizeFrameMetal(b, s);
+    const usdcc_npr::StylizedResult r2 = usdcc_npr::stylizeWhole(b, s);
     if (!r2.ok || r1.color != r2.color)
-        return fail("watercolor Metal kernel is not deterministic");
+        return fail("watercolor kernel is not deterministic");
 
     const auto lumaAt = [&](int x, int y) {
         const size_t p = size_t(y) * size_t(w) + size_t(x);
@@ -127,10 +130,8 @@ int testMetalWatercolor()
     return 0;
 }
 
-int testMetalPainterly()
+int testKernelsPainterly()
 {
-    if (!usdcc_npr::metalStyleAvailable())
-        return kSkipped;
     const int w = 128, h = 96;
     const usdcc_npr::StyleBuffers b = makeSyntheticBuffers(w, h);
     usdcc_npr::FrameStyleSettings s;
@@ -141,7 +142,7 @@ int testMetalPainterly()
     s.granulation = 0.4f;
     s.seed = 3;
 
-    usdcc_npr::StylizedResult r = usdcc_npr::stylizeFrameMetal(b, s);
+    usdcc_npr::StylizedResult r = usdcc_npr::stylizeWhole(b, s);
     if (!r.ok)
         return fail(r.error.c_str());
 
@@ -158,10 +159,8 @@ int testMetalPainterly()
     return 0;
 }
 
-int testMetalAllStyles()
+int testKernelsAllStyles()
 {
-    if (!usdcc_npr::metalStyleAvailable())
-        return kSkipped;
     const int w = 128, h = 96;
     const usdcc_npr::StyleBuffers b = makeSyntheticBuffers(w, h);
 
@@ -194,13 +193,13 @@ int testMetalAllStyles()
         s.shadowCoolness = 0.4f;
         s.seed = 11;
 
-        const usdcc_npr::StylizedResult r1 = usdcc_npr::stylizeFrameMetal(b, s, {}, true);
+        const usdcc_npr::StylizedResult r1 = usdcc_npr::stylizeWhole(b, s, {}, true);
         if (!r1.ok)
         {
             std::cerr << "FAIL (" << name << "): " << r1.error << "\n";
             return 1;
         }
-        const usdcc_npr::StylizedResult r2 = usdcc_npr::stylizeFrameMetal(b, s, {}, true);
+        const usdcc_npr::StylizedResult r2 = usdcc_npr::stylizeWhole(b, s, {}, true);
         if (!r2.ok || r1.color != r2.color)
         {
             std::cerr << "FAIL (" << name << "): non-deterministic output\n";
@@ -237,10 +236,8 @@ int testMetalAllStyles()
     return 0;
 }
 
-int testMetalStylit()
+int testKernelsStylit()
 {
-    if (!usdcc_npr::metalStyleAvailable())
-        return kSkipped;
     const int w = 160, h = 120;
     const usdcc_npr::StyleBuffers b = makeSyntheticBuffers(w, h);
 
@@ -258,13 +255,13 @@ int testMetalStylit()
         s.stylitPatchScale = 1.0f;
         s.seed = 5;
 
-        const usdcc_npr::StylizedResult r1 = usdcc_npr::stylizeFrameMetal(b, s, {}, true);
+        const usdcc_npr::StylizedResult r1 = usdcc_npr::stylizeWhole(b, s, {}, true);
         if (!r1.ok)
         {
             std::cerr << "FAIL (stylit/" << preset << "): " << r1.error << "\n";
             return 1;
         }
-        const usdcc_npr::StylizedResult r2 = usdcc_npr::stylizeFrameMetal(b, s, {}, true);
+        const usdcc_npr::StylizedResult r2 = usdcc_npr::stylizeWhole(b, s, {}, true);
         if (!r2.ok || r1.color != r2.color)
         {
             std::cerr << "FAIL (stylit/" << preset << "): non-deterministic output\n";
@@ -302,9 +299,9 @@ int testMetalStylit()
     sPure.mode = usdcc_npr::FrameStyleMode::kStylit;
     sPure.stylitPreset = "charcoal_sketch";
     sPure.stylitColorPreserve = 0.0f;
-    const usdcc_npr::StylizedResult rPure = usdcc_npr::stylizeFrameMetal(b, sPure, {}, false);
+    const usdcc_npr::StylizedResult rPure = usdcc_npr::stylizeWhole(b, sPure, {}, false);
     sPure.stylitColorPreserve = 1.0f;
-    const usdcc_npr::StylizedResult rPreserve = usdcc_npr::stylizeFrameMetal(b, sPure, {}, false);
+    const usdcc_npr::StylizedResult rPreserve = usdcc_npr::stylizeWhole(b, sPure, {}, false);
     if (!rPure.ok || !rPreserve.ok || rPure.color == rPreserve.color)
         return fail("stylit colorPreserve had no effect");
     return 0;
@@ -350,16 +347,14 @@ std::set<std::vector<float>> colorsOf(const std::vector<float>& rgba)
     return found;
 }
 
-int testMetalPixel()
+int testKernelsPixel()
 {
-    if (!usdcc_npr::metalStyleAvailable())
-        return kSkipped;
     using Palette = usdcc_npr::PixelPalette;
     const int w = 192, h = 128;
     const usdcc_npr::StyleBuffers b = makeSyntheticBuffers(w, h);
     usdcc_npr::FrameStyleSettings s;
     s.mode = usdcc_npr::FrameStyleMode::kPixel;
-    const auto draw = [&] { return usdcc_npr::stylizeFrameMetal(b, s); };
+    const auto draw = [&] { return usdcc_npr::stylizeWhole(b, s); };
 
     // Blocks are as large as asked for, and of one color.
     for (const int size : {1, 3, 8, 32, 64})
@@ -414,18 +409,16 @@ int testMetalPixel()
     s.pixel = {};
     s.pixel.outline = 0.0f;
     s.pixel.colors = 27;
-    if (colorsOf(usdcc_npr::stylizeFrameMetal(flat, s).color).size() < 2)
+    if (colorsOf(usdcc_npr::stylizeWhole(flat, s).color).size() < 2)
         return fail("dithering does nothing");
     s.pixel.dither = 0.0f;
-    if (colorsOf(usdcc_npr::stylizeFrameMetal(flat, s).color).size() != 1)
+    if (colorsOf(usdcc_npr::stylizeWhole(flat, s).color).size() != 1)
         return fail("dithering can't be turned off");
     return 0;
 }
 
-int testMetalHatching()
+int testKernelsHatching()
 {
-    if (!usdcc_npr::metalStyleAvailable())
-        return kSkipped;
     const int w = 256, h = 256;
     // One flat surface of a middle gray.
     usdcc_npr::StyleBuffers b;
@@ -459,7 +452,7 @@ int testMetalHatching()
         int alongColumn = 0;
     };
     const auto measure = [&](const usdcc_npr::StyleBuffers& of) {
-        const usdcc_npr::StylizedResult r = usdcc_npr::stylizeFrameMetal(of, s);
+        const usdcc_npr::StylizedResult r = usdcc_npr::stylizeWhole(of, s);
         Ink ink;
         const auto isInk = [&](int x, int y) { return r.color[size_t(y * w + x) * 4 + 1] < 0.6f; };
         for (size_t p = 0; r.ok && p < size_t(w * h); ++p)
@@ -496,7 +489,7 @@ int testMetalHatching()
     s.hatching.layers = 1;
 
     // The colors: nothing but the two and what is between them.
-    const usdcc_npr::StylizedResult r = usdcc_npr::stylizeFrameMetal(b, s);
+    const usdcc_npr::StylizedResult r = usdcc_npr::stylizeWhole(b, s);
     for (size_t p = 0; p < r.color.size(); p += 4)
         if (r.color[p] < 0.99f || std::abs(r.color[p + 1] - r.color[p + 2]) > 1e-4f)
             return fail("a color that is neither ink nor paper");
@@ -513,9 +506,9 @@ int testMetalHatching()
         }
     s.hatching.outline = 0.0f;
     s.hatching.flow = 0.0f;
-    const usdcc_npr::StylizedResult stiff = usdcc_npr::stylizeFrameMetal(bent, s);
+    const usdcc_npr::StylizedResult stiff = usdcc_npr::stylizeWhole(bent, s);
     s.hatching.flow = 1.0f;
-    const usdcc_npr::StylizedResult turned = usdcc_npr::stylizeFrameMetal(bent, s);
+    const usdcc_npr::StylizedResult turned = usdcc_npr::stylizeWhole(bent, s);
     s.hatching.flow = 0.0f;
     if (!stiff.ok || !turned.ok || stiff.color == turned.color)
         return fail("the flow does nothing");
@@ -608,10 +601,8 @@ int testSettleVolumes()
 }
 
 // Smoke of the color of what is behind it does not show: no style draws an edge around it, or speckles in it.
-int testMetalSmoke()
+int testKernelsSmoke()
 {
-    if (!usdcc_npr::metalStyleAvailable())
-        return kSkipped;
     const int w = 160, h = 120;
     const usdcc_npr::StyleBuffers smoke = makeSmokeBuffers(w, h, true, false);
     const usdcc_npr::StyleBuffers clear = makeSmokeBuffers(w, h, false, false);
@@ -621,12 +612,12 @@ int testMetalSmoke()
     {
         usdcc_npr::FrameStyleSettings s;
         s.mode = Mode(mode);
-        const usdcc_npr::StylizedResult with = usdcc_npr::stylizeFrameMetal(smoke, s);
+        const usdcc_npr::StylizedResult with = usdcc_npr::stylizeWhole(smoke, s);
         // Smoke has no albedo for the flat areas of ligne claire, so these are of another color there.
         const bool flat = s.mode == Mode::kLigneClaire;
         if (flat)
             s.edgeDarkening = 0.0f;
-        const usdcc_npr::StylizedResult without = usdcc_npr::stylizeFrameMetal(flat ? smoke : clear, s);
+        const usdcc_npr::StylizedResult without = usdcc_npr::stylizeWhole(flat ? smoke : clear, s);
         if (!with.ok || !without.ok)
             return fail(with.ok ? without.error.c_str() : with.error.c_str());
         int differ = 0;
@@ -734,7 +725,7 @@ int testObjectStyles()
         found[size_t(120 / 2) * 160 + 160 / 2] != 0)
         return fail("smoke has not its style, or something else has it");
 
-    // Nothing but lines, which needs no GPU.
+    // Nothing but lines, which needs no kernels.
     std::vector<usdcc_npr::FrameStyleSettings> off(2);
     off[0].lineMix = 1.0f;
     b.linesColor.assign(b.color.size(), 0.0f);
@@ -751,7 +742,7 @@ const std::vector<usdcc_npr::FrameStyleMode> kWithOverhang = {
     usdcc_npr::FrameStyleMode::kWoodblock,  usdcc_npr::FrameStyleMode::kPastel,  usdcc_npr::FrameStyleMode::kPainterly,
     usdcc_npr::FrameStyleMode::kGouache,    usdcc_npr::FrameStyleMode::kOil,     usdcc_npr::FrameStyleMode::kStylit};
 
-// How far a style goes on beyond its objects, and where. Needs no GPU.
+// How far a style goes on beyond its objects, and where. Needs no kernels.
 int testObjectEdges()
 {
     const int w = 90, h = 70, reach = 13;
@@ -813,10 +804,8 @@ int testObjectEdges()
 }
 
 // What the styles make of that.
-int testMetalEdges()
+int testKernelsEdges()
 {
-    if (!usdcc_npr::metalStyleAvailable())
-        return kSkipped;
     using Mode = usdcc_npr::FrameStyleMode;
     const int w = 128, h = 96;
     usdcc_npr::StyleBuffers b = makeTwoObjects(w, h);
@@ -884,10 +873,8 @@ int testMetalEdges()
     return 0;
 }
 
-int testMetalObjects()
+int testKernelsObjects()
 {
-    if (!usdcc_npr::metalStyleAvailable())
-        return kSkipped;
     using Mode = usdcc_npr::FrameStyleMode;
     const int w = 128, h = 96;
     usdcc_npr::StyleBuffers b = makeTwoObjects(w, h);
@@ -895,8 +882,8 @@ int testMetalObjects()
     styles[1].mode = Mode::kHatching;
     styles[2].mode = Mode::kPixel;
     b.objectStyles.ofPrim = {0, 1, 2};
-    const usdcc_npr::StylizedResult hatching = usdcc_npr::stylizeFrameMetal(b, styles[1]);
-    const usdcc_npr::StylizedResult pixel = usdcc_npr::stylizeFrameMetal(b, styles[2]);
+    const usdcc_npr::StylizedResult hatching = usdcc_npr::stylizeWhole(b, styles[1]);
+    const usdcc_npr::StylizedResult pixel = usdcc_npr::stylizeWhole(b, styles[2]);
     if (!hatching.ok || !pixel.ok)
         return fail(hatching.ok ? pixel.error.c_str() : hatching.error.c_str());
     // Well inside an object it is what the style makes of the whole frame, and far from both what the frame's does.
@@ -920,7 +907,7 @@ int testMetalObjects()
     if (!alone.ok || !isAsExpected(alone, std::vector<float>(b.color.size(), 0.0f)))
         return fail("two objects without a style for the frame");
     styles[0].mode = Mode::kWatercolor;
-    const usdcc_npr::StylizedResult watercolor = usdcc_npr::stylizeFrameMetal(b, styles[0]);
+    const usdcc_npr::StylizedResult watercolor = usdcc_npr::stylizeWhole(b, styles[0]);
     const usdcc_npr::MixedResult among = usdcc_npr::stylizeFrame(b, styles);
     if (!among.ok || !watercolor.ok || !isAsExpected(among, watercolor.color))
         return fail("two objects in a frame with a style");
@@ -937,6 +924,67 @@ int testMetalObjects()
     std::cout << "shades of one object with three colors: " << blues.size() << "\n";
     if (!own.ok || blues.size() < 2 || blues.size() > 3)
         return fail("the palette is not that of the object");
+    return 0;
+}
+
+// A frame that nobody wants any more ends soon, and the next one is as if that had not been.
+int testKernelsCancel()
+{
+    usdcc_npr::FrameStyleSettings s;
+    s.mode = usdcc_npr::FrameStyleMode::kStylit;
+    const usdcc_npr::StyleBuffers b = makeSyntheticBuffers(160, 120);
+    // The CPU asks once for each row, so this is in the middle of it, and the example is not whole yet.
+    std::atomic<int> asked{0};
+    const usdcc_npr::StylizedResult cut = usdcc_npr::stylizeWhole(b, s, {}, false, [&] { return ++asked > 300; });
+    if (usdcc_npr::styleBackend() == usdcc_npr::StyleBackend::kCpu && (cut.ok || cut.error.empty()))
+        return fail("a frame goes on that nobody wants");
+    const usdcc_npr::StylizedResult whole = usdcc_npr::stylizeWhole(b, s);
+    usdcc_npr::FrameStyleSettings other = s;
+    other.stylitPreset = "charcoal_sketch";
+    if (!whole.ok || !usdcc_npr::stylizeWhole(b, other).ok)
+        return fail(whole.error.c_str());
+    const usdcc_npr::StylizedResult again = usdcc_npr::stylizeWhole(b, s);
+    return again.ok && again.color == whole.color ? 0 : fail("what was left of a frame gets into the next one");
+}
+
+// The examples of StyLit: right side up, in the size that is asked for, and as bright as the file.
+int testImage()
+{
+    std::string error;
+    if (!usdcc_npr::readImage(USDCC_NPR_TEST_IMAGE ".none", 8, 8, &error).empty() || error.empty())
+        return fail("a file that is not there is read");
+    // Red above, blue below; the right half is clear.
+    const int size = 16;
+    const std::vector<float> image = usdcc_npr::readImage(USDCC_NPR_TEST_IMAGE, size, size, &error);
+    if (image.size() != size_t(size * size * 4))
+        return fail(error.c_str());
+    const auto isNear = [&](int x, int y, const GfVec4f& color) {
+        const float* const px = &image[size_t(y * size + x) * 4];
+        return GfIsClose(GfVec4f(px[0], px[1], px[2], px[3]), color, 0.01);
+    };
+    if (!isNear(2, 2, GfVec4f(0.0f, 0.0f, 128.0f / 255.0f, 1.0f)) || !isNear(2, 13, GfVec4f(1.0f, 0.0f, 0.0f, 1.0f)))
+        return fail("rows are not from the bottom, or colors are another");
+    if (image[size_t(2 * size + 13) * 4 + 3] > 0.01f)
+        return fail("what is clear is not");
+    // Colors next to what is clear stay as they are.
+    for (int x = 0; x < size; ++x)
+        if (const float* const px = &image[size_t(13 * size + x) * 4]; px[3] > 0.1f && px[0] < 0.99f)
+            return fail("a clear pixel has given its color");
+
+    // One of a single color stays so in any size.
+    std::vector<float> flat;
+    for (int i = 0; i < 10 * 7; ++i)
+        for (const float value : {0.25f, 0.5f, 0.75f, 1.0f})
+            flat.push_back(value);
+    for (const auto& [w, h] : {std::pair<int, int>{3, 4}, {10, 7}, {33, 50}})
+    {
+        const std::vector<float> resized = usdcc_npr::resizeRgba(flat, 10, 7, w, h);
+        if (resized.size() != size_t(w * h * 4))
+            return fail("another size than asked for");
+        for (size_t i = 0; i < resized.size(); ++i)
+            if (std::abs(resized[i] - flat[i % 4]) > 1e-4f)
+                return fail("one color becomes several");
+    }
     return 0;
 }
 
@@ -1339,60 +1387,69 @@ int testHydraDome()
     return failures > 0;
 }
 
+
+int runHydra(const std::function<int()>& test)
+{
+    const StyleWarnings warnings;
+    const int result = test();
+    return result == 0 && warnings.count() > 0 ? fail("a style could not be drawn") : result;
+}
+
+struct Case
+{
+    const char* name;
+    int (*run)();
+};
+
+// With a backend's name after that of the case.
+const Case kKernelCases[] = {
+    {"watercolor", testKernelsWatercolor}, {"painterly", testKernelsPainterly}, {"all_styles", testKernelsAllStyles},
+    {"stylit", testKernelsStylit},         {"smoke", testKernelsSmoke},         {"pixel", testKernelsPixel},
+    {"hatching", testKernelsHatching},     {"objects", testKernelsObjects},     {"edges", testKernelsEdges},
+    {"cancel", testKernelsCancel},
+};
+const Case kCases[] = {
+    {"palette", testPalette},
+    {"image", testImage},
+    {"settle_volumes", testSettleVolumes},
+    {"object_styles", testObjectStyles},
+    {"object_edges", testObjectEdges},
+};
+const Case kHydraCases[] = {
+    {"hydra_unbound", testHydraUnbound},
+    {"hydra_objects", testHydraObjects},
+    {"hydra_instances", testHydraInstances},
+    {"hydra_switch", testHydraSwitch},
+    {"hydra_stage_samples", testHydraStageSamples},
+    {"hydra_moving", testHydraMoving},
+    {"hydra_dome", testHydraDome},
+};
+
 }  // namespace
 
 int main(int argc, char** argv)
 {
-    if (argc < 2)
-        return fail("usage: style_frame_test <metal_watercolor|metal_painterly|metal_all_styles|metal_smoke|palette|metal_pixel|metal_hatching|settle_volumes|object_styles|metal_objects|object_edges|metal_edges|hydra_unbound|hydra_objects|hydra_instances|hydra_switch|hydra_stage_samples|hydra_moving|hydra_dome|metal_stylit|hydra_watercolor|hydra_painterly|hydra_stylit|hydra_mode <mode>>");
-    const std::string which = argv[1];
-    if (which == "metal_watercolor")
-        return testMetalWatercolor();
-    if (which == "metal_painterly")
-        return testMetalPainterly();
-    if (which == "metal_all_styles")
-        return testMetalAllStyles();
-    if (which == "palette")
-        return testPalette();
-    if (which == "metal_pixel")
-        return testMetalPixel();
-    if (which == "metal_hatching")
-        return testMetalHatching();
-    if (which == "metal_stylit")
-        return testMetalStylit();
-    if (which == "settle_volumes")
-        return testSettleVolumes();
-    if (which == "metal_smoke")
-        return testMetalSmoke();
-    if (which == "object_styles")
-        return testObjectStyles();
-    if (which == "metal_objects")
-        return testMetalObjects();
-    if (which == "object_edges")
-        return testObjectEdges();
-    if (which == "metal_edges")
-        return testMetalEdges();
-    if (which == "hydra_unbound")
-        return testHydraUnbound();
-    if (which == "hydra_objects")
-        return testHydraObjects();
-    if (which == "hydra_instances")
-        return testHydraInstances();
-    if (which == "hydra_switch")
-        return testHydraSwitch();
-    if (which == "hydra_stage_samples")
-        return testHydraStageSamples();
-    if (which == "hydra_moving")
-        return testHydraMoving();
-    if (which == "hydra_dome")
-        return testHydraDome();
-    if (which == "hydra_watercolor")
-        return testHydraUcr("watercolor");
-    if (which == "hydra_painterly")
-        return testHydraUcr("painterly");
-    if (which == "hydra_stylit")
-        return testHydraUcr("stylit");
-    if (which == "hydra_mode" && argc >= 3)
-        return testHydraUcr(argv[2]);
+    const std::string which = argc > 1 ? argv[1] : "", with = argc > 2 ? argv[2] : "";
+    for (const Case& each : kKernelCases)
+        if (which == each.name && !with.empty())
+        {
+            TfSetenv("USDCC_NPR_STYLE_BACKEND", with.c_str());
+            // A machine that has none of them has another one in its place.
+            if (with != usdcc_npr::styleBackendName(usdcc_npr::styleBackend()))
+                return with == "metal" ? kSkipped : fail("there is no such backend");
+            return each.run();
+        }
+    for (const Case& each : kCases)
+        if (which == each.name)
+            return each.run();
+    for (const Case& each : kHydraCases)
+        if (which == each.name)
+            return runHydra(each.run);
+    if (which == "hydra_mode" && !with.empty())
+        return runHydra([&] { return testHydraUcr(with); });
+    std::cerr << "usage: style_frame_test <case>, or <case> <metal|cpu> for:";
+    for (const Case& each : kKernelCases)
+        std::cerr << " " << each.name;
+    std::cerr << "\nor hydra_mode <mode>\n";
     return fail("unknown test case");
 }

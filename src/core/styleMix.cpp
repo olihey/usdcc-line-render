@@ -1,8 +1,8 @@
 #include "core/styleMix.h"
 
 #include "core/pixelPalette.h"
+#include "core/styleBackend.h"
 #include "core/styleEdge.h"
-#include "core/styleMetal.h"
 
 #include <pxr/base/work/loops.h>
 
@@ -161,7 +161,8 @@ std::vector<uint16_t> findPixelStyles(const StyleBuffers& buffers, const std::ve
 }
 
 MixedResult stylizeFrame(const StyleBuffers& buffers, const std::vector<FrameStyleSettings>& styles,
-                         const std::string& resourceDir, bool compositeLines)
+                         const std::string& resourceDir, bool compositeLines,
+                         const std::function<bool()>& cancelled)
 {
     MixedResult mixed;
     mixed.width = buffers.width;
@@ -183,12 +184,12 @@ MixedResult stylizeFrame(const StyleBuffers& buffers, const std::vector<FrameSty
         all = findPixels(buffers, styles);
         used = findUsed(pixelStyles, styles.size());
     }
-    // Where the whole frame has one style the GPU lays the lines over it too.
+    // Where the whole frame has one style the last kernel lays the lines over it too.
     const bool isFused = hasLines && pixelStyles.empty();
     const size_t kinds = size_t(std::count(used.begin(), used.end(), true));
     bool needsLines = hasLines;
     mixed.ok = true;
-    // One after the other: they share the GPU's buffers.
+    // One after the other: they share their buffers.
     std::vector<Drawn> drawn(used.size());
     for (size_t s = 0; s < used.size(); ++s)
     {
@@ -199,7 +200,7 @@ MixedResult stylizeFrame(const StyleBuffers& buffers, const std::vector<FrameSty
         StylizedResult result;
         if (kinds == 1)
         {
-            result = stylizeFrameMetal(buffers, style, resourceDir, isFused);
+            result = stylizeWhole(buffers, style, resourceDir, isFused, cancelled);
         }
         else
         {
@@ -214,7 +215,7 @@ MixedResult stylizeFrame(const StyleBuffers& buffers, const std::vector<FrameSty
                 ends.overhang = 0.0f;
             own.cover = findCover(own.area, ends, own.isHidden);
             const StyleBuffers cut = cutOut(buffers, own.area, all.ids, all.depth, ends, own.cover);
-            result = stylizeFrameMetal(cut, style, resourceDir);
+            result = stylizeWhole(cut, style, resourceDir, false, cancelled);
         }
         if (!result.ok)
         {

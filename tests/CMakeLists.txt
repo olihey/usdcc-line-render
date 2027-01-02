@@ -471,18 +471,34 @@ add_test(NAME svg.ink COMMAND svg_test ink "${CMAKE_CURRENT_BINARY_DIR}/svg_ink"
     "${CMAKE_CURRENT_SOURCE_DIR}/scenes/ink.usda")
 usdcc_npr_test_env(svg.ink)
 
-# Full-frame stylization (Metal classical watercolor/painterly + optional hdUcr integration).
+# Full-frame stylization: the kernels on each backend, and through Hydra if there is hdUcr.
 add_executable(style_frame_test style_frame_test.cpp)
 target_link_libraries(style_frame_test PRIVATE usdcc_npr_core usdImagingGL cameraUtil usdGeom usdLux usdRender usd hd)
 set_target_properties(style_frame_test PROPERTIES BUILD_RPATH "${USDCC_NPR_PXR_ROOT}/lib")
 add_dependencies(style_frame_test hdUsdccNpr)
-foreach(case metal_watercolor metal_painterly metal_all_styles metal_stylit metal_smoke metal_pixel metal_hatching
-        palette settle_volumes object_styles metal_objects object_edges metal_edges hydra_unbound
-        hydra_watercolor hydra_painterly hydra_stylit hydra_switch hydra_objects hydra_instances hydra_stage_samples
-        hydra_moving hydra_dome)
+target_compile_definitions(style_frame_test PRIVATE
+    USDCC_NPR_TEST_IMAGE="${CMAKE_CURRENT_SOURCE_DIR}/scenes/textures/two_colors.png")
+foreach(case palette image settle_volumes object_styles object_edges hydra_unbound hydra_switch hydra_objects
+        hydra_instances hydra_stage_samples hydra_moving hydra_dome)
     add_test(NAME style_frame.${case} COMMAND style_frame_test ${case})
     usdcc_npr_test_env(style_frame.${case})
     set_tests_properties(style_frame.${case} PROPERTIES SKIP_RETURN_CODE 77)
+endforeach()
+foreach(mode watercolor painterly comic cel ligneClaire gouache oil sumie hatching woodblock pastel pixel stylit)
+    add_test(NAME style_frame.hydra_${mode} COMMAND style_frame_test hydra_mode ${mode})
+    usdcc_npr_test_env(style_frame.hydra_${mode})
+    set_tests_properties(style_frame.hydra_${mode} PROPERTIES SKIP_RETURN_CODE 77)
+endforeach()
+set(style_backends cpu)
+if(APPLE)
+    list(APPEND style_backends metal)
+endif()
+foreach(backend ${style_backends})
+    foreach(case watercolor painterly all_styles stylit smoke pixel hatching objects edges cancel)
+        add_test(NAME style_frame.${backend}_${case} COMMAND style_frame_test ${case} ${backend})
+        usdcc_npr_test_env(style_frame.${backend}_${case})
+        set_tests_properties(style_frame.${backend}_${case} PROPERTIES SKIP_RETURN_CODE 77)
+    endforeach()
 endforeach()
 
 # A stage that plays while the base render reads it. Looks for a crash, and needs hdUcr.
