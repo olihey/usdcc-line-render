@@ -2069,6 +2069,42 @@ void testPaper()
     check(off < 0.002 && most < 0.005, "its grain goes along: " + text(off) + ", " + text(most));
 }
 
+// A rough picture is made of larger pixels, which are not to be seen as steps in a border.
+void testSmooth()
+{
+    MarkEdits plain = marked();
+    plain.sheets = 1;
+    plain.shadow = plain.curl = 0.0f;
+    plain.colors = {GfVec3f(0.8f, 0.1f, 0.1f)};
+    Things things;
+    things.add(ball(120, 1.5), plain);
+    Image image;
+    RenderStats stats;
+    check(renderRough(things.scene, marksOnly(frameOf(800, 800)), [] { return false; }, &image, &stats), "it is drawn");
+    // How far the border is from the middle, in each direction.
+    constexpr int kWays = 720;
+    std::vector<double> away;
+    for (int i = 0; i < kWays; ++i)
+    {
+        const double angle = 2.0 * M_PI * i / kWays;
+        double at = 200.0;
+        while (at < 395.0 && inkAt(image, int(400.0 + at * std::cos(angle)), int(400.0 + at * std::sin(angle))) > 0.5f)
+            at += 0.25;
+        away.push_back(at);
+    }
+    // By hand it goes in and out slowly. A step is off from what is around it.
+    double off = 0.0;
+    constexpr int kAround = 4;
+    for (int i = 0; i < kWays; ++i)
+    {
+        double mean = 0.0;
+        for (int k = -kAround; k <= kAround; ++k)
+            mean += away[size_t((i + k + kWays) % kWays)] / (2 * kAround + 1);
+        off += (away[size_t(i)] - mean) * (away[size_t(i)] - mean) / kWays;
+    }
+    check(std::sqrt(off) < 0.45, "its border has no steps: " + text(std::sqrt(off)));
+}
+
 // Which one lies on which, and what becomes of specks.
 void testPile()
 {
@@ -2137,7 +2173,7 @@ int main(int argc, char** argv)
                                                      {"paint", testPaint}, {"brushes", testBrushes}, {"calm", testCalm},
                                                      {"texture", testTexture},        {"borders", testBorders},
                                                      {"colors", testColors},
-                                                     {"rough", testRough}, {"paper", testPaper}, {"pile", testPile}, {"cuts", testCuts}};
+                                                     {"rough", testRough}, {"paper", testPaper}, {"smooth", testSmooth}, {"pile", testPile}, {"cuts", testCuts}};
     const auto found = argc > 1 ? cases.find(argv[1]) : cases.end();
     if (found == cases.end())
     {
@@ -2151,7 +2187,7 @@ int main(int argc, char** argv)
         kind = SurfaceMarks::kHatching;
     if (of == "paint" || of == "brushes" || of == "calm" || of == "texture" || of == "borders" || of == "colors" || of == "rough")
         kind = SurfaceMarks::kPaint;
-    if (of == "paper" || of == "cuts")
+    if (of == "paper" || of == "smooth" || of == "cuts")
         kind = SurfaceMarks::kPaper;
     found->second();
     return failures == 0 ? 0 : 1;

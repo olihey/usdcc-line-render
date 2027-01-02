@@ -24,6 +24,13 @@ namespace {
 // As parts of the spacing: how far borders are smoothed, those of sheets of light, and the light itself, how far a piece goes
 // on below another one at most and at least, and the side of the smallest sheet of light.
 constexpr float kCutSoft = 0.25f, kLightCut = 0.45f, kLightSoft = 0.9f, kBelow = 1.5f, kLeastBelow = 0.6f, kLeastLight = 1.6f;
+// The least of the first three, and of what thin parts get, in pixels of the view. One that is coarser than the picture needs
+// more, or its pixels are seen as steps.
+struct Least
+{
+    float cut, lightCut, light, thin;
+};
+constexpr Least kLeast = {0.5f, 0.5f, 0.5f, 0.7f}, kLeastCoarse = {1.2f, 1.8f, 4.0f, 0.9f};
 // Light that differs by more than this from place to place is the edge of a shadow and no noise, and stays as it is.
 constexpr float kLightNoise = 0.05f;
 // How much a border is off by hand, as a part of the spacing, and how long its waves are.
@@ -52,8 +59,8 @@ float smoothly(float from, float to, float x)
 }
 
 // How far each pixel is inside of where a mask is 1, and below 0 how far outside. The border is smoothed by so many pixels,
-// but for parts of the mask that are too thin for that if it `keepsThin`.
-Field distanceOf(const Field& mask, float soft, bool keepsThin)
+// but for parts of the mask that are too thin for that: those by `thin` pixels, if that isn't 0.
+Field distanceOf(const Field& mask, float soft, float thin)
 {
     constexpr float kToPixels = 2.5066f;  // how far a blurred step rises for each of its deviations
     Field close = blur(mask, double(soft));
@@ -61,24 +68,24 @@ Field distanceOf(const Field& mask, float soft, bool keepsThin)
         value = (value - 0.5f) * soft * kToPixels;
     // What is left of it after a round brush has gone over all that it fits in.
     const float brush = 1.3f * soft;
-    if (keepsThin)
+    if (thin > 0.0f)
     {
         Field solid = depthInside(mask, 0.5f, true);
         for (float& value : solid.values)
             value = value >= brush ? -1.0f : 1.0f;
         const Field away = depthInside(solid, 0.0f, true);
-        Field thin(mask.width, mask.height, 1.0f);
+        Field notThin(mask.width, mask.height, 1.0f);
         bool isAny = false;
-        for (size_t i = 0; i < thin.values.size(); ++i)
+        for (size_t i = 0; i < notThin.values.size(); ++i)
             if (mask.values[i] > 0.5f && away.values[i] > 1.7f * brush)
             {
-                thin.values[i] = -1.0f;
+                notThin.values[i] = -1.0f;
                 isAny = true;
             }
         if (isAny)
         {
-            const Field toThin = depthInside(thin, 0.0f, true);
-            const float sharp = std::min(0.7f, soft);
+            const Field toThin = depthInside(notThin, 0.0f, true);
+            const float sharp = std::min(thin, soft);
             const Field own = blur(mask, double(sharp));
             for (size_t i = 0; i < close.values.size(); ++i)
                 if (toThin.values[i] < 1.6f * brush)
@@ -181,6 +188,7 @@ void fillCovered(const Field& over, Field* mask)
 Cut cut(const PaperView& view, const PaperPiece& look, int piece, const Box& box, bool fillsHoles)
 {
     const float finer = float(view.finer[1]), spacing = look.spacing * finer;
+    const Least& least = finer < 1.0f ? kLeastCoarse : kLeast;
     // What is small needs no more of it than its own size.
     const float below = std::clamp(std::sqrt(float(box.pixels)), kLeastBelow * spacing, kBelow * spacing);
     const int room = int(std::ceil(below + (kShadowSoft + kCurlSoft * look.curl) * look.shadow * finer)) + 3;
@@ -207,8 +215,8 @@ Cut cut(const PaperView& view, const PaperPiece& look, int piece, const Box& box
             mask.values[i] = 1.0f;
     if (fillsHoles)
         fillCovered(over, &mask);
-    const float soft = std::max(kCutSoft * spacing, 0.5f);
-    out.whole = distanceOf(mask, soft, true);
+    const float soft = std::max(kCutSoft * spacing, least.cut);
+    out.whole = distanceOf(mask, soft, least.thin);
     float deepest = 0.0f;
     for (size_t i = 0; i < own.values.size(); ++i)
         if (own.values[i] > 0.0f)
@@ -216,7 +224,7 @@ Cut cut(const PaperView& view, const PaperPiece& look, int piece, const Box& box
     out.lift = std::clamp(deepest / (kWholeLift * spacing), kLeastLift, 1.0f);
     if (look.colors.size() < 2)
         return out;
-    const double wide = std::max(double(kLightSoft * spacing), 0.5);
+    const double wide = double(std::max(kLightSoft * spacing, least.light));
     const Field here = light;
     light = evenLight(here, own, wide);
     // In the middle of a hole that is none any more.
@@ -233,17 +241,17 @@ Cut cut(const PaperView& view, const PaperPiece& look, int piece, const Box& box
             if (isOpen(i) && share.values[i] > 1e-5f)
                 light.values[i] = sum.values[i] / share.values[i];
     }
-    const double least = double(kLeastLight * spacing) * double(kLeastLight * spacing);
+    const double leastArea = double(kLeastLight * spacing) * double(kLeastLight * spacing);
     for (size_t tone = 1; tone < look.colors.size(); ++tone)
     {
         const float from = float(tone) / float(look.colors.size());
         Field lit = light;
         for (float& value : lit.values)
             value -= from;
-        lit = withoutSpecks(std::move(lit), least);
+        lit = withoutSpecks(std::move(lit), leastArea);
         for (float& value : lit.values)
             value = value >= 0.0f ? 1.0f : 0.0f;
-        lit = distanceOf(lit, std::max(kLightCut * spacing, 0.5f), false);
+        lit = distanceOf(lit, std::max(kLightCut * spacing, least.lightCut), 0.0f);
         if (!out.lights.empty())
             for (size_t i = 0; i < lit.values.size(); ++i)
                 lit.values[i] = std::min(lit.values[i], out.lights.back().values[i]);

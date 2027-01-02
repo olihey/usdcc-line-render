@@ -42,7 +42,8 @@ No stroke is needed for any of that. Sheets are fields of distances to their bor
 4. **Motion and time**, done. While the camera turned by half a degree for each picture with a fixed light, 0.9 % of the pixels changed from one to the next, against
    3 % with paint, and 0.02 % came and went at once, against 0.3 %. On an M-series Mac with 18 cores a still life
    of 1100 pixels took 0.29 s as a first picture, and 0.47 s with paint. A forest of 1600 pixels took 0.98 s against 1.09 s with a spacing of 5, but 1.18 s against
-   0.87 s with one of 14: large brushes are faster, and large scissors are not. Without marks it took 0.33 s. A viewport shows a rough picture first, as for paint.
+   0.87 s with one of 14: large brushes are faster, and large scissors are not. Without marks it took 0.33 s. A viewport shows a rough picture first, as for paint. Its
+   pieces are found on a quarter of the pixels, so their borders are smoothed more, or they would have steps.
 5. **Looks**, done: [styles/paper.usda](../styles/paper.usda) has three, and the panel in usdcc has the numbers.
 
 ## What is missing
